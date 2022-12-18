@@ -282,11 +282,13 @@ pub async fn render_debug_page(out: &mut impl Write, kitchen_sink: &KitchenSink,
     let r = kitchen_sink.crate_ranking_for_builder(origin).await?;
     let dl = kitchen_sink.downloads_per_month_or_equivalent(origin).await?.unwrap_or(0);
     let dep = kitchen_sink.crates_io_dependents_stats_of(origin).await?;
+    let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap()).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
 
     writeln!(out, "<pre>{t:#?}
 rank: {r}
 dl: {dl}
+pop: {pop:#?}
 {dep:#?}
 ").unwrap();
     for o in owners {
@@ -405,7 +407,7 @@ pub(crate) fn date_now() -> impl std::fmt::Display {
 
 /// Used to render descriptions
 pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, allow_links: bool, own_crate_name: Option<&str>) -> templates::Html<String> {
-    let looks_like_markdown = s.bytes().any(|b| b == b'`');
+    let looks_like_markdown = s.bytes().any(|b| b == b'`') || s.contains("]("); // url
     templates::Html(if looks_like_markdown {
         markup.markdown_str(s, allow_links, own_crate_name)
     } else {

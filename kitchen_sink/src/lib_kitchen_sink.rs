@@ -292,7 +292,7 @@ pub struct KitchenSink {
     /// login -> reason
     ablocklist: ABlockList,
     event_log: EventLog<SharedEvent>,
-    is_deprecated_crate: TempCache<()>,
+    is_deprecated_crate: TempCache<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -365,7 +365,7 @@ impl KitchenSink {
             crates_io_owners_cache: TempCache::new(&data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
             depender_changes: TempCache::new(&data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
             stats_histograms: TempCache::new(&data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).context("tmp3")?,
-            is_deprecated_crate: TempCache::new(&data_path.join("deprecated.tmp"), Duration::ZERO).context("tmpdp")?,
+            is_deprecated_crate: TempCache::new(&data_path.join("deprecated2.tmp"), Duration::ZERO).context("tmpdp")?,
             throttle: tokio::sync::Semaphore::new(40),
             auto_indexing_throttle: tokio::sync::Semaphore::new(4),
             crate_rustc_compat_cache: RwLock::default(),
@@ -1018,7 +1018,7 @@ impl KitchenSink {
 
         self.refresh_crate_data(&mut data);
         if data.manifest.badges.maintenance.status == MaintenanceStatus::Deprecated {
-            self.mark_deprecated(origin);
+            self.mark_deprecated(origin, "badge");
         }
 
         let krate = Arc::new(RichCrateVersion::new(origin.clone(), data.manifest, data.derived));
@@ -2056,14 +2056,20 @@ impl KitchenSink {
         Ok(())
     }
 
-    pub fn mark_deprecated(&self, origin: &Origin) {
+    pub fn mark_deprecated(&self, origin: &Origin, reason: &str) {
         if !self.is_marked_deprecated(origin) {
-            let _ = self.is_deprecated_crate.set(origin.to_str(), ());
+            let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
+                .map_err(|e| error!("depr: {e}"));
         }
     }
 
     pub fn is_marked_deprecated(&self, origin: &Origin) -> bool {
-        matches!(self.is_deprecated_crate.get(origin.to_str().as_str()), Ok(Some(())))
+        if let Ok(Some(reason)) = self.is_deprecated_crate.get(origin.to_str().as_str()) {
+            debug!("{origin:?} is deprecated because {reason}");
+            true
+        } else {
+            false
+        }
     }
 
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> CResult<()> {

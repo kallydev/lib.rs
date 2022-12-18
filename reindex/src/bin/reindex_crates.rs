@@ -375,7 +375,7 @@ impl Reindexer {
 
         let is_deprecated = is_deprecated(k) || is_repo_archived || is_unmaintained;
         if is_deprecated {
-            crates.mark_deprecated(k.origin());
+            crates.mark_deprecated(k.origin(), if is_repo_archived {"archived"} else if is_unmaintained {"rustsec"} else {"meta"});
         }
 
         let temp_score = ranking::crate_score_temporal(&temp_inp);

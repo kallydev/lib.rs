@@ -87,3 +87,10 @@ pub struct ReviewIssue {
     pub severity: Level,
     pub comment_markdown: String,
 }
+
+#[test]
+fn smoke_test() {
+    let c = Creviews::new().unwrap();
+    let r = c.reviews_for_crate("rgb").unwrap();
+    assert!(r.len() > 1);
+}
