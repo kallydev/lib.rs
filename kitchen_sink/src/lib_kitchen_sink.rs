@@ -2565,8 +2565,22 @@ impl KitchenSink {
                         continue;
                     }
                     if let Some(t) = dep.target() {
-                        debug!("ignoring {} because target {}", dep.name(), t);
-                        continue;
+                        /// Assume x86-64 linux, since that's what we can test on.
+                        /// TODO: use a real parser for this
+                        fn is_compat_relevant_target(t: &str) -> bool {
+                            matches!(t,
+                                "cfg(unix)" |
+                                "cfg(not(windows))" |
+                                "cfg(target_os = \"linux\")" |
+                                r#"cfg(target_family = "unix")"# |
+                                r#"cfg(not(target_os = "emscripten"))"# |
+                                r#"cfg(not(target_os = "redox"))"# |
+                                r#"cfg(any(target_arch = "x86", target_arch = "x86_64"))"#)
+                        }
+                        if !is_compat_relevant_target(t) {
+                            debug!("ignoring {} because target {}", dep.name(), t);
+                            continue;
+                        }
                     }
                     if let Ok(req) = VersionReq::parse(dep.requirement()) {
                         let dep_origin = Origin::from_crates_io_name(dep.crate_name());
