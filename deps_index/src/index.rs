@@ -217,7 +217,7 @@ impl Index {
     /// All crates available in the crates.io index and our index
     ///
     pub fn all_crates(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.git_index.crates().cloned().chain(self.crates_io_crates().keys().map(|n| Origin::from_crates_io_name(n)))
+        self.git_index.crates().cloned().chain(self.indexed_crates.keys().map(|n| Origin::from_crates_io_name(n)))
     }
 
     pub async fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
@@ -234,8 +234,7 @@ impl Index {
     #[inline]
     pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<&Crate, DepsErr> {
         debug_assert_eq!(name, name.to_ascii_lowercase());
-        self.crates_io_crates()
-        .get(name)
+        self.indexed_crates.get(name)
         .ok_or_else(|| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
     }
 

@@ -16,11 +16,13 @@ use rusqlite::types::ToSql;
 use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::time::Duration;
 use ahash::HashMap;
 use ahash::HashSet;
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::Arc;
+use tokio::time::timeout;
 use thread_local::ThreadLocal;
 use tokio::sync::{Mutex, RwLock};
 use once_cell::sync::OnceCell;
@@ -126,7 +128,7 @@ impl CrateDb {
         let mut _sqlite_sucks = self.concurrency_control.read().await;
         let c = self.conn.clone();
         let url = self.url.clone();
-        tokio::task::spawn_blocking(move || {
+        timeout(Duration::from_secs(15), tokio::task::spawn_blocking(move || {
             let conn = c.get_or(|| Self::db(&url).map(|conn| {
                 let _ = conn.busy_timeout(std::time::Duration::from_secs(4));
                 RefCell::new(conn)
@@ -143,7 +145,7 @@ impl CrateDb {
                 },
                 Err(err) => Err(Error::Other(format!("{err} (in {context})"))),
             }
-        }).await.expect("spawn")
+        })).await.unwrap_or_else(|e| panic!("sqlite timeout {context} {e}")).expect("spawn")
     }
 
     #[inline]
@@ -151,7 +153,8 @@ impl CrateDb {
         tokio::task::yield_now().await; // maybe there are read ops to do first?
 
         let mut _sqlite_sucks = self.concurrency_control.write().await;
-        let mut conn = self.exclusive_conn.lock().await;
+        let mut conn = timeout(Duration::from_secs(20), self.exclusive_conn.lock()).await
+            .map_err(|e| Error::Other(format!("sqlite too busy for {context}")))?;
         tokio::task::block_in_place(|| {
             let conn = conn.get_or_insert_with(|| self.connect().expect("db setup"));
 

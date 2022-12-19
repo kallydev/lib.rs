@@ -126,11 +126,11 @@ impl SimpleCache {
     fn with_retries<T>(mut cb: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
         let mut retries = 5;
         loop {
-            match cb() {
+            match tokio::task::block_in_place(&mut cb) {
                 Err(Error::Db(_, ref e)) if retries > 0 && matches!(**e, SqliteFailure(ref e, _) if e.code == DatabaseLocked) => {
                     eprintln!("Retrying: {e}");
                     retries -= 1;
-                    thread::sleep(Duration::from_secs(1));
+                    tokio::task::block_in_place(|| thread::sleep(Duration::from_secs(1)));
                 },
                 err => return err,
             }

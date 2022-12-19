@@ -928,9 +928,7 @@ impl KitchenSink {
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
-        let krate = tokio::task::block_in_place(|| {
-            self.index.crates_io_crate_by_lowercase_name(name)
-        })?;
+        let krate = self.index.crates_io_crate_by_lowercase_name(name)?;
         let latest_in_index = krate.most_recent_version().version(); // most recently published version
         let meta = self.crates_io.crate_meta(name, latest_in_index).map_err(KitchenSinkErr::from).await?;
         let mut meta = meta.ok_or_else(|| KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name)))?;
