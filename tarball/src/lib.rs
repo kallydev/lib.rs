@@ -1,14 +1,16 @@
 use cargo_toml::Manifest;
 use cargo_toml::Package;
 use libflate::gzip::Decoder;
+use log::{debug, error};
 use render_readme::Markup;
 use std::collections::HashSet;
-use std::io;
 use std::io::Read;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use std::time::Duration;
+use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
-use log::debug;
 use udedokei::LanguageExt;
 
 #[derive(Debug, thiserror::Error)]
@@ -22,7 +24,9 @@ pub enum UnarchiverError {
     #[error("Git checkout failure")]
     Checkout(#[from] #[source] crate_git_checkout::Error),
     #[error("JSON parse")]
-    Parse(#[from] #[source] serde_json::Error)
+    Parse(#[from] #[source] serde_json::Error),
+    #[error("Untar timed out")]
+    Timeout,
 }
 
 fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, Decoder<R>>) -> Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
@@ -60,9 +64,15 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
 }
 
 pub fn read_archive(archive: &[u8], name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
+    let start = Instant::now();
+
     let prefix = PathBuf::from(format!("{name}-{ver}"));
     let mut collect = Collector::new(archive.len());
     read_archive_files(archive, |mut file| {
+        if start.elapsed() > Duration::from_secs(30) {
+            error!("untar of {name}-{ver} is taking too long {}B", archive.len());
+            return Err(UnarchiverError::Timeout);
+        }
         let header = file.header();
         match header.entry_type() {
             EntryType::Regular | EntryType::Char => {
