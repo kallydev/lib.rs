@@ -27,6 +27,7 @@ use std::convert::TryInto;
 use std::env;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -38,8 +39,10 @@ use log::{debug, info, warn, error};
 
 mod writer;
 
+const MAX_MEM: usize = 8 * 1024 * 1024 * 1024;
+
 #[global_allocator]
-static ALLOCATOR: Cap<std::alloc::System> = Cap::new(std::alloc::System, 8 * 1024 * 1024 * 1024);
+static ALLOCATOR: Cap<std::alloc::System> = Cap::new(std::alloc::System, MAX_MEM);
 
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
@@ -139,6 +142,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     });
 
     let timestamp = Arc::new(AtomicU32::new(0));
+    let enabled = Arc::new(AtomicBool::new(true));
 
     // event observer
     state.rt.spawn({
@@ -185,13 +189,17 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     });
 
     // refresher thread
-    state.rt.spawn({
+    let watchdog = state.rt.spawn({
         let state = state.clone();
         let timestamp = timestamp.clone();
+        let enabled = enabled.clone();
         async move {
             let mut last_reload = Instant::now();
             state.crates.load().prewarm().await;
             loop {
+                if !enabled.load(Ordering::SeqCst) {
+                    return;
+                }
                 tokio::time::sleep(Duration::from_secs(2)).await;
 
                 // test that runtime hasn't deadlocked
@@ -231,6 +239,9 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                             std::process::exit(1);
                         },
                     }
+                } else if ALLOCATOR.allocated() > MAX_MEM * 9 / 10 {
+                    warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
+                    state.crates.load().cleanup();
                 }
             }
         }});
@@ -238,9 +249,13 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     // watchdog
     std::thread::spawn({
         let state = Arc::clone(&state);
+        let enabled = enabled.clone();
         move || {
         std::thread::sleep(Duration::from_secs(30)); // give startup some time
         loop {
+            if !enabled.load(Ordering::SeqCst) {
+                return;
+            }
             std::thread::sleep(Duration::from_secs(1));
             let expected = state.start_time.elapsed().as_secs() as u32;
             let rt_timestamp = timestamp.load(Ordering::SeqCst);
@@ -308,6 +323,10 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     server.run().await?;
 
     info!("bye!");
+
+    enabled.store(false, Ordering::SeqCst);
+    watchdog.abort();
+
     Ok(())
 }
 
