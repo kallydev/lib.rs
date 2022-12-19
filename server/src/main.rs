@@ -192,7 +192,12 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             let mut last_reload = Instant::now();
             state.crates.load().prewarm().await;
             loop {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                tokio::time::sleep(Duration::from_secs(2)).await;
+
+                // test that runtime hasn't deadlocked
+                tokio::task::spawn(async {}).await.unwrap();
+                tokio::task::spawn_blocking(|| {}).await.unwrap();
+
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
                 let should_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
                     info!("HUP!");
