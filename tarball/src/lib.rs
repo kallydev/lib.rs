@@ -65,14 +65,17 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
 
 pub fn read_archive(archive: &[u8], name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
+    debug!("untar {name}-{ver}");
 
     let prefix = PathBuf::from(format!("{name}-{ver}"));
     let mut collect = Collector::new(archive.len());
+    let mut n = 0;
     read_archive_files(archive, |mut file| {
-        if start.elapsed() > Duration::from_secs(30) {
-            error!("untar of {name}-{ver} is taking too long {}B", archive.len());
+        if start.elapsed() > Duration::from_secs(30) || n > 100_000 {
+            error!("untar of {name}-{ver} is taking too long {}B/{n}", archive.len());
             return Err(UnarchiverError::Timeout);
         }
+        n += 1;
         let header = file.header();
         match header.entry_type() {
             EntryType::Regular | EntryType::Char => {
@@ -160,6 +163,11 @@ impl Collector {
                     }
                 },
                 p => {
+                    // don't include test files in crate code size stats
+                    if p.starts_with("tests") || p.starts_with("benches") {
+                        return Ok(());
+                    }
+
                     if let Some(lang) = is_source_code_file(p) {
                         if lang.is_code() {
                             ReadAs::GetStatsOfFile(lang)
@@ -265,6 +273,7 @@ struct FilesFs<'a>(&'a [PathBuf]);
 
 impl cargo_toml::AbstractFilesystem for FilesFs<'_> {
     fn file_names_in(&self, dir: &str) -> io::Result<HashSet<Box<str>>> {
+        debug!("there are {} paths to check for {dir}", self.0.len());
         Ok(self.0.iter().filter_map(|p| {
             p.strip_prefix(dir).ok()
         })
