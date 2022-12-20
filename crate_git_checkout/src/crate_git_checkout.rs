@@ -18,6 +18,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::AtomicU32;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -63,7 +64,7 @@ pub fn iter_blobs<E, F>(repo: &Repository, at: Option<Oid>, cb: F) -> Result<(),
 }
 
 #[inline]
-pub fn iter_blobs_in_tree<E, F>(repo: &Repository, tree: &Tree<'_>, mut cb: F) -> Result<(), E>
+fn iter_blobs_in_tree<E, F>(repo: &Repository, tree: &Tree<'_>, mut cb: F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
     iter_blobs_recurse(repo, tree, &mut String::with_capacity(500), &mut cb)?;
@@ -144,10 +145,10 @@ fn get_repo(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, 
 }
 
 /// Returns (path, Tree Oid, Cargo.toml)
-pub fn find_manifests(repo: &Repository) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+pub fn find_manifests(repo: &Repository, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let head = repo.head()?;
     let tree = head.peel_to_tree()?;
-    find_manifests_in_tree(repo, &tree, head.peel_to_commit()?.id())
+    find_manifests_in_tree(repo, &tree, head.peel_to_commit()?.id(), stop)
 }
 
 struct GitFS<'a, 'b> {
@@ -195,10 +196,14 @@ pub struct FoundManifest {
 }
 
 /// Path, tree Oid, parsed TOML
-fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: Oid) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: Oid, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let mut tomls = Vec::with_capacity(8);
     let mut warnings = Vec::new();
     iter_blobs_in_tree::<Error, _>(repo, start_tree, |inner_path, inner_tree, name, blob| {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            panic!("stop");
+        }
+
         if name == "Cargo.toml" {
             match Manifest::from_slice(blob.content()) {
                 Ok(mut toml) => {
@@ -222,14 +227,14 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
     Ok((tomls, warnings))
 }
 
-pub fn path_in_repo(repo: &Repository, crate_name: &str) -> Result<Option<FoundManifest>, Error> {
+pub fn path_in_repo(repo: &Repository, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
     let head = repo.head()?;
     let tree = head.peel_to_tree()?;
-    path_in_repo_in_tree(repo, &tree, head.peel_to_commit()?.id(), crate_name)
+    path_in_repo_in_tree(repo, &tree, head.peel_to_commit()?.id(), crate_name, stop)
 }
 
-fn path_in_repo_in_tree(repo: &Repository, tree: &Tree<'_>, commit_id: Oid, crate_name: &str) -> Result<Option<FoundManifest>, Error> {
-    Ok(find_manifests_in_tree(repo, tree, commit_id)?.0
+fn path_in_repo_in_tree(repo: &Repository, tree: &Tree<'_>, commit_id: Oid, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
+    Ok(find_manifests_in_tree(repo, tree, commit_id, stop)?.0
         .into_iter()
         .find(|f| f.manifest.package.as_ref().map_or(false, |p| p.name == crate_name)))
 }
@@ -241,14 +246,14 @@ struct State {
 
 pub type PackageVersionTimestamps = HashMap<String, HashMap<String, i64>>;
 
-pub fn find_versions(repo: &Repository) -> Result<PackageVersionTimestamps, Error> {
+pub fn find_versions(repo: &Repository, stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
     for commit in repo.tag_names(None)?.iter()
         .flatten()
         .filter_map(|tag| repo.find_reference(&format!("refs/tags/{tag}")).map_err(|e| eprintln!("bad tag {tag}: {e}")).ok())
         .filter_map(|r| r.peel_to_commit().map_err(|e| eprintln!("bad ref/tag: {e}")).ok())
     {
-        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id())?.0 {
+        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
             if let Some(pkg) = f.manifest.package {
                 add_package(&mut package_versions, pkg, &commit);
             }
@@ -257,7 +262,7 @@ pub fn find_versions(repo: &Repository) -> Result<PackageVersionTimestamps, Erro
 
     eprintln!("no tags, falling back to slow versions");
     if package_versions.is_empty() {
-        return find_dependency_changes(repo, |_, _, _| {});
+        return find_dependency_changes(repo, |_, _, _| {}, stop);
     }
 
     Ok(package_versions)
@@ -282,7 +287,7 @@ fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, co
 }
 
 /// Callback gets added, removed, number of commits ago.
-pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<String>, HashSet<String>, usize)) -> Result<PackageVersionTimestamps, Error> {
+pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<String>, HashSet<String>, usize), stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
     let head = repo.head()?;
 
     let mut newer_deps: HashMap<String, State> = HashMap::with_capacity(100);
@@ -297,7 +302,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         // All deps in a repo, because we traverse history once per repo, not once per crate,
         // and because moving of deps between internal crates doesn't count.
         let mut older_deps = HashSet::with_capacity(100);
-        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id())?.0 {
+        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
             // Find oldest occurence of each version, assuming it's a release date
             if let Some(pkg) = f.manifest.package {
                 add_package(&mut package_versions, pkg, &commit);
@@ -337,14 +342,14 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 }
 
 // FIXME: buggy, barely works
-pub fn find_readme(repo: &Repository, package: &Package) -> Result<Option<(String, Markup)>, Error> {
+pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(String, Markup)>, Error> {
     let head = repo.head()?;
     let commit_id = head.peel_to_commit()?.id();
     let tree = head.peel_to_tree()?;
     let mut readme = None;
     let mut found_best = false; // it'll find many readmes, including fallbacks
 
-    let mut f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name)?;
+    let mut f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
     if let Some(f) = &mut f {
         if !f.inner_path.ends_with('/') {
             f.inner_path.push('/');
@@ -353,6 +358,10 @@ pub fn find_readme(repo: &Repository, package: &Package) -> Result<Option<(Strin
     let prefix = f.as_ref().map(|f| f.inner_path.as_str()).unwrap_or("");
 
     iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            panic!("stop");
+        }
+
         if found_best {
             return Ok(()); // done
         }
@@ -395,7 +404,7 @@ fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
 #[test]
 fn git_fs() {
     let repo = Repository::open("../.git").expect("own git repo");
-    let (m, w) = find_manifests(&repo).expect("has manifests");
+    let (m, w) = find_manifests(&repo, &AtomicU32::new(0)).expect("has manifests");
     assert_eq!(0, w.len());
     assert_eq!(28, m.len());
 }

@@ -8,6 +8,7 @@ use std::io::Read;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU32;
 use std::time::Duration;
 use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
@@ -52,9 +53,13 @@ enum ReadAs {
 
 const MAX_FILE_SIZE: u64 = 50_000_000;
 
-pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid) -> Result<CrateFilesSummary, UnarchiverError> {
+pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
     let mut collect = Collector::new(0);
     crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, Some(path_in_tree), |path, _, name, blob| {
+        if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+            panic!("stop");
+        }
+
         // FIXME: skip directories that contain other crates
         let mut blob_content = blob.content();
         collect.add(Path::new(path).join(name), blob_content.len() as u64, &mut blob_content)?;
@@ -372,11 +377,11 @@ fn unpack_repo() {
     let test_repo_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("test.repo");
     let repo = Repo::new("http://example.invalid/foo.git").unwrap();
     let checkout = crate_git_checkout::checkout(&repo, &test_repo_path, false).unwrap();
-    let f = crate_git_checkout::path_in_repo(&checkout, "crates-server").unwrap().unwrap();
+    let f = crate_git_checkout::path_in_repo(&checkout, "crates-server", &AtomicU32::new(0)).unwrap().unwrap();
     let tree_id = f.tree;
     let manifest = f.manifest;
 
-    let d = read_repo(&checkout, tree_id).unwrap();
+    let d = read_repo(&checkout, tree_id, &AtomicU32::new(0)).unwrap();
     assert_eq!(d.manifest.package, manifest.package);
 
     assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");

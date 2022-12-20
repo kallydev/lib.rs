@@ -6,6 +6,7 @@ extern crate log;
 
 mod ablocklist;
 mod yearly;
+
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
@@ -92,6 +93,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::*;
+use std::sync::atomic::AtomicU32;
 use ahash::HashMap;
 use ahash::HashSet;
 use std::convert::TryInto;
@@ -833,8 +835,10 @@ impl KitchenSink {
         let repo = repo.clone();
         let package = package.clone();
         let checkout = self.checkout_repo(repo.clone(), false).await?;
+
+        let (_g, stop) = Stop::new();
         spawn_blocking(move || {
-            let mut pkg_ver = crate_git_checkout::find_versions(&checkout)?;
+            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
                     let date = Utc.timestamp(timestamp, 0);
@@ -1064,10 +1068,11 @@ impl KitchenSink {
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> CResult<CrateFilesSummary> {
         let (repo, package) = origin.clone().repo().ok_or(KitchenSinkErr::GitCheckoutFailed)?;
         let checkout = self.checkout_repo(repo.clone(), true).await?;
+        let (_g, stop) = Stop::new();
         spawn_blocking(move || {
-            let found = crate_git_checkout::path_in_repo(&checkout, &package)?
+            let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)?
                 .ok_or_else(|| {
-                    let (has, err) = crate_git_checkout::find_manifests(&checkout).unwrap_or_default();
+                    let (has, err) = crate_git_checkout::find_manifests(&checkout, &stop).unwrap_or_default();
                     for e in err {
                         warn!("parse err: {}", e.0);
                     }
@@ -1078,7 +1083,7 @@ impl KitchenSink {
                 })?;
 
 
-            let mut meta = tarball::read_repo(&checkout, found.tree)?;
+            let mut meta = tarball::read_repo(&checkout, found.tree, &stop)?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
 
@@ -1546,7 +1551,7 @@ impl KitchenSink {
         };
         if let Some(repo) = maybe_repo {
             let res = self.checkout_repo(repo.clone(), true).await
-                .map(|checkout| crate_git_checkout::find_readme(&checkout, package));
+                .map(|checkout| tokio::task::block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
                 Ok(Ok(Some(mut readme))) => {
                     // Make the path absolute, because the readme is now absolute relative to repo root,
@@ -2272,7 +2277,8 @@ impl KitchenSink {
 
     pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
         let checkout = self.checkout_repo(repo.clone(), true).await?;
-        let (has, _) = spawn_blocking(move || crate_git_checkout::find_manifests(&checkout)).await??;
+        let (_g, stop) = Stop::new();
+        let (has, _) = spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop)).await??;
         Ok(has)
     }
 
@@ -2291,8 +2297,9 @@ impl KitchenSink {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         let checkout = self.checkout_repo(repo.clone(), false).await?;
         let url = repo.canonical_git_url();
+        let (_g, stop) = Stop::new();
         let (checkout, manif) = spawn_blocking(move || {
-            let (manif, warnings) = crate_git_checkout::find_manifests(&checkout)
+            let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop)
                 .with_context(|| format!("find manifests in {url}"))?;
             for warn in warnings {
                 warn!("warning: {}", warn.0);
@@ -2322,6 +2329,7 @@ impl KitchenSink {
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
 
+        let (_g, stop) = Stop::new();
         let changes = spawn_blocking({let repo = repo.clone(); move || {
             let mut changes = Vec::new();
             let url = repo.canonical_git_url();
@@ -2368,7 +2376,7 @@ impl KitchenSink {
                         }
                     }
                 }
-            }).map(|_| changes)
+            }, &stop).map(|_| changes)
         }}).await??;
         self.crate_db.index_repo_changes(repo, &changes).await?;
 
@@ -4142,3 +4150,4 @@ fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
     "virtualization" |
     "science::robotics")
 }
+

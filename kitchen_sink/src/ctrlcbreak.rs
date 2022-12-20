@@ -1,9 +1,11 @@
+use std::sync::atomic::Ordering::SeqCst;
+use std::sync::Arc;
 use crate::KitchenSinkErr;
 use std::process;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Once;
 
-static STOPPED: AtomicUsize = AtomicUsize::new(0);
+pub static STOPPED: AtomicU32 = AtomicU32::new(0);
 static INIT: Once = Once::new();
 
 pub fn dont_hijack_ctrlc() {
@@ -34,5 +36,22 @@ pub fn running() -> Result<(), KitchenSinkErr> {
         Ok(())
     } else {
         Err(KitchenSinkErr::Stopped)
+    }
+}
+
+
+#[derive(Clone, Default)]
+pub(crate) struct Stop(Arc<AtomicU32>);
+
+impl Stop {
+    pub fn new() -> (Self, Arc<AtomicU32>) {
+        let a = Arc::new(AtomicU32::new(0));
+        (Self(a.clone()), a)
+    }
+}
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        self.0.store(1, SeqCst);
     }
 }
