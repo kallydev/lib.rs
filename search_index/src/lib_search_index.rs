@@ -67,7 +67,7 @@ impl CrateSearchIndex {
         let data_dir = data_dir.as_ref();
         let synonyms = Synonyms::new(data_dir)?;
 
-        let index_dir = data_dir.join("tantivy18");
+        let index_dir = data_dir.join("tantivy19");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
