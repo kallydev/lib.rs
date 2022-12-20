@@ -953,14 +953,17 @@ impl KitchenSink {
     /// This function is quite slow, as it reads everything about the crate.
     ///
     /// There's no support for getting anything else than the latest version.
+    #[tracing::instrument(skip(self))]
     pub fn rich_crate_version_async<'a>(&'a self, origin: &'a Origin) -> Pin<Box<dyn Future<Output = CResult<ArcRichCrateVersion>> + Send + 'a>> {
         watch("rcv-1", self.rich_crate_version_async_opt(origin, false, false).map(|res| res.map(|(k,_)| k)))
     }
+
     pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> Pin<Box<dyn Future<Output = CResult<HashSet<Warning>>> + Send + 'a>> {
         watch("rcv-1", self.rich_crate_version_async_opt(origin, false, true).map(|res| res.map(|(_, w)| w)))
     }
 
     /// Same as rich_crate_version_async, but it won't try to refresh the data. Just fails if there's no cached data.
+    #[tracing::instrument(skip(self))]
     pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin) -> Pin<Box<dyn Future<Output = CResult<ArcRichCrateVersion>> + Send + 'a>> {
         watch("stale-rich-crate", self.rich_crate_version_async_opt(origin, true, false).map(|res| res.map(|(k,_)| k)))
     }
@@ -1065,6 +1068,7 @@ impl KitchenSink {
         None
     }
 
+    #[tracing::instrument(skip(self))]
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> CResult<CrateFilesSummary> {
         let (repo, package) = origin.clone().repo().ok_or(KitchenSinkErr::GitCheckoutFailed)?;
         let checkout = self.checkout_repo(repo.clone(), true).await?;
@@ -1127,6 +1131,7 @@ impl KitchenSink {
         Ok(meta)
     }
 
+    #[tracing::instrument(skip_all)]
     async fn rich_crate_version_data_from_crates_io(&self, latest: &CratesIndexVersion) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
         debug!("Building whole crate {}", latest.name());
 
@@ -1554,6 +1559,7 @@ impl KitchenSink {
         .unwrap_or((false, false)))
     }
 
+    #[tracing::instrument(skip_all)]
     async fn add_readme_from_repo(&self, meta: &mut CrateFilesSummary, maybe_repo: Option<&Repo>) -> Warnings {
         let mut warnings = HashSet::new();
         let package = match meta.manifest.package.as_ref() {
@@ -1591,6 +1597,7 @@ impl KitchenSink {
         warnings
     }
 
+    #[tracing::instrument(skip(self, meta))]
     async fn add_readme_from_crates_io(&self, meta: &mut CrateFilesSummary, name: &str, ver: &str) {
         let key = format!("{name}/{ver}");
         if let Ok(Some(_)) = self.readme_check_cache.get(key.as_str()) {
@@ -1750,6 +1757,7 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(skip_all)]
     pub async fn prewarm(&self) {
         let idx = Arc::clone(&self.index);
         let _ = tokio::task::spawn(async move { let _ = idx.deps_stats().await; }).await;
@@ -1769,6 +1777,7 @@ impl KitchenSink {
         self.loaded_rich_crate_version_cache.write().remove(origin);
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn update(&self) {
         let crev = self.crev.clone();
         let rustsec = self.rustsec.clone();
@@ -1798,6 +1807,7 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(skip(self))]
     pub async fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Result<Option<&RevDependencies>, KitchenSinkErr> {
         match origin {
             Origin::CratesIo(crate_name) => Ok(self.index.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name)),
@@ -1825,6 +1835,7 @@ impl KitchenSink {
     /// 0 = not used
     /// 1 = everyone uses it
     #[inline]
+    #[tracing::instrument(skip(self))]
     pub async fn version_popularity(&self, origin: &Origin, requirement: &VersionReq) -> CResult<Option<VersionPopularity>> {
         let mut lost_popularity = false;
         let (matches_latest, mut pop) = match self.index.version_popularity(origin.short_crate_name(), requirement).await.map_err(KitchenSinkErr::Deps)? {
@@ -1856,11 +1867,13 @@ impl KitchenSink {
 
     /// "See also"
     #[inline]
+    #[tracing::instrument(skip(self))]
     pub async fn related_categories(&self, slug: &str) -> CResult<Vec<String>> {
         Ok(self.crate_db.related_categories(slug).await?)
     }
 
     /// Recommendations for similar and related crates
+    #[tracing::instrument(skip_all)]
     pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32) -> CResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
         let (mut same_namespace, mut replacements, mut see_also) = futures::try_join!(
             self.related_namespace_crates(krate),
@@ -1901,6 +1914,7 @@ impl KitchenSink {
         Ok((see_also, same_namespace))
     }
 
+    #[tracing::instrument(skip_all)]
     async fn related_namespace_crates(&self, krate: &RichCrateVersion) -> CResult<Vec<ArcRichCrateVersion>> {
         let repo_crates = if let Some(repo) = krate.repository() {
             self.crate_db.crates_in_repo(repo).await?
@@ -1971,6 +1985,7 @@ impl KitchenSink {
     }
 
     /// Returns (nth, slug)
+    #[tracing::instrument(skip_all)]
     pub async fn top_category(&self, krate: &RichCrateVersion) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = join_all(krate.category_slugs().iter().cloned().map(|slug| async move {
@@ -1987,11 +2002,13 @@ impl KitchenSink {
 
     /// Returns (nth, keyword)
     #[inline]
+    #[tracing::instrument(skip_all)]
     pub async fn top_keyword(&self, krate: &RichCrate) -> CResult<Option<(u32, String)>> {
         Ok(self.crate_db.top_keyword(krate.origin()).await?)
     }
 
     /// Maintenance: add user to local db index
+    #[tracing::instrument(skip_all)]
     pub(crate) async fn index_user_m(&self, user: &MinimalUser, commit: &GitCommitAuthor) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         let user = self.gh.user_by_login(&user.login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(user.login.clone()))?;
@@ -2003,6 +2020,7 @@ impl KitchenSink {
     }
 
     /// Maintenance: add user to local db index
+    #[tracing::instrument(skip_all)]
     pub fn index_user(&self, user: &User, commit: &GitCommitAuthor) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         if !self.user_db.email_has_github(&commit.email)? {
@@ -2013,6 +2031,7 @@ impl KitchenSink {
     }
 
     /// Maintenance: add user to local db index
+    #[tracing::instrument(skip_all)]
     pub async fn index_email(&self, email: &str, name: Option<&str>) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         if !self.user_db.email_has_github(email)? {
@@ -2031,6 +2050,7 @@ impl KitchenSink {
     }
 
     /// Maintenance: add crate to local db index
+    #[tracing::instrument(skip_all)]
     pub async fn index_crate(&self, k: &RichCrate, score: f64) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin()).await?).await?;
@@ -2089,6 +2109,7 @@ impl KitchenSink {
         }
     }
 
+    #[tracing::instrument(skip(self))]
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         info!("Indexing {:?}", origin);
@@ -2210,6 +2231,7 @@ impl KitchenSink {
         Ok(())
     }
 
+    #[tracing::instrument(skip(self))]
     async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
         let ((source_data, manifest, warnings), cache_key) = match origin {
             Origin::CratesIo(ref name) => {
@@ -2294,6 +2316,7 @@ impl KitchenSink {
         }
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
@@ -2301,6 +2324,7 @@ impl KitchenSink {
         Ok(has)
     }
 
+    #[tracing::instrument(skip_all)]
     async fn checkout_repo(&self, repo: Repo, shallow: bool) -> Result<crate_git_checkout::Repository, KitchenSinkErr> {
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
@@ -2311,6 +2335,7 @@ impl KitchenSink {
         }).map_err(|_| KitchenSinkErr::GitCheckoutFailed)).await?
     }
 
+    #[tracing::instrument(skip(self))]
     pub async fn index_repo(&self, repo: &Repo, as_of_version: &str) -> CResult<()> {
         let _f = self.throttle.acquire().await;
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
@@ -2403,6 +2428,7 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(skip(self))]
     pub fn login_by_github_id(&self, id: u64) -> CResult<String> {
         Ok(self.user_db.login_by_github_id(id)?)
     }
@@ -2412,6 +2438,7 @@ impl KitchenSink {
         self.user_db.user_by_email(email).context("user_by_email")
     }
 
+    #[tracing::instrument(skip(self))]
     pub async fn user_by_github_login(&self, github_login: &str) -> CResult<Option<User>> {
         if github_login.contains(':') {
             warn!("bad login {github_login}");
@@ -2541,6 +2568,7 @@ impl KitchenSink {
         Ok(msrv)
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn rustc_compatibility(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
         Ok(self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap())
@@ -2730,6 +2758,7 @@ impl KitchenSink {
     /// List of all notable crates
     /// Returns origin, rank, last updated unix timestamp
     #[inline]
+    #[tracing::instrument(skip_all)]
     pub async fn sitemap_crates(&self) -> CResult<Vec<(Origin, f64, i64)>> {
         Ok(self.crate_db.sitemap_crates().await?)
     }
@@ -2751,6 +2780,7 @@ impl KitchenSink {
         res
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn parent_crate(&self, child: &RichCrateVersion) -> Option<ArcRichCrateVersion> {
         let parent_origin = self.parent_crate_same_repo_unverified(child).await.or_else(|| {
             // See if there's a crate that is a prefix for this name (even if it doesn't share a repo)
@@ -2886,6 +2916,7 @@ impl KitchenSink {
         false
     }
 
+    #[tracing::instrument(skip_all)]
     async fn cachebust_string_for_repo(&self, crate_repo: &Repo) -> Result<String, KitchenSinkErr> {
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
@@ -2918,6 +2949,7 @@ impl KitchenSink {
     }
 
     /// Returns (contrib, github user)
+    #[tracing::instrument(skip_all)]
     async fn contributors_from_repo(&self, crate_repo: &Repo, found_crate_in_repo: bool) -> CResult<(bool, HashMap<String, (f64, User)>)> {
         let mut hit_max_contributor_count = false;
         match crate_repo.host() {
@@ -2988,6 +3020,7 @@ impl KitchenSink {
     }
 
     /// Merge authors, owners, contributors
+    #[tracing::instrument(skip_all)]
     pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor<'a>>, Vec<CrateAuthor<'a>>, usize)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await?;
 
@@ -3173,6 +3206,7 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(skip_all)]
     pub async fn crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
         Ok(self.crate_db.crates_of_author(aut.github.id).await?)
     }
@@ -3214,6 +3248,7 @@ impl KitchenSink {
     }
 
     /// true if it's verified current owner, false if may be a past owner (contributor now)
+    #[tracing::instrument(skip_all)]
     pub async fn crate_owners(&self, origin: &Origin, set: CrateOwners) -> CResult<Vec<CrateOwner>> {
         let mut owners: Vec<_> = match origin {
             Origin::CratesIo(crate_name) => {
@@ -3290,6 +3325,7 @@ impl KitchenSink {
         Ok(())
     }
 
+    #[tracing::instrument(skip_all)]
     pub fn most_popular_crates(&self, limit: usize) -> CResult<Vec<(Origin, f64)>> {
         const EXCLUDED_FROM_STD_CATEGORY: &[&str] = &[
             "crates.io:structopt", // in clap
@@ -3349,6 +3385,7 @@ impl KitchenSink {
     }
 
     /// Direct reverse dependencies, but with release dates (when first seen or last used)
+    #[tracing::instrument(skip(self))]
     pub fn depender_changes(&self, origin: &Origin) -> CResult<Vec<DependerChangesMonthly>> {
         let daily_changes = self.depender_changes.get(origin.to_str().as_str())?.unwrap_or_default();
         if daily_changes.is_empty() {
@@ -3503,6 +3540,7 @@ impl KitchenSink {
         })
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         self.crate_db.index_crate_all_owners(&all_owners).await?;
@@ -3544,6 +3582,7 @@ impl KitchenSink {
     }
 
     // Sorted from the top, returns origins
+    #[tracing::instrument(skip(self))]
     pub async fn top_crates_in_category(&self, slug: &str) -> CResult<Arc<Vec<Origin>>> {
         use std::collections::hash_map::Entry::*;
 
@@ -3580,6 +3619,7 @@ impl KitchenSink {
     }
 
     /// To make categories more varied, lower score of crates by same authors, with same keywords
+    #[tracing::instrument(skip_all)]
     async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>) {
         let deadline = Instant::now() + Duration::from_secs(4);
         let with_owners = futures::stream::iter(crates.drain(..))
@@ -3666,6 +3706,7 @@ impl KitchenSink {
         crates.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn top_keywords_in_category(&self, cat: &Category) -> CResult<Vec<String>> {
         let mut keywords = self.crate_db.top_keywords_in_category(&cat.slug).await?;
         keywords.retain(|k| !cat.obvious_keywords.contains(k));
@@ -3680,6 +3721,7 @@ impl KitchenSink {
     }
 
     /// True if there are multiple crates with that keyword. Populated first.
+    #[tracing::instrument(skip_all)]
     pub async fn keywords_populated(&self, krate: &RichCrateVersion) -> Vec<(String, bool)> {
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
         .map(|k| async move {
@@ -3707,6 +3749,7 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(skip_all)]
     pub async fn notable_recently_updated_crates(&self, limit: u32) -> CResult<Vec<(Origin, f64)>> {
         let mut crates = self.crate_db.recently_updated_crates(limit).await?;
         if limit < 750 {
@@ -3721,6 +3764,7 @@ impl KitchenSink {
     }
 
     /// raw number, despammed weight
+    #[tracing::instrument(skip_all)]
     pub async fn category_crate_count(&self, slug: &str) -> Result<(u32, f64), KitchenSinkErr> {
         if slug == "uncategorized" {
             return Ok((300, 0.));
@@ -3752,6 +3796,7 @@ impl KitchenSink {
     }
 
     /// Prepare for drop: purge buffers, free memory
+    #[tracing::instrument(skip_all)]
     pub fn cleanup(&self) {
         let _ = self.crates_io_owners_cache.save();
         let _ = self.depender_changes.save();

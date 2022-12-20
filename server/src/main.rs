@@ -349,6 +349,7 @@ fn find_category<'a>(slugs: impl Iterator<Item = &'a str>) -> Option<&'static Ca
     found
 }
 
+#[tracing::instrument(skip(state))]
 fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResponse>, ServerError> {
     let path = &path[1..]; // remove leading /
     if !is_alnum(path) {
@@ -381,6 +382,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .body(page)))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if let Some(u) = query.strip_prefix("username=") {
@@ -404,6 +406,7 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
         .body(page))
 }
 
+#[tracing::instrument]
 async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
@@ -490,6 +493,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
     })
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
@@ -508,6 +512,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
     ))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if !query.is_empty() && query.find('=').is_none() {
@@ -531,12 +536,16 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
+
+#[tracing::instrument(skip_all)]
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("rest");
     HttpResponse::PermanentRedirect().insert_header(("Location", format!("/{rest}"))).body("")
 }
 
+
+#[tracing::instrument(skip_all)]
 async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let crate_name = inf.query("crate");
@@ -574,22 +583,26 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
     HttpResponse::NotFound().body("Crate not found")
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate_reverse_dependencies_redir(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("crate");
     HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{rest}/rev"))).body("")
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_author_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("author");
     HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{rest}"))).body("")
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_game_redirect(_: HttpRequest) -> HttpResponse {
     HttpResponse::PermanentRedirect().insert_header(("Location", "/game-development")).body("")
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let origin = match get_origin_from_req_match(&req) {
@@ -645,6 +658,7 @@ fn get_origin_from_subpath(q: &actix_web::dev::Path<Url>) -> Option<Origin> {
     }
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -663,6 +677,7 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(page))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -679,6 +694,7 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(page))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state2: &AServerState = req.app_data().expect("appdata");
     let origin = if let Some(o) = get_origin_from_subpath(req.match_info()) {
@@ -700,6 +716,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(rendered))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author");
     let state: &AServerState = req.app_data().expect("appdata");
@@ -742,15 +759,18 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_maintainer_dashboard_html(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     handle_maintainer_dashboard(req, false).await
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_maintainer_dashboard_xml(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     handle_maintainer_dashboard(req, true).await
 }
 
 /// did you put crate name by accident?
+#[tracing::instrument(skip(state))]
 async fn author_by_crate_name(login: &str, state: &ServerState) -> Option<String> {
     let origin = Origin::try_from_crates_io_name(login)?;
     let login = login.to_owned();
@@ -766,6 +786,7 @@ async fn author_by_crate_name(login: &str, state: &ServerState) -> Option<String
     }).await.ok()
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author").trim();
     debug!("maintainer_dashboard for {:?}", login);
@@ -838,6 +859,7 @@ fn cache_file_name_for_origin(origin: &Origin) -> String {
     }
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crate page for {:?}", crate_name);
@@ -853,6 +875,7 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 
+#[tracing::instrument(skip_all)]
 async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let origin = match get_origin_from_req_match(&req) {
@@ -863,6 +886,7 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
     Ok(serve_page(render_crate_all_versions(state.clone(), origin).await?))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("allver for {:?}", crate_name);
@@ -875,6 +899,7 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     Ok(serve_page(render_crate_all_versions(state.clone(), origin).await?))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
@@ -898,6 +923,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", git_url)).finish());
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("rev deps for {:?}", crate_name);
@@ -910,6 +936,7 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
     Ok(serve_page(render_crate_reverse_dependencies(state.clone(), origin).await?))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crev for {:?}", crate_name);
@@ -935,6 +962,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
     ))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     Ok(serve_page(
@@ -952,6 +980,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
     ))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     Ok(serve_page(
@@ -1081,6 +1110,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
     Ok(Rendered {page, cache_time, refresh: false, last_modified})
 }
 
+#[tracing::instrument(skip(state, generate))]
 fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     where F: Future<Output=Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static + Send {
 
@@ -1112,6 +1142,7 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     });
 }
 
+#[tracing::instrument(skip(state))]
 fn render_crate_page(state: AServerState, origin: Origin) -> impl Future<Output = Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static {
     run_timeout("cratepage", 30, async move {
         let crates = state.crates.load();
@@ -1124,6 +1155,7 @@ fn render_crate_page(state: AServerState, origin: Origin) -> impl Future<Output 
     })
 }
 
+#[tracing::instrument(skip(state))]
 async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
     rt_run_timeout(&s.rt, "allver", 60, async move {
@@ -1151,6 +1183,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
     }).await
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = match decode(req.match_info().query("keyword")) {
         Ok(q) if !q.is_empty() => q,
@@ -1269,6 +1302,7 @@ fn is_alnum_dot(q: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || c == b'.')
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
     let qs = qstring::QString::from(qs.as_str());
@@ -1295,6 +1329,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let (w, page) = writer::<_, ServerError>().await;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1316,6 +1351,7 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .streaming::<_, ServerError>(page))
 }
 
+#[tracing::instrument(skip_all)]
 async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let state2 = state.clone();
@@ -1332,6 +1368,7 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(page))
 }
 
+#[tracing::instrument(skip(secs, fut))]
 fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u64, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
@@ -1343,6 +1380,7 @@ where
     Box::pin(timeout)
 }
 
+#[tracing::instrument(skip(rt, secs, fut))]
 fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u64, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,

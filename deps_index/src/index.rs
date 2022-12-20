@@ -220,6 +220,7 @@ impl Index {
         self.git_index.crates().cloned().chain(self.indexed_crates.keys().map(|n| Origin::from_crates_io_name(n)))
     }
 
+    #[tracing::instrument(skip_all)]
     pub async fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
         tokio::time::timeout(Duration::from_secs(60), self.deps_stats.get_or_init(async {
             tokio::task::yield_now().await;
@@ -459,6 +460,7 @@ impl Index {
     /// For crate being outdated. Returns (is_latest, popularity)
     /// 0 = not used *or deprecated*
     /// 1 = everyone uses it
+    #[tracing::instrument(skip(self, requirement))]
     pub async fn version_popularity(&self, crate_name: &str, requirement: &VersionReq) -> Result<Option<(bool, f32)>, DepsErr> {
         if is_deprecated_requirement(crate_name, requirement) {
             return Ok(Some((false, 0.)));
@@ -509,6 +511,7 @@ impl Index {
     }
 
     /// How likely it is that this exact crate will be installed in any project
+    #[tracing::instrument(skip(self, version))]
     pub async fn version_global_popularity(&self, crate_name: &str, version: &MiniVer) -> Result<Option<f32>, DepsErr> {
         match crate_name {
             // bindings' SLoC looks heavier than actual overhead of standard system libs
