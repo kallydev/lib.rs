@@ -1,4 +1,5 @@
 use ahash::HashMapExt;
+use kitchen_sink::SpawnAbortOnDrop;
 use crate::writer::*;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
@@ -116,13 +117,13 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     assert!(data_dir.exists(), "CRATE_DATA_DIR {} does not exist", data_dir.display());
 
 
-    let crates = rt.spawn({
+    let crates = SpawnAbortOnDrop(rt.spawn({
         let data_dir = data_dir.clone();
         let github_token = github_token.clone();
         async move {
             KitchenSink::new(&data_dir, &github_token).await
         }
-    }).await??;
+    })).await??;
     let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_cache_dir().join("images.db")).await?);
     let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
 
@@ -174,6 +175,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                             let o = Origin::from_str(&origin_str);
                             let s2 = state.clone();
                             state.rt.spawn(async move {
+                                let _b = s2.background_job.acquire().await;
                                 // this kicks off indexing if not cached
                                 let _ = s2.crates.load().rich_crate_version_async(&o).await;
                             });
@@ -552,7 +554,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
     if let Some(o) = Origin::try_from_crates_io_name(crate_name) {
         let state2: &AServerState = req.app_data().expect("appdata");
         let state = state2.clone();
-        if let Ok(Ok(url)) = state2.rt.spawn(async move {
+        if let Ok(url) = rt_run_timeout(&state2.rt, "gc", 60, async move {
             let crates = state.crates.load();
             let k = match crates.rich_crate_version_async(&o).await {
                 Ok(k) => k,
@@ -561,7 +563,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
                     crates.rich_crate_version_async(&o).await?
                 },
             };
-            let r = k.repository().unwrap();
+            let r = k.repository().ok_or(anyhow!("no repo"))?;
 
             let mut url = r.canonical_git_url();
             if url.ends_with('/') {
@@ -572,7 +574,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
             }
             url.push_str("/info/refs?service=git-upload-pack");
 
-            Ok::<_, ServerError>(url)
+            Ok(url)
         }).await {
             return HttpResponse::PermanentRedirect()
                 .insert_header(("X-Robots-Tag", "noindex, nofollow"))
@@ -1092,12 +1094,12 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         debug!("Cache miss {} no file", cache_file.display());
     }
 
-    let (mut page, last_modified) = state.rt.spawn({
+    let (mut page, last_modified) = SpawnAbortOnDrop(state.rt.spawn({
         let state = state.clone();
         async move {
             let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await?;
             generate.await
-        }}).await??;
+        }})).await??;
 
     let timestamp = last_modified.map(|a| a.timestamp() as u32).unwrap_or(0);
     page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
@@ -1385,7 +1387,7 @@ fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: 
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs), fut)))
+    SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs), fut))))
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     })

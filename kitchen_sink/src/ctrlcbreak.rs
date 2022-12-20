@@ -1,5 +1,10 @@
+use std::pin::Pin;
+use std::task::Context;
+use std::task::Poll;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
+use futures::Future;
+
 use crate::KitchenSinkErr;
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -53,5 +58,22 @@ impl Stop {
 impl Drop for Stop {
     fn drop(&mut self) {
         self.0.store(1, SeqCst);
+    }
+}
+
+pub struct SpawnAbortOnDrop<T>(pub tokio::task::JoinHandle<T>);
+
+impl<T> Drop for SpawnAbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+impl<T> Future for SpawnAbortOnDrop<T> {
+    type Output = Result<T, tokio::task::JoinError>;
+
+    #[inline]
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        unsafe { Pin::new_unchecked(&mut self.0) }.poll(cx)
     }
 }

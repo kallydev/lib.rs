@@ -1760,7 +1760,7 @@ impl KitchenSink {
     #[tracing::instrument(skip_all)]
     pub async fn prewarm(&self) {
         let idx = Arc::clone(&self.index);
-        let _ = tokio::task::spawn(async move { let _ = idx.deps_stats().await; }).await;
+        let _ = SpawnAbortOnDrop(tokio::task::spawn(async move { let _ = idx.deps_stats().await; })).await;
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
