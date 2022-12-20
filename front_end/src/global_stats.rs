@@ -255,24 +255,41 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
             Some((_, c)) => c,
             None => continue,
         };
+        // we assume crates don't get more compatible, unless proven otherwise
         let latest_ver_bad = match c.iter().rfind(|(v, c)| v.pre.is_empty() && c.newest_bad_likely().is_some()) {
+            Some((_, c)) if c.newest_bad().unwrap() < latest_ver.oldest_ok().unwrap_or(999) => c,
+            _ => latest_ver,
+        };
+        let latest_ver_ok = match c.iter().rfind(|(v, c)| v.pre.is_empty() && c.has_ever_built()) {
             Some((_, c)) => c,
             None => latest_ver,
         };
-        let newest_bad_raw = latest_ver_bad.newest_bad_likely().unwrap_or(0);
-        let newest_bad = latest_ver.newest_bad().unwrap_or(0);
-        let oldest_ok = latest_ver.oldest_ok().unwrap_or(999);
-        let oldest_ok_raw = latest_ver.oldest_ok_certain().unwrap_or(999);
+        let newest_bad_likely = latest_ver_bad.newest_bad_likely().unwrap_or(0)
+            .max(latest_ver_ok.newest_bad_likely().unwrap_or(0));
+        let newest_bad = latest_ver.newest_bad().unwrap_or(0)
+            .max(latest_ver_ok.newest_bad().unwrap_or(0));
+        let mut oldest_ok = latest_ver.oldest_ok().unwrap_or(999);
+        let mut oldest_ok_certain = latest_ver.oldest_ok_certain().unwrap_or(999);
+
+        // this may be an older version, which may be more compatible than the latest version
+        // so don't use it if we already know newer versions fail
+        if let Some(oldest_built) = latest_ver_ok.oldest_ok_certain() {
+            if oldest_built > newest_bad {
+                oldest_ok = oldest_ok.min(oldest_built);
+                oldest_ok_certain = oldest_ok_certain.min(oldest_built);
+            }
+        }
+
         for (ver, c) in rustc_versions.iter_mut().enumerate() {
             let ver = ver as u16;
             if ver >= oldest_ok {
-                if ver >= oldest_ok_raw {
+                if ver >= oldest_ok_certain {
                     c.ok += 1;
                 } else {
                     c.maybe_ok += 1;
                 }
             } else if ver <= newest_bad {
-                if ver <= newest_bad_raw {
+                if ver <= newest_bad_likely {
                     c.bad += 1;
                 } else {
                     c.maybe_bad += 1;
