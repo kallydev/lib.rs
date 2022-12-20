@@ -63,6 +63,7 @@ ag: command-line-utilities
 agb: game-development
 age-core: cryptography
 age-plugin: cryptography
+agfin: finance
 agora: cryptography::cryptocurrencies
 agsol-gold-bot: cryptography::cryptocurrencies
 agsol-gold-contract: cryptography::cryptocurrencies
@@ -106,7 +107,7 @@ allegro_util: game-development
 almond: parser-implementations, web-programming
 almost: rust-patterns, no-std
 alog: parser-implementations, web-programming, command-line-utilities
-alpaca-finance: web-programming, science
+alpaca-finance: finance, web-programming, science
 alpha_vantage: cryptography::cryptocurrencies
 alphaid: encoding
 alphavantage: web-programming
@@ -391,6 +392,7 @@ binance-async: cryptography::cryptocurrencies
 binance_api_async: cryptography::cryptocurrencies
 binaryen-sys: wasm
 binny: parser-implementations, multimedia
+binomial_tree: finance, algorithms
 binrw: encoding
 binwrite: encoding
 bio-types: science, rust-patterns
@@ -434,6 +436,7 @@ bitski: cryptography::cryptocurrencies
 bitstream-io: encoding
 bitstream_reader: parsing
 bitvector: data-structures
+black_scholes_pricer: finance, hardware-support
 blake2s-cli: cryptography, command-line-utilities
 blake3l: algorithms
 blip_buf: multimedia::audio
@@ -617,6 +620,7 @@ cargo-xbuild: development-tools::build-utils, development-tools::cargo-plugins
 cargocleaner: development-tools::cargo-plugins
 cargolifter-core: development-tools
 cargolifter: development-tools
+carr_madan: finance, algorithms
 cash_addr: cryptography::cryptocurrencies
 cashaddr: cryptography::cryptocurrencies
 casper-client: cryptography::cryptocurrencies
@@ -760,6 +764,7 @@ clargs: command-line-interface
 clarity: cryptography::cryptocurrencies
 classnames: web-programming
 classreader: parser-implementations, development-tools
+claude: finance
 click: development-tools
 clicolors-control: command-line-interface
 client-traits: cryptography::cryptocurrencies
@@ -1019,6 +1024,7 @@ curl-sys: web-programming::http-client
 curlall: web-programming::http-client, command-line-utilities
 currency-token-client: cryptography::cryptocurrencies
 currency: value-formatting, internationalization
+currency_rs: finance, value-formatting
 curseforge: games, asynchronous
 curve25519-fiat: cryptography
 cute-dnd-dice: game-development
@@ -1312,6 +1318,7 @@ easy-plugin: development-tools
 easy-signed-distance-field: rendering
 easy_adds: rust-patterns
 easy_reader: text-processing
+easyfix: finance
 easyunits: rust-patterns
 ebpf-user: os::unix-apis
 ec-client: cryptography::cryptocurrencies
@@ -1608,6 +1615,7 @@ ffimage: multimedia::images, development-tools::ffi
 ffmpeg-next: multimedia::video
 ffmpeg-screen-recorder: multimedia::video, command-line-utilities
 ffxiv-crafting: games
+fi-cli: finance
 fibers_timeout_queue: asynchronous
 fil-proofs-param: cryptography::cryptocurrencies
 fil-rustacuda: rendering::graphics-api
@@ -1628,6 +1636,8 @@ fin_data: value-formatting
 finalfrontier: science::ml, text-processing
 finalfusion: science::ml, parser-implementations
 finality-grandpa:cryptography::cryptocurrencies
+finance_tokenizer: finance, parser-implementations
+financial: finance
 finchers-core: web-programming::http-server
 find-files: filesystem
 find_mountpoint: filesystem
@@ -1637,7 +1647,9 @@ findomain: network-programming
 findomain: network-programming, command-line-utilities
 finite: science::math
 finn-assembler: development-tools
-finql: science::math
+finnhub-rs: finance
+finql: finance
+fintech: finance
 fio-ioengine-sys: development-tools::ffi
 fionread: network-programming, filesystem
 firefly-protocol: games, network-programming
@@ -2026,7 +2038,7 @@ gtrans: command-line-utilities, internationalization
 gtsa: development-tools::debugging
 guess-that-lang: games
 guff_css: web-programming, development-tools
-gurufocus_api: science::math, web-programming
+gurufocus_api: finance, web-programming
 gv100ad: parser-implementations
 gvm: os, development-tools
 gw2lib-model: game-development
@@ -2143,6 +2155,7 @@ httpdate: date-and-time, parser-implementations
 https_client: web-programming::http-client
 httpserv: development-tools, web-programming::http-server
 hubcaps: web-programming
+hull_white: finance, algorithms
 human-errors: rust-patterns
 human-panic: rust-patterns
 human_bytes: value-formatting
@@ -2298,6 +2311,7 @@ intmap: data-structures
 inv-sys: game-development
 inv: command-line-utilities, database-implementations
 inventory: rust-patterns
+investments: finance
 io-arc: rust-patterns
 io-read-line-prototype: rust-patterns
 ioctls: os::unix-apis
@@ -2783,7 +2797,7 @@ marionette: development-tools::testing
 markdown-composer: text-processing
 markdown-extract: text-processing
 markdust: text-processing
-market-finance: science
+market-finance: finance
 markov-chain: text-processing
 markov: text-processing, science::ml
 markov_chain_text_generator: text-processing
@@ -2931,7 +2945,7 @@ moltenvk_deps: os::macos-apis, rendering::graphics-api
 molybdenum: filesystem, text-processing, command-line-utilities
 monero-epee-bin-serde: cryptography::cryptocurrencies
 monero_client: cryptography::cryptocurrencies
-monet: value-formatting, science::math
+monet: value-formatting, finance
 monger-core: database
 monger: database
 monkey-compiler: compilers
@@ -3245,6 +3259,7 @@ nparse: text-processing
 nphysics3d: game-development, simulation
 nphysics_testbed3d: game-development, development-tools::testing
 nq: development-tools, command-line-utilities
+nse: finance
 NT-anchor-spl-testnet: cryptography::cryptocurrencies
 ntdll: os::windows-apis
 ntex-cors: web-programming
@@ -3403,7 +3418,6 @@ oven: web-programming
 overdose: concurrency, data-structures
 overflower: rust-patterns
 ovgu-canteen: parser-implementations
-ovmi: cryptography::cryptocurrencies
 ovmi: cryptography::cryptocurrencies
 ovmi: emulators
 owasm-abi-derive: cryptography::cryptocurrencies
@@ -3611,6 +3625,7 @@ port-killer: os::unix-apis, network-programming
 port-selector: network-programming
 portaudio: os, multimedia::audio
 portfolio_quarry: cryptography::cryptocurrencies
+portfolio_rs: finance, command-line-utilities
 postgres-native-tls: database
 postgrest: database
 postscript: parser-implementations
@@ -3635,6 +3650,7 @@ prettyjson: value-formatting
 prettyplease: value-formatting, development-tools::debugging
 prev-iter: rust-patterns
 price-rs: cryptography::cryptocurrencies
+pricedb: finance, command-line-utilities
 prima_bridge: rust-patterns
 primitive-from: rust-patterns
 print_perf: development-tools::profiling
@@ -3735,8 +3751,9 @@ qrscan: multimedia::images, command-line-utilities
 quad-rand: algorithms
 quail: compilers
 quake_microsoft_todo: encoding
-qualinvest: science::math
-qualinvest_cli: command-line-utilities, science::math
+qualinvest: finance
+qualinvest_cli: command-line-utilities, finance
+quantmath: finance, science::math
 quartz_nbt: games, encoding
 quaternion_averager: science::math
 queen: asynchronous
@@ -3939,8 +3956,12 @@ rkeep: authentication
 rl2020: parser-implementations, authentication
 rle-decode-fast: compression, rust-patterns
 rlifesrc-lib: algorithms
+moneta: finance, science::math
 rlifesrc: game-development
 rliron: game-development
+currency_layer: finance
+hana-server: network-programming
+airscan: network-programming
 rlp-compress: cryptography::cryptocurrencies
 rmatrix: command-line-utilities
 rn-xlsx2csv: encoding
@@ -3951,7 +3972,7 @@ rnix: parser-implementations
 roadmap: data-structures
 roads-from-nd: multimedia::images
 robin_core: development-tools
-robinhood: web-programming
+robinhood: finance, web-programming
 rocket-cache-response: web-programming::http-server, caching
 rocket-etag-if-none-match: web-programming::http-server
 rocket-file-cache: web-programming, caching
@@ -4017,6 +4038,7 @@ rscompress: compression
 rsdb: database-implementations
 rsef-rs: parser-implementations
 rsfetch: command-line-utilities
+rsfinance: finance, command-line-utilities
 rslint_core: development-tools
 rslint_lexer: parser-implementations, web-programming
 rslint_text_edit: text-editors
@@ -4115,7 +4137,7 @@ rustversion: development-tools, rust-patterns
 rustviz: visualization, rust-patterns
 rustwtxt: parser-implementations
 rusty-leveldb: database
-rusty_coin: science::math
+rusty_coin: finance
 rusty_state: rust-patterns
 rusty_sword_arena: game-development
 rusty_time: date-and-time
@@ -4219,6 +4241,7 @@ sea-canal: algorithms
 seahorse: command-line-interface
 seance: web-programming::http-server
 seax: compilers
+sec_ticker_parser: finance, parser-implementations
 seccompiler: os::unix-apis
 secp256k1: cryptography
 secp256kfun_parity_backend: cryptography::cryptocurrencies
@@ -4520,6 +4543,7 @@ stellar_sdk: cryptography::cryptocurrencies
 stemjail: os::unix-apis
 stens: cryptography::cryptocurrencies
 sterling: value-formatting, science::math
+stocker: finance, visualization
 stop-token: asynchronous
 storage-interface: cryptography::cryptocurrencies
 storage-proofs-porep: cryptography::cryptocurrencies
@@ -4762,6 +4786,7 @@ terminal_colour: command-line-interface
 terminated: development-tools::ffi, no-std
 terminus-store: database-implementations
 termion: command-line-interface
+termoney: finance, command-line-utilities
 termplay: multimedia::images, multimedia::video
 termplay: multimedia::video, command-line-utilities
 termtpl: template-engine, command-line-interface
@@ -4942,6 +4967,7 @@ trackable: development-tools::debugging
 tracpls: cryptography::cryptocurrencies
 tracy-client-sys: development-tools::profiling
 tracy-client: development-tools::profiling
+trade_aggregation: finance
 traffic_generator: network-programming
 trailer: data-structures
 trait_adapters: rust-patterns
@@ -5419,6 +5445,7 @@ xynthe: cryptography::cryptocurrencies
 xyzpub: cryptography::cryptocurrencies
 ya-client: web-programming::http-client
 ya-relay-client: network-programming
+yahoo-finance: finance, web-programming::http-client
 yahoo_finance_api: science::math, web-programming
 yajlish: parser-implementations
 yaml-merge-keys: encoding

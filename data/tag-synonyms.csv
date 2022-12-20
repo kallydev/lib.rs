@@ -8,9 +8,7 @@
 16bit,16-bit,0
 24bit,24-bit,0
 2darray,2d-array,4
-interchain,inter-chain,5
 2ddata,2d-data,4
-asset,assets,3
 2ddrawing,2d-drawing,4
 2dengine,2d-engine,4
 2dgame,2d-game,4
@@ -482,6 +480,7 @@ assertionlibrary,assertion-library,4
 assertions,assertion,0
 asserts,assert,5
 asset,assets,0
+asset,assets,3
 assetallocation,asset-allocation,4
 assets-pipeline,asset-pipeline,0
 assetsmanagement,assets-management,4
@@ -2432,6 +2431,7 @@ integration-services,ssis,2
 intel-cpp,icc,0
 inter-process-communication,ipc,4
 interceptors,interceptor,1
+interchain,inter-chain,5
 interfaces,interface,4
 internal,internals,0
 internet-of-things,iot,5
@@ -2471,10 +2471,10 @@ iphone-web,iphone,1
 iphoneos,ios,5
 ipython-notebook,jupyter-notebook,4
 islamic-calendar,hijri,0
-iso3166-1,iso3166,0
-iso4217,iso-4217,4
+iso3166,iso3166-1,5
+iso4217,iso-4217,5
 isp-principle,interface-segregation-principle,0
-issues,issue,5
+issues,issue,4
 itchio,itch-io,5
 itemrenderers,itemrenderer,0
 iterative,iteration,0
@@ -3392,6 +3392,7 @@ permutations,permutation,0
 persian,farsi,0
 personal-development,self-improvement,4
 personal-digital-assistant,handhelddevice,0
+personal-expense,personal-expenses,5
 perspectives,perspective,0
 pgadminiii,pgadmin,1
 pgrep,grep,4
@@ -3433,6 +3434,7 @@ pkcs-12,pkcs12,1
 pkcs-7,pkcs7,1
 plaintext,plain-text,4
 plaintext,text,0
+plaintext-accounting,plain-text-accounting,5
 play,playback,0
 playlists,playlist,1
 playstation-ps4,playstation4,1

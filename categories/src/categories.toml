@@ -455,6 +455,16 @@ preference = 1.1
 # all of your game development needs.\
 # """
 
+[finance]
+name = "Finance"
+title = "Finance"
+short-description = "Payments, accounting, trading using real money"
+description = """
+Crates for dealing with money. Accounting, trading, investments, taxes, banking and payment processing using government-backed currencies.\
+"""
+obvious-keywords = ["finance", "financial", "finances", "stock"]
+preference = 0.8
+
 [game-development]
 name = "Game dev"
 title = "Rust game dev"
@@ -804,6 +814,12 @@ short-description = """AI, ML, NN, etc."""
 obvious-keywords = ["ml", "machine-learning", "ai"]
 preference = 1.2
 
+# [science.categories.neuroscience]
+# name = "Neuroscience"
+# description = """
+# Crates for research tools and processing of data related to the brain and nervous system.\
+# """
+
 [simulation]
 name = "Simulation"
 title = "Rust simulation library"
@@ -863,6 +879,13 @@ short-description = """
 Format values for display to a user, potentially adapting the display to various languages and regions."""
 obvious-keywords = ["formatting", "format", "string"]
 preference = 1
+
+# [virtualization]
+# name = "Virtualization"
+# description = """
+# For the creation and management of virtual environments and resources
+# of any form including containerization systems.\
+# """
 
 [visualization]
 name = "Visualization"

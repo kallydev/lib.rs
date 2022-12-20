@@ -42,7 +42,10 @@ pub type CResult<T> = Result<T, CatError>;
 quick_error! {
     #[derive(Debug, Clone)]
     pub enum CatError {
-        MissingField {}
+        MissingField(f: &'static str) {
+            display("missing {}", f)
+            from()
+        }
         Parse(err: toml::de::Error) {
             display("Categories parse error: {}", err)
             from()
@@ -81,13 +84,13 @@ impl Categories {
     fn categories_from_table(full_slug_start: &str, toml: Table) -> CResult<CategoryMap> {
         toml.into_iter().map(|(slug, details)| {
             let mut details: Table = details.try_into()?;
-            let name = details.remove("name").ok_or(CatError::MissingField)?.try_into()?;
-            let description = details.remove("description").ok_or(CatError::MissingField)?.try_into()?;
-            let short_description = details.remove("short-description").ok_or(CatError::MissingField)?.try_into()?;
-            let title = details.remove("title").ok_or(CatError::MissingField)?.try_into()?;
+            let name = details.remove("name").ok_or("name")?.try_into()?;
+            let description = details.remove("description").ok_or("description")?.try_into()?;
+            let short_description = details.remove("short-description").ok_or("description")?.try_into()?;
+            let title = details.remove("title").ok_or("title")?.try_into()?;
             let standalone_name = details.remove("standalone-name").and_then(|v| v.try_into().ok());
             let obvious_keywords = details.remove("obvious-keywords").and_then(|v| v.try_into().ok()).unwrap_or_default();
-            let preference = details.remove("preference").ok_or(CatError::MissingField)?.try_into()?;
+            let preference = details.remove("preference").ok_or("preference")?.try_into()?;
             let siblings = details.remove("siblings").and_then(|v| v.try_into().ok()).unwrap_or_default();
 
             let mut full_slug = String::with_capacity(full_slug_start.len() + 2 + slug.len());
