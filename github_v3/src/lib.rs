@@ -1,12 +1,14 @@
-use futures::Stream;
 pub use futures::StreamExt;
 pub use reqwest::header::HeaderMap;
 pub use reqwest::header::HeaderValue;
 pub use reqwest::StatusCode;
+use futures::Stream;
 use serde::de::DeserializeOwned;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering::SeqCst;
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::SeqCst;
 use std::time::{Duration, SystemTime};
 
 /// Response from the API
@@ -122,8 +124,11 @@ impl Builder {
 struct ClientInner {
     client: reqwest::Client,
     // FIXME: this should be per endpoint, because search and others have different throttling
-    wait_sec: AtomicU32,
+    wait_ms: AtomicU64,
 }
+
+impl UnwindSafe for Client {}
+impl RefUnwindSafe for Client {}
 
 /// API Client. Start here.
 pub struct Client {
@@ -153,7 +158,7 @@ impl Client {
                     .timeout(Duration::from_secs(20))
                     .build()
                     .unwrap(),
-                wait_sec: AtomicU32::new(0),
+                wait_ms: AtomicU64::new(0),
             }),
         }
     }
@@ -178,10 +183,10 @@ impl ClientInner {
         let mut retries = 5u8;
         let mut retry_delay = 1;
         loop {
-            let wait_sec = self.wait_sec.load(SeqCst);
-            if wait_sec > 0 {
+            let wait_ms = self.wait_ms.load(SeqCst);
+            if wait_ms > 0 {
                 // This has poor behavior with concurrency. It should be pacing all requests.
-                tokio::time::sleep(Duration::from_secs(wait_sec.into())).await;
+                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
             }
 
             let res = self.client.get(url).send().await?;
@@ -189,16 +194,17 @@ impl ClientInner {
             let headers = res.headers();
             let status = res.status();
 
-            let wait_sec = match (Self::rate_limit_remaining(headers), Self::rate_limit_reset(headers)) {
+            let wait_ms = match (Self::rate_limit_remaining(headers), Self::rate_limit_reset(headers)) {
                 (Some(rl), Some(rs)) => {
                     rs.duration_since(SystemTime::now()).ok()
                         .and_then(|d| d.checked_div(rl + 2))
-                        .map(|d| d.as_secs() as u32)
+                        .and_then(|d| d.as_millis().try_into().ok())
                         .unwrap_or(0)
+                        .min(30_000) // 30s wait max
                 }
                 _ => if status == StatusCode::TOO_MANY_REQUESTS {3} else {0},
             };
-            self.wait_sec.store(wait_sec, SeqCst);
+            self.wait_ms.store(wait_ms, SeqCst);
 
             let should_wait_for_content = status == StatusCode::ACCEPTED;
             if should_wait_for_content && retries > 0 {
