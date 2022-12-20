@@ -1,3 +1,5 @@
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
 use std::time::Duration;
 use tokio::time::error::Elapsed;
 use tokio::time::timeout;
@@ -8,6 +10,9 @@ pub struct Fetcher {
     sem: tokio::sync::Semaphore,
     sem_timeout: u16,
 }
+
+impl UnwindSafe for Fetcher {}
+impl RefUnwindSafe for Fetcher {}
 
 use quick_error::quick_error;
 

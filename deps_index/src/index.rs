@@ -18,6 +18,8 @@ use semver::Version as SemVer;
 use semver::VersionReq;
 use serde_derive::*;
 use smartstring::alias::String as SmolStr;
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::Instant;
@@ -136,6 +138,9 @@ impl ICrate for RichCrateVersion {
         (self, features)
     }
 }
+
+impl RefUnwindSafe for Index {}
+impl UnwindSafe for Index {}
 
 pub struct Index {
     indexed_crates: HashMap<SmolStr, Crate>,

@@ -3,6 +3,7 @@ use crate::MiniVer;
 use parking_lot::Mutex;
 use simple_cache::TempCache;
 use std::collections::hash_map::Entry::*;
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use ahash::HashMap;
 use serde_big_array::BigArray;
 use std::path::PathBuf;
@@ -30,6 +31,9 @@ pub struct AllDownloads {
     base_path: PathBuf,
     sum_cache: TempCache<AnnualDownloads, u16>,
 }
+
+impl RefUnwindSafe for AllDownloads {}
+impl UnwindSafe for AllDownloads {}
 
 impl AllDownloads {
     /// Dir where to store years

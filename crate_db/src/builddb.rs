@@ -1,17 +1,22 @@
+use ahash::HashMap;
 use ahash::HashMapExt;
+use log::{info, error};
 use parking_lot::Mutex;
 use rich_crate::Origin;
 use rusqlite::*;
 use semver::Version as SemVer;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use ahash::HashMap;
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
 use std::path::Path;
-use log::{info, error};
 
 pub struct BuildDb {
     pub(crate) conn: Mutex<Connection>,
 }
+
+impl UnwindSafe for BuildDb {}
+impl RefUnwindSafe for BuildDb {}
 
 pub type RustcMinorVersion = u16;
 
