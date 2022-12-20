@@ -38,7 +38,6 @@ use ahash::HashSet;
 use std::f64::consts::PI;
 use std::fmt::Display;
 use std::hash::Hash;
-use tokio::runtime::Handle;
 use udedokei::LanguageExt;
 use udedokei::{Language, Lines, Stats};
 
@@ -69,7 +68,6 @@ pub struct CratePage<'a> {
     pub viral_license: Option<CrateLicense>,
     top_category: Option<(u32, &'static Category)>,
     is_build_or_dev: (bool, bool),
-    handle: Handle,
     api_reference_url: Option<String>,
     former_glory: f64,
     dependents_stats: Option<&'a RevDependencies>,
@@ -194,7 +192,6 @@ impl<'a> CratePage<'a> {
             viral_license: None,
             top_category,
             is_build_or_dev,
-            handle: Handle::current(),
             api_reference_url,
             former_glory: traction_stats.map(|t| t.former_glory).unwrap_or(1.),
             dependents_stats,
