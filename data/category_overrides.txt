@@ -16,6 +16,7 @@ accessibility-sys: accessibility, os::macos-apis
 accessibility: accessibility, os::macos-apis
 accesskit: accessibility, gui
 accesskit_consumer: accessibility, gui
+accesskit_macos: accessibility, os::macos-apis
 accesskit_windows: accessibility, gui
 accesskit_winit: accessibility, gui
 account-address: cryptography::cryptocurrencies
@@ -451,6 +452,7 @@ bloom_filter_plus: data-structures
 bloomfilter: data-structures
 blooms-db: cryptography::cryptocurrencies
 bls12_381: cryptography
+blue_typemap: rust-patterns
 bm: cryptography::cryptocurrencies
 bmfont_parser: parser-implementations
 bnf: parser-implementations, parsing
@@ -478,6 +480,7 @@ br4infuck: emulators
 bracket-color: multimedia::images
 bracket_parse: parser-implementations
 braille-art: command-line-interface
+braille-ascii: accessibility, text-processing
 braille: command-line-interface
 brailledump: encoding
 braillepatterndots: command-line-interface
@@ -495,6 +498,7 @@ branca: authentication
 brcode: encoding
 breadboard: web-programming::http-server
 bresenham: rendering::engine, algorithms
+brf-macro: accessibility, text-processing
 brickadia: games
 bridge: development-tools::ffi
 bright: command-line-utilities
@@ -5173,6 +5177,7 @@ vaultrs: authentication
 vcell: rust-patterns
 vclock: network-programming, algorithms
 vcproof: cryptography
+vec-unpack: rust-patterns
 vec2: rust-patterns
 vec3: rust-patterns
 vec3D: science::math

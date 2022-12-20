@@ -154,7 +154,7 @@ impl CrateDb {
 
         let mut _sqlite_sucks = self.concurrency_control.write().await;
         let mut conn = timeout(Duration::from_secs(20), self.exclusive_conn.lock()).await
-            .map_err(|e| Error::Other(format!("sqlite too busy for {context}")))?;
+            .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
         tokio::task::block_in_place(|| {
             let conn = conn.get_or_insert_with(|| self.connect().expect("db setup"));
 

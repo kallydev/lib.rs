@@ -1554,6 +1554,7 @@ pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &Has
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "algorithms");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "wasm");
+    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "finance");
     if_this_then_not_that(&mut candidates, "encoding", "parsing");
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "rust-patterns");
@@ -1568,10 +1569,12 @@ pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &Has
 
     either_or_category(&mut candidates, "internationalization", "text-processing");
     either_or_category(&mut candidates, "algorithms", "data-structures");
+    either_or_category(&mut candidates, "finance", "science::math");
     either_or_category(&mut candidates, "algorithms", "rust-patterns");
     either_or_category(&mut candidates, "development-tools::cargo-plugins", "development-tools::build-utils");
     either_or_category(&mut candidates, "command-line-utilities", "development-tools::cargo-plugins");
     either_or_category(&mut candidates, "command-line-utilities", "command-line-interface");
+    either_or_category(&mut candidates, "command-line-utilities", "finance");
     either_or_category(&mut candidates, "database", "database-implementations");
     either_or_category(&mut candidates, "development-tools", "wasm");
     either_or_category(&mut candidates, "development-tools::procedural-macro-helpers", "rust-patterns");
@@ -1626,6 +1629,7 @@ pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &Has
     if_this_then_not_that(&mut candidates, "parser-implementations", "web-programming::http-server");
     if_this_then_not_that(&mut candidates, "parsing", "web-programming::http-server");
     if_this_then_not_that(&mut candidates, "embedded", "wasm");
+    if_this_then_not_that(&mut candidates, "embedded", "finance");
     if_this_then_not_that(&mut candidates, "os", "filesystem");
     if_this_then_not_that(&mut candidates, "network-programming", "algorithms");
     if_this_then_not_that(&mut candidates, "network-programming", "data-structures");
@@ -1641,6 +1645,7 @@ pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &Has
     if_this_then_not_that(&mut candidates, "science::ml", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools", "algorithms");
+    if_this_then_not_that(&mut candidates, "development-tools", "finance");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools::testing", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools::testing", "algorithms");

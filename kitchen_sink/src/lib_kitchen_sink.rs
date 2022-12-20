@@ -1417,7 +1417,7 @@ impl KitchenSink {
         let package = manifest.package.as_mut().expect("pkg");
         let eq = |a: &str, b: &str| -> bool { a.eq_ignore_ascii_case(b) };
 
-        let keywords = package.keywords.as_ref().unwrap();
+        let keywords = package.keywords.as_mut().unwrap();
 
         for cat in package.categories.as_mut().unwrap().iter_mut() {
             if cat.as_bytes().iter().any(|c| c.is_ascii_uppercase()) {
@@ -1429,6 +1429,8 @@ impl KitchenSink {
             if cat == "localization" {
                 // nobody knows the difference
                 *cat = "internationalization".to_string();
+                // needs non-empty check otherwise crate without keywords won't get auto-generated ones
+                if !keywords.is_empty() { keywords.push("localization".into()); }
             }
             if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine") ||
                     keywords.iter().any(|k| match k.to_ascii_lowercase().as_ref() {
@@ -1466,24 +1468,39 @@ impl KitchenSink {
             // useless category
             if cat == "multimedia::encoding" {
                 *cat = "multimedia".to_string();
+                if !keywords.is_empty() { keywords.push("encoding".into()); }
             }
             if cat == "aerospace::simulation" {
                 *cat = "simulation".to_string();
+                if !keywords.is_empty() { keywords.push("aerospace".into()); }
             }
             if cat == "aerospace::drones" {
                 *cat = "science::robotics".to_string();
+                if !keywords.is_empty() { keywords.push("drones".into()); }
+            }
+            if cat == "science::neuroscience" {
+                *cat = "science".into();
+                if !keywords.is_empty() { keywords.push("neuroscience".into()); }
             }
             if cat == "aerospace::unmanned-aerial-vehicles" {
                 *cat = "science::robotics".to_string();
+                if !keywords.is_empty() { keywords.push("unmanned-aerial-vehicles".into()); }
             }
             if cat == "aerospace::space-protocols" {
                 *cat = "science".to_string();
+                if !keywords.is_empty() { keywords.push("space-protocols".into()); }
             }
-            if cat == "os::linix-apis" {
+            if cat == "aerospace::protocols" {
+                *cat = "science".to_string();
+                if !keywords.is_empty() { keywords.push("protocols".into()); }
+            }
+            if cat == "os::linux-apis" {
                 *cat = "os::unix-apis".to_string();
+                if !keywords.is_empty() { keywords.push("linux".into()); }
             }
             if cat == "os::freebsd-apis" {
                 *cat = "os::unix-apis".to_string();
+                if !keywords.is_empty() { keywords.push("freebsd".into()); }
             }
 
             // got out of sync with crates-io
@@ -3583,9 +3600,9 @@ impl KitchenSink {
                     Vec::new()
                 },
                 Ok(Err(e)) => {
-                    error!("Skipping dedup {:?} because {}", o, e);
+                    warn!("Skipping dedup {:?} because {}", o, e);
                     for e in e.chain() {
-                        error!(" • because {}", e);
+                        warn!(" • because {}", e);
                     }
                     return None;
                 },
@@ -4148,6 +4165,7 @@ fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
     "os::freebsd-apis" |
     "os::linux-apis" |
     "virtualization" |
+    "science::neuroscience" |
     "science::robotics")
 }
 
