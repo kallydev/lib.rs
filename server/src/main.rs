@@ -148,44 +148,47 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     // event observer
     state.rt.spawn({
         let state = state.clone();
-        let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
         async move {
             loop {
-                use kitchen_sink::SharedEvent::*;
-                let batch = subscriber.next_batch().await.unwrap();
-                debug!("Got events from the log {:?}", batch);
-                for ev in batch.filter_map(|e| e.ok()) {
-                    match ev {
-                        CrateUpdated(origin_str) => {
-                            info!("New crate updated {}", origin_str);
-                            let o = Origin::from_str(&origin_str);
-                            let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                            let _ = std::fs::remove_file(&cache_path);
-                        },
-                        CrateIndexed(origin_str) => {
-                            info!("Purging local cache {}", origin_str);
-                            let o = Origin::from_str(&origin_str);
-                            state.crates.load().reload_indexed_crate(&o);
-                            let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                            let _ = std::fs::remove_file(&cache_path);
-                            background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o));
-                        },
-                        CrateNeedsReindexing(origin_str) => {
-                            info!("Heard about outdated crate {}", origin_str);
-                            let o = Origin::from_str(&origin_str);
-                            let s2 = state.clone();
-                            state.rt.spawn(async move {
-                                let _b = s2.background_job.acquire().await;
-                                // this kicks off indexing if not cached
-                                let _ = s2.crates.load().rich_crate_version_async(&o).await;
-                            });
-                        },
-                        DailyStatsUpdated => {
-                            let _ = std::fs::remove_file(state.page_cache_dir.join("_stats_.html"));
-                        },
+                // must reload subscriber to avoid holding a reference to the old db after crates reload
+                let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
+                for _ in 0..300 {
+                    use kitchen_sink::SharedEvent::*;
+                    let Ok(batch) = subscriber.next_batch().await else { break; };
+                    debug!("Got events from the log {:?}", batch);
+                    for ev in batch.filter_map(|e| e.ok()) {
+                        match ev {
+                            CrateUpdated(origin_str) => {
+                                info!("New crate updated {}", origin_str);
+                                let o = Origin::from_str(&origin_str);
+                                let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
+                                let _ = std::fs::remove_file(&cache_path);
+                            },
+                            CrateIndexed(origin_str) => {
+                                info!("Purging local cache {}", origin_str);
+                                let o = Origin::from_str(&origin_str);
+                                state.crates.load().reload_indexed_crate(&o);
+                                let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
+                                let _ = std::fs::remove_file(&cache_path);
+                                background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o));
+                            },
+                            CrateNeedsReindexing(origin_str) => {
+                                info!("Heard about outdated crate {}", origin_str);
+                                let o = Origin::from_str(&origin_str);
+                                let s2 = state.clone();
+                                state.rt.spawn(async move {
+                                    let _b = s2.background_job.acquire().await;
+                                    // this kicks off indexing if not cached
+                                    let _ = s2.crates.load().rich_crate_version_async(&o).await;
+                                });
+                            },
+                            DailyStatsUpdated => {
+                                let _ = std::fs::remove_file(state.page_cache_dir.join("_stats_.html"));
+                            },
+                        }
                     }
+                    tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }
     });
@@ -223,15 +226,15 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                         Ok(k) => {
                             info!("Reloading state");
                             timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
-                            state.crates.load().cleanup();
+                            tokio::task::block_in_place(|| state.crates.load().cleanup());
                             let k = Arc::new(k);
-                            let _ = tokio::task::spawn({
+                            let _ = SpawnAbortOnDrop(state.rt.spawn({
                                 let k = k.clone();
                                 async move {
                                     k.update().await;
                                     k.prewarm().await;
                                 }
-                            }).await;
+                            })).await;
                             last_reload = Instant::now();
                             state.crates.store(k);
                             info!("Reloaded state");
@@ -243,7 +246,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                     }
                 } else if ALLOCATOR.allocated() > MAX_MEM * 9 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
-                    state.crates.load().cleanup();
+                    tokio::task::block_in_place(|| state.crates.load().cleanup());
                 }
             }
         }});

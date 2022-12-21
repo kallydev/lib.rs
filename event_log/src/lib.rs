@@ -2,7 +2,7 @@ use std::cell::Ref;
 use std::cell::RefCell;
 use rusqlite::ToSql;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use rusqlite::Connection;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -17,6 +17,8 @@ use thread_local::ThreadLocal;
 pub enum Error {
     #[error("event db error")]
     Db(#[from] #[source] rusqlite::Error),
+    #[error("disconnected")]
+    Gone,
     #[error("event db connection error")]
     Connection,
     #[error("serialize error")]
@@ -29,43 +31,17 @@ pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(Debug, Clone)]
 pub struct EventLog<T> {
-    db: Arc<ThreadLocal<RefCell<Connection>>>,
-    path: PathBuf,
+    db: Arc<Db>,
     _event_t: PhantomData<fn(T)>,
 }
 
 #[derive(Debug)]
-pub struct Subscription<T> {
-    name: String,
-    log: EventLog<T>,
-    _event_t: PhantomData<fn(T)>,
+struct Db {
+    db: ThreadLocal<RefCell<Connection>>,
+    path: PathBuf,
 }
 
-// clone is a bad derive bound
-impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
-    /// Store events at this location
-    pub fn new(path: impl AsRef<Path>) -> Result<Self> {
-        Ok(Self {
-            path: path.as_ref().to_path_buf(),
-            db: Arc::new(ThreadLocal::new()),
-            _event_t: PhantomData,
-        })
-    }
-
-    /// Create or continue event observation
-    pub fn subscribe(&self, name: impl Into<String>) -> Result<Subscription<T>> {
-        let name = name.into();
-        let db = self.db()?;
-        let mut q = db.prepare_cached("INSERT OR IGNORE INTO subscribers(name, last_event_id) VALUES(?1, ?2)")?;
-        let args: &[&dyn ToSql] = &[&name, &0i32];
-        q.execute(args)?;
-        Ok(Subscription {
-            name,
-            log: (*self).clone(),
-            _event_t: PhantomData,
-        })
-    }
-
+impl Db {
     fn db(&self) -> Result<Ref<Connection>> {
         self.db.get_or_try(|| {
             let db = Connection::open(&self.path)?;
@@ -77,11 +53,46 @@ impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
             Ok(RefCell::new(db))
         }).map(|r| r.borrow())
     }
+}
+
+#[derive(Debug)]
+pub struct Subscription<T> {
+    name: String,
+    db: Weak<Db>,
+    _event_t: PhantomData<fn(T)>,
+}
+
+// clone is a bad derive bound
+impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
+    /// Store events at this location
+    pub fn new(path: impl AsRef<Path>) -> Result<Self> {
+        Ok(Self {
+            db: Arc::new(Db {
+                path: path.as_ref().to_path_buf(),
+                db: ThreadLocal::new(),
+            }),
+            _event_t: PhantomData,
+        })
+    }
+
+    /// Create or continue event observation
+    pub fn subscribe(&self, name: impl Into<String>) -> Result<Subscription<T>> {
+        let name = name.into();
+        let db = self.db.db()?;
+        let mut q = db.prepare_cached("INSERT OR IGNORE INTO subscribers(name, last_event_id) VALUES(?1, ?2)")?;
+        let args: &[&dyn ToSql] = &[&name, &0i32];
+        q.execute(args)?;
+        Ok(Subscription {
+            name,
+            db: Arc::downgrade(&self.db),
+            _event_t: PhantomData,
+        })
+    }
 
     /// Fire an event
     pub fn post(&self, event: &T) -> Result<()> {
         let event_bytes = rmp_serde::to_vec_named(event)?;
-        let db = self.db()?;
+        let db = self.db.db()?;
         let mut q = db.prepare_cached("INSERT INTO events(data) VALUES(?1)")?;
         q.execute([&event_bytes])?;
         Ok(())
@@ -90,6 +101,7 @@ impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
 
 #[derive(Debug)]
 pub struct EventBatch<'sub, T: DeserializeOwned + Serialize + Clone> {
+    db: Arc<Db>,
     ack: Option<u64>,
     sub: &'sub Subscription<T>,
     events: Vec<(u64, Vec<u8>)>,
@@ -118,15 +130,14 @@ impl<T: DeserializeOwned + Serialize + Clone> Drop for EventBatch<'_, T> {
         }
 
         if let Some(ack) = self.ack {
-            let _ = self.sub.mark_ack(ack)
+            let _ = self.db.db().and_then(|conn| self.sub.mark_ack(ack, &conn))
                 .map_err(|e| error!("drop-ack: {}", e));
         }
     }
 }
 
 impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
-    fn mark_ack(&self, id: u64) -> Result<()> {
-        let db = self.log.db()?;
+    fn mark_ack(&self, id: u64, db: &Connection) -> Result<()> {
         let mut q = db.prepare_cached("INSERT OR REPLACE INTO subscribers(name, last_event_id) VALUES(?1, ?2)")?;
         let args: &[&dyn ToSql] = &[&self.name, &id];
         q.execute(args)?;
@@ -136,14 +147,19 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
 
     fn fetch_batch(&self) -> Result<EventBatch<'_, T>> {
         // TODO: some kind of lock against concurrent access, so that last_event_id isn't messed up
-        let db = self.log.db()?;
-        let mut q = db.prepare_cached("SELECT e.id, e.data FROM events e WHERE e.id > (SELECT last_event_id FROM subscribers WHERE name = ?1) ORDER BY e.id LIMIT 10")?;
-        let mut events = q.query_map([&self.name], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
-        events.reverse(); // batch iterator pops them!
+        let db_arc = self.db.upgrade().ok_or(Error::Gone)?;
+        let events = {
+            let db = db_arc.db()?;
+            let mut q = db.prepare_cached("SELECT e.id, e.data FROM events e WHERE e.id > (SELECT last_event_id FROM subscribers WHERE name = ?1) ORDER BY e.id LIMIT 10")?;
+            let mut events = q.query_map([&self.name], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+            events.reverse(); // batch iterator pops them!
+            events
+        };
         Ok(EventBatch {
-            events,
             sub: self,
             ack: None,
+            events,
+            db: db_arc,
             _event_t: PhantomData,
         })
     }
@@ -151,7 +167,9 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
     pub async fn next_batch(&mut self) -> Result<EventBatch<'_, T>> {
         let mut wait = 2;
         loop {
-            let mut batch = self.fetch_batch()?;
+            let mut batch = tokio::task::block_in_place(|| {
+                self.fetch_batch()
+            })?;
             if !batch.is_empty() {
                 debug!("found event batch for {} with events {}-{}", self.name, batch.events[0].0, batch.events.last().unwrap().0);
                 return Ok(batch);
