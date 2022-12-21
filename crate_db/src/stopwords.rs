@@ -38,8 +38,8 @@ lazy_static! {
         ("game-engine", Some(&["game", "ffi"][..])),
         ("game-engines", Some(&["game", "ffi"])),
         ("game-development", Some(&["game", "ffi"])),
-        ("game-dev", Some(&["game", "games"])),
-        ("gamedev", Some(&["game", "games"])),
+        ("game-dev", Some(&["game", "games", "cli", "tool"])),
+        ("gamedev", Some(&["game", "games", "cli", "tool"])),
         ("game", Some(&["wasm", "webassembly"])), // wasm games are nice, but should be in games category
         ("contract", Some(&["wasm", "webassembly"])), // that's crypto-babble-nothingburger
         ("opengl", Some(&["terminal", "console"])),
@@ -48,11 +48,15 @@ lazy_static! {
         ("engine", Some(&["ffi"])),
         ("mock", Some(&["macro", "derive", "plugin", "cargo"])),
         ("ffi", Some(&["api-bindings"])),
-
+        ("geo", Some(&["h3"])),
+        ("geometry", Some(&["geo"])),
+        ("geometric", Some(&["geo"])),
         ("caching", Some(&["allocator"])),
         ("distributed", Some(&["filesystem", "file"])),
         ("container", Some(&["filesystem", "file"])),
-        ("aws", Some(&["ecs"])), // not game engine
+        ("aws", Some(&["cli", "ecs"])), // not game engine
+        ("azure", Some(&["cli"])), // not game engine
+        ("elasticsearch", Some(&["ecs"])), // not game engine
         ("raspberry", Some(&["osx", "windows"])),
         ("linux", Some(&["windows", "winsdk", "macos", "mac", "osx"])),
         ("cross-platform", Some(&["windows", "winsdk", "macos", "mac", "osx", "linux", "unix", "gnu"])),
@@ -60,6 +64,8 @@ lazy_static! {
         ("winapi", Some(&["target", "windows", "gnu", "x86", "i686", "64", "pc"])),
         ("windows", Some(&["gnu"])),
         ("compile-time", Some(&["time"])),
+        ("compression", Some(&["cli"])),
+        ("decompression", Some(&["cli"])),
         ("constant-time", Some(&["time"])),
         ("real-time", Some(&["time"])),
         ("time-series", Some(&["time"])),
@@ -76,7 +82,7 @@ lazy_static! {
         ("osx", Some(&["core"])),
         ("mac", Some(&["core"])),
         ("module", Some(&["core"])),
-        ("wasm", Some(&["embedded", "javascript", "no-std", "no_std", "feature:no_std", "deploy"])),
+        ("wasm", Some(&["embedded", "javascript", "cli", "no-std", "no_std", "feature:no_std", "deploy"])),
         ("javascript", Some(&["embedded", "no-std", "no_std", "feature:no_std"])),
         ("webassembly", Some(&["embedded", "javascript", "no-std", "no_std", "feature:no_std"])),
         ("deep-learning", Some(&["math", "statistics"])),
@@ -86,7 +92,7 @@ lazy_static! {
         ("fantasy", Some(&["console"])),
         ("learning", Some(&["network"])),
         ("safe", Some(&["network"])),
-        ("database", Some(&["embedded"])),
+        ("database", Some(&["embedded", "cli"])),
         ("robotics", Some(&["localization"])),
         ("thread", Some(&["storage"])),
         ("exchange", Some(&["twitch", "animation"])),
@@ -119,15 +125,15 @@ lazy_static! {
         ("math", Some(&["num", "symbolic", "algorithms", "algorithm", "utils"])), // confuses categorization
         ("mathematics", Some(&["num", "numeric", "symbolic", "algorithms", "algorithm", "utils"])), // confuses categorization
         ("cuda", Some(&["nvidia"])), // confuses categorization
-        ("subcommand", Some(&["plugin"])),
+        ("subcommand", Some(&["plugin", "cli"])),
         ("lint", Some(&["plugin"])),
-        ("email", Some(&["validator", "validation"])),
-        ("e-mail", Some(&["validator", "validation"])),
+        ("email", Some(&["validator", "validation", "cli"])),
+        ("e-mail", Some(&["validator", "validation", "cli"])),
         ("template", Some(&["derive"])),
         ("dsl", Some(&["template"])),
         ("syn", Some(&["nom"])),
         ("cargo", Some(&["plugin"])),
-        ("git", Some(&["terminal"])),
+        ("git", Some(&["terminal", "cli", "command-line-tool"])),
         ("nzxt", Some(&["kraken"])),
         ("wide", Some(&["windows", "win32"])),
         ("i18n", Some(&["text", "format", "message", "json", "ffi"])),
@@ -135,7 +141,7 @@ lazy_static! {
         ("unicode", Some(&["text"])),
         ("parity", Some(&["fun", "backend"])),
         ("secp256k1", Some(&["fun", "backend", "alloc", "ecc"])),
-        ("font", Some(&["text", "bitmap"])),
+        ("font", Some(&["text", "bitmap", "cli"])),
         ("freetype", Some(&["text", "bitmap"])),
         ("tex", Some(&["font"])),
         ("regex", Some(&["text", "linear", "time", "search"])),
@@ -144,11 +150,13 @@ lazy_static! {
         ("medical", Some(&["image"])),
         ("social", Some(&["media"])),
         ("codegen", Some(&["backend"])),
-        ("game", Some(&["simulator", "simulation"])),
+        ("game", Some(&["simulator", "simulation", "cli"])),
         ("vkontakte", Some(&["vk"])),
-        ("vulkan", Some(&["vk"])),
+        ("vulkan", Some(&["vk", "cli"])),
+        ("finance", Some(&["cargo", "utility", "tools", "option", "command", "algorithm", "cli"])),
+        ("financial", Some(&["cargo", "utility", "tools", "option", "command", "algorithm", "cli"])),
         ("2d", Some(&["path", "paths"])),
-        ("video", Some(&["audio"])), // have to pick one…
+        ("video", Some(&["audio", "cli"])), // have to pick one…
         ("sound", Some(&["3d", "windows"])),
 
         ("memory", Some(&["os", "system", "storage"])), // too generic
@@ -157,7 +165,7 @@ lazy_static! {
         ("crypto", Some(&["no-std", "no_std"])), // it's a nice feature, but not defining one
         ("macro", Some(&["no-std", "no_std"])), // it's a nice feature, but not defining one
         ("parser", Some(&["no-std", "no_std", "game"])), // it's a nice feature, but not defining one
-        ("cryptography", Some(&["no-std", "no_std"])), // it's a nice feature, but not defining one
+        ("cryptography", Some(&["no-std", "no_std", "cli"])), // it's a nice feature, but not defining one
         ("websocket", Some(&["http", "cli", "tokio", "client", "io", "network", "servo", "web"])), // there's a separate category for it
         ("rest", Some(&["api"])),
         ("cargo-subcommand", None),

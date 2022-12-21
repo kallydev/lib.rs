@@ -213,11 +213,13 @@ alfredworkflow,alfred-workflow,4
 algebraiceffects,algebraic-effects,4
 algebraicmac,algebraic-mac,4
 algebras,algebra,5
+algo-trading,algorithmic-trading,5
 algorithm,algorithms,5
 algorithm-design,algorithm,2
+algorithm-trading,algorithmic-trading,4
 algorithms,algorithm,0
 algorithmsanddatastructures,algorithms-and-data-structures,4
-algorithmtrading,algorithm-trading,4
+algorithmtrading,algorithmic-trading,4
 aliases,alias,0
 aliasmethod,alias-method,4
 aliceexperiment,alice-experiment,4
@@ -413,6 +415,7 @@ ar-xiv,arxiv,1
 arbitraryprecision,arbitrary-precision,4
 arbitrarysizedintegers,arbitrary-sized-integers,4
 arc,automatic-ref-counting,0
+arcgis,arc-gis,4
 archetype,archetypes,4
 architecturalpatterns,architectural-patterns,4
 architecturedescriptionlanguage,architecture-description-language,4
@@ -482,7 +485,7 @@ asserts,assert,5
 asset,assets,0
 asset,assets,3
 assetallocation,asset-allocation,4
-assets-pipeline,asset-pipeline,0
+assets-pipeline,asset-pipeline,5
 assetsmanagement,assets-management,4
 assignment,variable-assignment,0
 association,associations,4
@@ -608,6 +611,7 @@ aws-sdk-cpp,aws-sdk,1
 aws-sdk-dotnet,aws-sdk-net,0
 aws-sdk-js,aws-sdk,1
 aws-sdk-php,aws-php-sdk,0
+aws-sdk-rust,aws-sdk,5
 aws-ses,amazon-ses,5
 aws-sns,amazon-sns,5
 aws-sqs,amazon-sqs,4
@@ -708,6 +712,7 @@ bencodeparser,bencode-parser,4
 berkeleydb,berkeley-db,4
 best-practice,best-practices,5
 bestpractices,best-practices,4
+bevy-engine,bevy,1
 bevyengine,bevy-engine,4
 bevyplugin,bevy-plugin,4
 bevyretrograde,bevy-retrograde,4
@@ -758,13 +763,13 @@ bit-operations,bitwise-operators,0
 bit-shift-operators,bit-shift,4
 bit-twiddling,bit-manipulation,4
 bitboards,bitboard,5
-bitcoinblockchain,bitcoin-blockchain,4
+bitcoin-blockchain,bitcoin,4
+bitcoinblockchain,bitcoin,4
 bitcoinprotocols,bitcoin-protocols,4
 bitcoinscript,bitcoin-script,4
-bitcoinwallet,bitcoin-wallet,4
+bitcoinwallet,bitcoin-wallet,5
 bitdepth,bit-depth,4
-bitfield,bitfields,2
-bitfields,bitfield,5
+bitfield,bitfields,4
 bitflag,bitflags,5
 bititerator,bit-iterator,4
 bitmanipulation,bit-manipulation,4
@@ -772,7 +777,7 @@ bitmap-indexes,bitmap-index,5
 bitmaps,bitmap,5
 bits,bit,1
 bitsetlibrary,bitset-library,4
-bitsets,bitset,0
+bitsets,bitset,3
 bitvector,bit-vector,4
 bitwise,bit-manipulation,4
 bitwise-operations,bitwise-operators,4
@@ -1298,6 +1303,7 @@ counters,counter,5
 counting-bloom-filters,counting-bloom-filter,5
 counting-networks,counting-network,5
 countingbloomfilter,counting-bloom-filter,1
+countrycode,country-code,5
 countrycodes,country-codes,1
 covid,covid-19,2
 covid19,covid-19,4
@@ -1565,6 +1571,7 @@ disposal,dispose,4
 dispose-pattern,dispose,4
 disposing,dispose,4
 distributed-cache,distributed-caching,0
+distributed-storages,distributed-storage,5
 distributedtransactions,distributed-transactions,2
 div,html,0
 div-layouts,html,0
@@ -1665,10 +1672,11 @@ eip1024,eip-1024,2
 eip152,eip-152,1
 eip712,eip-712,2
 either-types,either-type,5
-elastic,elasticsearch,4
+elastic,elasticsearch,2
 elastic-file-system,amazon-efs,1
 elastic-load-balancer,amazon-elb,2
 elastic-map-reduce,amazon-emr,1
+elastic-search,elasticsearch,5
 elements,element,0
 elixir-framework,elixir,0
 elixir-lang,elixir,0
@@ -1677,7 +1685,7 @@ else,if-statement,4
 elseif,if-statement,4
 emacs-lisp,elisp,4
 email-attachment,email-attachments,4
-email-server,mail-server,0
+email-server,mail-server,4
 email-templates,email-template,5
 emails,email,5
 embedded-db,embedded-database,0
@@ -1899,7 +1907,7 @@ fix-protocol,fix,0
 fixed-point-combinators,fixpoint-combinators,0
 fixedpoint,fixed-point,1
 fixture,fixtures,0
-fizz-buzz,fizzbuzz,1
+fizz-buzz,fizzbuzz,4
 fk-relationship,foreign-keys,0
 flash-builder,flexbuilder,0
 flash-ide,flash,2
@@ -1911,7 +1919,6 @@ flex-mojos,flexmojos,0
 flex-sdk,flex,4
 flickr-api,flickr,0
 float-css,css-float,0
-floating-point-precision,precision,4
 floats,float,0
 flow-bin,flowtype,0
 flow-of-control,control-flow,4
@@ -2044,8 +2051,11 @@ generic-programming,generics,4
 genetic,genetic-algorithm,0
 genetic-algorithms,genetic-algorithm,5
 genymotion-call,genymotion,0
+geo-distributed-storage,distributed-storage,4
+geo-distributed-storages,distributed-storage,4
 geo-spatial,geospatial,4
 geocode,geocoding,2
+geocoder,geocoding,3
 geocoding,geospatial,0
 geographical-information,gis,0
 geojason,geojson,0
@@ -2176,6 +2186,7 @@ graph-algorithm,graph-theory,2
 graph-api,facebook-graph-api,2
 graph-ql,graphql,1
 graphael,raphael,0
+graphdb,graph-database,1
 graphemes,grapheme,5
 graphic,graphics,0
 graphics-card,video-card,0
@@ -2357,8 +2368,9 @@ idiomatic,idioms,0
 idle,python-idle,0
 idle-ide,python-idle,0
 idtree,id-tree,1
+ieee-754,floating-point,1
 ieee1394,firewire,2
-ieee754,ieee-754,1
+ieee754,ieee-754,5
 if,if-statement,0
 if-clause,if-statement,2
 if-condition,if-statement,2
@@ -2776,6 +2788,7 @@ mac-os,macos,5
 mac-os-x,macos,5
 macaddress,mac-address,5
 maccatalyst,mac-catalyst,0
+machine-learning-algorithms,machine-learning,4
 machine-vision,computer-vision,4
 machinecode,machine-code,1
 machineid,machine-id,1
@@ -2871,6 +2884,7 @@ memory-usage,memory-management,4
 memorystream,stream,0
 menuitem,menu,0
 menus,menu,2
+mercurial-source-control,mercurial,4
 mercurial-subrepos,subrepos,0
 mergesort,merge-sort,4
 merging,merge,2
@@ -3110,6 +3124,7 @@ neuralnetworks,neural-network,4
 neventstore,event-store,0
 new,new-operator,0
 nhibernate-queryover,queryover,0
+nifpga,ni-fpga,5
 nimrod,nim-lang,0
 nivo,nivo-slider,0
 nn,neural-network,0
@@ -3260,7 +3275,7 @@ os-string,osstring,1
 osk,on-screen-keyboard,0
 osm,openstreetmap,0
 oss,open-source,2
-osx,macos,0
+osx,macos,3
 osx-mac,macos,5
 osx-macos,macos,5
 out-parameter,out-parameters,1
@@ -3609,9 +3624,10 @@ qweb,odoo-qweb,0
 qweb-report,odoo-qweb,0
 qwebkit,qtwebkit,1
 qxt,libqxt,0
+r-lang,r,4
 r-language,r,4
-r-pi,rpi,1
-r-tree,rtree,1
+r-pi,rpi,4
+r-tree,rtree,3
 rabbit-mq,rabbitmq,1
 rad-controls,telerik,1
 radiobutton,radio-button,0
@@ -3739,6 +3755,7 @@ returns,returning,0
 reusable-code,code-reuse,1
 reuse,reusability,0
 reverse-dns-lookups,reverse-dns-lookup,5
+reverse-geocoder,reverse-geocoding,5
 reverse-polish-notation,postfix-notation,0
 reviews,review,1
 revision-control,version-control,0
@@ -3771,6 +3788,7 @@ rocks-db,rocksdb,1
 rolling,rolling-computation,0
 rollovers,rollover,1
 roslyn-ctp,roslyn,4
+rot-13,rot13,4
 rotate,rotation,0
 rotateanimation,animation,4
 rotating,rotation,0
@@ -4254,7 +4272,7 @@ system-call,system-calls,0
 system-directoryservices,directoryservices,1
 system-programming,systems-programming,0
 systems,system,1
-systemverilog,system-verilog,4
+systemverilog,system-verilog,5
 t9n,translation,3
 tab,tabs,4
 tabbarcontroller,uitabbarcontroller,2
@@ -4270,6 +4288,7 @@ tableviewcell,uitableview,1
 tabpanel,tabs,1
 tag,tags,4
 taglib#,taglib-sharp,0
+tailwindcss,tailwind-css,5
 tapply,apply,0
 targets,target,0
 task-scheduler,scheduled-tasks,0
@@ -4729,6 +4748,7 @@ webextensions,webextension,5
 webform,webforms,4
 webframework,web-framework,4
 webhooks,webhook,5
+webmercator,web-mercator,4
 webmocks,webmock,5
 webpagescraping,web-scraping,0
 webpartzone,web-parts,0

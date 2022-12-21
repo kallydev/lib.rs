@@ -143,6 +143,7 @@ github:firecracker-microvm/firecracker/rate_limiter
 github:firecracker-microvm/firecracker/seccomp
 github:firecracker-microvm/firecracker/virtio_gen
 github:firecracker-microvm/firecracker/vmm
+github:fistons/rss-aggregator/fetcher
 github:flaneur2020/pua-lang/pua-lang
 github:florob/rustyxml/RustyXML
 github:flxzt/rnote/rnote
