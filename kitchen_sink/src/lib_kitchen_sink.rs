@@ -1208,8 +1208,6 @@ impl KitchenSink {
     async fn rich_crate_version_data_common(&self, origin: Origin, mut meta: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
 
-        Self::override_bad_categories(&mut meta.manifest);
-
         let mut github_keywords = None;
 
         let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
@@ -1411,17 +1409,17 @@ impl KitchenSink {
     }
 
     #[allow(deprecated)]
-    fn override_bad_categories(manifest: &mut Manifest) {
+    fn override_bad_categories(manifest: &mut Manifest, extra_keywords: &mut Vec<String>) {
         let direct_dependencies = &manifest.dependencies;
         let has_cargo_bin = manifest.has_cargo_bin();
         let package = manifest.package.as_mut().expect("pkg");
         let eq = |a: &str, b: &str| -> bool { a.eq_ignore_ascii_case(b) };
 
-        let keywords = package.keywords.as_mut().unwrap();
+        let keywords = package.keywords.as_ref().unwrap();
 
         for cat in package.categories.as_mut().unwrap().iter_mut() {
             if cat.as_bytes().iter().any(|c| c.is_ascii_uppercase()) {
-                *cat = cat.to_lowercase();
+                cat.make_ascii_lowercase();
             }
             if has_cargo_bin && (cat == "development-tools" || cat == "command-line-utilities") && keywords.iter().any(|k| k.eq_ignore_ascii_case("cargo-subcommand") || k.eq_ignore_ascii_case("subcommand")) {
                 *cat = "development-tools::cargo-plugins".into();
@@ -1429,18 +1427,17 @@ impl KitchenSink {
             if cat == "localization" {
                 // nobody knows the difference
                 *cat = "internationalization".to_string();
-                // needs non-empty check otherwise crate without keywords won't get auto-generated ones
-                if !keywords.is_empty() { keywords.push("localization".into()); }
+                extra_keywords.push("localization".into());
             }
-            if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine") ||
+            if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost" || k == "serde") ||
                     keywords.iter().any(|k| match k.to_ascii_lowercase().as_ref() {
                         "asn1" | "tls" | "idl" | "crawler" | "xml" | "nom" | "json" | "logs" | "elf" | "uri" | "html" | "protocol" | "semver" | "ecma" |
-                        "chess" | "vcard" | "exe" | "fasta" => true,
+                        "chess" | "vcard" | "exe" | "fasta" | "tree-sitter" => true,
                         _ => false,
                     })) {
                 *cat = "parser-implementations".into();
             }
-            if (cat == "cryptography" || cat == "database" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
+            if (cat == "cryptography" || cat == "database" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "solana") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
                 *cat = "cryptography::cryptocurrencies".into();
             }
             // crates-io added a better category
@@ -1468,39 +1465,39 @@ impl KitchenSink {
             // useless category
             if cat == "multimedia::encoding" {
                 *cat = "multimedia".to_string();
-                if !keywords.is_empty() { keywords.push("encoding".into()); }
+                extra_keywords.push("encoding".into());
             }
             if cat == "aerospace::simulation" {
                 *cat = "simulation".to_string();
-                if !keywords.is_empty() { keywords.push("aerospace".into()); }
+                extra_keywords.push("aerospace".into());
             }
             if cat == "aerospace::drones" {
                 *cat = "science::robotics".to_string();
-                if !keywords.is_empty() { keywords.push("drones".into()); }
+                extra_keywords.push("drones".into());
             }
             if cat == "science::neuroscience" {
                 *cat = "science".into();
-                if !keywords.is_empty() { keywords.push("neuroscience".into()); }
+                extra_keywords.push("neuroscience".into());
             }
             if cat == "aerospace::unmanned-aerial-vehicles" {
                 *cat = "science::robotics".to_string();
-                if !keywords.is_empty() { keywords.push("unmanned-aerial-vehicles".into()); }
+                extra_keywords.push("unmanned-aerial-vehicles".into());
             }
             if cat == "aerospace::space-protocols" {
                 *cat = "science".to_string();
-                if !keywords.is_empty() { keywords.push("space-protocols".into()); }
+                extra_keywords.push("space-protocols".into());
             }
             if cat == "aerospace::protocols" {
                 *cat = "science".to_string();
-                if !keywords.is_empty() { keywords.push("protocols".into()); }
+                extra_keywords.push("protocols".into());
             }
             if cat == "os::linux-apis" {
                 *cat = "os::unix-apis".to_string();
-                if !keywords.is_empty() { keywords.push("linux".into()); }
+                extra_keywords.push("linux".into());
             }
             if cat == "os::freebsd-apis" {
                 *cat = "os::unix-apis".to_string();
-                if !keywords.is_empty() { keywords.push("freebsd".into()); }
+                extra_keywords.push("freebsd".into());
             }
 
             // got out of sync with crates-io
@@ -2103,7 +2100,7 @@ impl KitchenSink {
 
         timeout("before-index", 5, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
 
-        let (source_data, manifest, mut warnings, cache_key) = self.fetch_rich_crate_version_data(origin).await?;
+        let (source_data, mut manifest, mut warnings, cache_key) = self.fetch_rich_crate_version_data(origin).await?;
 
         let _ = tokio::task::block_in_place(|| self.index_msrv_from_manifest(origin, &manifest)).map_err(|e| error!("msrv {}", e));
 
@@ -2126,6 +2123,10 @@ impl KitchenSink {
             }
         }
         let (is_build, is_dev) = self.is_build_or_dev(origin).await?;
+
+        let mut keywords_from_categories = Vec::new();
+        Self::override_bad_categories(&mut manifest, &mut keywords_from_categories);
+
         let package = manifest.package();
         let readme_text = source_data.readme.as_ref().map(|r| render_readme::Renderer::new(None).visible_text_by_section(&r.markup));
         let repository = package.repository().and_then(|r| Repo::new(r).ok());
@@ -2156,6 +2157,7 @@ impl KitchenSink {
         }
 
         category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
+        bad_categories.append(&mut keywords_from_categories);
 
         let extracted_auto_keywords = feat_extractor::auto_keywords(&manifest, source_data.github_description.as_deref(), readme_text.as_deref().unwrap_or_default());
 
