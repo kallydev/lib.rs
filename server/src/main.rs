@@ -1,3 +1,4 @@
+use actix_web::http::header;
 use ahash::HashMapExt;
 use kitchen_sink::SpawnAbortOnDrop;
 use crate::writer::*;
@@ -515,12 +516,19 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
     })
 }
 
+fn is_bot(req: &HttpRequest) -> bool {
+    req.headers().get(header::USER_AGENT)
+    .and_then(|ua| ua.to_str().ok())
+    .map_or(false, |ua| ua.contains("+http"))
+}
+
 #[tracing::instrument(skip_all)]
 async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
+    let stale = is_bot(&req);
     Ok(serve_page(
-        with_file_cache(state, &format!("_{}.html", cat.slug), 1800, {
+        with_file_cache(state, &format!("_{}.html", cat.slug), 1800, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
@@ -543,7 +551,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let state: &AServerState = req.app_data().expect("appdata");
     Ok(serve_page(
-        with_file_cache(state, "_.html", 3600, {
+        with_file_cache(state, "_.html", 3600, false, {
             let state = state.clone();
             run_timeout("homepage", 300, async move {
                 let crates = state.crates.load();
@@ -638,7 +646,8 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
         return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", url)).finish());
     }
 
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 86400, {
+    let stale = is_bot(&req);
+    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 86400, stale, {
         render_crate_page(state.clone(), origin)
     }).await?))
 }
@@ -765,8 +774,9 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         debug!("author {login:?} has 0 crates");
         return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("https://github.com/{}", Encoded(&aut.github.login)))).body(""));
     }
+    let stale = is_bot(&req);
     Ok(serve_page(
-        with_file_cache(state, &format!("@{login}.html"), 3600, {
+        with_file_cache(state, &format!("@{login}.html"), 3600, stale, {
             let state = state.clone();
             run_timeout("authorpage", 60, async move {
                 let crates = state.crates.load();
@@ -848,7 +858,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
-    let rendered = with_file_cache(state, &cache_file_name, if atom_feed { 3 * 3600 } else { 600 }, {
+    let rendered = with_file_cache(state, &cache_file_name, if atom_feed { 3 * 3600 } else { 600 }, false, {
         let state = state.clone();
         run_timeout("maintainer_dashboard2", 60, async move {
             let crates = state.crates.load();
@@ -891,7 +901,8 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         Some(o) => o,
         None => return render_404_page(state, crate_name, "crate").await,
     };
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 600, {
+    let stale = is_bot(&req);
+    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 600, stale, {
         render_crate_page(state.clone(), origin)
     }).await?))
 }
@@ -988,7 +999,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     Ok(serve_page(
-        with_file_cache(state, "_new_.html", 600, {
+        with_file_cache(state, "_new_.html", 600, false, {
             let state = state.clone();
             run_timeout("trendpage", 60, async move {
                 let crates = state.crates.load();
@@ -1006,7 +1017,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     Ok(serve_page(
-        with_file_cache(state, "_stats_.html", 6 * 3600, {
+        with_file_cache(state, "_stats_.html", 6 * 3600, false, {
             let state = state.clone();
             run_timeout("trendpage", 90, async move {
                 let crates = state.crates.load();
@@ -1064,7 +1075,7 @@ impl<'k> RenderLock<'k> {
 
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
-async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, cache_time: u32, generate: F) -> Result<Rendered, anyhow::Error>
+async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: F) -> Result<Rendered, anyhow::Error>
     where F: Future<Output=Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static {
 
     let l = RenderLock::new(cache_file_name);
@@ -1076,7 +1087,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         let cache_time = u64::from(cache_time);
         // rebuild in debug always
         let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 20 + 5));
-        let is_acceptable = modified > (now - Duration::from_secs(3600 * 24 * 2 + cache_time * 8));
+        let is_acceptable = allow_stale || (modified > (now - Duration::from_secs(3600 * 24 * 2 + cache_time * 8)));
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
@@ -1096,9 +1107,9 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             let last_modified = if timestamp > 0 { Some(Utc.timestamp(i64::from(timestamp), 0)) } else { None };
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
-            debug!("Using cached page {} {}s fresh={:?} acc={:?}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
+            debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
 
-            if !is_fresh {
+            if !is_fresh && !allow_stale {
                 background_refresh(state.clone(), cache_file, generate);
             }
             return Ok(Rendered {
