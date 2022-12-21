@@ -535,11 +535,11 @@ impl KitchenSink {
                 self.crate_db.crate_rank(origin),
                 self.traction_stats(origin),
             );
-            *score *= 0.3 + rank.unwrap_or(0.);
+            *score *= 0.2 + rank.unwrap_or(0.);
             if let Ok(Some(t)) = traction {
                 // it's easy to double if you had only 1 user
                 let growth_smoothed = 100. + t.growth.min(2.) * (1 + t.active_users).min(50) as f64;
-                *score *= growth_smoothed * t.growth.min(1.1) * t.external_usage * t.former_glory;
+                *score *= growth_smoothed * t.growth.min(1.05).powf(3.) * t.external_usage * t.former_glory;
             }
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
@@ -568,6 +568,10 @@ impl KitchenSink {
         let missing_data_factor = longerlen as f32 / (3 * 7) as f32;
         let missing_data_factor = missing_data_factor.powi(2);
 
+        fn slice_max(slice: &[u32]) -> u32 {
+            slice.iter().copied().max().unwrap_or(0)
+        }
+
         fn average_nonzero(slice: &[u32], min_days: u32) -> f32 {
             let mut sum = 0u32;
             let mut n = 0u32;
@@ -587,10 +591,16 @@ impl KitchenSink {
                         return None;
                     }
 
-                    let this_week_avg = average_nonzero(&d[day_of_year-shortlen .. day_of_year], 8);
+                    let this_week = &d[day_of_year-shortlen .. day_of_year];
+                    let this_week_avg = average_nonzero(this_week, 8);
+
                     if prev_week_avg * missing_data_factor >= this_week_avg {
                         return None;
                     }
+
+                    let this_week_max = slice_max(this_week);
+                    let prev_max = slice_max(&d[.. day_of_year-longerlen*2]);
+                    let not_really_trending = if prev_max > this_week_max { 0.3 } else { 1. };
 
                     let prev_4w_avg = average_nonzero(&d[day_of_year-longerlen*2 .. day_of_year-longerlen], 7).max(average_nonzero(&d[.. day_of_year-longerlen*2], 7));
                     let this_4w_avg = average_nonzero(&d[day_of_year-longerlen .. day_of_year], 14);
@@ -598,9 +608,10 @@ impl KitchenSink {
                         return None;
                     }
 
-                    let ratio1 = (800. + this_week_avg) / (900. + prev_week_avg) * prev_week_avg.sqrt().min(10.);
-                    // 0.8, because it's less interesting
-                    let ratio4 = 0.8 * (700. + this_4w_avg) / (600. + prev_4w_avg) * prev_4w_avg.sqrt().min(9.);
+
+                    let ratio1 = not_really_trending * (800. + this_week_avg) / (900. + prev_week_avg) * prev_week_avg.sqrt().min(10.);
+                    // 0.75, because it's less interesting
+                    let ratio4 = not_really_trending * 0.75 * (700. + this_4w_avg) / (600. + prev_4w_avg) * prev_4w_avg.sqrt().min(9.);
 
                     // combine short term and long term trends
                     Some((origin, ratio1, ratio4))
