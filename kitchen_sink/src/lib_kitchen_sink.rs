@@ -7,6 +7,9 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use std::panic::AssertUnwindSafe;
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
@@ -93,6 +96,7 @@ use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::*;
+use std::panic::catch_unwind;
 use std::sync::atomic::AtomicU32;
 use ahash::HashMap;
 use ahash::HashSet;
@@ -307,6 +311,10 @@ pub enum SharedEvent {
     CrateUpdated(String),
     DailyStatsUpdated,
 }
+
+/// Dunno. The whole unwind safety concept is meh.
+impl UnwindSafe for KitchenSink {}
+impl RefUnwindSafe for KitchenSink {}
 
 impl KitchenSink {
     /// Use env vars to find data directory and config
@@ -1299,6 +1307,8 @@ impl KitchenSink {
             }
         }
 
+        catch_unwind((move || {
+            let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         if meta.manifest.badges.maintenance.status != MaintenanceStatus::Deprecated {
             let semver: SemVer = package.version().parse()?;
             let advisories = self.advisories_for_crate(&origin);
@@ -1385,8 +1395,9 @@ impl KitchenSink {
             is_yanked,
             vcs_info_git_sha1: meta.vcs_info_git_sha1,
         };
-
         Ok((src, meta.manifest, warnings))
+
+        })).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
     }
 
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
