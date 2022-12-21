@@ -241,13 +241,14 @@ impl Reindexer {
     async fn crate_overall_score(&self, all: &RichCrate, k: &RichCrateVersion, renderer: &Renderer) -> Result<(usize, f64), anyhow::Error> {
         let crates = &self.crates;
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_reasons, deps_stats) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_reasons, deps_stats, is_sub_component) = futures::join!(
             run_timeout("ts", 10, crates.traction_stats(all.origin())),
             run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(all.origin())),
             crates.has_docs_rs(k.origin(), k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_reasons(all),
             run_timeout("depstats", 20, crates.crates_io_dependents_stats_of(k.origin())),
+            crates.is_sub_component(k),
         );
         let is_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
         let traction_stats = traction_stats?;
@@ -261,17 +262,21 @@ impl Reindexer {
             .filter_map(|a| a.metadata.informational.as_ref())
             .any(|info| info.is_unmaintained());
 
-        let mut is_repo_archived = false;
-        if let Some(repo) = k.repository() {
-            if let Some(github_repo) = crates.github_repo(repo).await? {
-                is_repo_archived = github_repo.archived;
+        let (contrib_info, owners, is_repo_archived) = futures::try_join!(
+            run_timeout("contr", 20, crates.all_contributors(k)),
+            run_timeout("own", 20, crates.crate_owners(k.origin(), CrateOwners::All)),
+            async {
+                if let Some(repo) = k.repository() {
+                    if let Some(github_repo) = crates.github_repo(repo).await? {
+                        return Ok(github_repo.archived);
+                    }
+                }
+                Ok(false)
             }
-        }
+        )?;
 
-        let contrib_info = run_timeout("contr", 20, crates.all_contributors(k)).await?;
         let contributors_count = (contrib_info.0.len() + contrib_info.2) as u32;
 
-        let owners = run_timeout("own", 20, crates.crate_owners(k.origin(), CrateOwners::All)).await?;
         let langs = k.language_stats();
         let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
         let total_code_lines = langs.langs.iter().filter(|(k, _)| k.is_code()).map(|(_, l)| l.code).sum::<u32>();
@@ -383,7 +388,7 @@ impl Reindexer {
             former_glory: traction_stats.map_or(1., |t| t.former_glory),
             is_proc_macro: k.is_proc_macro(),
             is_sys: k.is_sys(),
-            is_sub_component: crates.is_sub_component(k).await,
+            is_sub_component,
             is_internal: crates.is_internal_crate(k) && !has_many_direct_rev_deps,
             is_autopublished: is_autopublished(k),
             is_deprecated,
