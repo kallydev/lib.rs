@@ -1782,7 +1782,7 @@ impl KitchenSink {
     #[tracing::instrument(skip_all)]
     pub async fn prewarm(&self) {
         let idx = Arc::clone(&self.index);
-        let _ = SpawnAbortOnDrop(tokio::task::spawn(async move { let _ = idx.deps_stats().await; })).await;
+        let _ = idx.deps_stats().await;
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
@@ -1800,14 +1800,14 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(skip_all)]
-    pub async fn update(&self) {
+    pub fn update(&self) {
         let crev = self.crev.clone();
         let rustsec = self.rustsec.clone();
         rayon::spawn(move || {
             let _ = rustsec.lock().unwrap().update().map_err(|e| error!("crev update: {e}"));
             let _ = crev.update().map_err(|e| error!("crev update: {e}"));
         });
-        self.index.update().await;
+        self.index.update();
     }
 
     pub async fn crates_io_all_rev_deps_counts(&self) -> Result<StatsHistogram, KitchenSinkErr> {

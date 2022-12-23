@@ -188,15 +188,13 @@ impl Index {
         })
     }
 
-    pub async fn update(&self) {
+    pub fn update(&self) {
         let path = self.crates_index_path.to_owned();
-        tokio::task::spawn_blocking(move || {
-            info!("Updating crates index");
-            let _ = crates_index::Index::with_path(path, "https://github.com/rust-lang/crates.io-index")
-                .and_then(|mut idx| idx.update())
-                .map_err(|e| error!("crates index update error: {}", e));
-            info!("Done updating crates index");
-        }).await.expect("spawn fail");
+        info!("Updating crates index");
+        let _ = crates_index::Index::with_path(path, "https://github.com/rust-lang/crates.io-index")
+            .and_then(|mut idx| idx.update())
+            .map_err(|e| error!("crates index update error: {}", e));
+        info!("Done updating crates index");
     }
 
     /// Crates available in the crates.io index

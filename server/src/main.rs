@@ -225,16 +225,20 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                     match KitchenSink::new(&data_dir, &github_token).await {
                         Ok(k) => {
                             info!("Reloading state");
-                            timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
+                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 30, Ordering::SeqCst);
                             tokio::task::block_in_place(|| state.crates.load().cleanup());
                             let k = Arc::new(k);
-                            let _ = SpawnAbortOnDrop(state.rt.spawn({
+                            let preload = SpawnAbortOnDrop(state.rt.spawn({
                                 let k = k.clone();
                                 async move {
-                                    k.update().await;
+                                    tokio::task::block_in_place(|| k.update());
                                     k.prewarm().await;
                                 }
-                            })).await;
+                            }));
+                            if let Err(e) = preload.await {
+                                error!("Reload failed: {e}");
+                                std::process::exit(5);
+                            }
                             last_reload = Instant::now();
                             state.crates.store(k);
                             info!("Reloaded state");
