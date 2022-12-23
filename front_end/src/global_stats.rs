@@ -194,7 +194,7 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
             t.insert(0, '≤'); t
         }),
         hs_deps1, hs_deps2,
-        hs_maintenance: Histogram::new(kitchen_sink.get_stats_histogram("maintenance")?.expect("hs_maintenance"), false, &[0, 1, 5, 26, 52, 52*2, 52*3, 52*5, 52*6, 52*8], |n| match n {
+        hs_maintenance: Histogram::new(kitchen_sink.get_stats_histogram("maintenance")?.expect("hs_maintenance"), false, &[0, 1, 5, 26, 52, 52*2, 52*3, 52*5, 52*7, 52*10], |n| match n {
             0 => "one-off".to_string(),
             1 => "≤1 week".to_string(),
             2..=4 => format!("≤{n} weeks"),
@@ -203,8 +203,8 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
             52 => "≤1 year".to_string(),
             _ => format!("≤{} years", (n as f64 / 52.).round()),
         }),
-        hs_age: Histogram::new(kitchen_sink.get_stats_histogram("age")?.expect("hs_age"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*6, 52*8], age_label),
-        hs_languish: Histogram::new(kitchen_sink.get_stats_histogram("languish")?.expect("hs_languish"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*6, 52*8], age_label),
+        hs_age: Histogram::new(kitchen_sink.get_stats_histogram("age")?.expect("hs_age"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
+        hs_languish: Histogram::new(kitchen_sink.get_stats_histogram("languish")?.expect("hs_languish"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
         hs_owner_crates,
         categories,
         rustc_stats_all,
@@ -604,7 +604,7 @@ async fn owner_stats(kitchen_sink: &KitchenSink, start: Date<Utc>) -> Result<(Ve
         sum += *n;
         *n = sum;
     });
-    let hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,500,750,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
+    let hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
     Ok((total_owners_at_month, hs_owner_crates))
 }
 
