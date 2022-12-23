@@ -203,19 +203,29 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             state.crates.load().prewarm().await;
             loop {
                 if !enabled.load(Ordering::SeqCst) {
+                    info!("watchdog task end");
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
 
                 // test that runtime hasn't deadlocked
+                let ls_start = Instant::now();
                 tokio::task::spawn(async {}).await.unwrap();
                 tokio::task::spawn_blocking(|| {}).await.unwrap();
+                let latency = ls_start.elapsed();
+                if latency > Duration::from_millis(500) {
+                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}KB mem used",
+                        latency.as_millis(),
+                        state.background_job.available_permits(),
+                        state.foreground_job.available_permits(),
+                        ALLOCATOR.allocated()/1000);
+                }
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
                 let should_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
                     info!("HUP!");
                     true
-                } else if last_reload.elapsed() > Duration::from_secs(30 * 60) {
+                } else if last_reload.elapsed() > Duration::from_secs(45 * 60) {
                     info!("Reloading state on a timer");
                     true
                 } else {
@@ -263,21 +273,24 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         std::thread::sleep(Duration::from_secs(30)); // give startup some time
         loop {
             if !enabled.load(Ordering::SeqCst) {
+                info!("watchdog thread end");
                 return;
             }
-            std::thread::sleep(Duration::from_secs(1));
+            std::thread::sleep(Duration::from_secs(2));
             let expected = state.start_time.elapsed().as_secs() as u32;
             let rt_timestamp = timestamp.load(Ordering::SeqCst);
             if rt_timestamp + 8 < expected {
-                warn!("Update loop is {}s behind", expected - rt_timestamp);
-                if rt_timestamp + 300 < expected {
+                warn!("Update loop is {}s behind; sem free: {}bg {}fg", expected - rt_timestamp,
+                    state.background_job.available_permits(),
+                    state.foreground_job.available_permits());
+                if rt_timestamp + 120 < expected {
                     error!("tokio is dead");
-                    std::process::exit(1);
+                    std::process::exit(4);
                 }
             }
             let response_timestamp = state.last_ok_response.load(Ordering::SeqCst);
-            if response_timestamp + 60*5 < expected {
-                warn!("no requests for 5 minutes? probably a deadlock");
+            if response_timestamp + 60*2 < expected {
+                warn!("no requests for 2 minutes? probably a deadlock");
                 // don't exit in debug mode, because it's legitimately idling
                 if !cfg!(debug_assertions) {
                     std::process::exit(2);
