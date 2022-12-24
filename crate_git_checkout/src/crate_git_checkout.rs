@@ -28,6 +28,42 @@ pub enum Error {
     Toml(#[from] #[source] cargo_toml::Error),
 }
 
+const HECK_NO: &[&str] = &[
+    "https://github.com/paomianzuis/rust-numerical-library.git"
+];
+const ALWAYS_SHALLOW: &[&str] = &[
+    "https://github.com/atsam-rs/atsam-pac.git",
+    "https://github.com/azyobuzin/rust-oauthcli.git",
+    "https://github.com/bytecodealliance/wasmtime.git",
+    "https://github.com/cloudpeers/xbuild.git",
+    "https://github.com/embali/enimda-rs.git",
+    "https://github.com/gkkachi/firestore-grpc.git",
+    "https://github.com/hkalbasi/rust.git",
+    "https://github.com/hkalbasi/rust.git/.git",
+    "https://github.com/kanidm/webauthn-rs.git",
+    "https://github.com/khonsulabs/bonsaidb.git",
+    "https://github.com/lumen/lumen.git",
+    "https://github.com/materializeinc/materialize.git",
+    "https://github.com/materializeinc/materialize.git/.git",
+    "https://github.com/narigo/keepass-diff.git",
+    "https://github.com/nathan7/libfringe.git",
+    "https://github.com/open-flash/swf-tree.git",
+    "https://github.com/paomianzuis/rust-numerical-library.git",
+    "https://github.com/pylon-protocol/pylon-core-contracts.git",
+    "https://github.com/ruffle-rs/ruffle.git",
+    "https://github.com/ruffle-rs/ruffle.git",
+    "https://github.com/ruffle-rs/ruffle.git/.git",
+    "https://github.com/rusoto/rusoto.git",
+    "https://github.com/sebcrozet/nphysics.git",
+    "https://github.com/singularity-data/risingwave.git",
+    "https://github.com/singularity-data/risingwave.git/.git",
+    "https://github.com/swc-project/swc.git",
+    "https://github.com/tailhook/vagga.git",
+    "https://github.com/tock/tock.git",
+    "https://github.com/tock/tock.git",
+    "https://github.com/tock/tock.git/.git",
+];
+
 mod iter;
 
 lazy_static! {
@@ -99,12 +135,25 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
     Ok(())
 }
 
-fn get_repo(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, git2::Error> {
+fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Repository, git2::Error> {
     // ensure one clone per dir at a time
-    let lock = GLOBAL_LOCK.lock().unwrap().entry(repo.canonical_git_url()).or_insert_with(|| Arc::new(Mutex::new(()))).clone();
-    let _lock = lock.lock().unwrap();
+    let url = repo.canonical_git_url();
+    let lock = GLOBAL_LOCK.lock().unwrap().entry(url.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone();
+    let _lock = match lock.try_lock() {
+        Ok(l) => l,
+        Err(_) => {
+            eprintln!("Alredy busy with checkout of {}", url);
+            lock.lock().unwrap()
+        },
+    };
 
-    let url = &*repo.canonical_git_url();
+    let url = url.as_str();
+    if HECK_NO.contains(&url) {
+        return Err(git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Invalid, "Repository is too bloated to be cloned (you need git BFG)"));
+    }
+    if ALWAYS_SHALLOW.contains(&url) {
+        shallow = true;
+    }
 
     let repo_path = base_path.join(&*urlencoding::encode(url));
 

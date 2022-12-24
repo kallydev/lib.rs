@@ -183,8 +183,8 @@ pub enum Warning {
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum KitchenSinkErr {
-    #[error("git checkout meh")]
-    GitCheckoutFailed,
+    #[error("git checkout: {}", _0)]
+    GitCheckoutFailed(String),
     #[error("category count not found in crates db: {}", _0)]
     CategoryNotFound(String),
     #[error("category query failed")]
@@ -1089,7 +1089,7 @@ impl KitchenSink {
 
     #[tracing::instrument(skip(self))]
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> CResult<CrateFilesSummary> {
-        let (repo, package) = origin.clone().repo().ok_or(KitchenSinkErr::GitCheckoutFailed)?;
+        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed("not a git crate".into()))?;
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
         spawn_blocking(move || {
@@ -2347,11 +2347,12 @@ impl KitchenSink {
     async fn checkout_repo(&self, repo: Repo, shallow: bool) -> Result<crate_git_checkout::Repository, KitchenSinkErr> {
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
+        let repo_url = repo.canonical_git_url();
         let git_checkout_path = self.git_checkout_path.clone();
         timeout("checkout", 300, spawn_blocking(move || {
             crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)
-                .map_err(|e| { error!("{}", e); KitchenSinkErr::GitCheckoutFailed })
-        }).map_err(|_| KitchenSinkErr::GitCheckoutFailed)).await?
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{} {e}", repo.canonical_git_url())))
+        }).map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{repo_url} {e}")))).await?
     }
 
     #[tracing::instrument(skip(self))]
