@@ -1,7 +1,6 @@
-use std::cell::Ref;
-use std::cell::RefCell;
+use std::sync::Mutex;
+use std::sync::MutexGuard;
 use rusqlite::ToSql;
-use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use rusqlite::Connection;
 use std::marker::PhantomData;
@@ -11,7 +10,6 @@ use log::error;
 use log::debug;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use thread_local::ThreadLocal;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -37,21 +35,12 @@ pub struct EventLog<T> {
 
 #[derive(Debug)]
 struct Db {
-    db: ThreadLocal<RefCell<Connection>>,
-    path: PathBuf,
+    db: Mutex<Connection>,
 }
 
 impl Db {
-    fn db(&self) -> Result<Ref<Connection>> {
-        self.db.get_or_try(|| {
-            let db = Connection::open(&self.path)?;
-            db.busy_timeout(Duration::from_secs(60))?;
-            db.execute_batch("
-                CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB NOT NULL);
-                CREATE TABLE IF NOT EXISTS subscribers(name TEXT PRIMARY KEY, last_event_id INTEGER NOT NULL);
-            ")?;
-            Ok(RefCell::new(db))
-        }).map(|r| r.borrow())
+    fn db(&self) -> Result<MutexGuard<Connection>> {
+        Ok(self.db.lock().unwrap())
     }
 }
 
@@ -66,10 +55,16 @@ pub struct Subscription<T> {
 impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
     /// Store events at this location
     pub fn new(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let db = Connection::open(path)?;
+        db.busy_timeout(Duration::from_secs(60))?;
+        db.execute_batch("
+            CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, data BLOB NOT NULL);
+            CREATE TABLE IF NOT EXISTS subscribers(name TEXT PRIMARY KEY, last_event_id INTEGER NOT NULL);
+        ")?;
         Ok(Self {
             db: Arc::new(Db {
-                path: path.as_ref().to_path_buf(),
-                db: ThreadLocal::new(),
+                db: Mutex::new(db),
             }),
             _event_t: PhantomData,
         })
