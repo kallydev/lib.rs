@@ -1,6 +1,5 @@
 use std::sync::Mutex;
 use std::sync::MutexGuard;
-use rusqlite::ToSql;
 use std::sync::{Arc, Weak};
 use rusqlite::Connection;
 use std::marker::PhantomData;
@@ -75,8 +74,7 @@ impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
         let name = name.into();
         let db = self.db.db()?;
         let mut q = db.prepare_cached("INSERT OR IGNORE INTO subscribers(name, last_event_id) VALUES(?1, ?2)")?;
-        let args: &[&dyn ToSql] = &[&name, &0i32];
-        q.execute(args)?;
+        q.execute((&name, 0i32))?;
         Ok(Subscription {
             name,
             db: Arc::downgrade(&self.db),
@@ -134,8 +132,7 @@ impl<T: DeserializeOwned + Serialize + Clone> Drop for EventBatch<'_, T> {
 impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
     fn mark_ack(&self, id: u64, db: &Connection) -> Result<()> {
         let mut q = db.prepare_cached("INSERT OR REPLACE INTO subscribers(name, last_event_id) VALUES(?1, ?2)")?;
-        let args: &[&dyn ToSql] = &[&self.name, &id];
-        q.execute(args)?;
+        q.execute((&self.name, id))?;
         debug!("ACKd events of {} up to {}", self.name, id);
         Ok(())
     }

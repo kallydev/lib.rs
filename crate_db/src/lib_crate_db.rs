@@ -198,8 +198,7 @@ impl CrateDb {
         self.with_write("before_index_latest", |tx| {
             let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * 3) as u32;
             let mut mark_updated = tx.prepare_cached("UPDATE crates SET next_update = ?2 WHERE origin = ?1")?;
-            let args: &[&dyn ToSql] = &[&origin.to_str(), &next_timestamp];
-            mark_updated.execute(args).map_err(|e| Error::Db(e, "upd-l"))?;
+            mark_updated.execute((origin.to_str(), next_timestamp)).map_err(|e| Error::Db(e, "upd-l"))?;
             Ok(())
         }).await
     }
@@ -228,20 +227,20 @@ impl CrateDb {
             let mut insert_category = tx.prepare_cached("INSERT OR IGNORE INTO categories (crate_id, slug, rank_weight, relevance_weight) VALUES (?1, ?2, ?3, ?4)")?;
             let mut get_crate_id = tx.prepare_cached("SELECT id, recent_downloads FROM crates WHERE origin = ?1")?;
 
-            insert_crate.execute([&origin as &dyn ToSql, &0i32, &0i32])?;
+            insert_crate.execute((&origin, 0i32, 0i32))?;
             let (crate_id, downloads): (u32, u32) = get_crate_id.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1))))
                 .map_err(|e| Error::Db(e, "crate id"))?;
             let is_important_ish = downloads > 2000;
 
             if let Some(repo) = c.repository {
                 let url = repo.canonical_git_url();
-                insert_repo.execute([&crate_id as &dyn ToSql, &url.as_str()]).map_err(|e| Error::Db(e, "insert repo"))?;
+                insert_repo.execute((crate_id, &url)).map_err(|e| Error::Db(e, "insert repo"))?;
             } else {
-                delete_repo.execute([&crate_id])?;
+                delete_repo.execute([crate_id])?;
             }
 
             let prev_c = prev_categories.query_map([&crate_id], |row| row.get(0))?.collect::<Result<Vec<Box<str>>,_>>()?;
-            clear_categories.execute([&crate_id]).map_err(|e| Error::Db(e, "clear cat"))?;
+            clear_categories.execute([crate_id]).map_err(|e| Error::Db(e, "clear cat"))?;
             insert_keyword.pre_commit(tx, crate_id)?;
 
             // guessing categories if needed
@@ -279,10 +278,10 @@ impl CrateDb {
                 write!(&mut out, " #{}", tmp.into_iter().take(10).map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" #")).unwrap();
             }
 
-            for CategoryCandidate {rank_weight, category_relevance, slug, explicit} in &categories {
-                let args: &[&dyn ToSql] = &[&crate_id, slug, rank_weight, category_relevance];
-                insert_category.execute(args).map_err(|e| Error::Db(e, "insert cat"))?;
-                if *explicit {
+            for &CategoryCandidate {rank_weight, category_relevance, ref slug, explicit} in &categories {
+                insert_category.execute((crate_id, &**slug, rank_weight, category_relevance))
+                    .map_err(|e| Error::Db(e, "insert cat"))?;
+                if explicit {
                     insert_keyword.add_raw(slug.to_string(), category_relevance/3., false);
                 }
             }
@@ -297,7 +296,7 @@ impl CrateDb {
                 keywords = Self::keywords_tx(tx, c.origin)?;
             }
 
-            mark_updated.execute([&crate_id, &next_timestamp])?;
+            mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
             Ok(DbDerived {
                 categories: categories.iter().map(|cc| cc.slug.to_owned()).collect::<Vec<_>>(),
@@ -471,11 +470,12 @@ impl CrateDb {
         self.with_write("index_repo_crates", |tx| {
             let mut insert_repo = tx.prepare_cached("INSERT OR IGNORE INTO repo_crates (repo, path, crate_name, revision) VALUES (?1, ?2, ?3, ?4)")
                 .map_err(|e| Error::Db(e, "repo prep"))?;
+            let repo = repo.as_str();
             for (path, name, revision) in paths_and_names {
                 let name = name.as_ref();
                 let path = path.as_ref();
                 let revision = revision.as_ref();
-                insert_repo.execute([&repo.as_ref(), &path, &name, &revision])
+                insert_repo.execute((repo, path, name, revision))
                     .map_err(|e| Error::Db(e, "repo rev insert"))?;
             }
             Ok(())
@@ -562,13 +562,11 @@ impl CrateDb {
                     RepoChange::Replaced { ref crate_name, ref replacement, weight } => {
                         assert!(Origin::is_valid_crate_name(crate_name));
                         assert!(Origin::is_valid_crate_name(replacement));
-                        let args: &[&dyn ToSql] = &[&repo, &crate_name.as_str(), &Some(replacement.as_str()), &weight];
-                        insert_change.execute(args)
+                        insert_change.execute((&repo, crate_name.as_str(), Some(replacement.as_str()), weight))
                     },
                     RepoChange::Removed { ref crate_name, weight } => {
                         assert!(Origin::is_valid_crate_name(crate_name));
-                        let args: &[&dyn ToSql] = &[&repo, &crate_name.as_str(), &(None as Option<&str>), &weight];
-                        insert_change.execute(args)
+                        insert_change.execute((&repo, crate_name.as_str(), (None as Option<&str>), weight))
                     },
                 }?;
             }
@@ -584,8 +582,7 @@ impl CrateDb {
         let repo = repo.canonical_git_url();
         let mut get_path = conn.prepare_cached("SELECT path FROM repo_crates WHERE repo = ?1 AND crate_name = ?2")
             .map_err(|e| Error::Db(e, "pir"))?;
-        let args: &[&dyn ToSql] = &[&repo, &crate_name];
-        none_rows(get_path.query_row(args, |row| row.get(0))).map_err(|e| Error::Db(e, "path_in_repo"))
+        none_rows(get_path.query_row((repo, crate_name), |row| row.get(0))).map_err(|e| Error::Db(e, "path_in_repo"))
     }
 
     /// Update download counts of the crate
@@ -601,8 +598,7 @@ impl CrateDb {
 
             let recent_90_days = downloads_per_month.unwrap_or(0) as u32 * 3;
             let mut update_recent = tx.prepare_cached("UPDATE crates SET recent_downloads = ?1, ranking = ?2 WHERE id = ?3")?;
-            let args: &[&dyn ToSql] = &[&recent_90_days, &score, &crate_id];
-            update_recent.execute(args)?;
+            update_recent.execute((recent_90_days, score, crate_id))?;
 
             if (prev_ranking - score).abs() > 0.01 {
                 debug!("ranking changed by {:0.4}; {:?} = {:0.5} => {:0.5}", (prev_ranking - score), all.origin(), prev_ranking, score);
@@ -610,8 +606,7 @@ impl CrateDb {
 
             for ver in all.versions() {
                 let timestamp = ver.created_at.timestamp();
-                let args: &[&dyn ToSql] = &[&crate_id, &ver.num.as_str(), &timestamp];
-                insert_version.execute(args)?;
+                insert_version.execute((crate_id, ver.num.as_str(), timestamp))?;
             }
             Ok(())
         }).await
@@ -664,8 +659,7 @@ impl CrateDb {
                             Some(id) if id != github_id => Some(id),
                             _ => None,
                         };
-                        let args: &[&dyn ToSql] = &[&github_id, &crate_id, &invited_by_github_id, &o.invited_at.as_ref().map(|d| d.to_rfc3339())];
-                        insert.execute(args)?;
+                        insert.execute((github_id, crate_id, invited_by_github_id, o.invited_at.as_ref().map(|d| d.to_rfc3339())))?;
                     }
                 }
             }
@@ -855,8 +849,7 @@ impl CrateDb {
                 ORDER by 1 desc
                 LIMIT 15
             "#).map_err(|e| Error::Db(e, "rel"))?;
-            let args: &[&dyn ToSql] = &[&origin, &min_recent_downloads];
-            let res = query.query_map(args, |row| {
+            let res = query.query_map((origin, min_recent_downloads), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(1).as_str()?), row.get_unwrap(2)))
             })?;
             Ok(res.collect::<std::result::Result<_,_>>()?)
@@ -939,8 +932,7 @@ impl CrateDb {
                 ORDER by w desc
                 LIMIT ?2",
             )?;
-            let args: &[&dyn ToSql] = &[&slug, &limit];
-            let q = query.query_map(args, |row| {
+            let q = query.query_map((slug, limit), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1)))
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
@@ -960,8 +952,7 @@ impl CrateDb {
                 ORDER by w desc
                 LIMIT ?1",
             )?;
-            let args: &[&dyn ToSql] = &[&limit];
-            let q = query.query_map(args, |row| {
+            let q = query.query_map([limit], |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1)))
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
@@ -1216,15 +1207,13 @@ impl KeywordInsert {
         }
 
         for (word, (weight, visible)) in self.keywords {
-            let args: &[&dyn ToSql] = &[&word, if visible { &1i32 } else { &0i32 }];
-            insert_name.execute(args)?;
-            let (keyword_id, old_vis): (u32, u32) = select_id.query_row([&word], |r| Ok((r.get_unwrap(0), r.get_unwrap(1))))?;
+            insert_name.execute((&word, if visible { 1i32 } else { 0i32 }))?;
+            let (keyword_id, old_vis): (u32, u32) = select_id.query_row([word], |r| Ok((r.get_unwrap(0), r.get_unwrap(1))))?;
             if visible && old_vis == 0 {
                 make_visible.execute([&keyword_id])?;
             }
             let weight = weight * overall_weight;
-            let args: &[&dyn ToSql] = &[&keyword_id, &crate_id, &weight, if visible { &1i32 } else { &0i32 }];
-            insert_value.execute(args)?;
+            insert_value.execute((keyword_id, crate_id, weight, if visible { 1i32 } else { 0i32 }))?;
         }
         Ok(())
     }
