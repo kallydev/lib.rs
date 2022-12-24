@@ -37,7 +37,7 @@ async fn main() {
                 let _f = concurrency.acquire().await?;
                 let c = crates.rich_crate_version_async(&o).await?;
                 if stopped() {bail!("stop");}
-                println!("{}…", o.short_crate_name());
+                print!("{}… ", o.short_crate_name());
                 for a in c.authors().iter().filter(|a| a.email.is_some()) {
                     if let Some(email) = a.email.as_ref() {
                         {

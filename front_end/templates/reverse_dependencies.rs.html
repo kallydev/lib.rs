@@ -31,6 +31,13 @@
               </td>
             }
           </tr>
+          <!-- <tr class=total>
+            @for ch in &g {
+              <td>@if !ch.users_label_inside {<span>@ch.users_total</span>}
+                @if ch.users_total > 0 {<div style="width: @(ch.width)px; height: @(ch.users_totals_height)px">@if ch.users_label_inside {<span>@ch.users_total</span>}</div>}
+              </td>
+            }
+          </tr> -->
           <tr>
             @for (year, colspan) in years {
               <th colspan=@colspan @if colspan < 8 {class="partial"}>@if colspan > 2 {@year}</th>
