@@ -41,7 +41,7 @@ use log::{debug, info, warn, error};
 
 mod writer;
 
-const MAX_MEM: usize = 8 * 1024 * 1024 * 1024;
+const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
 #[global_allocator]
 static ALLOCATOR: Cap<std::alloc::System> = Cap::new(std::alloc::System, MAX_MEM);
@@ -215,11 +215,11 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 tokio::task::spawn_blocking(|| {}).await.unwrap();
                 let latency = ls_start.elapsed();
                 if latency > Duration::from_millis(500) {
-                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}KB mem used",
+                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}MB mem used",
                         latency.as_millis(),
                         state.background_job.available_permits(),
                         state.foreground_job.available_permits(),
-                        ALLOCATOR.allocated()/1000);
+                        ALLOCATOR.allocated()/1_000_000);
                 }
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
@@ -235,6 +235,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 if should_reload {
                     match KitchenSink::new(&data_dir, &github_token).await {
                         Ok(k) => {
+                            let mem_before = ALLOCATOR.allocated() as isize;
                             info!("Reloading state");
                             timestamp.store(state.start_time.elapsed().as_secs() as u32 + 30, Ordering::SeqCst);
                             tokio::task::block_in_place(|| state.crates.load().cleanup());
@@ -252,16 +253,21 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                             }
                             last_reload = Instant::now();
                             state.crates.store(k);
-                            info!("Reloaded state");
+                            let mem_after = ALLOCATOR.allocated() as isize;
+                            info!("Reloaded state; added {}KB mem", mem_after - mem_before);
                         },
                         Err(e) => {
                             error!("Refresh failed: {}", e);
                             std::process::exit(1);
                         },
                     }
-                } else if ALLOCATOR.allocated() > MAX_MEM * 9 / 10 {
+                } else if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
                     tokio::task::block_in_place(|| state.crates.load().cleanup());
+                    if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
+                        error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated()/1_000_000);
+                        std::process::exit(8);
+                    }
                 }
             }
         }});
@@ -281,9 +287,10 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             let expected = state.start_time.elapsed().as_secs() as u32;
             let rt_timestamp = timestamp.load(Ordering::SeqCst);
             if rt_timestamp + 8 < expected {
-                warn!("Update loop is {}s behind; sem free: {}bg {}fg", expected - rt_timestamp,
+                warn!("Update loop is {}s behind; sem free: {}bg {}fg; {}MB mem used", expected - rt_timestamp,
                     state.background_job.available_permits(),
-                    state.foreground_job.available_permits());
+                    state.foreground_job.available_permits(),
+                    ALLOCATOR.allocated()/1_000_000);
                 if rt_timestamp + 120 < expected {
                     error!("tokio is dead");
                     std::process::exit(4);
@@ -1447,10 +1454,12 @@ struct ServerError {
 impl ServerError {
     pub fn new(err: anyhow::Error) -> Self {
         for cause in err.chain() {
-            error!("• {}", cause);
+            let mut s = cause.to_string();
+            error!("• {}", s);
             // The server is stuck and useless
-            let s = cause.to_string();
-            if s.contains("Too many open files") || s.contains("instance has previously been poisoned") ||
+            s.make_ascii_lowercase();
+            if s.contains("too many open files") || s.contains("instance has previously been poisoned") ||
+               s.contains("cannot allocate memory") ||
                s.contains("inconsistent park state") || s.contains("failed to allocate an alternative stack") {
                 error!("Fatal error: {}", s);
                 std::process::exit(2);
