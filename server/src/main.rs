@@ -162,7 +162,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 info!("New crate updated {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = std::fs::remove_file(&cache_path);
+                                let _ = std::fs::remove_file(cache_path);
                             },
                             CrateIndexed(origin_str) => {
                                 info!("Purging local cache {}", origin_str);
@@ -510,7 +510,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
         with_file_cache(state, &format!("_{}.html", cat.slug), 1800, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
-                let mut page: Vec<u8> = Vec::with_capacity(150000);
+                let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 front_end::render_category(&mut page, cat, &crates, &state.markup).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
@@ -786,7 +786,7 @@ async fn author_by_crate_name(login: &str, state: &ServerState) -> Option<String
     let crates = state.crates.load();
     rt_run_timeout(&state.rt, "chk", 5, async move {
         let owners = crates.crate_owners(&origin, kitchen_sink::CrateOwners::Strict).await?;
-        if let Some(gh) = owners.iter().filter_map(|o| o.github_login()).next() {
+        if let Some(gh) = owners.iter().find_map(|o| o.github_login()) {
             if !gh.eq_ignore_ascii_case(&login) {
                 return Ok(gh.to_owned());
             }
@@ -1060,12 +1060,12 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
     let cache_file = state.page_cache_dir.join(cache_file_name);
     if let Ok(modified) = std::fs::metadata(&cache_file).and_then(|m| m.modified()) {
         let now = SystemTime::now();
-        let cache_time = cache_time as u64;
+        let cache_time = u64::from(cache_time);
         // rebuild in debug always
         let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 20 + 5));
         let is_acceptable = modified > (now - Duration::from_secs(3600 * 24 * 2 + cache_time * 8));
 
-        let age_secs = now.duration_since(modified).ok().map(|age| age.as_secs()).unwrap_or(0);
+        let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
         if let Ok(mut page_cached) = std::fs::read(&cache_file) {
             if !is_acceptable || page_cached.len() <= 8 {
@@ -1080,7 +1080,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
             page_cached.truncate(trailer_pos);
 
-            let last_modified = if timestamp > 0 { Some(Utc.timestamp(timestamp as _, 0)) } else { None };
+            let last_modified = if timestamp > 0 { Some(Utc.timestamp(i64::from(timestamp), 0)) } else { None };
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
@@ -1108,7 +1108,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             generate.await
         }})).await??;
 
-    let timestamp = last_modified.map(|a| a.timestamp() as u32).unwrap_or(0);
+    let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
     page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
     page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
     if let Err(e) = std::fs::write(&cache_file, &page) {
@@ -1131,7 +1131,7 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
                 match generate.await {
                     Ok((mut page, last_mod)) => {
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
-                        let timestamp = last_mod.map(|a| a.timestamp() as u32).unwrap_or(0);
+                        let timestamp = last_mod.map_or(0, |a| a.timestamp() as u32);
                         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
                         page.extend_from_slice(&timestamp.to_le_bytes());
 
@@ -1250,7 +1250,7 @@ struct Rendered {
 fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
     let err_max = (cache_time * 10).max(3600 * 24 * 2);
 
-    let last_modified_secs = last_modified.map(|l| Utc::now().signed_duration_since(l).num_seconds().max(0) as u32).unwrap_or(0);
+    let last_modified_secs = last_modified.map_or(0, |l| Utc::now().signed_duration_since(l).num_seconds().max(0) as u32);
     // if no updates for a year, don't expect more, and keep old page cached for longer
     let extra_time = if last_modified_secs < 3600*24*365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
     let cache_time = cache_time.max(extra_time);

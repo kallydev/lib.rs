@@ -268,7 +268,7 @@ fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option
     s.n("bus factor", 4, owners.len() as u32);
     s.n("authors", 5, authors.len() as u32);
     if let Some(contributors) = contributors {
-        s.frac("contributors", 7, (contributors as f64 / 7.).min(1.));
+        s.frac("contributors", 7, (f64::from(contributors) / 7.).min(1.));
     }
     s
 }
@@ -277,12 +277,12 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut s = Score::new();
     s.has("Non-trivial", 1, cr.total_code_lines > 700); // usually trivial/toy programs
     s.has("Non-giant", 1, cr.total_code_lines < 80_000); // these should be split into crates
-    s.frac("Rust LoC", 2, (cr.rust_code_lines as f64 / 5000.).min(1.)); // prefer substantial projects (and ignore vendored non-Rust code)
-    s.frac("Comments", 2, (10. * cr.rust_comment_lines as f64 / (3000. + cr.rust_code_lines as f64)).min(1.)); // it's easier to keep small project commented
+    s.frac("Rust LoC", 2, (f64::from(cr.rust_code_lines) / 5000.).min(1.)); // prefer substantial projects (and ignore vendored non-Rust code)
+    s.frac("Comments", 2, (10. * f64::from(cr.rust_comment_lines) / (3000. + f64::from(cr.rust_code_lines))).min(1.)); // it's easier to keep small project commented
     s
 }
 
-pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
+#[must_use] pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
     let mut score = Score::new();
 
     score.group("Cargo.toml", 2, cargo_toml_score(cr));
@@ -294,7 +294,7 @@ pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
     score
 }
 
-pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
+#[must_use] pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     let mut score = Score::new();
     // if it's bin+lib, treat it as a lib.
     let is_app_only = cr.is_app && cr.number_of_direct_reverse_deps == 0;
@@ -321,7 +321,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     // score decays for a ~year after the crate should have been updated
     let decay_days = expected_update_interval/2 + if cr.is_nightly { 30 } else if is_app_only {300} else {200};
     // multiply by growth - new traction saves old crates, loss of traction quickens demise
-    let freshness_score = (growth * decay_days.saturating_sub(days_past_expiration_date) as f64 / (decay_days as f64)).min(1.);
+    let freshness_score = (growth * f64::from(decay_days.saturating_sub(days_past_expiration_date)) / f64::from(decay_days)).min(1.);
     score.frac("Freshness of latest release", 14, freshness_score);
     score.frac("Freshness of deps", 10, cr.dependency_freshness.iter()
         .map(|d| 0.2 + d * 0.8) // one bad dep shouldn't totally kill the score
@@ -330,8 +330,8 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     let external_usage = cr.traction_stats.map_or(1., |t| t.external_usage);
 
     // Low numbers are just bots/noise.
-    let downloads = (cr.downloads_per_month as f64 - 150.).max(0.) + 150.;
-    let downloads_cleaned = external_usage * (cr.downloads_per_month_minus_most_downloaded_user as f64 / if is_app_only { 1. } else { 2. } - 50.).max(0.) + 50.;
+    let downloads = (f64::from(cr.downloads_per_month) - 150.).max(0.) + 150.;
+    let downloads_cleaned = external_usage * (f64::from(cr.downloads_per_month_minus_most_downloaded_user) / if is_app_only { 1. } else { 2. } - 50.).max(0.) + 50.;
     // distribution of downloads follows power law.
     // apps have much harder to get high download numbers.
     let pop = (downloads.log2() - 6.0).max(0.) / (if is_app_only { 5. } else { 6. });
@@ -344,12 +344,12 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
 
     // amplify by user growth
     let active_users = if let Some(t) = cr.traction_stats {
-        t.growth.min(1.2) * t.active_users as f64
+        t.growth.min(1.2) * f64::from(t.active_users)
     } else { 1. };
 
     // if it's new, it doesn't have to have many downloads.
     // if it's aging, it'd better have more users
-    score.has("Any traction", 2, active_users > 1. || (cr.downloads_per_month as f64 * freshness_score) > 1000.);
+    score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1000.);
 
 
     // Score added in an unusual way, because not being in Debian is not neccessarily a bad thing
@@ -360,7 +360,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
 
 
     // Don't expect apps to have rev deps (omitting these entirely proprtionally increases importance of other factors)
-    let rev_deps_sqrt = (external_usage * cr.number_of_direct_reverse_deps as f64).sqrt();
+    let rev_deps_sqrt = (external_usage * f64::from(cr.number_of_direct_reverse_deps)).sqrt();
     let active_users_sqrt = active_users.sqrt();
     // if has lots of users, override other scores
     if active_users_sqrt > 8. {
@@ -370,7 +370,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     if !is_app_only {
         score.score_f("Active users", 8., active_users_sqrt);
         score.score_f("Direct rev deps", 10., rev_deps_sqrt);
-        let indirect = 1. + (external_usage * cr.number_of_indirect_reverse_optional_deps as f64) / 4.;
+        let indirect = 1. + (external_usage * f64::from(cr.number_of_indirect_reverse_optional_deps)) / 4.;
         score.score_f("Indirect rev deps", 6., indirect.log2());
 
     }
@@ -408,7 +408,7 @@ pub struct OverallScoreInputs {
     pub is_vaporware_or_ponzi_scheme: bool,
 }
 
-pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
+#[must_use] pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
     let base_score = base_score.total();
     let temp_score = temp_score.total();
     let excels = base_score.max(temp_score);

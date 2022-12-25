@@ -24,7 +24,7 @@ impl DownloadsGraph {
     pub fn new(data: Vec<DownloadWeek>, is_bin: bool, width: usize, height: usize) -> Self {
         // scale from all data is fine, will demote crates that lost popularity
         let (exp, scale) = Self::downloads_scale(&data);
-        Self { exp, scale, data, is_bin, width, height }
+        Self { exp, is_bin, scale, width, height, data }
     }
 
     /// Lines in the background of the chart
@@ -120,7 +120,7 @@ impl DownloadsGraph {
 
 fn nice_round_number(n: usize) -> (u32, usize) {
     let defaults = [100, 250, 500, 1000, 1500, 3000, 5000, 10000, 20000];
-    for (i, d) in defaults.iter().cloned().enumerate() {
+    for (i, d) in defaults.iter().copied().enumerate() {
         if n <= d {
             return (i as u32 + 1, d);
         }
@@ -152,6 +152,6 @@ fn dlscale() {
     assert_eq!(1000, nice_round_number(999).1);
     assert_eq!(1000, nice_round_number(1000).1);
     assert_eq!(1500, nice_round_number(1001).1);
-    assert_eq!(16000000, nice_round_number(9999999).1);
-    assert_eq!(16000000, nice_round_number(10000000).1);
+    assert_eq!(16_000_000, nice_round_number(9_999_999).1);
+    assert_eq!(16_000_000, nice_round_number(10_000_000).1);
 }

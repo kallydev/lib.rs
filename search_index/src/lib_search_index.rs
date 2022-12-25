@@ -108,10 +108,10 @@ impl CrateSearchIndex {
         let schema = schema_builder.build();
         let tantivy_index = Index::create_in_dir(index_dir, schema)?;
 
-        Ok(Self { tantivy_index, origin_pkey, crate_name_field, keywords_field, description_field, readme_field, monthly_downloads, crate_version, crate_score, synonyms })
+        Ok(Self { origin_pkey, crate_name_field, keywords_field, description_field, readme_field, monthly_downloads, crate_version, crate_score, tantivy_index, synonyms })
     }
 
-    pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
+    #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
         self.synonyms.normalize(kw)
     }
 
@@ -164,7 +164,7 @@ impl CrateSearchIndex {
         .collect()
     }
 
-    /// if sort_by_query_relevance is false, sorts by internal crate score (relevance is still used to select the crates)
+    /// if `sort_by_query_relevance` is false, sorts by internal crate score (relevance is still used to select the crates)
     /// Second arg is distinctive keywords
     pub fn search(&self, query_text: &str, limit: usize, sort_by_query_relevance: bool) -> tantivy::Result<SearchResults> {
         let query_text = query_text.trim();
@@ -266,9 +266,9 @@ impl CrateSearchIndex {
                 break; // looped, so nothing interesting left?
             }
             dividing_keywords.push(next_keyword.to_string());
-            keyword_sets.iter_mut().for_each(|(k_set, w)| {
+            for (k_set, w) in &mut keyword_sets {
                 if k_set.remove(&next_keyword) && *w > 0 { *w = -*w/2; }
-            });
+            }
             if keyword_sets.iter().filter(|&(_, w)| *w > 0).count() < 25 {
                 break;
             }

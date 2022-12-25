@@ -23,13 +23,7 @@ impl<'a> InstallPage<'a> {
         } else {
             None
         };
-        Self {
-            is_build, is_dev,
-            ver,
-            kitchen_sink,
-            markup,
-            api_reference_url,
-        }
+        Self { is_dev, is_build, ver, kitchen_sink, markup, api_reference_url }
     }
 
     pub fn page(&self) -> Page {

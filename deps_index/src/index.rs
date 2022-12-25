@@ -39,7 +39,7 @@ pub struct MiniVer {
 }
 
 impl MiniVer {
-    pub fn to_semver(&self) -> SemVer {
+    #[must_use] pub fn to_semver(&self) -> SemVer {
         if self.pre.is_empty() && self.build == 0 {
             return SemVer {
                 major: self.major.into(),
@@ -189,7 +189,7 @@ impl Index {
     }
 
     pub fn update(&self) {
-        let path = self.crates_index_path.to_owned();
+        let path = self.crates_index_path.clone();
         info!("Updating crates index");
         let _ = crates_index::Index::with_path(path, "https://github.com/rust-lang/crates.io-index")
             .and_then(|mut idx| idx.update())
@@ -476,7 +476,7 @@ impl Index {
             matches(Self::highest_crates_io_version(krate, false), requirement);
 
         let pop = stats.counts.get(crate_name)
-        .map(|stats| {
+        .map_or(0., |stats| {
             let mut matches = 0;
             let mut matches_max = 0;
             let mut unmatches = 0;
@@ -493,17 +493,16 @@ impl Index {
             matches += 1; // one to denoise unpopular crates; div/0
             matches_max += 1; // one to denoise unpopular crates; div/0
 
-            let real_ratio = matches as f32 / (matches + unmatches) as f32;
+            let real_ratio = f32::from(matches) / f32::from(matches + unmatches);
 
             // when major versions are shifting in popularity, matching second-most-popular crate
             // is still not that terrible.
             // This also helps with crates that have very fragmented users and no
             // version is popular.
-            let ratio_of_maxes = matches_max as f32 / (matches_max + unmatches_max) as f32;
+            let ratio_of_maxes = f32::from(matches_max) / f32::from(matches_max + unmatches_max);
 
             (real_ratio + ratio_of_maxes) * 0.5
-        })
-        .unwrap_or(0.);
+        });
 
         Ok(Some((matches_latest, pop)))
     }
@@ -521,7 +520,7 @@ impl Index {
         Ok(stats.counts.get(crate_name)
         .and_then(|c| {
             c.versions.get(version)
-            .map(|&ver| ver as f32 / stats.total as f32)
+            .map(|&ver| f32::from(ver) / stats.total as f32)
         }))
     }
 }

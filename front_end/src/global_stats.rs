@@ -50,11 +50,11 @@ pub struct GlobalStats {
 pub type CallbackFn = fn(&Urler, &str) -> String;
 
 impl GlobalStats {
-    pub fn relative_increase(val: (u64, u64)) -> String {
+    #[must_use] pub fn relative_increase(val: (u64, u64)) -> String {
         format!("{:.1}×", val.0 as f64 / val.1 as f64)
     }
 
-    pub fn dl_ratio_up(&self) -> bool {
+    #[must_use] pub fn dl_ratio_up(&self) -> bool {
         let r1 = self.dl_per_day_this_year.0 as f64 / self.dl_per_day_this_year.1 as f64;
         let r2 = self.dl_per_day_last_year.0 as f64 / self.dl_per_day_last_year.1 as f64;
         r1 > r2
@@ -140,7 +140,7 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
     fn sum2(s: &[(u64, u64)]) -> (u64, u64) {
         let mut a_sum = 0;
         let mut b_sum = 0;
-        s.iter().for_each(|&(a, b)| { a_sum += a; b_sum += b; });
+        for &(a, b) in s.iter() { a_sum += a; b_sum += b; }
         (a_sum, b_sum)
     }
     let max_daily_downloads_rate = this_year.iter().map(move |(d, e)| (d/5).max(e/2)).max().unwrap_or(0) as u32;
@@ -170,9 +170,9 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
         0..=1 => "≤1 week".to_string(),
         2..=4 => format!("≤{n} weeks"),
         5 => "≤1 month".to_string(),
-        6..=51 => format!("≤{} months", (n as f64 / (365./12./7.)).round()),
+        6..=51 => format!("≤{} months", (f64::from(n) / (365./12./7.)).round()),
         52 => "≤1 year".to_string(),
-        _ => format!("≤{} years", (n as f64 / 52.).round()),
+        _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
 
     let total_crate_num = kitchen_sink.all_crates().count() as u32;
@@ -199,9 +199,9 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
             1 => "≤1 week".to_string(),
             2..=4 => format!("≤{n} weeks"),
             5 => "≤1 month".to_string(),
-            6..=51 => format!("≤{} months", (n as f64 / (365./12./7.)).round()),
+            6..=51 => format!("≤{} months", (f64::from(n) / (365./12./7.)).round()),
             52 => "≤1 year".to_string(),
-            _ => format!("≤{} years", (n as f64 / 52.).round()),
+            _ => format!("≤{} years", (f64::from(n) / 52.).round()),
         }),
         hs_age: Histogram::new(kitchen_sink.get_stats_histogram("age")?.expect("hs_age"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
         hs_languish: Histogram::new(kitchen_sink.get_stats_histogram("languish")?.expect("hs_languish"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
@@ -235,7 +235,7 @@ pub struct Compat {
 }
 
 impl Compat {
-    pub fn sum(&self) -> u32 {
+    #[must_use] pub fn sum(&self) -> u32 {
         self.bad + self.maybe_bad + self.unknown + self.maybe_ok + self.ok
     }
 }
@@ -350,10 +350,10 @@ pub struct TreeBox {
 }
 
 impl TreeBox {
-    pub fn line_y(&self, nth: usize) -> f64 {
+    #[must_use] pub fn line_y(&self, nth: usize) -> f64 {
         self.bounds.y + 1. + self.font_size * 1.1 * (nth+1) as f64
     }
-    pub fn can_fit_count(&self) -> bool {
+    #[must_use] pub fn can_fit_count(&self) -> bool {
         self.line_y(self.label.lines().count()) + 1. - self.bounds.y < self.bounds.h
     }
 }
@@ -453,7 +453,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
     roots.push(cr);
 
     // first layout of top-level boxes (won't be used for anything other than second layout)
-    for top in roots.iter_mut() {
+    for top in &mut roots {
         let (count, weight) = if top.label.is_empty() { (0, 0.) } else { kitchen_sink.category_crate_count(&top.cat.slug).await? };
         top.count = count;
         top.weight = weight;
@@ -461,7 +461,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
         let mut top_copy = top.clone();
         top_copy.sub = Vec::new();
 
-        for i in top.sub.iter_mut() {
+        for i in &mut top.sub {
             let (count, weight) = kitchen_sink.category_crate_count(&i.cat.slug).await?;
             i.count = count;
             i.weight = weight;
@@ -478,7 +478,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
     let layout = TreemapLayout::new();
     layout.layout_items(&mut roots, Rect::from_points(0.0, 0.0, 1000., 600.));
 
-    for parent in roots.iter_mut() {
+    for parent in &mut roots {
         let layout = TreemapLayout::new();
         layout.layout_items(&mut parent.sub, parent.bounds);
         items_flattened.append(&mut parent.sub);
@@ -600,10 +600,10 @@ async fn owner_stats(kitchen_sink: &KitchenSink, start: Date<Utc>) -> Result<(Ve
     while total_owners_at_month.last().map_or(false, |&l| l == 0) {
         total_owners_at_month.pop();
     }
-    total_owners_at_month.iter_mut().for_each(|n| {
+    for n in &mut total_owners_at_month {
         sum += *n;
         *n = sum;
-    });
+    }
     let hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
     Ok((total_owners_at_month, hs_owner_crates))
 }
@@ -624,7 +624,7 @@ pub struct Bucket {
 }
 
 impl Bucket {
-    pub fn new(threshold: u32) -> Self {
+    #[must_use] pub fn new(threshold: u32) -> Self {
         Self { threshold, count: 0, examples: Vec::with_capacity(BUCKET_MAX_EXAMPLES) }
     }
 }
@@ -632,11 +632,11 @@ impl Bucket {
 const BUCKET_MAX_EXAMPLES: usize = 25;
 
 impl Histogram {
-    pub fn perc(&self, val: u32) -> f32 {
+    #[must_use] pub fn perc(&self, val: u32) -> f32 {
         val as f32 / (self.max as f32 / 100.)
     }
 
-    /// greater_mode - bucket means this many or more, otherwise it's <=
+    /// `greater_mode` - bucket means this many or more, otherwise it's <=
     ///
     pub fn new(data: kitchen_sink::StatsHistogram, greater_mode: bool, bucket_thresholds: &[u32], label: fn(u32) -> String) -> Self {
         let mut data: Vec<_> = data.into_iter().collect();
@@ -693,26 +693,26 @@ impl Histogram {
     }
 }
 
-pub fn url_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use] pub fn url_for_crate_name(url: &Urler, name: &str) -> String {
     url.crate_by_origin(&Origin::from_crates_io_name(name))
 }
 
-pub fn url_for_rev_deps(url: &Urler, name: &str) -> String {
+#[must_use] pub fn url_for_rev_deps(url: &Urler, name: &str) -> String {
     url.reverse_deps(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-pub fn versions_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use] pub fn versions_for_crate_name(url: &Urler, name: &str) -> String {
     url.all_versions(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-pub fn format_number(num: u32) -> String {
+#[must_use] pub fn format_number(num: u32) -> String {
     Numeric::english().format_int(num)
 }
 
-pub fn format_bytes(bytes: u32) -> String {
+#[must_use] pub fn format_bytes(bytes: u32) -> String {
     let (num, unit) = match bytes {
         0..=1_000_000 => ((bytes + 999) / 1024, "KB"),
-        0..=9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
+        0..=9_999_999 => return format!("{}MB", f64::from((bytes + 250_000) / 500_000) * 0.5),
         _ => ((bytes + 500_000) / 1_000_000, "MB"),
     };
     format!("{}{unit}", Numeric::english().format_int(num))

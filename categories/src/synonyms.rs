@@ -27,9 +27,9 @@ impl Synonyms {
     }
 
     #[inline]
-    pub fn get(&self, keyword: &str) -> Option<(&str, f32)> {
+    #[must_use] pub fn get(&self, keyword: &str) -> Option<(&str, f32)> {
         let (tag, votes) = self.mapping.get(keyword)?;
-        let relevance = (*votes as f32 / 5. + 0.1).min(1.);
+        let relevance = (f32::from(*votes) / 5. + 0.1).min(1.);
         Some((tag, relevance))
     }
 
@@ -41,7 +41,7 @@ impl Synonyms {
         None
     }
 
-    pub fn normalize<'a>(&'a self, keyword: &'a str) -> &'a str {
+    #[must_use] pub fn normalize<'a>(&'a self, keyword: &'a str) -> &'a str {
         if let Some(alt) = self.get_matching(keyword) {
             if let Some(alt2) = self.get_matching(alt) {
                 return alt2;
@@ -53,7 +53,7 @@ impl Synonyms {
 }
 
 
-pub fn normalize_keyword(k: &str) -> String {
+#[must_use] pub fn normalize_keyword(k: &str) -> String {
     // heck messes up CJK
     if !k.is_ascii() {
         return k.to_lowercase();

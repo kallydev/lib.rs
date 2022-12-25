@@ -111,10 +111,10 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
 
     let compat = c.rustc_compatibility(all).await?;
-    let newest_bad = compat.values().rev().filter_map(|c| c.newest_bad_certain()).next().unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
-    let oldest_ok = compat.values().rev().filter_map(|c| c.oldest_ok_certain()).next().unwrap_or(999);
+    let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
+    let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
     let verified_msrv = newest_bad.min(oldest_ok);
-    let displayed_msrv = compat.values().rev().filter_map(|c| c.newest_bad()).next().unwrap_or(0);
+    let displayed_msrv = compat.values().rev().find_map(|c| c.newest_bad()).unwrap_or(0);
 
     // if it's not compatible with the old compiler, there's no point using an old-compiler edition
     if (verified_msrv >= 55 && k.edition() < Edition::E2021) || (verified_msrv >= 30 && k.edition() < Edition::E2018) {
@@ -128,7 +128,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         .and_then(|v| v.parse().ok())
         .unwrap_or(0);
     if explicit_msrv <= verified_msrv {
-        let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().filter_map(|c| c.newest_bad_certain()).next().unwrap_or(0);
+        let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0);
         if msrv_no_deps >= 56 {
             warnings.insert(Warning::BadMSRV(displayed_msrv+1, explicit_msrv)); // for UI consistency display MSRV with deps
         }

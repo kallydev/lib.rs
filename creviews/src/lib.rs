@@ -26,9 +26,7 @@ impl Creviews {
 
         let mut reviews: Vec<_> = db.get_pkg_reviews_for_name("https://crates.io", crate_name).map(|r| {
             let (thoroughness, understanding, rating) = r
-                .review()
-                .map(|r| (r.thoroughness, r.understanding, r.rating))
-                .unwrap_or_else(|| (Level::None, Level::None, Rating::Neutral));
+                .review().map_or_else(|| (Level::None, Level::None, Rating::Neutral), |r| (r.thoroughness, r.understanding, r.rating));
 
             let from = r.from();
             let mut issues = Vec::new();

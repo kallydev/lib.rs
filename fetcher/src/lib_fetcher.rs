@@ -31,7 +31,7 @@ quick_error! {
 }
 
 impl Fetcher {
-    pub fn new(max_concurrent: u16) -> Self {
+    #[must_use] pub fn new(max_concurrent: u16) -> Self {
         let client = reqwest::Client::builder().build().unwrap();
         Self {
             client,

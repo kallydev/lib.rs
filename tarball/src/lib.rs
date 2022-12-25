@@ -291,8 +291,8 @@ impl cargo_toml::AbstractFilesystem for FilesFs<'_> {
 fn check_if_uses_nightly_features(lib_source: &str) -> bool {
     lib_source.lines()
         .take(1000)
-        .map(|line| line.find('"').map(|pos| &line[0..pos]).unwrap_or(line)) // half-assed effort to ignore feature in strings
-        .map(|line| line.find("//").map(|pos| &line[0..pos]).unwrap_or(line)) // half-assed effort to remove comments
+        .map(|line| line.find('"').map_or(line, |pos| &line[0..pos])) // half-assed effort to ignore feature in strings
+        .map(|line| line.find("//").map_or(line, |pos| &line[0..pos])) // half-assed effort to remove comments
         .any(|line| line.contains("#![feature("))
 }
 

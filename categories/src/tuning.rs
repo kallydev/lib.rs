@@ -1521,7 +1521,7 @@ lazy_static! {
 /// Based on the set of keywords, adjust relevance of given categories
 ///
 /// Returns (weight, slug)
-pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, max_num_categories: usize) -> Vec<(f64, Box<str>)> {
+#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, max_num_categories: usize) -> Vec<(f64, Box<str>)> {
     for (cond, actions) in KEYWORD_CATEGORIES.iter() {
         let matched_times = match cond {
             Cond::All(reqs) => {
@@ -1687,7 +1687,7 @@ pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &Has
 
     // slightly nudge towards specific, leaf categories over root generic ones
     for (slug, w) in &mut candidates {
-        *w *= CATEGORIES.from_slug(slug).0.last().map(|c| c.preference as f64).unwrap_or(1.);
+        *w *= CATEGORIES.from_slug(slug).0.last().map_or(1., |c| f64::from(c.preference));
     }
 
     let max_score = candidates.values().copied()

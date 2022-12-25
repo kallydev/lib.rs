@@ -112,7 +112,7 @@ impl<'a> AuthorPage<'a> {
         let num_keywords = (1 + founder_total / 2 + member_total / 3).max(2).min(7);
         let mut keywords: Vec<_> = keywords.into_iter().collect();
         keywords.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-        let keywords: Vec<_> = keywords.into_iter().take(num_keywords).map(|(k, _)| k.to_owned()).collect();
+        let keywords: Vec<_> = keywords.into_iter().take(num_keywords).map(|(k, _)| k.clone()).collect();
 
         let mut collab: Vec<_> = collab.into_values().collect();
         collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));

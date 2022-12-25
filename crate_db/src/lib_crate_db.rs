@@ -299,7 +299,7 @@ impl CrateDb {
             mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
             Ok(DbDerived {
-                categories: categories.iter().map(|cc| cc.slug.to_owned()).collect::<Vec<_>>(),
+                categories: categories.iter().map(|cc| cc.slug.clone()).collect::<Vec<_>>(),
                 keywords,
             })
         }).await
@@ -349,11 +349,11 @@ impl CrateDb {
             insert_keyword.add_raw(hex_hash(txt), 1., false);
         }
         for (i, (w2, k)) in c.extracted_auto_keywords.iter().enumerate() {
-            let w = *w2 as f64 * 150. / (80 + i) as f64;
+            let w = f64::from(*w2) * 150. / (80 + i) as f64;
             if let Some((other, wother)) = self.tag_synonyms.get(k) {
                 // intentionally flipped around to prefer normalized
                 insert_keyword.add(other, w, false);
-                insert_keyword.add(k, w * (1. - wother as f64), false);
+                insert_keyword.add(k, w * (1. - f64::from(wother)), false);
             } else {
                 insert_keyword.add(k, w, false);
             }
@@ -424,9 +424,9 @@ impl CrateDb {
         } else {
             let cat_w = 0.2 + 0.2 * c.manifest.package().keywords().len() as f64;
             let mut candidates = Self::candidate_crate_categories_tx(conn, c.origin)?;
-            candidates.values_mut().for_each(|w| {
+            for w in candidates.values_mut() {
                 *w = (*w * cat_w).min(0.99);
-            });
+            }
             candidates
         };
         let threshold = if had_explicit_categories {0.01} else if is_important_ish {0.1} else {0.25};
@@ -514,13 +514,13 @@ impl CrateDb {
         }
 
         let child_path = if let Some(a) = paths.iter().find(|(_, child)| *child == child_name)
-            .map(|(path, _)| path.to_owned()) {a} else {return Ok(None)};
+            .map(|(path, _)| path.clone()) {a} else {return Ok(None)};
 
         paths.remove(&child_path);
         let mut child_path = child_path.as_str();
 
         loop {
-            child_path = child_path.rsplit_once('/').map(|x| x.0).unwrap_or("");
+            child_path = child_path.rsplit_once('/').map_or("", |x| x.0);
             if let Some(child) = paths.get(child_path) {
                 return Ok(Origin::try_from_crates_io_name(child));
             }
@@ -614,7 +614,7 @@ impl CrateDb {
 /*
 2020-05-06 13:50:44
 */
-    /// github_id, created_at, number of crates
+    /// `github_id`, `created_at`, number of crates
     pub async fn crate_all_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
         self.with_read_spawn("all_owners", |tx| {
             let mut query = tx.prepare_cached("SELECT github_id, min(invited_at), count(*) FROM author_crates GROUP BY github_id")
@@ -638,7 +638,7 @@ impl CrateDb {
         }).await
     }
 
-    /// Replaces entire author_crates table
+    /// Replaces entire `author_crates` table
     pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)]) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
             let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1")
@@ -695,7 +695,7 @@ impl CrateDb {
                     crate_ranking: crate_ranking as f32,
                     invited_by_github_id,
                     invited_at,
-                    latest_release: Utc.timestamp(latest_timestamp as _, 0),
+                    latest_release: Utc.timestamp(i64::from(latest_timestamp), 0),
                 })
             })?;
             Ok(q.filter_map(|x| x.map_err(|e| error!("by owner: {}", e)).ok()).collect())
@@ -1151,7 +1151,7 @@ impl KeywordInsert {
 
     pub fn add_synonyms(&mut self, tag_synonyms: &Synonyms) {
         let mut to_add = Vec::new();
-        for (k, &(v, _)) in self.keywords.iter() {
+        for (k, &(v, _)) in &self.keywords {
             if let Some((k, v)) = self.get_synonym(tag_synonyms, k, v) {
                 if let Some((k2, v2)) = self.get_synonym(tag_synonyms, &k, v) {
                     to_add.push((k2, v2));
@@ -1169,7 +1169,7 @@ impl KeywordInsert {
         if self.keywords.get(synonym).is_some() {
             return None;
         }
-        Some((normalize_keyword(synonym), v * relevance.min(0.8) as f64))
+        Some((normalize_keyword(synonym), v * f64::from(relevance.min(0.8))))
     }
 
     /// Clears old keywords from the db
@@ -1180,7 +1180,7 @@ impl KeywordInsert {
         Ok(())
     }
 
-    /// Call pre_commit first
+    /// Call `pre_commit` first
     pub fn commit(mut self, conn: &Connection, crate_id: u32, overall_weight: f64) -> FResult<()> {
         assert!(self.ready);
 

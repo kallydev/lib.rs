@@ -74,7 +74,7 @@ impl Builder {
     /// Panics if query string has been added.
     ///
     /// It's appended raw, so must be URL-safe.
-    pub fn path(mut self, url_part: &'static str) -> Self {
+    #[must_use] pub fn path(mut self, url_part: &'static str) -> Self {
         debug_assert_eq!(url_part, url_part.trim_matches('/'));
         assert!(!self.query_string_started);
 
@@ -87,7 +87,7 @@ impl Builder {
     /// or after a call to query(), starts adding fragments to the query string with no delimiters.
     ///
     /// The arg is URL-escaped, so it's safe to use any user-supplied data.
-    pub fn arg(mut self, arg: &str) -> Self {
+    #[must_use] pub fn arg(mut self, arg: &str) -> Self {
         if !self.query_string_started {
             self.url.push('/');
         }
@@ -102,7 +102,7 @@ impl Builder {
     /// # github_v3::Client::new(None)
     /// .get().path("search/users").query("q=").arg("somestring");
     /// ```
-    pub fn query(mut self, query_string: &str) -> Self {
+    #[must_use] pub fn query(mut self, query_string: &str) -> Self {
         debug_assert!(!query_string.starts_with('?'));
         debug_assert!(!query_string.starts_with('&'));
         self.url.push(if self.query_string_started { '&' } else { '?' });
@@ -137,12 +137,12 @@ pub struct Client {
 
 impl Client {
     /// Reads `GITHUB_TOKEN` env var.
-    pub fn new_from_env() -> Self {
+    #[must_use] pub fn new_from_env() -> Self {
         Self::new(std::env::var("GITHUB_TOKEN").ok().as_deref())
     }
 
     /// Takes API token for authenticated requests (make the token in GitHub settings)
-    pub fn new(token: Option<&str>) -> Self {
+    #[must_use] pub fn new(token: Option<&str>) -> Self {
         let mut default_headers = HeaderMap::with_capacity(2);
         default_headers.insert("Accept", HeaderValue::from_static("application/vnd.github.v3+json"));
         if let Some(token) = token {
@@ -164,7 +164,7 @@ impl Client {
     }
 
     /// Make a new request to the API.
-    pub fn get(&self) -> Builder {
+    #[must_use] pub fn get(&self) -> Builder {
         let mut url = String::with_capacity(100);
         url.push_str("https://api.github.com");
         Builder {

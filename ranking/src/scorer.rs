@@ -12,20 +12,20 @@ pub struct ScoreAdj<'a> {
 }
 
 impl Score {
-    pub fn new() -> Self {
+    #[must_use] pub fn new() -> Self {
         Self::default()
     }
 
     #[inline]
     /// Add score if it has the given property
     pub fn has(&mut self, for_what: &'static str, score: u32, has_it: bool) -> ScoreAdj<'_> {
-        self.score_f(for_what, score as f64, if has_it { score as f64 } else { 0. })
+        self.score_f(for_what, f64::from(score), if has_it { f64::from(score) } else { 0. })
     }
 
     #[inline]
     /// Add this much score, up to the max
     pub fn n(&mut self, for_what: &'static str, max_score: u32, n: impl Into<i64>) -> ScoreAdj<'_> {
-        self.score_f(for_what, max_score as f64, n.into() as f64)
+        self.score_f(for_what, f64::from(max_score), n.into() as f64)
     }
 
     /// Add `max_score` * `n` where n is in 0..1
@@ -34,7 +34,7 @@ impl Score {
         let n = n.into();
         assert!(n >= 0.);
         assert!(n <= 1.);
-        let max_score = max_score as f64;
+        let max_score = f64::from(max_score);
         self.score_f(for_what, max_score, n * max_score)
     }
 
@@ -53,7 +53,7 @@ impl Score {
     }
 
     /// Get total score
-    pub fn total(&self) -> f64 {
+    #[must_use] pub fn total(&self) -> f64 {
         let sum = self.scores.iter().map(|&(v, limit, _)| v.max(0.).min(limit)).sum::<f64>();
         sum / self.total
     }

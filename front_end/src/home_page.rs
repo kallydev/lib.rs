@@ -149,8 +149,8 @@ impl<'a> HomePage<'a> {
 
                 c.push(HomeCategory {
                     // make container as popular as its best child (already sorted), because homepage sorts by top-level only
-                    pop: sub.get(0).map(|c| c.pop).unwrap_or(0).max(own_pop),
-                    dl: sub.get(0).map(|c| c.dl).unwrap_or(0),
+                    pop: sub.get(0).map_or(0, |c| c.pop).max(own_pop),
+                    dl: sub.get(0).map_or(0, |c| c.dl),
                     top: Vec::with_capacity(8),
                     sub,
                     cat,
@@ -203,7 +203,7 @@ impl<'a> HomePage<'a> {
                 pmh.0 /= 32;
             }
 
-            for &(slug, adjust) in CATEGORY_RANK_ADJUST.iter() {
+            for &(slug, adjust) in &CATEGORY_RANK_ADJUST {
                 if let Some(c) = ranked.get_mut(slug) {
                     c.0 = (c.0 as f64 * adjust) as usize;
                 }

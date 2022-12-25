@@ -360,7 +360,7 @@ impl Reindexer {
                 has_many_direct_rev_deps = true;
             }
             let indirect_reverse_optional_deps = (deps.runtime.def + deps.runtime.opt)
-                .max(deps.dev as u32)
+                .max(u32::from(deps.dev))
                 .max(deps.build.def + deps.build.opt);
 
             temp_inp.number_of_direct_reverse_deps = direct_rev_deps;

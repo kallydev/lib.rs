@@ -105,7 +105,7 @@ impl Repo {
     }
 
     /// True if the URL may be a well-known git repository URL
-    pub fn looks_like_repo_url(url: &str) -> bool {
+    #[must_use] pub fn looks_like_repo_url(url: &str) -> bool {
         Url::parse(url).ok().map_or(false, |url| match url.host_str() {
             Some("github.com" | "www.github.com") => true,
             Some("gitlab.com" | "www.gitlab.com") => true,
@@ -115,12 +115,12 @@ impl Repo {
     }
 
     /// Enum with details of git hosting service
-    pub fn host(&self) -> &Repo {
+    #[must_use] pub fn host(&self) -> &Repo {
         self
     }
 
     /// Enum with details of git hosting service
-    pub fn github_host(&self) -> Option<&Repo> {
+    #[must_use] pub fn github_host(&self) -> Option<&Repo> {
         match self {
             ok @ Self::GitHub(_) => Some(ok),
             _ => None,
@@ -128,7 +128,7 @@ impl Repo {
     }
 
     /// URL to view who contributed to the repository
-    pub fn contributors_http_url(&self) -> Cow<'_, str> {
+    #[must_use] pub fn contributors_http_url(&self) -> Cow<'_, str> {
         match self {
             Self::GitHub(SimpleRepo {ref owner, ref repo}) => {
                 format!("https://github.com/{owner}/{repo}/graphs/contributors").into()
@@ -145,7 +145,7 @@ impl Repo {
     }
 
     /// Name of the hosting service
-    pub fn site_link_label(&self) -> &'static str {
+    #[must_use] pub fn site_link_label(&self) -> &'static str {
         match self {
             Self::GitHub(..) => "GitHub",
             Self::GitLab(..) => "GitLab",
@@ -157,7 +157,7 @@ impl Repo {
     /// URL for links in readmes hosted on the git website
     ///
     /// Base dir is without leading or trailing `/`, i.e. `""` for root, `"foo/bar"`, etc.
-    pub fn readme_base_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
+    #[must_use] pub fn readme_base_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
         assert!(!base_dir_in_repo.starts_with('/'));
         let treeish_revision = treeish_revision.unwrap_or("HEAD");
         let slash = if !base_dir_in_repo.is_empty() && !base_dir_in_repo.ends_with('/') { "/" } else { "" };
@@ -178,7 +178,7 @@ impl Repo {
     /// URL for image embeds in readmes hosted on the git website
     ///
     /// Base dir is without leading or trailing `/`, i.e. `""` for root, `"foo/bar"`, etc.
-    pub fn readme_base_image_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
+    #[must_use] pub fn readme_base_image_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
         let treeish_revision = treeish_revision.unwrap_or("HEAD");
         assert!(!base_dir_in_repo.starts_with('/'));
         let slash = if !base_dir_in_repo.is_empty() && !base_dir_in_repo.ends_with('/') { "/" } else { "" };
@@ -197,7 +197,7 @@ impl Repo {
     }
 
     /// URL for cloning the repository via git
-    pub fn canonical_git_url(&self) -> String {
+    #[must_use] pub fn canonical_git_url(&self) -> String {
         match self {
             Self::GitHub(SimpleRepo {ref owner, ref repo}) => {
                 format!("https://github.com/{owner}/{repo}.git")
@@ -213,7 +213,7 @@ impl Repo {
     }
 
     /// URL for browsing the repository via web browser
-    pub fn canonical_http_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
+    #[must_use] pub fn canonical_http_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
         assert!(!base_dir_in_repo.starts_with('/'));
         let treeish_revision = treeish_revision.unwrap_or("HEAD");
         let path_part = if !base_dir_in_repo.is_empty() || treeish_revision != "HEAD" {
@@ -239,7 +239,7 @@ impl Repo {
         }
     }
 
-    pub fn owner_name(&self) -> Option<&str> {
+    #[must_use] pub fn owner_name(&self) -> Option<&str> {
         match self {
             Self::GitHub(SimpleRepo { ref owner, .. }) |
             Self::BitBucket(SimpleRepo { ref owner, .. }) |
@@ -248,11 +248,11 @@ impl Repo {
         }
     }
 
-    pub fn repo_name(&self) -> Option<&str> {
+    #[must_use] pub fn repo_name(&self) -> Option<&str> {
         self.repo().map(|r| &*r.repo)
     }
 
-    pub fn repo(&self) -> Option<&SimpleRepo> {
+    #[must_use] pub fn repo(&self) -> Option<&SimpleRepo> {
         match self {
             Self::GitHub(repo) |
             Self::BitBucket(repo) |

@@ -10,7 +10,7 @@ use categories::Category;
 use categories::CATEGORIES;
 use chrono::prelude::*;
 use chrono::Duration;
-use futures::future::Future;
+
 use futures::stream::StreamExt;
 use kitchen_sink::ABlockReason;
 use kitchen_sink::ArcRichCrateVersion;
@@ -193,7 +193,7 @@ impl<'a> CratePage<'a> {
             top_category,
             is_build_or_dev,
             api_reference_url,
-            former_glory: traction_stats.map(|t| t.former_glory).unwrap_or(1.),
+            former_glory: traction_stats.map_or(1., |t| t.former_glory),
             dependents_stats,
             related_crates,
             ns_crates,
@@ -274,7 +274,7 @@ impl<'a> CratePage<'a> {
     pub fn dependents_stats(&self) -> Option<DepsStatsResult> {
         let d = self.dependents_stats?;
         let d = DepsStatsResult {
-            deps: d.runtime.def + d.runtime.opt + d.build.def + d.build.opt + d.dev as u32,
+            deps: d.runtime.def + d.runtime.opt + d.build.def + d.build.opt + u32::from(d.dev),
             direct: d.direct.all(),
             name: d.rev_dep_names_default.iter().chain(d.rev_dep_names_optional.iter()).chain(d.rev_dep_names_dev.iter()).next(),
             former_glory: self.former_glory,
@@ -349,7 +349,7 @@ impl<'a> CratePage<'a> {
         let co_owned = authors.iter().any(|a| a.owner);
         let period_after_authors = !owners.is_empty() && contributors == 0;
         let contributors_as_a_team = authors.last().map_or(false, |last| last.is_a_team);
-        Contributors { authors, owners, co_owned, contributors, contributors_as_a_team, period_after_authors }
+        Contributors { authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team }
     }
 
     pub fn format_number(&self, num: impl Display) -> String {
@@ -441,7 +441,7 @@ impl<'a> CratePage<'a> {
             }
             let non_dep = k != "default" && v.iter().all(|feature| f.get(feature).is_some());
             if non_dep {
-                Some(k.to_owned())
+                Some(k.clone())
             } else {
                 None
             }
@@ -497,7 +497,7 @@ impl<'a> CratePage<'a> {
             if req.comparators.len() == 1 {
                 let pred = &req.comparators[0];
                 if pred.pre.is_empty() {
-                    use semver::Op::*;
+                    use semver::Op::{Caret, Tilde, Wildcard};
                     match pred.op {
                         Tilde | Caret | Wildcard => {
                             return if pred.op == Tilde || (pred.major == 0 && pred.patch.map_or(false, |p| p > 0)) {
@@ -527,7 +527,7 @@ impl<'a> CratePage<'a> {
         I: Iterator<Item = (K, VersionGroup<'a>)>,
         K: Eq + Hash,
     {
-        use std::collections::hash_map::Entry::*;
+        use std::collections::hash_map::Entry::{Occupied, Vacant};
         let mut grouped = HashMap::<(K, bool), VersionGroup<'a>>::new();
         for (i, (key, v)) in all.enumerate() {
             let key = (key, i < keep_first_n);
@@ -681,9 +681,7 @@ impl<'a> CratePage<'a> {
     /// `(url, label)`
     pub fn documentation_link(&self) -> Option<(&str, Cow<'_, str>)> {
         self.ver.documentation().map(|url| {
-            let label = url_domain(url)
-                .map(|host| if host == "docs.rs" { "API Reference".into() } else { Cow::Owned(format!("Documentation ({host})")) })
-                .unwrap_or_else(|| "Documentation".into());
+            let label = url_domain(url).map_or_else(|| "Documentation".into(), |host| if host == "docs.rs" { "API Reference".into() } else { Cow::Owned(format!("Documentation ({host})")) });
             (url, label)
         })
     }
@@ -702,7 +700,7 @@ impl<'a> CratePage<'a> {
                         "Repository link".to_owned()
                     }
                 },
-                Repo::Other(url) => parsed_url_domain(url).map(|host| format!("{label_prefix} ({host})")).unwrap_or_else(|| label_prefix.to_string()),
+                Repo::Other(url) => parsed_url_domain(url).map_or_else(|| label_prefix.to_string(), |host| format!("{label_prefix} ({host})")),
             };
             repo_links.push((url, label))
         } else if self.ver.origin().is_crates_io() {
@@ -802,7 +800,7 @@ impl<'a> CratePage<'a> {
         let mut res: Vec<_> = stats.langs.iter().filter(|(lang, lines)| lines.code > 0 && lang.is_code()).map(|(a, b)| (*a, *b)).collect();
         if !res.is_empty() {
             res.sort_unstable_by_key(|(_, lines)| lines.code);
-            let biggest = res.last().cloned().unwrap();
+            let biggest = res.last().copied().unwrap();
             let total = res.iter().map(|(_, lines)| lines.code).sum::<u32>();
             if biggest.0 != Language::Rust || biggest.1.code < total * 9 / 10 {
                 let mut remaining_px = width_px;
@@ -830,12 +828,12 @@ impl<'a> CratePage<'a> {
 
     pub fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
         fn coords(val: u32, total: u32, radius: f64) -> (f64, f64) {
-            ((2. * PI * val as f64 / total as f64).sin() * radius + radius, (PI + 2. * PI * val as f64 / total as f64).cos() * radius + radius)
+            ((2. * PI * f64::from(val) / f64::from(total)).sin() * radius + radius, (PI + 2. * PI * f64::from(val) / f64::from(total)).cos() * radius + radius)
         }
         let radius = diameter / 2;
         let big_arc = len > total / 2;
-        let end = coords(start + len, total, radius as f64);
-        let start = coords(start, total, radius as f64);
+        let end = coords(start + len, total, f64::from(radius));
+        let start = coords(start, total, f64::from(radius));
         format!(
             "M {startx:.2} {starty:.2} A {radius} {radius} 0 {arcflag} 1 {endx:.2} {endy:.2} L {radius} {radius}",
             startx = start.0.round(),
@@ -898,7 +896,7 @@ impl<'a> CratePage<'a> {
         let mut deps_size_typical = DepsSize::default();
         let mut deps_size_minimal = DepsSize::default();
 
-        tmp.into_iter().for_each(|(depinf, krate, weight, weight_minimal)| {
+        for (depinf, krate, weight, weight_minimal) in tmp {
             if let Some(dep_license) = krate.license() {
                 // if the parent crate itself is copyleft
                 // then there's no need to raise alerts about copyleft dependencies.
@@ -947,7 +945,7 @@ impl<'a> CratePage<'a> {
                 deps_size_minimal.uncompressed += uncompr_weighed_minimal;
                 deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
             }
-        });
+        }
 
         Ok((CrateSizes {
             tarball: main_crate_size.0,
@@ -1075,7 +1073,7 @@ fn test_vir() {
 
 fn compare_virality(license: &str, other_license: Option<&str>) -> Ordering {
     let score = virality_score(license);
-    let other_score = other_license.map(virality_score).unwrap_or(0);
+    let other_score = other_license.map_or(0, virality_score);
     score.cmp(&other_score)
 }
 

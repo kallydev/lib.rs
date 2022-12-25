@@ -73,11 +73,11 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn site_twitter_handle(&self) -> &str {
+    #[must_use] pub fn site_twitter_handle(&self) -> &str {
         "@CratesRS"
     }
 
-    pub fn critical_css(&self) -> templates::Html<&'static str> {
+    #[must_use] pub fn critical_css(&self) -> templates::Html<&'static str> {
         #[cfg(debug_assertions)]
         {
             if let Some(url) = self.critical_css_dev_url {
@@ -237,7 +237,7 @@ pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &Kitchen
 
     let mut seen = HashSet::new();
     let mut tmp1 = Vec::with_capacity(upd.len());
-    for (k, _) in upd.iter() {
+    for (k, _) in &upd {
         if seen.insert(k) {
             let f1 = kitchen_sink.rich_crate_version_async(k);
             let f2 = kitchen_sink.rich_crate_async(k);
@@ -247,7 +247,7 @@ pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &Kitchen
     tmp1.truncate(40);
 
     let mut tmp2 = Vec::with_capacity(top.len());
-    for (k, _) in top.iter() {
+    for (k, _) in &top {
         if seen.insert(k) {
             let f1 = kitchen_sink.rich_crate_version_async(k);
             let f2 = kitchen_sink.rich_crate_async(k);
@@ -361,7 +361,7 @@ pub fn render_static_trusted_html(out: &mut impl Write, title: String, html: Str
     Ok(())
 }
 
-pub fn limit_text_len(text: &str, mut len_min: usize, mut len_max: usize) -> Cow<'_, str> {
+#[must_use] pub fn limit_text_len(text: &str, mut len_min: usize, mut len_max: usize) -> Cow<'_, str> {
     assert!(len_min <= len_max);
     if text.len() <= len_max {
         return text.into();

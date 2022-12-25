@@ -355,7 +355,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             f.inner_path.push('/');
         }
     }
-    let prefix = f.as_ref().map(|f| f.inner_path.as_str()).unwrap_or("");
+    let prefix = f.as_ref().map_or("", |f| f.inner_path.as_str());
 
     iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {

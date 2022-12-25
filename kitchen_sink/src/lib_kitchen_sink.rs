@@ -95,7 +95,7 @@ use simple_cache::TempCache;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
-use std::collections::hash_map::Entry::*;
+use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::catch_unwind;
 use std::sync::atomic::AtomicU32;
 use ahash::HashMap;
@@ -323,7 +323,7 @@ impl KitchenSink {
             Ok(t) => t,
             Err(_) => {
                 warn!("warning: Environment variable GITHUB_TOKEN is not set.\nGet token from https://github.com/settings/tokens and export GITHUB_TOKEN=…\nWithout it some requests will fail and new crates won't be analyzed properly.");
-                "".to_owned()
+                String::new()
             },
         };
         let data_path = Self::data_path().context("can't get data path")?;
@@ -357,9 +357,9 @@ impl KitchenSink {
             rustsec: Arc::new(Mutex::new(rustsec.map_err(std::sync::Arc::new)?)),
             crates_io: crates_io.context("crates_io")?,
             index: Arc::new(index?),
-            url_check_cache: TempCache::new(&data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
-            readme_check_cache: TempCache::new(&data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
-            canonical_http_of_crate_at_version_cache: TempCache::new(&data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
+            url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
+            readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
+            canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, synonyms).context("db")?,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true)?,
@@ -372,10 +372,10 @@ impl KitchenSink {
             yearly: AllDownloads::new(data_path),
             category_overrides: Self::load_category_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
-            crates_io_owners_cache: TempCache::new(&data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
-            depender_changes: TempCache::new(&data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
-            stats_histograms: TempCache::new(&data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).context("tmp3")?,
-            is_deprecated_crate: TempCache::new(&data_path.join("deprecated2.tmp"), Duration::ZERO).context("tmpdp")?,
+            crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
+            depender_changes: TempCache::new(data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
+            stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).context("tmp3")?,
+            is_deprecated_crate: TempCache::new(data_path.join("deprecated2.tmp"), Duration::ZERO).context("tmpdp")?,
             throttle: tokio::sync::Semaphore::new(40),
             auto_indexing_throttle: tokio::sync::Semaphore::new(4),
             crate_rustc_compat_cache: RwLock::default(),
@@ -546,7 +546,7 @@ impl KitchenSink {
             *score *= 0.2 + rank.unwrap_or(0.);
             if let Ok(Some(t)) = traction {
                 // it's easy to double if you had only 1 user
-                let growth_smoothed = 100. + t.growth.min(2.) * (1 + t.active_users).min(50) as f64;
+                let growth_smoothed = 100. + t.growth.min(2.) * f64::from((1 + t.active_users).min(50));
                 *score *= growth_smoothed * t.growth.min(1.05).powf(3.) * t.external_usage * t.former_glory;
             }
         }
@@ -634,10 +634,10 @@ impl KitchenSink {
         }
         ratios.sort_unstable_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
         let len = ratios.len();
-        let mut top: Vec<_> = ratios.drain(len.saturating_sub(top_n)..).map(|(o, s, _)| (o, s as f64)).collect();
+        let mut top: Vec<_> = ratios.drain(len.saturating_sub(top_n)..).map(|(o, s, _)| (o, f64::from(s))).collect();
         ratios.sort_unstable_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(Ordering::Equal));
         let len = ratios.len();
-        top.extend(ratios.drain(len.saturating_sub(top_n)..).map(|(o, _, s)| (o, s as f64)).take(top_n));
+        top.extend(ratios.drain(len.saturating_sub(top_n)..).map(|(o, _, s)| (o, f64::from(s))).take(top_n));
         top
     }
 
@@ -688,7 +688,7 @@ impl KitchenSink {
         let mut summed_days = self.summed_year_downloads(k.name(), curr_year)?;
 
         let day_of_year = now.ordinal0();
-        let missing_data_days = summed_days[0..day_of_year as usize].iter().cloned().rev().take_while(|&s| s == 0).count().min(7);
+        let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
 
         if missing_data_days > 0 {
             now -= chrono::Duration::days(missing_data_days as _);
@@ -738,7 +738,7 @@ impl KitchenSink {
         let mut crates = stream.filter(move |k| {
             let latest = k.versions().iter().map(|v| &v.created_at).max();
             let res = if let Some(timestamp) = latest {
-                timestamp.timestamp() >= min_timestamp as i64
+                timestamp.timestamp() >= i64::from(min_timestamp)
             } else {
                 true
             };
@@ -837,7 +837,7 @@ impl KitchenSink {
         };
 
         let versions: Vec<_> = self.crate_db.crate_versions(origin).await?.into_iter().map(|(num, timestamp)| {
-            let date = Utc.timestamp(timestamp as _, 0);
+            let date = Utc.timestamp(i64::from(timestamp), 0);
             CrateVersion {
                 num,
                 yanked: false,
@@ -883,7 +883,7 @@ impl KitchenSink {
                 let mut summed_days = self.summed_year_downloads(name, curr_year)?;
 
                 let day_of_year = now.ordinal0();
-                let missing_data_days = summed_days[0..day_of_year as usize].iter().cloned().rev().take_while(|&s| s == 0).count().min(7);
+                let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
 
                 if missing_data_days > 0 {
                     now -= chrono::Duration::days(missing_data_days as _);
@@ -1100,7 +1100,7 @@ impl KitchenSink {
                         warn!("parse err: {}", e.0);
                     }
                     for h in has {
-                        info!("has: {} -> {}", h.inner_path, h.manifest.package.as_ref().map(|p| p.name.as_str()).unwrap_or("?"));
+                        info!("has: {} -> {}", h.inner_path, h.manifest.package.as_ref().map_or("?", |p| p.name.as_str()));
                     }
                     KitchenSinkErr::CrateNotFoundInRepo(package.to_string(), repo.canonical_git_url())
                 })?;
@@ -1567,18 +1567,17 @@ impl KitchenSink {
 
     pub async fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
         Ok(self.crates_io_dependents_stats_of(k).await?
-        .map(|d| {
+        .map_or((false, false), |d| {
             // direct deps are more relevant, but sparse data gives wrong results
             let direct_weight = 1 + d.direct.all()/4;
 
-            let build = d.direct.build as u32 * direct_weight + d.build.def * 2 + d.build.opt;
-            let runtime = d.direct.runtime as u32 * direct_weight + d.runtime.def * 2 + d.runtime.opt;
-            let dev = d.direct.dev as u32 * direct_weight + d.dev as u32 * 2;
+            let build = u32::from(d.direct.build) * direct_weight + d.build.def * 2 + d.build.opt;
+            let runtime = u32::from(d.direct.runtime) * direct_weight + d.runtime.def * 2 + d.runtime.opt;
+            let dev = u32::from(d.direct.dev) * direct_weight + u32::from(d.dev) * 2;
             let is_build = build > 3 * (runtime + 15); // fudge factor, don't show anything if data is uncertain
             let is_dev = !is_build && dev > (3 * runtime + 3 * build + 15);
             (is_build, is_dev)
-        })
-        .unwrap_or((false, false)))
+        }))
     }
 
     #[tracing::instrument(skip_all)]
@@ -1813,8 +1812,8 @@ impl KitchenSink {
     pub async fn crates_io_all_rev_deps_counts(&self) -> Result<StatsHistogram, KitchenSinkErr> {
         let stats = self.index.deps_stats().await.map_err(KitchenSinkErr::Deps)?;
         let mut tmp = HashMap::new();
-        for (o, r) in stats.counts.iter() {
-            let cnt = r.runtime.all() + r.build.all() + r.dev as u32;
+        for (o, r) in &stats.counts {
+            let cnt = r.runtime.all() + r.build.all() + u32::from(r.dev);
             let t = tmp.entry(cnt).or_insert((0, Vec::new()));
             t.0 += 1;
             if t.1.len() < 50 {
@@ -1877,9 +1876,7 @@ impl KitchenSink {
         } else {
             false
         };
-        Ok(Some(VersionPopularity {
-            lost_popularity, pop, matches_latest, deprecated
-        }))
+        Ok(Some(VersionPopularity { pop, matches_latest, lost_popularity, deprecated }))
     }
 
     #[inline]
@@ -2154,7 +2151,7 @@ impl KitchenSink {
         let all_deps = manifest.direct_dependencies();
         let all_deps = [(all_deps.0, 1.0), (all_deps.2, 0.33)];
         // runtime and (lesser) build-time deps
-        for (deps, overall_weight) in all_deps.iter() {
+        for (deps, overall_weight) in &all_deps {
             for dep in deps {
                 if let Some(rev) = raw_deps_stats.counts.get(&*dep.package) {
                     let right_popularity = rev.direct.all() > 2 && rev.direct.all() < 200 && rev.runtime.def < 500 && rev.runtime.opt < 800;
@@ -2264,7 +2261,7 @@ impl KitchenSink {
             },
             Origin::GitHub { .. } | Origin::GitLab { .. } => {
                 if !self.crate_exists(origin) {
-                    return Err(KitchenSinkErr::GitCrateNotAllowed(origin.to_owned()).into())
+                    return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
                 }
                 let res = watch("reindexing-repodata", self.rich_crate_version_from_repo(origin)).await?;
                 (res, 0)
@@ -3001,8 +2998,8 @@ impl KitchenSink {
                         }
                         let count = contr.weeks.iter()
                             .map(|w| {
-                                w.commits.max(0) as f64 +
-                                ((w.added_l.abs() + w.deleted_l.abs()*2) as f64).sqrt()
+                                f64::from(w.commits.max(0)) +
+                                f64::from(w.added_l.abs() + w.deleted_l.abs()*2).sqrt()
                             }).sum::<f64>();
                         use std::collections::hash_map::Entry;
                         match by_login.entry(author.login.to_ascii_lowercase()) {
@@ -3201,7 +3198,7 @@ impl KitchenSink {
             }
             score(b).total_cmp(&score(a))
         });
-        passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map(|g| g.id).unwrap_or(0));
+        passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
 
         authors_or_owners.extend(team_authors.into_iter().take(3).map(|team| CrateAuthor {
             owner: false,
@@ -3371,11 +3368,11 @@ impl KitchenSink {
                 if users > min_users {
                     // a quick way to find dying crates
                     let peak = v.iter().map(|m| m.users_abs).max().unwrap_or(0) + 1;
-                    let ratio = users as f64 / peak as f64;
+                    let ratio = f64::from(users) / f64::from(peak);
                     if ratio < 0.5 {
                         return;
                     }
-                    let adjusted = users as f64 * ratio;
+                    let adjusted = f64::from(users) * ratio;
 
                     if adjusted > min_users_adjusted {
                         if EXCLUDED_FROM_STD_CATEGORY.contains(&&**k) {
@@ -3398,9 +3395,9 @@ impl KitchenSink {
 
         // people expect sorting by downloads, even though it's meh, so compromise on half-users half-downloads
         let now = Utc::today();
-        out.iter_mut().for_each(move |(origin, _, popularity)| {
+        for (origin, _, popularity) in &mut out {
             *popularity *= self.downloads_per_month_cached(origin, now).unwrap_or_default().unwrap_or(0) as f64;
-        });
+        }
         out.sort_unstable_by(|a,b| b.2.total_cmp(&a.2));
         out.truncate(limit);
         Ok(out.into_iter().map(|(o, _, p)| (o,p)).collect())
@@ -3425,9 +3422,9 @@ impl KitchenSink {
                 expired: 0, expired_total: 0,
                 users_total: 0,
             });
-            w.added += d.added as u32;
-            w.removed += d.removed as u32;
-            w.expired += d.expired as u32;
+            w.added += u32::from(d.added);
+            w.removed += u32::from(d.removed);
+            w.expired += u32::from(d.expired);
             w.users_total = d.users_abs;
         }
 
@@ -3474,7 +3471,7 @@ impl KitchenSink {
                 if let Some(parent) = self.parent_crate(&*self.rich_crate_version_stale_is_ok(origin).await?).await {
                     if let (_, Some(parent_res)) = self.traction_stats_inner(parent.origin()).await? {
                         // if the sole user is dying, this crate is too
-                        let w = res.active_users as f64;
+                        let w = f64::from(res.active_users);
                         if parent_res.former_glory < res.former_glory {
                             res.former_glory = (res.former_glory * w + parent_res.former_glory) / (w + 1.);
                         }
@@ -3504,10 +3501,10 @@ impl KitchenSink {
         let direct_rev_deps = deps.direct.all();
 
         let indirect_reverse_optional_deps = (deps.runtime.def + deps.runtime.opt)
-            .max(deps.dev as u32)
+            .max(u32::from(deps.dev))
             .max(deps.build.def + deps.build.opt);
 
-        let indirect_to_direct_ratio = 1f64.min((direct_rev_deps * 3) as f64 / indirect_reverse_optional_deps.max(1) as f64);
+        let indirect_to_direct_ratio = 1f64.min(f64::from(direct_rev_deps * 3) / f64::from(indirect_reverse_optional_deps.max(1)));
         let indirect_to_direct_ratio = (0.9 + indirect_to_direct_ratio) * 0.5;
         Ok((direct_rev_deps, indirect_to_direct_ratio))
     }
@@ -3524,11 +3521,11 @@ impl KitchenSink {
         let current_active_crates = current_active.running_total();
         // laplace smooth unpopular crates
         let min_relevant_users = 10;
-        let mut former_glory = 1f64.min((current_active_users + min_relevant_users + 1) as f64 / (peak_active_users + min_relevant_users) as f64);
+        let mut former_glory = 1f64.min(f64::from(current_active_users + min_relevant_users + 1) / f64::from(peak_active_users + min_relevant_users));
 
         former_glory = former_glory * indirect_to_direct_ratio + (1. - indirect_to_direct_ratio);
         // if it's being mostly removed, accelerate its demise. laplace smoothed for small crates
-        let removals_fraction = 1. - (current_active.expired_total + 10) as f64 / (current_active.removed_total + current_active.expired_total + 10) as f64;
+        let removals_fraction = 1. - f64::from(current_active.expired_total + 10) / f64::from(current_active.removed_total + current_active.expired_total + 10);
         let mut powf = 1.0 + removals_fraction * 0.7;
         let mut growth = 1.0;
         // compare to last quarter, smoothed
@@ -3540,7 +3537,7 @@ impl KitchenSink {
             let prev = prev[0].users_total + prev[1].users_total;
             let curr = curr[0].users_total + curr[1].users_total;
 
-            growth = (curr + 15) as f64 / (prev + 15) as f64;
+            growth = f64::from(curr + 15) / f64::from(prev + 15);
             if current_active_users == 0 {
                 growth = growth.min(1.); // having a blip last month isn't growth
             }
@@ -3551,9 +3548,9 @@ impl KitchenSink {
             }
         }
         // if the crate has lots of other crates using them, but they're all the same user, that looks spammy and isn't real traction
-        let external_user_ratio = ((current_active_users.saturating_sub(2) + 5) as f64 * 1.6 / (current_active_crates.saturating_sub(5) + 5) as f64).powf(1.1);
+        let external_user_ratio = (f64::from(current_active_users.saturating_sub(2) + 5) * 1.6 / f64::from(current_active_crates.saturating_sub(5) + 5)).powf(1.1);
         // but if a crate is mainstream-popular it can do whatever
-        let external_usage = external_user_ratio.max(current_active_users as f64 /400.).min(1.);
+        let external_usage = external_user_ratio.max(f64::from(current_active_users) /400.).min(1.);
         Some(TractionStats {
             former_glory: former_glory.powf(powf),
             external_usage,
@@ -3606,7 +3603,7 @@ impl KitchenSink {
     // Sorted from the top, returns origins
     #[tracing::instrument(skip(self))]
     pub async fn top_crates_in_category(&self, slug: &str) -> CResult<Arc<Vec<Origin>>> {
-        use std::collections::hash_map::Entry::*;
+        use std::collections::hash_map::Entry::{Occupied, Vacant};
 
         let cell = {
             let mut cache = self.top_crates_cached.lock().unwrap();
@@ -3697,33 +3694,33 @@ impl KitchenSink {
             let mut score_sum = 0.0;
             for owner in owners.iter().take(5) {
                 let n = seen_owners.entry(&owner.crates_io_login).or_insert(0u32);
-                score_sum += (*n).saturating_sub(3) as f64; // authors can have a few crates with no penalty
+                score_sum += f64::from((*n).saturating_sub(3)); // authors can have a few crates with no penalty
                 weight_sum += 2;
                 *n += 2;
             }
-            let primary_owner_id = owners.get(0).map(|o| o.crates_io_login.as_str()).unwrap_or("");
+            let primary_owner_id = owners.get(0).map_or("", |o| o.crates_io_login.as_str());
             for keyword in keywords.iter().take(5) {
                 // obvious keywords are too repetitive and affect innocent crates
                 if !top_keywords.contains(keyword.as_str()) {
                     let n = seen_keywords.entry(keyword.clone()).or_insert(0u32);
-                    score_sum += (*n).saturating_sub(4) as f64; // keywords are expected to repeat a bit
+                    score_sum += f64::from((*n).saturating_sub(4)); // keywords are expected to repeat a bit
                     weight_sum += 1;
                     *n += 1;
                 }
 
                 // but same owner AND same keyword needs extra bonus for being extra boring
                 let n = seen_owner_keywords.entry((primary_owner_id, keyword)).or_insert(0);
-                score_sum += *n as f64;
+                score_sum += f64::from(*n);
                 weight_sum += 2;
                 *n += 3;
             }
             // it's average, because new fresh keywords should reduce penalty
-            let dupe_points = score_sum / (weight_sum + 10) as f64; // +10 reduces penalty for crates with few authors, few keywords (higher chance of dupe)
+            let dupe_points = score_sum / f64::from(weight_sum + 10); // +10 reduces penalty for crates with few authors, few keywords (higher chance of dupe)
 
             // +7 here allows some duplication, and penalizes harder only after a few crates
             // adding original score means it'll never get lower than 1/3rd
             let new_score = score * 0.5 + (score + 7.) / (7. + dupe_points);
-            crates.push((origin.to_owned(), new_score));
+            crates.push((origin.clone(), new_score));
         }
         crates.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
     }
@@ -3748,7 +3745,7 @@ impl KitchenSink {
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
         .map(|k| async move {
             let populated = self.crate_db.crates_with_keyword(&k.to_lowercase()).await.unwrap() >= 3;
-            (k.to_owned(), populated)
+            (k.clone(), populated)
         })).await;
         keywords.sort_unstable_by_key(|&(_, v)| !v); // populated first; relies on stable sort
         keywords
@@ -3874,7 +3871,7 @@ pub struct RichAuthor {
 }
 
 impl RichAuthor {
-    pub fn name(&self) -> &str {
+    #[must_use] pub fn name(&self) -> &str {
         match &self.github.name {
             Some(n) if !n.is_empty() => n,
             _ => &self.github.login,
@@ -3905,11 +3902,11 @@ pub struct Rustacean {
 
 impl Rustacean {
     /// URL, label
-    pub fn mastodon(&self) -> Option<(String, &str)> {
+    #[must_use] pub fn mastodon(&self) -> Option<(String, &str)> {
         let handle = self.mastodon.as_ref()?.trim();
-        let mut parts = handle.trim_start_matches('@').splitn(2, '@');
-        let username = parts.next()?;
-        let host = parts.next()?;
+        let (username, host) = handle.trim_start_matches('@').split_once('@')?;
+        
+        
         Some((format!("https://{host}/@{username}"), handle))
     }
 }
@@ -3931,7 +3928,7 @@ pub struct CrateAuthor<'a> {
 }
 
 impl<'a> CrateAuthor<'a> {
-    pub fn trusted_name(&self) -> &str {
+    #[must_use] pub fn trusted_name(&self) -> &str {
         if let Some(gh) = &self.github {
             if let Some(created_at) = gh.created_at.as_deref() {
                 if let Ok(created) = DateTime::parse_from_rfc3339(created_at) {
@@ -3950,7 +3947,7 @@ impl<'a> CrateAuthor<'a> {
         }
     }
 
-    pub fn name(&self) -> &str {
+    #[must_use] pub fn name(&self) -> &str {
         if let Some(name) = self.github.as_ref().and_then(|g| g.name.as_deref()) {
             if !name.trim_start().is_empty() {
                 return name;
@@ -3980,7 +3977,7 @@ pub struct MiniDate {
 }
 
 impl MiniDate {
-    pub fn new(from: Date<Utc>) -> Self {
+    #[must_use] pub fn new(from: Date<Utc>) -> Self {
         Self {
             y: from.year() as u16,
             o: from.ordinal0() as u16,
@@ -3988,8 +3985,8 @@ impl MiniDate {
     }
 
     /// Screw leap years
-    pub fn days_later(self, days: i32) -> Self {
-        let n = self.y as i32 * 365 + self.o as i32 + days;
+    #[must_use] pub fn days_later(self, days: i32) -> Self {
+        let n = i32::from(self.y) * 365 + i32::from(self.o) + days;
         let y = (n/365) as u16;
         let o = (n%365) as u16;
         Self {
@@ -3997,14 +3994,14 @@ impl MiniDate {
         }
     }
 
-    pub fn half_way(self, other: Self) -> Self {
-        let diff = (other.y as i32 - self.y as i32) * 365 + (other.o as i32 - self.o as i32);
+    #[must_use] pub fn half_way(self, other: Self) -> Self {
+        let diff = (i32::from(other.y) - i32::from(self.y)) * 365 + (i32::from(other.o) - i32::from(self.o));
         self.days_later(diff / 2)
     }
 
     // We're going to use weirdo 30-day months, with excess going into december
     // which makes data more even and pads the December's holiday drop a bit
-    pub fn fake_month(&self) -> (u16, u16) {
+    #[must_use] pub fn fake_month(&self) -> (u16, u16) {
         (self.y, (self.o / 30).min(11))
     }
 }
@@ -4210,7 +4207,7 @@ fn rustc_rel_dates() {
         (2021,03,25, 51), //.0
     ];
     for (y,m,d, ver) in RUST_RELEASE_DATES.iter().copied() {
-        let date = Utc.ymd(y as _,m as _,d as _).and_hms(0, 0, 0);
+        let date = Utc.ymd(i32::from(y),u32::from(m),u32::from(d)).and_hms(0, 0, 0);
         assert_eq!(ver, KitchenSink::rustc_release_from_date(&date).unwrap());
     }
 }

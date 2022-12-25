@@ -13,7 +13,7 @@ impl RustSec {
     pub fn new(root: &Path) -> Result<Self, Error> {
         let path = root.join("rustsec");
         let db = Self::db_at_path(&path)?;
-        Ok(Self { db, path })
+        Ok(Self { path, db })
     }
 
     pub fn update(&mut self) ->  Result<(), Error> {
@@ -26,7 +26,7 @@ impl RustSec {
         Database::load_from_repo(&r)
     }
 
-    pub fn advisories_for_crate(&self, crate_name: &str) -> Vec<&Advisory> {
+    #[must_use] pub fn advisories_for_crate(&self, crate_name: &str) -> Vec<&Advisory> {
         self.db.query(&Query::new()
             .collection(Collection::Crates)
             .package_source(Default::default())

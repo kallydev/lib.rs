@@ -216,11 +216,11 @@ impl LanguageExt for Language {
 }
 
 impl Collect {
-    pub fn new() -> Self {
+    #[must_use] pub fn new() -> Self {
         Self { stats: Stats::default() }
     }
 
-    pub fn finish(self) -> Stats {
+    #[must_use] pub fn finish(self) -> Stats {
         self.stats
     }
 
@@ -242,7 +242,7 @@ impl Collect {
     fn rust_code_stats(&mut self, file_content: &str) {
         for line in file_content.lines().take(10000) {
             // half-assed effort to remove comments
-            let line = line.find("//").map(|pos| &line[0..pos]).unwrap_or(line);
+            let line = line.find("//").map_or(line, |pos| &line[0..pos]);
 
             if !self.stats.has_old_try {
                 self.stats.has_old_try = line.contains("try!(");

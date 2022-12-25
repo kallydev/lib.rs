@@ -47,7 +47,7 @@ pub struct CrateOwner {
 }
 
 impl CrateOwner {
-    pub fn name(&self) -> &str {
+    #[must_use] pub fn name(&self) -> &str {
         match self.kind {
             OwnerKind::User => match &self.name.as_ref() {
                 Some(name) if !name.trim_start().is_empty() => name,
@@ -60,12 +60,12 @@ impl CrateOwner {
         }
     }
 
-    pub fn invited_at(&self) -> Option<DateTime<Utc>> {
+    #[must_use] pub fn invited_at(&self) -> Option<DateTime<Utc>> {
         Some(self.invited_at?.with_timezone(&Utc))
     }
 
     /// Be careful about case-insensitivity
-    pub fn github_login(&self) -> Option<&str> {
+    #[must_use] pub fn github_login(&self) -> Option<&str> {
         match self.kind {
             OwnerKind::User => Some(&self.crates_io_login),
             OwnerKind::Team => {

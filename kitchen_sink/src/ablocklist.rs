@@ -25,7 +25,7 @@ impl ABlockList {
         })
     }
 
-    pub fn get(&self, username: &str) -> Option<&ABlockReason> {
+    #[must_use] pub fn get(&self, username: &str) -> Option<&ABlockReason> {
         self.by_lc_github_login.get(username.to_ascii_lowercase().as_str())
     }
 

@@ -119,7 +119,7 @@ fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, r
     out
 }
 
-pub fn auto_keywords(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
+#[must_use] pub fn auto_keywords(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
     let d = extract_text_phrases(manifest, github_description, readme_by_section);
     let mut sw = rake::StopWords::new();
     sw.reserve(STOPWORDS.len());
@@ -155,7 +155,7 @@ fn chop3words(s: &str) -> &str {
     s
 }
 
-pub fn is_deprecated(k: &RichCrateVersion) -> bool {
+#[must_use] pub fn is_deprecated(k: &RichCrateVersion) -> bool {
     if k.version().contains("deprecated") || k.version() == "0.0.0" || k.version() == "0.0.1" {
         return true;
     }
@@ -202,7 +202,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> bool {
     is_squatspam(k)
 }
 
-pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
+#[must_use] pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
     let v02 = "0.2.99".parse().unwrap();
     let v01 = "0.1.99".parse().unwrap();
     match name {
@@ -238,11 +238,11 @@ pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
     }
 }
 
-pub fn is_autopublished(k: &RichCrateVersion) -> bool {
+#[must_use] pub fn is_autopublished(k: &RichCrateVersion) -> bool {
     k.description().map_or(false, |d| d.starts_with("Automatically published ")) || k.short_name().starts_with("rustc-ap-")
 }
 
-pub fn is_squatspam(k: &RichCrateVersion) -> bool {
+#[must_use] pub fn is_squatspam(k: &RichCrateVersion) -> bool {
     if k.version().contains("reserved") || k.version().contains("placeholder") {
         return true;
     }

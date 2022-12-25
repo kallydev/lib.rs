@@ -168,15 +168,14 @@ impl Urler {
         if let Some(ref gh) = author.github {
             Some(match (gh.user_type, author.owner) {
                 (UserType::User, true) => self.crates_io_user_by_github_login(&gh.login),
-                (UserType::User, _) |
-                (UserType::Org, _) | (UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)),
+                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)),
             })
         } else if let Some(ref info) = author.info {
             if let Some(ref em) = info.email {
                 Some(format!("mailto:{em}")) // add name? encode?
             } else if let Some(ref url) = info.url {
                 if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
-                    Some(url.to_owned())
+                    Some(url.clone())
                 } else {
                     println!("bad info url: {author:?}");
                     None

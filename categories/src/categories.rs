@@ -157,7 +157,7 @@ impl Categories {
             }
             if !CATEGORIES.from_slug(s).1 {
                 // this is invalid for lib.rs, but may contain slus valid for crates.io
-                invalid_lib_rs_categories.push(orig_name.to_string());
+                invalid_lib_rs_categories.push((*orig_name).to_string());
                 return false;
             }
             true
@@ -173,7 +173,7 @@ impl Categories {
 }
 
 impl Category {
-    pub fn standalone_name(&self) -> &str {
+    #[must_use] pub fn standalone_name(&self) -> &str {
         self.standalone_name.as_ref().unwrap_or(&self.name).as_str()
     }
 }

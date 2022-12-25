@@ -52,7 +52,7 @@ impl SearchPage<'_> {
         }
     }
 
-    pub fn search_also(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use] pub fn search_also(&self) -> Option<impl Iterator<Item=(String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
@@ -64,7 +64,7 @@ impl SearchPage<'_> {
         }))
     }
 
-    pub fn did_you_mean(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use] pub fn did_you_mean(&self) -> Option<impl Iterator<Item=(String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         }.trim();
@@ -84,7 +84,7 @@ impl SearchPage<'_> {
         }))
     }
 
-    pub fn top_keywords(&self) -> Vec<&str> {
+    #[must_use] pub fn top_keywords(&self) -> Vec<&str> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
@@ -92,7 +92,7 @@ impl SearchPage<'_> {
             .chain(Some(query)).collect();
         let mut counts = HashMap::with_capacity(64);
         for res in self.good_results.iter().chain(self.bad_results.iter()) {
-            for keyword in res.keywords_normalized.iter() {
+            for keyword in &res.keywords_normalized {
                 if query_keywords.iter().any(|&qk| qk == &**keyword) {
                     continue;
                 }
@@ -116,7 +116,7 @@ impl SearchPage<'_> {
         }).collect()
     }
 
-    pub fn page(&self) -> Page {
+    #[must_use] pub fn page(&self) -> Page {
         let mut desc = String::with_capacity(300);
         match self.query {
             SearchKind::Query(_) => desc.push_str("Found Rust crates: "),
@@ -146,7 +146,7 @@ impl SearchPage<'_> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    pub fn version_class(&self, ver: &str) -> &str {
+    #[must_use] pub fn version_class(&self, ver: &str) -> &str {
         let v = match semver::Version::parse(ver) {
             Ok(v) => v,
             _ => return "unstable",
@@ -164,7 +164,7 @@ impl SearchPage<'_> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    pub fn downloads(&self, num: u64) -> (String, &str) {
+    #[must_use] pub fn downloads(&self, num: u64) -> (String, &str) {
         match num {
             a @ 0..=99 => (format!("{a}"), ""),
             a @ 0..=500 => (format!("{}", a / 10 * 10), ""),
@@ -176,7 +176,7 @@ impl SearchPage<'_> {
     }
 
     /// Used to render descriptions
-    pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
+    #[must_use] pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         crate::render_maybe_markdown_str(s, self.markup, false, None)
     }
 }

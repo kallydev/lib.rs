@@ -2,7 +2,7 @@ use ahash::HashMapExt;
 use crate::MiniVer;
 use parking_lot::Mutex;
 use simple_cache::TempCache;
-use std::collections::hash_map::Entry::*;
+use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use ahash::HashMap;
 use serde_big_array::BigArray;
@@ -85,7 +85,7 @@ impl AllDownloads {
             year.for_each(|_, crate_year| {
                 for (_, days) in crate_year {
                     for (sd, vd) in summed_days.iter_mut().zip(days.0.iter().copied()) {
-                        *sd += vd as u64;
+                        *sd += u64::from(vd);
                     }
                 }
             })?;

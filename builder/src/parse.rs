@@ -629,7 +629,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     continue;
                 }
 
-                let level = msg.message.as_ref().map(|m| m.level.as_str()).unwrap_or("");
+                let level = msg.message.as_ref().map_or("", |m| m.level.as_str());
                 let reason = msg.reason.as_deref().unwrap_or("");
                 // not an achievement, ignore
                 if msg.filenames.iter().any(|f| f.contains("/build-script-build")) {
@@ -870,7 +870,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         Some(format!("{name}@{ver}: {reason}"))
                     }).collect::<Vec<_>>().join("\n"))
                 };
-                findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver.to_owned(), compat, reason));
+                findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver.clone(), compat, reason));
             } else {
                 warn!("• Odd compiler message: {}", line);
             }

@@ -13,10 +13,10 @@ pub struct NotFoundPage<'a> {
 
 impl NotFoundPage<'_> {
     pub fn new<'a>(query: &'a str, item_name: &'a str, results: &'a [search_index::CrateFound], markup: &'a Renderer) -> NotFoundPage<'a> {
-        NotFoundPage { query, markup, results, item_name }
+        NotFoundPage { markup, results, query, item_name }
     }
 
-    pub fn page(&self) -> Page {
+    #[must_use] pub fn page(&self) -> Page {
         Page {
             title: "Crate not found".into(),
             description: Some("Error".into()),
@@ -32,7 +32,7 @@ impl NotFoundPage<'_> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    pub fn version_class(&self, ver: &str) -> &str {
+    #[must_use] pub fn version_class(&self, ver: &str) -> &str {
         let v = semver::Version::parse(ver).expect("semver");
         match (v.major, v.minor, v.patch, !v.pre.is_empty()) {
             (1..=15, _, _, false) => "stable",
@@ -47,7 +47,7 @@ impl NotFoundPage<'_> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    pub fn downloads(&self, num: u64) -> (String, &str) {
+    #[must_use] pub fn downloads(&self, num: u64) -> (String, &str) {
         match num {
             a @ 0..=99 => (format!("{a}"), ""),
             a @ 0..=500 => (format!("{}", a / 10 * 10), ""),
@@ -59,7 +59,7 @@ impl NotFoundPage<'_> {
     }
 
     /// Used to render descriptions
-    pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
+    #[must_use] pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         crate::render_maybe_markdown_str(s, self.markup, false, None)
     }
 }

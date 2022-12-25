@@ -45,7 +45,7 @@ impl CompatRanges {
         self.required_deps.iter().map(|(k,(v, r))| (&**k, (v,*r)))
     }
 
-    pub fn has_ever_built(&self) -> bool {
+    #[must_use] pub fn has_ever_built(&self) -> bool {
         self.has_ever_built
     }
 
@@ -68,7 +68,7 @@ impl CompatRanges {
             .or_insert((new_compat, reason));
     }
 
-    pub fn compat_data_for_rustc(&self, rustc_version: RustcMinorVersion) -> Option<(Compat, Option<&str>)> {
+    #[must_use] pub fn compat_data_for_rustc(&self, rustc_version: RustcMinorVersion) -> Option<(Compat, Option<&str>)> {
         match (self.ok.get(&rustc_version), self.bad.get(&rustc_version)) {
             (Some((ok, ok_reason)), Some((bad, bad_reason))) => {
                 Some(if ok.is_better(bad) {
@@ -82,15 +82,15 @@ impl CompatRanges {
         }
     }
 
-    pub fn oldest_ok(&self) -> Option<RustcMinorVersion> {
+    #[must_use] pub fn oldest_ok(&self) -> Option<RustcMinorVersion> {
         self.ok.keys().copied().next()
     }
 
-    pub fn newest_bad(&self) -> Option<RustcMinorVersion> {
+    #[must_use] pub fn newest_bad(&self) -> Option<RustcMinorVersion> {
         self.bad.keys().rev().copied().next()
     }
 
-    pub fn newest_bad_compat(&self) -> Option<(RustcMinorVersion, Compat)> {
+    #[must_use] pub fn newest_bad_compat(&self) -> Option<(RustcMinorVersion, Compat)> {
         self.bad.iter().rev().map(|(&c, v)| (c, v.0)).next()
     }
 
@@ -115,21 +115,21 @@ impl CompatRanges {
         }
     }
 
-    pub fn newest_bad_certain(&self) -> Option<RustcMinorVersion> {
+    #[must_use] pub fn newest_bad_certain(&self) -> Option<RustcMinorVersion> {
         self.bad.iter().rev()
             .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
             .map(|(&v, _)| v)
             .next()
     }
 
-    pub fn newest_bad_likely(&self) -> Option<RustcMinorVersion> {
+    #[must_use] pub fn newest_bad_likely(&self) -> Option<RustcMinorVersion> {
         self.bad.iter().rev()
             .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::BrokenDepsLikely)
             .map(|(&v, _)| v)
             .next()
     }
 
-    pub fn oldest_ok_certain(&self) -> Option<RustcMinorVersion> {
+    #[must_use] pub fn oldest_ok_certain(&self) -> Option<RustcMinorVersion> {
         self.ok.iter()
             .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
             .map(|(&v, _)| v)
@@ -172,7 +172,7 @@ pub enum Compat {
 
 impl Compat {
     #[track_caller]
-    pub fn from_str(s: &str) -> Self {
+    #[must_use] pub fn from_str(s: &str) -> Self {
         match s {
             "Y" => Compat::VerifiedWorks,
             "y" => Compat::ProbablyWorks,
@@ -185,11 +185,11 @@ impl Compat {
         }
     }
 
-    pub fn successful(&self) -> bool {
+    #[must_use] pub fn successful(&self) -> bool {
         matches!(self, Compat::VerifiedWorks | Compat::ProbablyWorks)
     }
 
-    pub fn certainity(&self) -> u8 {
+    #[must_use] pub fn certainity(&self) -> u8 {
         match self {
             Compat::VerifiedWorks => 3,
             Compat::ProbablyWorks => 1,
@@ -201,12 +201,12 @@ impl Compat {
         }
     }
 
-    pub fn is_better(&self, other: &Compat) -> bool {
+    #[must_use] pub fn is_better(&self, other: &Compat) -> bool {
         (self.successful() && !other.successful()) ||
             (self.successful() == other.successful() && self.certainity() > other.certainity())
     }
 
-    pub fn as_char(self) -> char {
+    #[must_use] pub fn as_char(self) -> char {
         self as u8 as char
     }
 }

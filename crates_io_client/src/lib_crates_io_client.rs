@@ -42,10 +42,10 @@ impl CratesIoClient {
     pub fn new(cache_base_path: &Path) -> Result<Self, Error> {
         let fetcher = Arc::new(Fetcher::new(4));
         Ok(Self {
-            metacache: SimpleFetchCache::new(&cache_base_path.join("cratesiometadb.bin"), fetcher.clone(), true)?,
-            ownerscache1: TempCacheJson::new(&cache_base_path.join("cratesioowners1.bin"), fetcher.clone(), Duration::from_secs(3600*24*14))?,
-            ownerscache2: TempCacheJson::new(&cache_base_path.join("cratesioowners2.bin"), fetcher.clone(), Duration::from_secs(3600*24*15))?,
-            readmes: SimpleFetchCache::new(&cache_base_path.join("readmes.db"), fetcher.clone(), false)?,
+            metacache: SimpleFetchCache::new(cache_base_path.join("cratesiometadb.bin"), fetcher.clone(), true)?,
+            ownerscache1: TempCacheJson::new(cache_base_path.join("cratesioowners1.bin"), fetcher.clone(), Duration::from_secs(3600*24*14))?,
+            ownerscache2: TempCacheJson::new(cache_base_path.join("cratesioowners2.bin"), fetcher.clone(), Duration::from_secs(3600*24*15))?,
+            readmes: SimpleFetchCache::new(cache_base_path.join("readmes.db"), fetcher.clone(), false)?,
             tarballs_path: cache_base_path.join("tarballs"),
             fetcher,
         })

@@ -154,10 +154,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 });
                 let maybe_rustc_idx = if !x.rustc_compat.has_ever_built() {
                     // pick latest to avoid building with a compiler that may not understand new manifest or edition (cargo failures give worse info)
-                    possible_rusts.min_by_key(|&(_, &v)| (upper_limit as i32 - v as i32).abs())
+                    possible_rusts.min_by_key(|&(_, &v)| (i32::from(upper_limit) - i32::from(v)).abs())
                     .map(|(k,v)| { debug!("{}-{} never built, trying latest R.{}", x.crate_name, x.version, v); (k,v) })
                 } else {
-                    possible_rusts.min_by_key(|&(_, &minor)| ((minor as i32) - best_ver as i32).abs())
+                    possible_rusts.min_by_key(|&(_, &minor)| (i32::from(minor) - i32::from(best_ver)).abs())
                 };
                 let rustc_idx = match maybe_rustc_idx {
                     Some((idx, _)) => idx,
@@ -291,8 +291,8 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             let newest_bad = compat.newest_bad().unwrap_or(0).max(19); // we don't test rust < 19
             let oldest_ok_certain = compat.oldest_ok_certain().unwrap_or(999);
             let newest_bad_certain = compat.newest_bad_likely().unwrap_or(0).max(19); // we don't test rust < 19
-            let gap = oldest_ok.saturating_sub(newest_bad) as u32; // unknown version gap
-            let gap_certain = oldest_ok_certain.saturating_sub(newest_bad_certain) as u32; // unknown version gap
+            let gap = u32::from(oldest_ok.saturating_sub(newest_bad)); // unknown version gap
+            let gap_certain = u32::from(oldest_ok_certain.saturating_sub(newest_bad_certain)); // unknown version gap
             let score = rng.gen_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
                 + gap_certain.min(10)
                 + if gap > 4 { gap * 2 } else { gap }
@@ -330,8 +330,8 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         return Ok(vec![]);
     }
 
-    for c in candidates.iter_mut() {
-        c.score = (c.score as f64 * popularity_factor) as u32;
+    for c in &mut candidates {
+        c.score = (f64::from(c.score) * popularity_factor) as u32;
     }
 
     if has_anything_built_ok_yet {
@@ -429,7 +429,7 @@ fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> 
 
     for &p in &["git","registry","target","job_inputs"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
-        let _ = std::fs::create_dir_all(&p);
+        let _ = std::fs::create_dir_all(p);
     }
     // let _ = Command::new("chmod").arg("-R").arg("a+rwX").arg(TEMP_JUNK_DIR).status()?;
     // let _ = Command::new("chown").arg("-R").arg("4321:4321").arg(TEMP_JUNK_DIR).status()?;

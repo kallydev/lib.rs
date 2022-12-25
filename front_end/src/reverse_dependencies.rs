@@ -45,7 +45,7 @@ pub struct RevDepInf<'a> {
 
 impl<'a> RevDepInf<'a> {
     fn sort_value(&self) -> u64 {
-        let mut d = (1 + self.downloads) as u64 + 256 * (1 + self.rev_dep_count) as u64;
+        let mut d = u64::from(1 + self.downloads) + 256 * u64::from(1 + self.rev_dep_count);
         if self.is_optional {
             d /= 2;
         }
@@ -132,21 +132,14 @@ impl<'a> CratePageRevDeps<'a> {
                 a.depender.name().cmp(b.depender.name())
             })
         });
-        for d in deps.iter_mut() {
-            d.rev_dep_count = all_deps_stats.counts.get(d.depender.name()).map(|s| s.direct.all()).unwrap_or(0);
+        for d in &mut deps {
+            d.rev_dep_count = all_deps_stats.counts.get(d.depender.name()).map_or(0, |s| s.direct.all());
         }
         deps.truncate(1000);
         let has_download_columns = deps.iter().any(|d| d.rev_dep_count > 0 || d.downloads > 100);
 
         let changes = kitchen_sink.depender_changes(ver.origin())?;
-        Ok(Self {
-            ver,
-            deps,
-            stats,
-            downloads_by_ver,
-            has_download_columns,
-            changes,
-        })
+        Ok(Self { ver, deps, stats, has_download_columns, downloads_by_ver, changes })
     }
 
     pub fn kind(&self, k: DependencyKind) -> &'static str {
@@ -232,10 +225,10 @@ impl<'a> CratePageRevDeps<'a> {
             curr.dl.num = sum;
         }
 
-        let max = ver.iter().map(|v| v.num).max().unwrap_or(1) as f32;
+        let max = f32::from(ver.iter().map(|v| v.num).max().unwrap_or(1));
         let dl_max = ver.iter().map(|v| v.dl.num).max().unwrap_or(1) as f32;
-        for i in ver.iter_mut() {
-            i.perc = i.num as f32 / max * 100.0;
+        for i in &mut ver {
+            i.perc = f32::from(i.num) / max * 100.0;
             i.num_str = self.format_number(i.num);
             i.num_width = 4. + 7. * i.num_str.len() as f32; // approx visual width of the number
 
@@ -264,8 +257,8 @@ impl<'a> CratePageRevDeps<'a> {
 
         let entries: Vec<_> = self.changes.iter().map(|ch| {
             let removed = ch.removed + ch.expired;
-            let running_totals_height = (ch.running_total() * totals_chart_height) as f64 / total_max.max(50) as f64;
-            let users_totals_height = (ch.users_total as u32 * totals_chart_height) as f64 / users_total_max.max(50) as f64;
+            let running_totals_height = f64::from(ch.running_total() * totals_chart_height) / f64::from(total_max.max(50));
+            let users_totals_height = f64::from(u32::from(ch.users_total) * totals_chart_height) / f64::from(users_total_max.max(50));
             ChangesEntry {
                 running_total: ch.running_total(),
                 users_total: ch.users_total,
@@ -278,8 +271,8 @@ impl<'a> CratePageRevDeps<'a> {
                 removed_height: (removed * adds_chart_height / added_removed_max) as _,
                 year: ch.year,
 
-                label_inside: ((ch.running_total() as f64).log10().ceil() * 5.8 + 7.) < running_totals_height,
-                users_label_inside: ((ch.users_total as f64).log10().ceil() * 5.8 + 7.) < users_totals_height,
+                label_inside: (f64::from(ch.running_total()).log10().ceil() * 5.8 + 7.) < running_totals_height,
+                users_label_inside: (f64::from(ch.users_total).log10().ceil() * 5.8 + 7.) < users_totals_height,
             }
         }).collect();
 

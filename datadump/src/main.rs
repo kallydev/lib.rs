@@ -388,7 +388,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
     let mut deps_changes = HashMap::with_capacity(crates.len());
 
     for (crate_id, name) in crates {
-        let has_multiple_owners = owners.get(crate_id).map(|o| o.len() > 1).unwrap_or(false);
+        let has_multiple_owners = owners.get(crate_id).map_or(false, |o| o.len() > 1);
         let vers = match versions.get(crate_id) {
             Some(v) => v,
             None => {
@@ -494,7 +494,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
                 if crates_own_owners.contains(&owner_id) {
                     continue;
                 }
-                *users_aggregate.entry(owner_id).or_default() += net_change as f64;
+                *users_aggregate.entry(owner_id).or_default() += f64::from(net_change);
             }
             // one owner can't count as more than 1 user, but fraction of an owner is kept as a fraction (so many partial co-users add up to one real user)
             let users_abs = users_aggregate.values().map(|&v| v.min(1.)).sum::<f64>().ceil() as u16;
@@ -547,7 +547,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             },
                         };
                         CrateOwner {
-                            crates_io_login: u.login.to_owned(),
+                            crates_io_login: u.login.clone(),
                             invited_at: Some(o.created_at),
                             github_id: Some(u.github_id),
                             invited_by_github_id,
