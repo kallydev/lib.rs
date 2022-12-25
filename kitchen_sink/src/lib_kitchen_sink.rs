@@ -1547,7 +1547,31 @@ impl KitchenSink {
         Ok(match crate_repo.host() {
             Repo::GitHub(ref repo) => {
                 let cachebust = self.cachebust_string_for_repo(crate_repo).await?;
-                timeout("gh2", 21, self.gh.repo(repo, &cachebust).map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")))).await?
+                let repo_fetch = self.gh.repo(repo, &cachebust)
+                    .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
+                match timeout("gh2", 21, repo_fetch).await? {
+                    Some(repo) => {
+                        // take a note of the most up-to-date ID
+                        if let Some(u) = &repo.owner {
+                            if let Some(id) = u.id {
+                                let _ = self.user_db.index_user(&User {
+                                    id,
+                                    login: u.login.clone(),
+                                    name: u.name.clone(),
+                                    avatar_url: u.avatar_url.clone(),
+                                    gravatar_id: u.gravatar_id.clone(),
+                                    html_url: u.html_url.clone(),
+                                    blog: None,
+                                    two_factor_authentication: None,
+                                    user_type: u.user_type.clone(),
+                                    created_at: u.created_at.clone(),
+                                }, None, None).map_err(|e| warn!("user {id} index: {e}"));
+                            }
+                        }
+                        Some(repo)
+                    },
+                    None => None,
+                }
             },
             _ => None,
         })
