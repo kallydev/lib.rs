@@ -126,7 +126,10 @@ impl<'a> HomePage<'a> {
             let mut text_length = cat.top.iter().map(|c| c.short_name().len() as u32 + 1).sum::<u32>();
             for c in recently_updated.expect("recently_updated_crates_in_category") {
                 if seen.insert(c.clone()) {
-                    if let Ok(Ok(c)) = timeout_at(deadline, self.crates.rich_crate_version_async(&c)).await {
+                    if let Ok(Ok(c)) = timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c)).await {
+                        if c.is_hidden() || c.is_spam() {
+                            continue;
+                        }
                         text_length += c.short_name().len() as u32 + 1;
                         cat.top.push(c);
                         if text_length >= 140 {
@@ -196,12 +199,17 @@ impl<'a> HomePage<'a> {
                     top.into_iter()
                     .filter(|c| seen.insert(c.clone()))
                     .map(|c| async move {
-                        timeout_at(deadline, self.crates.rich_crate_version_async(&c)).await?
+                        timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c)).await?
                     })).await;
 
                 for c in top_resolved {
                     match c {
-                        Ok(c) => cat.top.push(c),
+                        Ok(c) => {
+                            if c.is_hidden() || c.is_spam() {
+                                continue;
+                            }
+                            cat.top.push(c)
+                        },
                         Err(e) => eprintln!("catstream: {e} (in {})", cat.cat.slug),
                     }
                 }

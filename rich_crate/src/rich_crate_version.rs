@@ -235,6 +235,14 @@ impl RichCrateVersion {
         self.derived.is_yanked
     }
 
+    pub fn is_spam(&self) -> bool {
+        self.derived.spam
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.derived.hidden
+    }
+
     pub fn lib_name(&self) -> &str {
         self.manifest.lib.as_ref()
             .and_then(|l| l.name.as_deref())
@@ -499,6 +507,12 @@ pub struct Derived {
     pub bin_file: Option<String>,
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub vcs_info_git_sha1: Option<[u8; 20]>,
+
+
+    #[serde(default)]
+    pub hidden: bool,
+    #[serde(default)]
+    pub spam: bool,
 }
 
 /// Metadata guessed

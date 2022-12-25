@@ -134,7 +134,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
         if stopped() {return;}
         match run_timeout("rc", 70, r.index_crate(&origin, renderer, &mut tx)).await {
             Ok(v) => {
-                if repos {
+                if repos && !v.is_spam() {
                     if let Some(repo) = v.repository() {
                         {
                             let mut s = seen_repos.lock();
@@ -181,55 +181,57 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 }
 
 fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, score: f64) -> Result<(), anyhow::Error> {
-    let keywords: Vec<_> = k.keywords().iter().map(|s| s.as_str()).collect();
+    let keywords: Vec<_> = if !k.is_spam() { k.keywords().iter().map(|s| s.as_str()).collect() } else { Vec::new() };
     let version = k.version();
+    let mut unique_text = String::with_capacity(4000);
 
-    let mut variables = Vec::with_capacity(15);
-    variables.push(k.short_name());
-    let repo;
-    if let Some(r) = k.repository() {
-        if let Some(name) = r.repo_name() {
+    if !k.is_spam() {
+        let mut variables = Vec::with_capacity(15);
+        variables.push(k.short_name());
+        let repo;
+        if let Some(r) = k.repository() {
+            if let Some(name) = r.repo_name() {
+                variables.push(name);
+            }
+            repo = r.canonical_http_url("", None);
+            variables.push(&repo);
+        }
+        for name in k.authors().iter().filter_map(|a| a.name.as_deref()) {
             variables.push(name);
         }
-        repo = r.canonical_http_url("", None);
-        variables.push(&repo);
-    }
-    for name in k.authors().iter().filter_map(|a| a.name.as_deref()) {
-        variables.push(name);
-    }
-    variables.sort_unstable_by_key(|a| !a.len()); // longest first
+        variables.sort_unstable_by_key(|a| !a.len()); // longest first
 
-    let mut dupe_sentences = HashSet::new();
-    let mut unique_text = String::with_capacity(4000);
-    let mut cb = |key: &str, orig: &str| {
-        let key: [u8; 16] = blake3::hash(key.as_bytes()).as_bytes()[..16].try_into().unwrap();
-        if dupe_sentences.insert(key) {
-            let (matches, wins) = if let Ok(Some((their_crate_name, their_score))) = lines.get(&key) {
-                (k.short_name() == their_crate_name, score > their_score)
-            } else {
-                (true, true)
-            };
-            if wins {
-                lines.set(key, (k.short_name().to_string(), score)).expect("upd lines");
+        let mut dupe_sentences = HashSet::new();
+        let mut cb = |key: &str, orig: &str| {
+            let key: [u8; 16] = blake3::hash(key.as_bytes()).as_bytes()[..16].try_into().unwrap();
+            if dupe_sentences.insert(key) {
+                let (matches, wins) = if let Ok(Some((their_crate_name, their_score))) = lines.get(&key) {
+                    (k.short_name() == their_crate_name, score > their_score)
+                } else {
+                    (true, true)
+                };
+                if wins {
+                    lines.set(key, (k.short_name().to_string(), score)).expect("upd lines");
+                }
+                if matches || wins {
+                    unique_text.push_str(orig);
+                    unique_text.push('\n');
+                }
             }
-            if matches || wins {
-                unique_text.push_str(orig);
-                unique_text.push('\n');
+        };
+
+        let mut dedup = wlita::WLITA::new(variables.iter(), &mut cb);
+        if let Some(markup) = k.readme().map(|readme| &readme.markup) {
+            for (s, par) in &renderer.visible_text_by_section(markup) {
+                dedup.add_text(s);
+                dedup.add_text(par);
             }
         }
-    };
-
-    let mut dedup = wlita::WLITA::new(variables.iter(), &mut cb);
-    if let Some(markup) = k.readme().map(|readme| &readme.markup) {
-        for (s, par) in &renderer.visible_text_by_section(markup) {
-            dedup.add_text(s);
-            dedup.add_text(par);
-        }
-    }
-    if let Some(markup) = k.lib_file_markdown() {
-        for (s, par) in &renderer.visible_text_by_section(&markup) {
-            dedup.add_text(s);
-            dedup.add_text(par);
+        if let Some(markup) = k.lib_file_markdown() {
+            for (s, par) in &renderer.visible_text_by_section(&markup) {
+                dedup.add_text(s);
+                dedup.add_text(par);
+            }
         }
     }
 

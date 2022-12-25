@@ -84,14 +84,14 @@
       </span>
 
     </h2>
-    @if c.banned.is_empty() && c.hidden.is_empty() {
+    @if c.banned.is_empty() && c.hidden_by_author.is_empty() {
       @if let Some(desc) = c.ver.description() {
         @if !c.has_no_readme_or_lib() {
           <p class=desc>@c.render_maybe_markdown_str(desc)</p>
         }
       }
     }
-    @if c.hidden.is_empty() {
+    @if c.hidden_by_author.is_empty() {
     <p class=byline>
       @if let Some(Contributors {authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team}) = Some(c.all_contributors()) {
         @if c.ver.is_yanked() {
@@ -158,7 +158,7 @@
   </header>
   <main>
     <div class="inner-col">
-      @if c.banned.is_empty() && c.hidden.is_empty() {
+      @if c.banned.is_empty() && c.hidden_by_author.is_empty() {
       <section id="readme-deps">
         <div>
           <section class="about-crate">
@@ -433,7 +433,7 @@
       </section>
       } else {
         <aside>
-        @for r in c.banned.iter().chain(&c.hidden) {
+        @for r in c.banned.iter().chain(&c.hidden_by_author) {
           @if let ABlockReason::Banned(reason) = r {
             <h3>⛔️ This crate has been removed ⛔️</h3>
             <p>Owner of this crate is banned from lib.rs: <i>@reason</i></p>

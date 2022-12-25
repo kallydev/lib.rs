@@ -284,7 +284,7 @@ pub struct KitchenSink {
     top_crates_cached: Mutex<FxHashMap<String, Arc<DoubleCheckedCell<Arc<Vec<Origin>>>>>>,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
-    category_overrides: HashMap<SmolStr, Vec<SmolStr>>,
+    category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
     crates_io_owners_cache: TempCache<Vec<CrateOwner>>,
     depender_changes: TempCache<Vec<DependerChanges>>,
     stats_histograms: TempCache<StatsHistogram>,
@@ -370,7 +370,7 @@ impl KitchenSink {
             category_crate_counts: DoubleCheckedCell::new(),
             top_crates_cached: Mutex::new(FxHashMap::default()),
             yearly: AllDownloads::new(data_path),
-            category_overrides: Self::load_category_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
+            category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
             crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
             depender_changes: TempCache::new(data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
@@ -421,22 +421,30 @@ impl KitchenSink {
         &self.data_path
     }
 
-    fn load_category_overrides(path: &Path) -> CResult<HashMap<SmolStr, Vec<SmolStr>>> {
+    fn load_category_and_spam_overrides(path: &Path) -> CResult<HashMap<SmolStr, Vec<SmolStr>>> {
         let p = std::fs::read_to_string(path)?;
-        let mut out = HashMap::new();
+        let mut out = HashMap::<SmolStr, Vec<SmolStr>>::new();
         for line in p.lines() {
-            let mut parts = line.splitn(2, ':');
+            let mut parts = line.splitn(2, '#').next().unwrap().splitn(2, ':');
             let crate_name = parts.next().unwrap().trim();
             if crate_name.is_empty() {
                 continue;
             }
-            let categories: Vec<_> = parts.next().expect("overrides broken").split(',')
-                .map(|s| s.trim().into()).collect();
+            let mut categories: Vec<_> = parts.next().expect("overrides broken").split(',')
+                .map(|s| s.trim()).filter(|s| !s.is_empty()).map(From::from).collect();
             if categories.is_empty() {
                 continue;
             }
-            categories.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'"));
-            out.insert(crate_name.into(), categories);
+            categories.iter().for_each(|k| debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'"));
+            match out.entry(crate_name.into()) {
+                Occupied(mut e) => {
+                    debug!("category_overrides dupe for {line}");
+                    e.get_mut().append(&mut categories);
+                },
+                Vacant(e) => {
+                    e.insert(categories);
+                },
+            }
         }
         Ok(out)
     }
@@ -1061,8 +1069,19 @@ impl KitchenSink {
         let package = data.manifest.package();
 
         // allow overrides to take effect without reindexing
-        if let Some(overrides) = self.category_overrides.get(package.name.as_str()) {
-            data.derived.categories = overrides.iter().map(|c| (**c).into()).collect();
+        if let Some(overrides) = self.category_and_spam_overrides.get(package.name.as_str()) {
+            data.derived.categories = overrides.iter()
+                .filter_map(|c| {
+                    if c == "hidden" {
+                        data.derived.hidden = true;
+                        return None;
+                    }
+                    if c == "spam" {
+                        data.derived.spam = true;
+                        return None;
+                    }
+                    Some((**c).into())
+                }).collect();
         }
 
         // allow forced deprecations to take effect without reindexing
@@ -2221,10 +2240,19 @@ impl KitchenSink {
             warnings.insert(Warning::NoKeywords);
         }
 
-        let tmp: Vec<_>;
-        if let Some(overrides) = self.category_overrides.get(origin.short_crate_name()) {
-            tmp = overrides.iter().map(|k| k.to_string()).collect();
-            category_slugs = categories::Categories::fixed_category_slugs(&tmp, &mut bad_categories);
+        let mut hidden = false;
+        let mut spam = false;
+        if let Some(overrides) = self.category_and_spam_overrides.get(origin.short_crate_name()) {
+            category_slugs = overrides.iter().filter_map(|k| {
+                if k == "hidden" {
+                    hidden = true;
+                    return None;
+                } else if k == "spam" {
+                    spam = true;
+                    return None;
+                }
+                Some((**k).into())
+            }).collect();
         }
 
         category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
@@ -2255,6 +2283,8 @@ impl KitchenSink {
             manifest,
             cache_key,
             derived: rich_crate::Derived {
+                hidden,
+                spam,
                 categories: d.categories,
                 keywords: d.keywords,
                 path_in_repo: source_data.path_in_repo,
@@ -3684,7 +3714,7 @@ impl KitchenSink {
             let (k, owners) = futures::join!(get_crate, self.crate_owners(&o, CrateOwners::All));
             let keywords = match k {
                 Ok(Ok(c)) => {
-                    if c.is_yanked() {
+                    if c.is_yanked() || c.is_hidden() || c.is_spam() {
                         return None;
                     }
                     c.keywords().to_owned()

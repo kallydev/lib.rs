@@ -243,6 +243,9 @@ fn chop3words(s: &str) -> &str {
 }
 
 #[must_use] pub fn is_squatspam(k: &RichCrateVersion) -> bool {
+    if k.is_spam() {
+        return true;
+    }
     if k.version().contains("reserved") || k.version().contains("placeholder") {
         return true;
     }
@@ -250,9 +253,6 @@ fn chop3words(s: &str) -> &str {
         return true; // spam by mahkoh
     }
     if let Some(desc) = k.description() {
-        if desc == "..." { // spam by mahkoh
-            return true;
-        }
         if is_reserved_boilerplate_text(desc) {
             return true;
         }

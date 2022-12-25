@@ -78,7 +78,7 @@ pub struct CratePage<'a> {
     pub(crate) top_versions: Vec<VersionGroup<'a>>,
     pub(crate) has_reviews: bool,
     pub(crate) banned: Vec<&'a ABlockReason>,
-    pub(crate) hidden: Vec<&'a ABlockReason>,
+    pub(crate) hidden_by_author: Vec<&'a ABlockReason>,
     pub security_advisory_url: Option<String>,
     has_verified_repository_link: bool,
     downloads_per_month_cached: Option<usize>,
@@ -166,7 +166,7 @@ impl<'a> CratePage<'a> {
         let has_docs_rs = kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()).await;
         let (all_owners, reasons) = kitchen_sink.crate_blocklist_reasons(all).await;
         // with multiple owners it's unclear who is the main owner in charge of the crate
-        let (banned, hidden) = all_owners.then(|| reasons.into_iter().partition(|r| matches!(r, ABlockReason::Banned(_)))).unwrap_or_default();
+        let (banned, hidden_by_author) = all_owners.then(|| reasons.into_iter().partition(|r| matches!(r, ABlockReason::Banned(_)))).unwrap_or_default();
 
         let api_reference_url = if has_docs_rs {
             Some(format!("https://docs.rs/{}", ver.short_name()))
@@ -200,7 +200,7 @@ impl<'a> CratePage<'a> {
             parent_crate,
             downloads_per_month_or_equivalent,
             has_reviews,
-            banned, hidden,
+            banned, hidden_by_author,
             top_versions: Vec::new(),
             has_verified_repository_link,
         };
@@ -226,7 +226,7 @@ impl<'a> CratePage<'a> {
             item_description: self.ver.description().map(|d| d.to_string()),
             alternate: url.crates_io_crate(self.ver.origin()),
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
-            noindex: self.ver.is_yanked() || !self.banned.is_empty() || !self.hidden.is_empty(),
+            noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || !self.banned.is_empty() || !self.hidden_by_author.is_empty(),
             search_meta: false,
             ..Default::default()
         }

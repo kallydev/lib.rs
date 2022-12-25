@@ -44,7 +44,12 @@ impl<'a> CatPage<'a> {
                 .map(|o| async move {
                     let crate_timeout = Instant::now() + Duration::from_secs(5);
                     let c = match timeout_at(deadline.min(crate_timeout), crates.rich_crate_version_stale_is_ok(&o)).await {
-                        Ok(Ok(c)) => c,
+                        Ok(Ok(c)) => {
+                            if c.is_hidden() || c.is_spam() {
+                                return None;
+                            }
+                            c
+                        },
                         Err(e) => {
                             eprintln!("Skipping in cat {o:?} because timed out {e}");
                             return None;

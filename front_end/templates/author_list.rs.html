@@ -16,7 +16,7 @@
       <a href="@url.krate(&k)">
         <div class=h>
           <h4>
-            @if !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated { @k.short_name() } else { <del>@k.short_name()</del> }
+            @if !k.is_hidden() && !k.is_spam() && !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated { @k.short_name() } else { <del>@k.short_name()</del> }
           </h4>
         </div>
         <div class=meta>
