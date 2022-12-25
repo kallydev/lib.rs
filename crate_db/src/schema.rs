@@ -75,6 +75,7 @@ impl CrateDb {
         conn.execute_batch("
             PRAGMA cache_size = 500000;
             PRAGMA threads = 4;")?;
+        conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Ok(conn)
     }
 }

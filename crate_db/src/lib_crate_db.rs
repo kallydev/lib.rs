@@ -1,7 +1,10 @@
+use ahash::HashMap;
+use ahash::HashSet;
 use categories::normalize_keyword;
 use categories::Synonyms;
 use chrono::prelude::*;
-use log::{debug, error};
+use log::{debug, warn, error};
+use once_cell::sync::OnceCell;
 use rich_crate::CrateOwner;
 use rich_crate::CrateVersionSourceData;
 use rich_crate::Manifest;
@@ -12,20 +15,14 @@ use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
-use rusqlite::types::ToSql;
 use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
-use std::cell::RefCell;
-use std::time::Duration;
-use ahash::HashMap;
-use ahash::HashSet;
 use std::fmt::Write;
 use std::path::Path;
-use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::Mutex;
+use tokio::sync::MutexGuard;
 use tokio::time::timeout;
-use thread_local::ThreadLocal;
-use tokio::sync::{Mutex, RwLock};
-use once_cell::sync::OnceCell;
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 
@@ -53,10 +50,7 @@ use crate::stopwords::{COND_STOPWORDS, STOPWORDS};
 
 pub struct CrateDb {
     url: String,
-    // Sqlite is awful with "database table is locked"
-    concurrency_control: RwLock<()>,
-    conn: Arc<ThreadLocal<std::result::Result<RefCell<Connection>, rusqlite::Error>>>,
-    exclusive_conn: Mutex<Option<Connection>>,
+    conn: Mutex<Option<Connection>>,
     tag_synonyms: Synonyms,
     all_explicit_keywords_cache: OnceCell<HashSet<SmolStr>>,
 }
@@ -93,71 +87,42 @@ impl CrateDb {
         Ok(Self {
             tag_synonyms,
             url: format!("file:{}?cache=shared", path.display()),
-            conn: Arc::new(ThreadLocal::new()),
-            concurrency_control: RwLock::new(()),
-            exclusive_conn: Mutex::new(None),
+            conn: Mutex::new(None),
             all_explicit_keywords_cache: OnceCell::new(),
         })
     }
 
+    async fn get_conn(&self, context: &str) -> FResult<MutexGuard<Option<Connection>>> {
+        let mut conn = timeout(Duration::from_secs(15), self.conn.lock()).await
+            .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
+        if conn.is_none() {
+            *conn = Some(tokio::task::block_in_place(|| {
+                Self::db(&self.url)
+            })?);
+        }
+        Ok(conn)
+    }
+
     #[inline]
     async fn with_read<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&mut Connection) -> FResult<T> {
-        let mut _sqlite_sucks = self.concurrency_control.read().await;
-        tokio::task::block_in_place(|| {
-            let conn = self.conn.get_or(|| self.connect().map(|conn| {
-                let _ = conn.busy_timeout(std::time::Duration::from_secs(4));
-                RefCell::new(conn)
-            }));
-            match conn {
-                Ok(conn) => {
-                    let now = std::time::Instant::now();
-                    let res = cb(&mut conn.borrow_mut());
-                    let elapsed = now.elapsed();
-                    if elapsed > std::time::Duration::from_secs(3) {
-                        eprintln!("{context} write callback took {}s", elapsed.as_secs());
-                    }
-                    res
-                },
-                Err(err) => Err(Error::Other(format!("{err}: {context}"))),
+        let mut conn = self.get_conn(context).await?;
+        let conn = conn.as_mut().unwrap();
+        tokio::task::block_in_place(move || {
+            let now = std::time::Instant::now();
+            let res = cb(conn);
+            let elapsed = now.elapsed();
+            if elapsed > std::time::Duration::from_secs(1) {
+                warn!("{context} read callback took {}s", elapsed.as_secs());
             }
+            res
         })
     }
 
     #[inline]
-    async fn with_read_spawn<F: 'static +  Send, T: 'static +  Send>(&self, context: &'static str, cb: F) -> FResult<T> where F: Send + Sync + FnOnce(&mut Connection) -> FResult<T> {
-        let mut _sqlite_sucks = self.concurrency_control.read().await;
-        let c = self.conn.clone();
-        let url = self.url.clone();
-        timeout(Duration::from_secs(15), tokio::task::spawn_blocking(move || {
-            let conn = c.get_or(|| Self::db(&url).map(|conn| {
-                let _ = conn.busy_timeout(std::time::Duration::from_secs(4));
-                RefCell::new(conn)
-            }));
-            match conn {
-                Ok(conn) => {
-                    let now = std::time::Instant::now();
-                    let res = cb(&mut conn.borrow_mut());
-                    let elapsed = now.elapsed();
-                    if elapsed > std::time::Duration::from_secs(3) {
-                        eprintln!("{context} write callback took {}s", elapsed.as_secs());
-                    }
-                    res
-                },
-                Err(err) => Err(Error::Other(format!("{err} (in {context})"))),
-            }
-        })).await.unwrap_or_else(|e| panic!("sqlite timeout {context} {e}")).expect("spawn")
-    }
-
-    #[inline]
     async fn with_write<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&Connection) -> FResult<T> {
-        tokio::task::yield_now().await; // maybe there are read ops to do first?
-
-        let mut _sqlite_sucks = self.concurrency_control.write().await;
-        let mut conn = timeout(Duration::from_secs(20), self.exclusive_conn.lock()).await
-            .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
-        tokio::task::block_in_place(|| {
-            let conn = conn.get_or_insert_with(|| self.connect().expect("db setup"));
-
+        let mut conn = self.get_conn(context).await?;
+        let conn = conn.as_mut().unwrap();
+        tokio::task::block_in_place(move || {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|e| Error::Db(e, "w-tx"))?;
             let now = std::time::Instant::now();
@@ -165,26 +130,22 @@ impl CrateDb {
             tx.commit().map_err(|e| Error::Db(e, context))?;
             let elapsed = now.elapsed();
             if elapsed > std::time::Duration::from_secs(2) {
-                eprintln!("{context} write callback took {}s", elapsed.as_secs());
+                warn!("{context} write callback took {}s", elapsed.as_secs());
             }
             Ok(res)
         })
     }
 
-    fn connect(&self) -> std::result::Result<Connection, rusqlite::Error> {
-        Self::db(&self.url)
-    }
-
     #[inline]
     pub async fn latest_crate_update_timestamp(&self) -> FResult<Option<u32>> {
-        self.with_read_spawn("latest_crate_update_timestamp", |conn| {
+        self.with_read("latest_crate_update_timestamp", |conn| {
             Ok(none_rows(conn.query_row("SELECT max(created) FROM crate_versions", [], |row| row.get(0)))?)
         }).await
     }
 
     pub async fn crate_versions(&self, origin: &Origin) -> FResult<Vec<(SmolStr, u32)>> {
         let origin = origin.to_str();
-        self.with_read_spawn("crate_versions", move |conn| {
+        self.with_read("crate_versions", move |conn| {
             let mut q = conn.prepare("SELECT v.version, v.created FROM crates c JOIN crate_versions v ON v.crate_id = c.id WHERE c.origin = ?1")
                 .map_err(|e| Error::Db(e, "cv prep"))?;
             let res = q.query_map([&origin], |row| {
@@ -484,7 +445,7 @@ impl CrateDb {
 
     pub async fn crates_in_repo(&self, repo: &Repo) -> FResult<Vec<Origin>> {
         let repo = repo.canonical_git_url();
-        self.with_read_spawn("crates_in_repo", move |conn| {
+        self.with_read("crates_in_repo", move |conn| {
             let mut q = conn.prepare_cached("
                 SELECT crate_name
                 FROM repo_crates
@@ -502,7 +463,7 @@ impl CrateDb {
     /// Returns crate name (not origin)
     pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url = repo.canonical_git_url();
-        let mut paths = self.with_read_spawn("parent_crate", move |conn| {
+        let mut paths = self.with_read("parent_crate", move |conn| {
             let mut q = conn.prepare_cached("SELECT path, crate_name FROM repo_crates WHERE repo = ?1 LIMIT 100")
                 .map_err(|e| Error::Db(e, "parent"))?;
             let tmp = q.query_map([&repo_url], |r| Ok((r.get_unwrap(0), r.get_unwrap(1))))?;
@@ -616,7 +577,7 @@ impl CrateDb {
 */
     /// `github_id`, `created_at`, number of crates
     pub async fn crate_all_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
-        self.with_read_spawn("all_owners", |tx| {
+        self.with_read("all_owners", |tx| {
             let mut query = tx.prepare_cached("SELECT github_id, min(invited_at), count(*) FROM author_crates GROUP BY github_id")
                 .map_err(|e| Error::Db(e, "own"))?;
             let q = query.query_map([], |row| {
@@ -668,7 +629,7 @@ impl CrateDb {
     }
 
     pub async fn crates_of_author(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
-        self.with_read_spawn("crates_of_author", move |conn| {
+        self.with_read("crates_of_author", move |conn| {
             let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), c.ranking
                 FROM author_crates ac
                 JOIN crate_versions cv USING(crate_id)
@@ -738,7 +699,7 @@ impl CrateDb {
     /// Returns (top n-th for the keyword, the keyword)
     pub async fn top_keyword(&self, origin: &Origin) -> FResult<Option<(u32, String)>> {
         let origin = origin.to_str();
-        self.with_read_spawn("top_keyword", move |conn| {
+        self.with_read("top_keyword", move |conn| {
             let mut query = conn.prepare_cached(r#"
             select top, keyword from (
                 select count(*) as total, sum(case when oc.ranking >= c.ranking then 1 else 0 end) as top, k.keyword from crates c
@@ -764,7 +725,7 @@ impl CrateDb {
     /// NB: must be lowercase
     pub async fn crates_with_keyword(&self, keyword: &str) -> FResult<u32> {
         let keyword = keyword.to_ascii_lowercase();
-        self.with_read_spawn("crates_with_keyword", move |conn| {
+        self.with_read("crates_with_keyword", move |conn| {
             let mut query = conn.prepare_cached("SELECT count(*) FROM crate_keywords
                 WHERE explicit AND keyword_id = (SELECT id FROM keywords WHERE keyword = ?1)")?;
             Ok(none_rows(query.query_row([&keyword], |row| row.get(0)))?.unwrap_or(0))
@@ -834,7 +795,7 @@ impl CrateDb {
     /// f32 is ranking
     pub async fn related_crates(&self, origin: &Origin, min_recent_downloads: u32) -> FResult<Vec<(Origin, f32)>> {
         let origin = origin.to_str();
-        self.with_read_spawn("related_crates", move |conn| {
+        self.with_read("related_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 SELECT sum(k2.weight * k1.weight) as w, c2.origin, c2.ranking
                 FROM crates c1
@@ -860,7 +821,7 @@ impl CrateDb {
     #[inline]
     pub async fn keywords(&self, origin: &Origin) -> FResult<Vec<String>> {
         let origin = origin.clone();
-        self.with_read_spawn("keywords", move |conn| {
+        self.with_read("keywords", move |conn| {
             Self::keywords_tx(conn, &origin)
         }).await
     }
@@ -941,7 +902,7 @@ impl CrateDb {
     }
 
     pub async fn top_crates_uncategorized(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
-        self.with_read_spawn("top_crates_uncategorized", move |conn| {
+        self.with_read("top_crates_uncategorized", move |conn| {
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
             let mut query = conn.prepare_cached(
@@ -965,7 +926,7 @@ impl CrateDb {
     /// Returns `origin` strings
     pub async fn recently_updated_crates_in_category(&self, slug: &str) -> FResult<Vec<Origin>> {
         let slug = slug.to_owned();
-        self.with_read_spawn("recently_updated_crates_in_category", move |conn| {
+        self.with_read("recently_updated_crates_in_category", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select max(created) + 3600*24*7 * c.rank_weight * k.ranking, -- week*rank ~= best this week
                     k.origin
@@ -991,7 +952,7 @@ impl CrateDb {
     ///
     /// Returns `origin` strings
     pub async fn recently_updated_crates(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
-        self.with_read_spawn("recently_updated_crates", move |conn| {
+        self.with_read("recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select max(created) + 3600*24*7 * k.ranking, -- week*rank ~= best this week
                     k.ranking,
@@ -1016,7 +977,7 @@ impl CrateDb {
     ///
     /// Returns `origin` strings
     pub async fn most_downloaded_crates(&self, limit: u32) -> FResult<Vec<(Origin, u32)>> {
-        self.with_read_spawn("recently_updated_crates", move |conn| {
+        self.with_read("recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select recent_downloads, origin from crates order by 1 desc limit ?1
             "#)?;
@@ -1032,7 +993,7 @@ impl CrateDb {
     #[inline]
     pub async fn crate_rank(&self, origin: &Origin) -> FResult<f64> {
         let origin = origin.to_str();
-        self.with_read_spawn("crate_rank", move |conn| {
+        self.with_read("crate_rank", move |conn| {
             let mut query = conn.prepare_cached("SELECT ranking FROM crates WHERE origin = ?1")
                 .map_err(|e| Error::Db(e, "r"))?;
             Ok(none_rows(query.query_row([&origin], |row| row.get(0)))?.unwrap_or(0.))
@@ -1042,7 +1003,7 @@ impl CrateDb {
     /// List of all notable crates
     /// Returns origin, rank, last updated unix timestamp
     pub async fn sitemap_crates(&self) -> FResult<Vec<(Origin, f64, i64)>> {
-        self.with_read_spawn("sitemap_crates", |conn| {
+        self.with_read("sitemap_crates", |conn| {
             let mut q = conn.prepare(r#"
                 SELECT origin, ranking, max(created) as last_update
                 FROM crates c
@@ -1059,7 +1020,7 @@ impl CrateDb {
 
     /// Number of crates in every category
     pub async fn category_crate_counts(&self) -> FResult<HashMap<String, (u32, f64)>> {
-        self.with_read_spawn("category_crate_counts", |conn| {
+        self.with_read("category_crate_counts", |conn| {
             let mut q = conn.prepare(r#"
                 SELECT c.slug, count(*), sum(rank_weight) FROM categories c GROUP BY c.slug
             "#).map_err(|e| Error::Db(e, "ccc"))?;
@@ -1072,7 +1033,7 @@ impl CrateDb {
 
     /// Crates overdue for an update
     pub async fn crates_to_reindex(&self) -> FResult<Vec<Origin>> {
-        self.with_read_spawn("crates_to_reindex", |conn| {
+        self.with_read("crates_to_reindex", |conn| {
             let mut q = conn.prepare("SELECT origin FROM crates WHERE next_update < ?1 LIMIT 1000")?;
             let timestamp = Utc::now().timestamp() as u32;
             let q = q.query_map([&timestamp], |r| {

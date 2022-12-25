@@ -7,7 +7,6 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
-use std::panic::AssertUnwindSafe;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use crate_db::builddb::RustcMinorVersion;
@@ -97,7 +96,6 @@ use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::catch_unwind;
-use std::sync::atomic::AtomicU32;
 use ahash::HashMap;
 use ahash::HashSet;
 use std::convert::TryInto;
@@ -1307,7 +1305,7 @@ impl KitchenSink {
             }
         }
 
-        catch_unwind((move || {
+        catch_unwind(move || {
             let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         if meta.manifest.badges.maintenance.status != MaintenanceStatus::Deprecated {
             let semver: SemVer = package.version().parse()?;
@@ -1397,7 +1395,7 @@ impl KitchenSink {
         };
         Ok((src, meta.manifest, warnings))
 
-        })).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
+        }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
     }
 
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
