@@ -67,7 +67,10 @@ impl Repo {
     fn repo_from_path<'a>(mut path: impl Iterator<Item = &'a str>) -> GResult<SimpleRepo> {
         let mut owner = SmolStr::from(path.next().ok_or(GitError::IncompleteUrl)?);
         owner.make_ascii_lowercase();
-        let mut repo = SmolStr::from(path.next().ok_or(GitError::IncompleteUrl)?.trim_end_matches(".git"));
+        let mut repo = SmolStr::from(path.next().ok_or(GitError::IncompleteUrl)?
+            .trim_end_matches('/')
+            .trim_end_matches(".git")
+        );
         repo.make_ascii_lowercase();
         Ok(SimpleRepo {
             owner,
@@ -88,7 +91,7 @@ impl Repo {
                 true
             })
             .take_while(|&item| item != "-" && item != "tree" && item != "blob" && item != "graphs")
-            .map(|s| s.strip_suffix(".git").unwrap_or(s)));
+            .map(|s| s.trim_end_matches('/').strip_suffix(".git").unwrap_or(s)));
 
         let (&owner, repo) = segments.split_first().unwrap();
         let mut owner = SmolStr::from(owner);
