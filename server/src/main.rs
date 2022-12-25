@@ -171,7 +171,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 state.crates.load().reload_indexed_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
                                 let _ = std::fs::remove_file(&cache_path);
-                                background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o));
+                                background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o, 600));
                             },
                             CrateNeedsReindexing(origin_str) => {
                                 info!("Heard about outdated crate {}", origin_str);
@@ -527,15 +527,16 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let stale = is_bot(&req);
+    let cache_time = 1800;
     Ok(serve_page(
-        with_file_cache(state, &format!("_{}.html", cat.slug), 1800, stale, {
+        with_file_cache(state, &format!("_{}.html", cat.slug), cache_time, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 front_end::render_category(&mut page, cat, &crates, &state.markup).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>((page, None))
+                Ok::<_, anyhow::Error>(Rendered {page, cache_time, refresh: false, last_modified: None})
             })
         })
         .await?,
@@ -550,8 +551,9 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
+    let cache_time = 3600;
     Ok(serve_page(
-        with_file_cache(state, "_.html", 3600, false, {
+        with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("homepage", 300, async move {
                 let crates = state.crates.load();
@@ -559,7 +561,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 front_end::render_homepage(&mut page, &crates).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>((page, Some(Utc::now())))
+                Ok::<_, anyhow::Error>(Rendered { page, cache_time, refresh: false, last_modified: Some(Utc::now())})
             })
         })
         .await?,
@@ -647,8 +649,9 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
     }
 
     let stale = is_bot(&req);
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 86400, stale, {
-        render_crate_page(state.clone(), origin)
+    let cache_time = 86400;
+    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
+        render_crate_page(state.clone(), origin, cache_time)
     }).await?))
 }
 
@@ -775,8 +778,9 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("https://github.com/{}", Encoded(&aut.github.login)))).body(""));
     }
     let stale = is_bot(&req);
+    let cache_time = 3600;
     Ok(serve_page(
-        with_file_cache(state, &format!("@{login}.html"), 3600, stale, {
+        with_file_cache(state, &format!("@{login}.html"), cache_time, stale, {
             let state = state.clone();
             run_timeout("authorpage", 60, async move {
                 let crates = state.crates.load();
@@ -784,7 +788,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 front_end::render_author_page(&mut page, rows, &aut, &crates, &state.markup).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>((page, None))
+                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -858,7 +862,8 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
-    let rendered = with_file_cache(state, &cache_file_name, if atom_feed { 3 * 3600 } else { 600 }, false, {
+    let cache_time = if atom_feed { 3 * 3600 } else { 600 };
+    let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
         run_timeout("maintainer_dashboard2", 60, async move {
             let crates = state.crates.load();
@@ -866,7 +871,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
-            Ok::<_, anyhow::Error>((page, None))
+            Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
         })
     })
     .await?;
@@ -902,8 +907,9 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         None => return render_404_page(state, crate_name, "crate").await,
     };
     let stale = is_bot(&req);
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), 600, stale, {
-        render_crate_page(state.clone(), origin)
+    let cache_time = 600;
+    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
+        render_crate_page(state.clone(), origin, cache_time)
     }).await?))
 }
 
@@ -998,15 +1004,16 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
 #[tracing::instrument(skip_all)]
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
+    let cache_time = 600;
     Ok(serve_page(
-        with_file_cache(state, "_new_.html", 600, false, {
+        with_file_cache(state, "_new_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 60, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 front_end::render_trending_crates(&mut page, &crates, &state.markup).await?;
                 minify_html(&mut page);
-                Ok::<_, anyhow::Error>((page, None))
+                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1016,15 +1023,16 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
 #[tracing::instrument(skip_all)]
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
+    let cache_time = 6 * 3600;
     Ok(serve_page(
-        with_file_cache(state, "_stats_.html", 6 * 3600, false, {
+        with_file_cache(state, "_stats_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 90, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 front_end::render_global_stats(&mut page, &crates, &state.markup).await?;
                 minify_html(&mut page);
-                Ok::<_, anyhow::Error>((page, None))
+                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1076,7 +1084,7 @@ impl<'k> RenderLock<'k> {
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
 async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: F) -> Result<Rendered, anyhow::Error>
-    where F: Future<Output=Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static {
+    where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static {
 
     let l = RenderLock::new(cache_file_name);
     let _g = l.lock().await;
@@ -1084,7 +1092,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
     let cache_file = state.page_cache_dir.join(cache_file_name);
     if let Ok(modified) = std::fs::metadata(&cache_file).and_then(|m| m.modified()) {
         let now = SystemTime::now();
-        let cache_time = u64::from(cache_time);
+        let cache_time = u64::from(cache_time); // TODO: read it from the cache file
         // rebuild in debug always
         let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 20 + 5));
         let is_acceptable = allow_stale || (modified > (now - Duration::from_secs(3600 * 24 * 2 + cache_time * 8)));
@@ -1125,27 +1133,27 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         debug!("Cache miss {} no file", cache_file.display());
     }
 
-    let (mut page, last_modified) = SpawnAbortOnDrop(state.rt.spawn({
+    let mut rendered = SpawnAbortOnDrop(state.rt.spawn({
         let state = state.clone();
         async move {
             let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await?;
             generate.await
         }})).await??;
 
-    let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
-    page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
-    page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
-    if let Err(e) = std::fs::write(&cache_file, &page) {
+    let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
+    rendered.page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
+    rendered.page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
+    if let Err(e) = std::fs::write(&cache_file, &rendered.page) {
         error!("warning: Failed writing to {}: {}", cache_file.display(), e);
     }
-    page.truncate(page.len() - 8);
+    rendered.page.truncate(rendered.page.len() - 8);
 
-    Ok(Rendered {page, cache_time, refresh: false, last_modified})
+    Ok(rendered)
 }
 
 #[tracing::instrument(skip(state, generate))]
 fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
-    where F: Future<Output=Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static + Send {
+    where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static + Send {
 
     let _ = rt_run_timeout(&state.clone().rt, "refreshbg", 300, {
         async move {
@@ -1153,9 +1161,9 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match generate.await {
-                    Ok((mut page, last_mod)) => {
+                    Ok(Rendered { mut page, last_modified, .. }) => {
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
-                        let timestamp = last_mod.map_or(0, |a| a.timestamp() as u32);
+                        let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
                         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
                         page.extend_from_slice(&timestamp.to_le_bytes());
 
@@ -1176,15 +1184,23 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
 }
 
 #[tracing::instrument(skip(state))]
-fn render_crate_page(state: AServerState, origin: Origin) -> impl Future<Output = Result<(Vec<u8>, Option<DateTime<Utc>>), anyhow::Error>> + 'static {
+fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> impl Future<Output = Result<Rendered, anyhow::Error>> + 'static {
     run_timeout("cratepage", 30, async move {
         let crates = state.crates.load();
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let last_mod = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, &crates, &state.markup)).await?;
+        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, &crates, &state.markup)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>((page, last_mod))
+        if let Some(l) = last_modified {
+            let age_days = Utc::now().signed_duration_since(l).num_days().max(0) as u32;
+            if age_days < 7 {
+                cache_time /= 2;
+            } else if age_days > 360 {
+                cache_time *= 2;
+            }
+        }
+        Ok::<_, anyhow::Error>(Rendered {page, refresh: false, last_modified, cache_time})
     })
 }
 
@@ -1402,11 +1418,11 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[tracing::instrument(skip(secs, fut))]
-fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u64, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send>>
+fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs), fut));
+    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
     let timeout = fut.map(move |res| {
         res.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     });
@@ -1414,11 +1430,11 @@ where
 }
 
 #[tracing::instrument(skip(rt, secs, fut))]
-fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u64, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
+fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs), fut))))
+    SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut))))
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     })
