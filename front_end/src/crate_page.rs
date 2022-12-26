@@ -1,22 +1,24 @@
-use crate::parsed_url_domain;
+use ahash::HashMap;
 use ahash::HashMapExt;
+use ahash::HashSet;
 use ahash::HashSetExt;
+use categories::CATEGORIES;
+use categories::Category;
+use chrono::Duration;
+use chrono::prelude::*;
 use crate::download_graph::DownloadsGraph;
+use crate::Page;
+use crate::parsed_url_domain;
 use crate::templates;
 use crate::url_domain;
 use crate::urler::Urler;
-use crate::Page;
-use categories::Category;
-use categories::CATEGORIES;
-use chrono::prelude::*;
-use chrono::Duration;
-
 use futures::stream::StreamExt;
 use kitchen_sink::ABlockReason;
 use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CResult;
 use kitchen_sink::CrateAuthor;
+use kitchen_sink::CResult;
 use kitchen_sink::DepInfMap;
+use kitchen_sink::RendCtx;
 use kitchen_sink::RevDependencies;
 use kitchen_sink::Severity;
 use kitchen_sink::{DepTy, KitchenSink, Origin};
@@ -30,11 +32,8 @@ use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use semver::Version as SemVer;
-
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use ahash::HashMap;
-use ahash::HashSet;
 use std::f64::consts::PI;
 use std::fmt::Display;
 use std::hash::Hash;
@@ -126,10 +125,10 @@ pub(crate) struct Contributors<'a> {
 }
 
 impl<'a> CratePage<'a> {
-    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> CResult<CratePage<'a>> {
+    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
         let (top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
-            kitchen_sink.top_category(ver),
+            kitchen_sink.top_category(ver, rend),
             kitchen_sink.parent_crate(ver),
             kitchen_sink.keywords_populated(ver),
             async {

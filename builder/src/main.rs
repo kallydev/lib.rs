@@ -211,8 +211,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let all_crates_map = crates.all_crates_io_crates();
     let mut map_iter;
     let mut recent_iter;
+    let rend = RendCtx::new();
     let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
-        let mut recent = crates.notable_recently_updated_crates(5000).await?;
+        let mut recent = crates.notable_recently_updated_crates(5000, &rend).await?;
         recent.shuffle(&mut rand::thread_rng());
         recent_iter = recent.into_iter().filter_map(|(o, _)| {
             all_crates_map.get(o.short_crate_name())

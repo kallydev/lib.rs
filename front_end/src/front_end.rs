@@ -5,8 +5,6 @@
 //! because the template engine Ructe doesn't support
 //! complex expressions in the templates.
 
-use rich_crate::Origin;
-use ahash::HashSetExt;
 mod all_versions;
 mod author_page;
 mod cat_page;
@@ -25,28 +23,31 @@ mod global_stats;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::global_stats::*;
-use futures::future::try_join_all;
-use kitchen_sink::CrateOwnerRow;
-use kitchen_sink::CrateOwners;
-use maintainer_dashboard::MaintainerDashboard;
+use ahash::HashSet;
+use ahash::HashSetExt;
+use anyhow::Context;
+use categories::Category;
+use chrono::prelude::*;
 use crate::author_page::*;
 use crate::crate_page::*;
 use crate::urler::Urler;
-use categories::Category;
-use chrono::prelude::*;
-use smartstring::alias::String as SmolStr;
-use anyhow::Context;
+use futures::future::try_join_all;
+use kitchen_sink::CrateOwnerRow;
+use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
+use kitchen_sink::RendCtx;
 use kitchen_sink::Review;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::{stopped, KitchenSinkErr};
+use maintainer_dashboard::MaintainerDashboard;
 use render_readme::Links;
 use render_readme::Markup;
 use render_readme::Renderer;
+use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
+use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
-use ahash::HashSet;
 use std::io::Write;
 use url::Url;
 
@@ -95,26 +96,26 @@ impl Page {
 }
 
 /// See `cat_page.rs.html`
-pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = cat_page::CatPage::new(cat, crates, renderer).await?;
+    let page = cat_page::CatPage::new(cat, crates, renderer, rend).await?;
     templates::cat_page(out, &page, &urler)?;
     Ok(())
 }
 
 /// See `homepage.rs.html`
-pub async fn render_homepage<W>(out: &mut W, crates: &KitchenSink) -> Result<(), anyhow::Error> where W: ?Sized, for<'a> &'a mut W: Write {
+pub async fn render_homepage<W>(out: &mut W, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> where W: ?Sized, for<'a> &'a mut W: Write {
     let urler = Urler::new(None);
-    let home = home_page::HomePage::new(crates).await?;
-    let all = home.all_categories().await;
+    let home = home_page::HomePage::new(crates, rend).await?;
+    let all = home.all_categories(rend).await;
     templates::homepage(out, &home, &all, &urler)?;
     Ok(())
 }
 
 /// See `atom.rs.html`
-pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    templates::atom(out, &home_page::HomePage::new(crates).await?, &urler)?;
+    templates::atom(out, &home_page::HomePage::new(crates, rend).await?, &urler)?;
     Ok(())
 }
 
@@ -160,13 +161,13 @@ pub async fn render_author_page<W: Write>(out: &mut W, rows: Vec<CrateOwnerRow>,
 
 /// See `maintainer_dashboard.rs.html`
 /// See `maintainer_dashboard_atom.rs.html`
-pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
 
     let urler = Urler::new(None);
-    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, renderer, !atom_feed).await.context("Can't load data for the dashboard")?;
+    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, renderer, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
     if !atom_feed {
         templates::maintainer_dashboard(out, &urler, &c)
     } else {
@@ -176,13 +177,13 @@ pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool,
 }
 
 /// See `crate_page.rs.html`
-pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
+pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
 
     let urler = Urler::new(Some(ver.origin().clone()));
-    let c = CratePage::new(all, ver, kitchen_sink, renderer).await.context("Can't load data for crate page")?;
+    let c = CratePage::new(all, ver, kitchen_sink, renderer, rend).await.context("Can't load data for crate page")?;
     templates::crate_page(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }
@@ -231,8 +232,8 @@ pub async fn render_crate_reviews(out: &mut impl Write, reviews: &[Review], ver:
     Ok(())
 }
 
-pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
-    let (top, upd) = futures::join!(kitchen_sink.trending_crates(55), Box::pin(kitchen_sink.notable_recently_updated_crates(70)));
+pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+    let (top, upd) = futures::join!(kitchen_sink.trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(70, rend)));
     let upd = upd?;
 
     let mut seen = HashSet::new();

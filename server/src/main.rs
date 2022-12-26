@@ -1,43 +1,44 @@
-use actix_web::http::header;
-use ahash::HashMapExt;
-use kitchen_sink::SpawnAbortOnDrop;
-use crate::writer::*;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
 use actix_web::http::header::HeaderValue;
+use actix_web::http::header;
 use actix_web::http::StatusCode;
-use actix_web::middleware;
 use actix_web::HttpResponse;
+use actix_web::middleware;
 use actix_web::{web, App, HttpRequest, HttpServer};
+use ahash::HashMap;
+use ahash::HashMapExt;
+use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
 use cap::Cap;
-use categories::Category;
 use categories::CATEGORIES;
+use categories::Category;
 use chrono::prelude::*;
-use anyhow::{anyhow, Context};
+use crate::writer::*;
 use futures::future::Future;
 use futures::future::FutureExt;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
+use kitchen_sink::RendCtx;
+use kitchen_sink::SpawnAbortOnDrop;
 use locale::Numeric;
+use log::{debug, info, warn, error};
+use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
-use ahash::HashMap;
 use std::convert::TryInto;
 use std::env;
 use std::path::PathBuf;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use tokio::runtime::Handle;
 use urlencoding::decode;
 use urlencoding::Encoded;
-use once_cell::sync::Lazy;
-use log::{debug, info, warn, error};
 
 mod writer;
 
@@ -534,15 +535,19 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let stale = is_bot(&req);
-    let cache_time = 1800;
+    let mut cache_time = 1800;
     Ok(serve_page(
         with_file_cache(state, &format!("_{}.html", cat.slug), cache_time, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
-                front_end::render_category(&mut page, cat, &crates, &state.markup).await?;
+                let rend = RendCtx::new();
+                front_end::render_category(&mut page, cat, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
+                if rend.is_incomplete() {
+                    cache_time /= 8;
+                }
                 Ok::<_, anyhow::Error>(Rendered {page, cache_time, refresh: false, last_modified: None})
             })
         })
@@ -558,16 +563,20 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
-    let cache_time = 3600;
+    let mut cache_time = 3600;
     Ok(serve_page(
         with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("homepage", 300, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_homepage(&mut page, &crates).await?;
+                let rend = RendCtx::new();
+                front_end::render_homepage(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
+                if rend.is_incomplete() {
+                    cache_time /= 8;
+                }
                 Ok::<_, anyhow::Error>(Rendered { page, cache_time, refresh: false, last_modified: Some(Utc::now())})
             })
         })
@@ -869,15 +878,19 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
-    let cache_time = if atom_feed { 3 * 3600 } else { 600 };
+    let mut cache_time = if atom_feed { 3 * 3600 } else { 600 };
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
         run_timeout("maintainer_dashboard2", 60, async move {
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
-            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup).await?;
+            let rend = RendCtx::new();
+            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
+            if rend.is_incomplete() {
+                cache_time = 1;
+            }
             Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
         })
     })
@@ -1011,15 +1024,19 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
 #[tracing::instrument(skip_all)]
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
-    let cache_time = 600;
+    let mut cache_time = 600;
     Ok(serve_page(
         with_file_cache(state, "_new_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 60, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_trending_crates(&mut page, &crates, &state.markup).await?;
+                let rend = RendCtx::new();
+                front_end::render_trending_crates(&mut page, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
+                if rend.is_incomplete() {
+                    cache_time /= 8;
+                }
                 Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
             })
         })
@@ -1030,15 +1047,19 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
 #[tracing::instrument(skip_all)]
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
-    let cache_time = 6 * 3600;
+    let mut cache_time = 6 * 3600;
     Ok(serve_page(
         with_file_cache(state, "_stats_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 90, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_global_stats(&mut page, &crates, &state.markup).await?;
+                let rend = RendCtx::new();
+                front_end::render_global_stats(&mut page, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
+                if rend.is_incomplete() {
+                    cache_time /= 8;
+                }
                 Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
             })
         })
@@ -1196,9 +1217,13 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         let crates = state.crates.load();
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, &crates, &state.markup)).await?;
+        let rend = RendCtx::new();
+        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, &crates, &state.markup, &rend)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
+        if rend.is_incomplete() {
+            cache_time /= 8;
+        }
         if let Some(l) = last_modified {
             let age_days = Utc::now().signed_duration_since(l).num_days().max(0) as u32;
             if age_days < 7 {
@@ -1414,7 +1439,8 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let page = rt_run_timeout(&state.rt, "feed", 60, async move {
         let crates = state2.crates.load();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_feed(&mut page, &crates).await?;
+        let rend = RendCtx::new();
+        front_end::render_feed(&mut page, &crates, &rend).await?;
         Ok::<_, anyhow::Error>(page)
     }).await?;
     Ok(HttpResponse::Ok()

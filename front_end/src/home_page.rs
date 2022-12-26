@@ -1,31 +1,31 @@
 #![allow(unused_imports)]
-use chrono::DateTime;
-use crate::Utc;
-use crate::Page;
+use ahash::HashMap;
+use ahash::HashMapExt;
+use ahash::HashSet;
+use ahash::HashSetExt;
+use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
-use categories::CATEGORIES;
-
+use chrono::DateTime;
+use crate::Page;
+use crate::Utc;
 use futures::prelude::*;
-use kitchen_sink::stopped;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateAuthor;
 use kitchen_sink::KitchenSink;
+use kitchen_sink::RendCtx;
+use kitchen_sink::stopped;
 use locale::Numeric;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
-use ahash::HashMap;
-use ahash::HashSet;
-use ahash::HashMapExt;
-use ahash::HashSetExt;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::Instant;
 use tokio::time::timeout;
 use tokio::time::timeout_at;
-use tokio::time::Instant;
 
 /// Editorialize the category list a little
 const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
@@ -79,8 +79,8 @@ pub struct HomePage<'a> {
 }
 
 impl<'a> HomePage<'a> {
-    pub async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
-        let recents = crates.notable_recently_updated_crates(60).await?;
+    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx) -> Result<HomePage<'a>, anyhow::Error> {
+        let recents = crates.notable_recently_updated_crates(60, rend).await?;
 
         let recently_updated_crates = futures::stream::iter(recents)
             .map(move |(o, _)| async move {
@@ -102,10 +102,10 @@ impl<'a> HomePage<'a> {
     }
 
     /// List of all categories, sorted, with their most popular and newest crates.
-    pub async fn all_categories(&self) -> Vec<HomeCategory> {
+    pub async fn all_categories(&self, rend: &RendCtx) -> Vec<HomeCategory> {
         let seen = &mut HashSet::with_capacity(5000);
         let deadline = Instant::now() + Duration::from_secs(48);
-        let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline).await;
+        let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline, rend).await;
         self.add_updated_to_all_categories(&mut all, seen).await;
         all
     }
@@ -140,7 +140,7 @@ impl<'a> HomePage<'a> {
 
     /// A crate can be in multiple categories, so `seen` ensures every crate is shown only once
     /// across all categories.
-    fn make_all_categories<'z, 's: 'z>(&'s self, root: &'static CategoryMap, seen: &'z mut HashSet<Origin>, deadline: Instant) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=Vec<HomeCategory>>>> {
+    fn make_all_categories<'z, 's: 'z>(&'s self, root: &'static CategoryMap, seen: &'z mut HashSet<Origin>, deadline: Instant, rend: &'z RendCtx) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=Vec<HomeCategory>>>> {
         Box::pin(async move {
             if root.is_empty() {
                 return Vec::new();
@@ -155,7 +155,7 @@ impl<'a> HomePage<'a> {
                 if stopped() { return Vec::new(); }
                 // depth first - important!
                 let (sub, own_pop) = futures::join!(
-                        self.make_all_categories(&cat.sub, seen, deadline),
+                        self.make_all_categories(&cat.sub, seen, deadline, rend),
                         self.crates.category_crate_count(&cat.slug));
                 let own_pop = own_pop.unwrap_or((0, 0.)).0 as usize; // FIXME: use despammed value?
 
@@ -171,7 +171,7 @@ impl<'a> HomePage<'a> {
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
             let mut c = futures::future::join_all(c.into_iter().map(|cat| async move {
-                let top = self.crates.top_crates_in_category(&cat.cat.slug).await;
+                let top = self.crates.top_crates_in_category(&cat.cat.slug, rend).await;
                 (cat, top)
             })).await;
 

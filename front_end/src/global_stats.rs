@@ -1,20 +1,21 @@
+use ahash::HashMap;
 use ahash::HashMapExt;
 use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
 use chrono::prelude::*;
-use futures::future::try_join;
 use crate::Page;
 use crate::templates;
 use crate::Urler;
+use futures::future::try_join;
 use kitchen_sink::CompatByCrateVersion;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
+use kitchen_sink::RendCtx;
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
 use render_readme::Renderer;
-use ahash::HashMap;
 use std::io::Write;
 
 #[derive(Debug)]
@@ -101,10 +102,10 @@ fn downloads_over_time(start: Date<Utc>, mut day: Date<Utc>, kitchen_sink: &Kitc
     Ok(dl)
 }
 
-pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSink, _renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (categories, recent_crates) = try_join(
         category_stats(kitchen_sink),
-        kitchen_sink.notable_recently_updated_crates(4100)).await?;
+        kitchen_sink.notable_recently_updated_crates(410, rend)).await?;
 
     let urler = Urler::new(None);
     let start = Utc.ymd(2015, 5, 15); // Rust 1.0

@@ -1,4 +1,5 @@
 use ahash::HashMap;
+use ahash::HashSet;
 use ahash::HashSetExt;
 use crate::Page;
 use crate::templates;
@@ -13,21 +14,21 @@ use kitchen_sink::Edition;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::MaintenanceStatus;
 use kitchen_sink::Origin;
+use kitchen_sink::RendCtx;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::RichCrate;
 use kitchen_sink::SemVer;
 use kitchen_sink::UserType;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
+use log::warn;
 use render_readme::Renderer;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use ahash::HashSet;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::time::timeout_at;
-use log::warn;
 
 /// For `maintainer_dashboard.rs.html`
 pub struct MaintainerDashboard<'a> {
@@ -48,14 +49,14 @@ pub struct StructuredWarning {
 }
 
 impl<'a> MaintainerDashboard<'a> {
-    pub async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, markup: &'a Renderer, make_common_groups: bool) -> CResult<MaintainerDashboard<'a>> {
+    pub async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, markup: &'a Renderer, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         rows.sort_unstable_by(|a, b| b.latest_release.cmp(&a.latest_release));
         rows.truncate(400);
 
         let deadline = Instant::now() + Duration::from_secs(12);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
             .map(move |(origin, crate_ranking, res)| {
-                elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)))
+                elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend)
             })
             .buffered(8)
             .collect().await;
@@ -71,6 +72,7 @@ impl<'a> MaintainerDashboard<'a> {
             }).collect();
 
         if !warnings.is_empty() && warnings.iter().all(|(_, _, w)| w.iter().all(|w| w.title == "Internal error")) {
+            rend.set_incomplete();
             return Err(anyhow::anyhow!("Temporary error fetching crates. Please try again."));
         }
 
@@ -218,16 +220,19 @@ impl<'a> MaintainerDashboard<'a> {
     }
 }
 
-async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant) -> (Origin, f32, Vec<StructuredWarning>) {
+async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant, rend: &RendCtx) -> (Origin, f32, Vec<StructuredWarning>) {
     let (k, _all, w) = match res {
         Ok(res) => res,
-        Err(e) => return (origin, 0., vec![StructuredWarning {
-            title: Cow::Borrowed("Internal error"),
-            desc: Cow::Owned(format!("We couldn't check this crate at this time, because: {e}. Please try again later.")),
-            url: None,
-            extended_desc: None,
-            severity: 0,
-        }]),
+        Err(e) => {
+            rend.set_incomplete();
+            return (origin, 0., vec![StructuredWarning {
+                title: Cow::Borrowed("Internal error"),
+                desc: Cow::Owned(format!("We couldn't check this crate at this time, because: {e}. Please try again later.")),
+                url: None,
+                extended_desc: None,
+                severity: 0,
+            }]);
+        },
     };
     if w.is_empty() || k.is_yanked() || k.maintenance() == MaintenanceStatus::Deprecated {
         (origin, crate_ranking, vec![])

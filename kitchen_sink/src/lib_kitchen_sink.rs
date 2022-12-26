@@ -30,6 +30,8 @@ mod ctrlcbreak;
 pub use crate::ctrlcbreak::*;
 mod nonblock;
 pub use crate::nonblock::*;
+mod rendctx;
+pub use crate::rendctx::*;
 
 pub use crate_db::builddb::Compat;
 pub use crate_db::builddb::CompatByCrateVersion;
@@ -504,7 +506,7 @@ impl KitchenSink {
     }
 
     // Get top n crates-io crates with most sharply increasing downloads
-    pub async fn trending_crates(&self, top_n: usize) -> Vec<(Origin, f64)> {
+    pub async fn trending_crates(&self, top_n: usize, rend: &RendCtx) -> Vec<(Origin, f64)> {
         let mut top = tokio::task::block_in_place(|| {
             self.trending_crates_raw(top_n)
         });
@@ -550,7 +552,7 @@ impl KitchenSink {
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
 
-        watch("knock_duplicates", self.knock_duplicates(&mut top)).await;
+        watch("knock_duplicates", self.knock_duplicates(&mut top, &rend)).await;
         top.truncate(top_n);
         top
     }
@@ -2027,13 +2029,19 @@ impl KitchenSink {
 
     /// Returns (nth, slug)
     #[tracing::instrument(skip_all)]
-    pub async fn top_category(&self, krate: &RichCrateVersion) -> Option<(u32, Box<str>)> {
+    pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = join_all(krate.category_slugs().iter().cloned().map(|slug| async move {
-            let c = timeout("top category", 6, self.top_crates_in_category(&slug)).await?;
+            let c = timeout("top category", 6, self.top_crates_in_category(&slug, rend)).await?;
             Ok::<_, CError>((c, slug))
         })).await;
-        cats.into_iter().filter_map(|cats| cats.ok()).filter_map(|(cat, slug)| {
+        cats.into_iter().filter_map(|cats| match cats {
+            Ok(c) => Some(c),
+            Err(_) => {
+                rend.set_incomplete();
+                None
+            }
+        }).filter_map(|(cat, slug)| {
             cat.iter().position(|o| o == crate_origin).map(|pos| {
                 (pos as u32 +1, slug)
             })
@@ -3625,7 +3633,7 @@ impl KitchenSink {
 
     // Sorted from the top, returns origins
     #[tracing::instrument(skip(self))]
-    pub async fn top_crates_in_category(&self, slug: &str) -> CResult<Arc<Vec<Origin>>> {
+    pub async fn top_crates_in_category(&self, slug: &str, rend: &RendCtx) -> CResult<Arc<Vec<Origin>>> {
         use std::collections::hash_map::Entry::{Occupied, Vacant};
 
         let cell = {
@@ -3652,7 +3660,7 @@ impl KitchenSink {
                 } else {
                     self.crate_db.top_crates_in_category_partially_ranked(slug, wanted_num + 50).await?
                 };
-                watch("dupes", self.knock_duplicates(&mut crates)).await;
+                watch("dupes", self.knock_duplicates(&mut crates, rend)).await;
                 let crates: Vec<_> = crates.into_iter().map(|(o, _)| o).take(wanted_num as usize).collect();
                 Ok::<_, anyhow::Error>(Arc::new(crates))
             }).await
@@ -3662,11 +3670,12 @@ impl KitchenSink {
 
     /// To make categories more varied, lower score of crates by same authors, with same keywords
     #[tracing::instrument(skip_all)]
-    async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>) {
+    async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, rend: &RendCtx) {
         let deadline = Instant::now() + Duration::from_secs(4);
         let with_owners = futures::stream::iter(crates.drain(..))
         .map(|(o, score)| async move {
             if Instant::now() > deadline {
+                rend.set_incomplete();
                 warn!("Everything timed out in ranking");
                 return Some((o, score, vec![], vec![]));
             }
@@ -3792,10 +3801,10 @@ impl KitchenSink {
 
     #[inline]
     #[tracing::instrument(skip_all)]
-    pub async fn notable_recently_updated_crates(&self, limit: u32) -> CResult<Vec<(Origin, f64)>> {
+    pub async fn notable_recently_updated_crates(&self, limit: u32, rend: &RendCtx) -> CResult<Vec<(Origin, f64)>> {
         let mut crates = self.crate_db.recently_updated_crates(limit).await?;
         if limit < 750 {
-            self.knock_duplicates(&mut crates).await;
+            self.knock_duplicates(&mut crates, rend).await;
         }
         Ok(crates)
     }

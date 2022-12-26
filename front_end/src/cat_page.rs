@@ -1,19 +1,20 @@
+use ahash::HashSet;
 use ahash::HashSetExt;
-use kitchen_sink::MaintenanceStatus;
-use crate::templates;
-use crate::Page;
-use categories::Category;
-use categories::CATEGORIES;
 use anyhow::Error;
+use categories::CATEGORIES;
+use categories::Category;
+use crate::Page;
+use crate::templates;
 use futures::stream::StreamExt;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::KitchenSink;
+use kitchen_sink::MaintenanceStatus;
+use kitchen_sink::RendCtx;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
-use ahash::HashSet;
 use std::time::Duration;
-use tokio::time::timeout_at;
 use tokio::time::Instant;
+use tokio::time::timeout_at;
 
 /// Data for category page template
 pub struct CatPage<'a> {
@@ -26,7 +27,7 @@ pub struct CatPage<'a> {
 }
 
 impl<'a> CatPage<'a> {
-    pub async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer) -> Result<CatPage<'a>, Error> {
+    pub async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
         let deadline = Instant::now() + Duration::from_secs(20);
 
         let (count, keywords, related) = futures::join!(
@@ -39,7 +40,7 @@ impl<'a> CatPage<'a> {
             keywords: keywords?,
             related: related?,
             crates: futures::stream::iter(crates
-                .top_crates_in_category(&cat.slug).await?.iter().cloned())
+                .top_crates_in_category(&cat.slug, rend).await?.iter().cloned())
                 .map(|o| async move {
                     let crate_timeout = Instant::now() + Duration::from_secs(5);
                     let c = match timeout_at(deadline.min(crate_timeout), crates.rich_crate_version_stale_is_ok(&o)).await {
