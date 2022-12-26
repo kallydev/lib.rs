@@ -1140,7 +1140,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
             page_cached.truncate(trailer_pos);
 
-            let last_modified = if timestamp > 0 { Some(Utc.timestamp(i64::from(timestamp), 0)) } else { None };
+            let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);

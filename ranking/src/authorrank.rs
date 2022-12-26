@@ -316,7 +316,7 @@ fn get_crate_pr<'a>(crates: &KitchenSink, crates_io_crates: &'a FxHashMap<Origin
 }
 
 
-pub(crate) fn parse_date(date: &str) -> Date<Utc> {
+pub(crate) fn parse_date(date: &str) -> NaiveDate {
     let y = date[0..4].parse().expect("dl date parse");
     let m = date[5..7].parse().expect("dl date parse");
     let d = date[8..10].parse().expect("dl date parse");

@@ -62,7 +62,7 @@ impl GlobalStats {
     }
 }
 
-fn downloads_over_time(start: Date<Utc>, mut day: Date<Utc>, kitchen_sink: &KitchenSink) -> Result<Vec<(u64, u64)>, anyhow::Error> {
+fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &KitchenSink) -> Result<Vec<(u64, u64)>, anyhow::Error> {
     let mut current_year = 0;
     let mut current = [0; 366];
     let mut dl = Vec::new();
@@ -108,10 +108,10 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
         kitchen_sink.notable_recently_updated_crates(410, rend)).await?;
 
     let urler = Urler::new(None);
-    let start = Utc.ymd(2015, 5, 15); // Rust 1.0
+    let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
 
     let start_week_offset = start.ordinal0()/7;
-    let end = Utc::today() - chrono::Duration::days(2);
+    let end = Utc::now().date_naive() - chrono::Duration::days(2);
 
     let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
     let mut compat_data = tokio::task::block_in_place(|| kitchen_sink.all_crate_compat())?;
@@ -546,12 +546,12 @@ fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
     }
 }
 
-async fn owner_stats(kitchen_sink: &KitchenSink, start: Date<Utc>) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
+async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     let all_owners = kitchen_sink.crate_all_owners().await?;
     eprintln!("got {} owners", all_owners.len());
     assert!(all_owners.len() > 1000);
     let mut owner_crates_with_ids = HashMap::new();
-    let mut total_owners_at_month = vec![0u32; (Utc::today().signed_duration_since(start).num_days() as usize + 29) / 30];
+    let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
     let mut sum = 0;
     for o in &all_owners {
         // account creation history

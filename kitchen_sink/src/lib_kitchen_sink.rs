@@ -93,7 +93,6 @@ use rich_crate::Readme;
 pub use semver::VersionReq;
 use simple_cache::SimpleCache;
 use simple_cache::TempCache;
-use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
@@ -259,7 +258,7 @@ impl From<crates_io_client::Error> for KitchenSinkErr {
 
 #[derive(Debug, Clone)]
 pub struct DownloadWeek {
-    pub date: Date<Utc>,
+    pub date: NaiveDate,
     pub total: usize,
     pub downloads: HashMap<Option<usize>, usize>,
 }
@@ -555,10 +554,10 @@ impl KitchenSink {
 
     // actually gives 2*top_n…
     fn trending_crates_raw(&self, top_n: usize) -> Vec<(Origin, f64)> {
-        let mut now = Utc::today();
+        let mut now = Utc::now().date_naive();
         let mut day_of_year = now.ordinal0() as usize;
         if day_of_year < 7 {
-            now = Utc::today() - chrono::Duration::days(7);
+            now -= chrono::Duration::days(8);
             day_of_year = now.ordinal0() as usize;
         }
         let curr_year = now.year() as u16;
@@ -635,8 +634,7 @@ impl KitchenSink {
 
     // Monthly downloads, sampled from last few days or weeks
     pub async fn recent_downloads_by_version(&self, origin: &Origin) -> KResult<HashMap<MiniVer, u32>> {
-
-        let now = Utc::today();
+        let now = Utc::now().date_naive();
         let curr_year = now.year() as u16;
         let curr_year_data = match origin {
             Origin::CratesIo(name) => self.yearly.get_crate_year(name, curr_year)?.unwrap_or_default(),
@@ -674,7 +672,7 @@ impl KitchenSink {
     /// Gets cratesio download data, but not from the API, but from our local copy
     pub fn weekly_downloads(&self, k: &RichCrate, num_weeks: u16) -> CResult<Vec<DownloadWeek>> {
         let mut res = Vec::with_capacity(num_weeks.into());
-        let mut now = Utc::today();
+        let mut now = Utc::now().date_naive();
 
         let mut curr_year = now.year() as u16;
         let mut summed_days = self.summed_year_downloads(k.name(), curr_year)?;
@@ -826,7 +824,7 @@ impl KitchenSink {
         };
 
         let versions: Vec<_> = self.crate_db.crate_versions(origin).await?.into_iter().map(|(num, timestamp)| {
-            let date = Utc.timestamp(i64::from(timestamp), 0);
+            let date = Utc.timestamp_opt(i64::from(timestamp), 0).unwrap();
             CrateVersion {
                 num,
                 yanked: false,
@@ -849,7 +847,7 @@ impl KitchenSink {
             let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
-                    let date = Utc.timestamp(timestamp, 0);
+                    let date = Utc.timestamp_opt(timestamp, 0).unwrap();
                     CrateVersion {
                         num: num.into(),
                         yanked: false,
@@ -865,7 +863,7 @@ impl KitchenSink {
         }).await?
     }
 
-    fn downloads_per_month_cached(&self, origin: &Origin, mut now: Date<Utc>) -> KResult<Option<usize>> {
+    fn downloads_per_month_cached(&self, origin: &Origin, mut now: NaiveDate) -> KResult<Option<usize>> {
         Ok(match origin {
             Origin::CratesIo(name) => {
                 let mut curr_year = now.year() as u16;
@@ -904,7 +902,7 @@ impl KitchenSink {
     pub async fn downloads_per_month(&self, origin: &Origin) -> KResult<Option<usize>> {
         Ok(match origin {
             Origin::CratesIo(name) => {
-                let now = Utc::today();
+                let now = Utc::now().date_naive();
                 if let Some(total) = self.downloads_per_month_cached(origin, now)? {
                     return Ok(Some(total));
                 }
@@ -2107,7 +2105,7 @@ impl KitchenSink {
         Ok(())
     }
 
-    pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(Date<Utc>, u32, bool)]>) -> CResult<()> {
+    pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(NaiveDate, u32, bool)]>) -> CResult<()> {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         let mut year_data = HashMap::new();
         for (&version, &date_dls) in by_ver {
@@ -2810,7 +2808,7 @@ impl KitchenSink {
     }.boxed()}
 
     fn rustc_release_from_date(date: &DateTime<Utc>) -> Option<u16> {
-        let zero = Utc.ymd(2015,5,15).and_hms(0,0,0);
+        let zero = Utc.with_ymd_and_hms(2015,5,15,0,0,0).unwrap();
         let age = date.signed_duration_since(zero);
         let weeks = age.num_weeks();
         if weeks < 0 { return None; }
@@ -3437,7 +3435,7 @@ impl KitchenSink {
         })?;
 
         // people expect sorting by downloads, even though it's meh, so compromise on half-users half-downloads
-        let now = Utc::today();
+        let now = Utc::now().date_naive();
         for (origin, _, popularity) in &mut out {
             *popularity *= self.downloads_per_month_cached(origin, now).unwrap_or_default().unwrap_or(0) as f64;
         }
@@ -3976,8 +3974,8 @@ impl<'a> CrateAuthor {
         if let Some(gh) = &self.github {
             if let Some(created_at) = gh.created_at.as_deref() {
                 if let Ok(created) = DateTime::parse_from_rfc3339(created_at) {
-                    let created = created.date().with_timezone(&Utc);
-                    let today = Utc::today();
+                    let created = created.with_timezone(&Utc).date_naive();
+                    let today = Utc::now().date_naive();
                     if today.signed_duration_since(created).num_days() > 365*2 {
                         return self.name();
                     }
@@ -4021,7 +4019,7 @@ pub struct MiniDate {
 }
 
 impl MiniDate {
-    #[must_use] pub fn new(from: Date<Utc>) -> Self {
+    #[must_use] pub fn new(from: NaiveDate) -> Self {
         Self {
             y: from.year() as u16,
             o: from.ordinal0() as u16,
@@ -4052,13 +4050,13 @@ impl MiniDate {
 
 #[test]
 fn minidate() {
-    let a = MiniDate::new(Utc.ymd(2020, 2, 2));
-    let b = MiniDate::new(Utc.ymd(2024, 4, 4));
-    let c = MiniDate::new(Utc.ymd(2022, 3, 5));
+    let a = MiniDate::new(NaiveDate::from_ymd_opt(2020, 2, 2).unwrap());
+    let b = MiniDate::new(NaiveDate::from_ymd_opt(2024, 4, 4).unwrap());
+    let c = MiniDate::new(NaiveDate::from_ymd_opt(2022, 3, 5).unwrap());
     assert_eq!(c, a.half_way(b));
 
-    let d = MiniDate::new(Utc.ymd(1999, 12, 31));
-    let e = MiniDate::new(Utc.ymd(2000, 1, 1));
+    let d = MiniDate::new(NaiveDate::from_ymd_opt(1999, 12, 31).unwrap());
+    let e = MiniDate::new(NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
     assert_eq!(e, d.days_later(1));
     assert_eq!(d, e.days_later(-1));
 }
@@ -4251,7 +4249,7 @@ fn rustc_rel_dates() {
         (2021,03,25, 51), //.0
     ];
     for (y,m,d, ver) in RUST_RELEASE_DATES.iter().copied() {
-        let date = Utc.ymd(i32::from(y),u32::from(m),u32::from(d)).and_hms(0, 0, 0);
+        let date = Utc.with_ymd_and_hms(i32::from(y),u32::from(m),u32::from(d),0, 0, 0).unwrap();
         assert_eq!(ver, KitchenSink::rustc_release_from_date(&date).unwrap());
     }
 }

@@ -656,7 +656,7 @@ impl CrateDb {
                     crate_ranking: crate_ranking as f32,
                     invited_by_github_id,
                     invited_at,
-                    latest_release: Utc.timestamp(i64::from(latest_timestamp), 0),
+                    latest_release: Utc.timestamp_opt(i64::from(latest_timestamp), 0).unwrap(),
                 })
             })?;
             Ok(q.filter_map(|x| x.map_err(|e| error!("by owner: {}", e)).ok()).collect())

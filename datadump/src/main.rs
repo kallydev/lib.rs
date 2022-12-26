@@ -298,7 +298,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
     let mut age = HashMap::new();
     let mut maintenance = HashMap::new();
     let mut languish = HashMap::new();
-    let today = Utc::today();
+    let today = Utc::now().date_naive();
 
     // hopefully the hashmap is randomizing examples
     for (crate_id, name) in crates {
@@ -310,8 +310,8 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
 
             if let Some(latest) = v.iter().max_by_key(|v| v.id) {
                 if let Some(oldest) = v.iter().min_by_key(|v| v.id) {
-                    let latest_date = latest.created_at.with_timezone(&Utc).date();
-                    let oldest_date = oldest.created_at.with_timezone(&Utc).date();
+                    let latest_date = latest.created_at.with_timezone(&Utc).date_naive();
+                    let oldest_date = oldest.created_at.with_timezone(&Utc).date_naive();
                     insert_hist_item(&mut age, today.signed_duration_since(oldest_date).num_weeks() as u32, name);
                     insert_hist_item(&mut languish, today.signed_duration_since(latest_date).num_weeks() as u32, name);
                     let maintenance_weeks = if v.len() == 1 {
@@ -397,7 +397,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
             },
         };
         let mut releases_from_oldest: Vec<_> = vers.iter().map(|v| {
-            (v.id, MiniDate::new(v.created_at.date()), &v.num)
+            (v.id, MiniDate::new(v.created_at.date_naive()), &v.num)
         }).collect();
         if releases_from_oldest.is_empty() {
             continue; // shouldn't happen
@@ -457,7 +457,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         }
     }
 
-    let today = MiniDate::new(Utc::today());
+    let today = MiniDate::new(Utc::now().date_naive());
     for (dep_crate_id, uses) in deps_changes {
         let mut by_day = HashMap::with_capacity(uses.len() * 2);
         for DepUse {start_date, end_date, expired, by_crate_id} in uses {
@@ -702,13 +702,13 @@ fn parse_versions(mut file: impl Read) -> Result<VersionsMap, BoxErr> {
     Ok(out)
 }
 
-type VersionDownloads = HashMap<CrateVersionId, Vec<(Date<Utc>, u32, bool)>>;
+type VersionDownloads = HashMap<CrateVersionId, Vec<(NaiveDate, u32, bool)>>;
 
-fn date_from_str(date: &str) -> Result<Date<Utc>, std::num::ParseIntError> {
+fn date_from_str(date: &str) -> Result<NaiveDate, std::num::ParseIntError> {
     let y = date[0..4].parse()?;
     let m = date[5..7].parse()?;
     let d = date[8..10].parse()?;
-    Ok(Utc.ymd(y, m, d))
+    Ok(NaiveDate::from_ymd_opt(y, m, d).unwrap())
 }
 
 #[inline(never)]
