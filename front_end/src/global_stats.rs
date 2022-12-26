@@ -176,7 +176,7 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
         _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
 
-    let total_crate_num = kitchen_sink.all_crates().count() as u32;
+    let total_crate_num = kitchen_sink.index.all_crates().count() as u32;
     let stats = GlobalStats {
         total_crate_num,
         total_owners_at_month,

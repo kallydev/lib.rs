@@ -208,7 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut do_all = false;
     filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
 
-    let all_crates_map = crates.all_crates_io_crates();
+    let crates_io_crates = crates.index.crates_io_crates();
     let mut map_iter;
     let mut recent_iter;
     let rend = RendCtx::new();
@@ -216,11 +216,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut recent = crates.notable_recently_updated_crates(5000, &rend).await?;
         recent.shuffle(&mut rand::thread_rng());
         recent_iter = recent.into_iter().filter_map(|(o, _)| {
-            all_crates_map.get(o.short_crate_name())
+            crates_io_crates.get(o.short_crate_name())
         });
         &mut recent_iter
     } else {
-        map_iter = all_crates_map.values();
+        map_iter = crates_io_crates.values();
         &mut map_iter
     };
 

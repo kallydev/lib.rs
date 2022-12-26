@@ -98,7 +98,7 @@ fn main() {
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter())
     } else if everything || search_only {
-        let mut c: Vec<_> = r.crates.all_crates().collect::<Vec<_>>();
+        let mut c: Vec<_> = r.crates.index.all_crates().collect::<Vec<_>>();
         c.shuffle(&mut thread_rng());
         Box::new(c.into_iter())
     } else {

@@ -98,7 +98,7 @@ impl<'a> HomePage<'a> {
     }
 
     pub fn total_crates(&self) -> String {
-        Numeric::english().format_int(self.crates.all_crates().count())
+        Numeric::english().format_int(self.crates.index.all_crates().count())
     }
 
     /// List of all categories, sorted, with their most popular and newest crates.

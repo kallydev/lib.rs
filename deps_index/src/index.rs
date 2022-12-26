@@ -205,6 +205,10 @@ impl Index {
         &self.indexed_crates
     }
 
+    pub fn number_of_crates_io_crates(&self) -> usize {
+        self.indexed_crates.len()
+    }
+
     pub fn crate_exists(&self, origin: &Origin) -> bool {
         match origin {
             Origin::CratesIo(lowercase_name) => self.crates_io_crate_by_lowercase_name(lowercase_name).is_ok(),

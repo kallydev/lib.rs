@@ -269,7 +269,7 @@ pub type StatsHistogram = HashMap<u32, (u32, Vec<String>)>;
 
 /// This is a collection of various data sources. It mostly acts as a starting point and a factory for other objects.
 pub struct KitchenSink {
-    pub index: Arc<Index>,
+    pub index: Index,
     crates_io: crates_io_client::CratesIoClient,
     docs_rs: docs_rs_client::DocsRsClient,
     url_check_cache: TempCache<(bool, u8)>,
@@ -356,7 +356,7 @@ impl KitchenSink {
             crev: Arc::new(crev.context("crev")?),
             rustsec: Arc::new(Mutex::new(rustsec.map_err(std::sync::Arc::new)?)),
             crates_io: crates_io.context("crates_io")?,
-            index: Arc::new(index?),
+            index: index?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
@@ -481,22 +481,6 @@ impl KitchenSink {
         self
     }
 
-    /// Iterator over all crates available in the index
-    ///
-    /// It returns only identifiers,
-    /// so `rich_crate`/`rich_crate_version` is needed to do more.
-    pub fn all_crates(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.index.all_crates()
-    }
-
-    /// Iterator over all crates available in the index
-    ///
-    /// It returns only identifiers,
-    /// so `rich_crate`/`rich_crate_version` is needed to do more.
-    pub fn all_crates_io_crates(&self) -> &FxHashMap<SmolStr, CratesIndexCrate> {
-        self.index.crates_io_crates()
-    }
-
     pub fn total_year_downloads(&self, year: u16) -> KResult<[u64; 366]> {
         Ok(self.yearly.total_year_downloads(year)?)
     }
@@ -598,7 +582,7 @@ impl KitchenSink {
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
         }
 
-        let mut ratios = self.all_crates().par_bridge().filter_map(|origin| {
+        let mut ratios = self.index.all_crates().par_bridge().filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
                     let d = self.summed_year_downloads(crate_name, curr_year).ok()?;
@@ -734,11 +718,8 @@ impl KitchenSink {
     pub async fn crates_to_reindex(&self) -> CResult<Vec<RichCrate>> {
         let min_timestamp = self.crate_db.latest_crate_update_timestamp().await?.unwrap_or(0);
         tokio::task::yield_now().await;
-        let all = tokio::task::block_in_place(|| {
-            self.index.crates_io_crates() // too slow to scan all GH crates
-        });
-        let stream = futures::stream::iter(all.iter())
-            .map(move |(name, _)| async move {
+        let stream = futures::stream::iter(self.index.crates_io_crates().keys())
+            .map(move |name| async move {
                 self.rich_crate_async(&Origin::from_crates_io_name(name)).await.map_err(|e| error!("to reindex {}: {}", name, e)).ok()
             })
             .buffer_unordered(8)
@@ -1823,8 +1804,7 @@ impl KitchenSink {
     #[inline]
     #[tracing::instrument(skip_all)]
     pub async fn prewarm(&self) {
-        let idx = Arc::clone(&self.index);
-        let _ = idx.deps_stats().await;
+        let _ = self.index.deps_stats().await;
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
@@ -3852,7 +3832,7 @@ impl KitchenSink {
             return Ok((300, 0.));
         }
         if slug == "std" {
-            return Ok((self.all_crates_io_crates().len() as u32, 0.));
+            return Ok((self.index.number_of_crates_io_crates() as u32, 0.));
         }
         self.category_crate_counts
             .get_or_init(async {match self.crate_db.category_crate_counts().await {
