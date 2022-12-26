@@ -1,7 +1,8 @@
 @use crate::home_page::HomePage;
+@use crate::home_page::Recents;
 @use crate::Urler;
 
-@(home: &HomePage, url: &Urler)
+@(home: &HomePage, url: &Urler, recents: Recents)
 
 <feed xmlns="http://www.w3.org/2005/Atom">
     <title>Lib.rs</title>
@@ -17,7 +18,7 @@
     <id>https://crates.rs</id>
     <generator uri="https://gitlab.com/crates.rs">lib.rs</generator>
 
-    @for (all, ver, authors) in home.recently_updated_crates() {
+    @for (all, ver, authors) in recents {
         <entry>
           <title>@ver.capitalized_name() (@ver.version())</title>
           <link href="https://lib.rs@url.krate(&ver)"/>
@@ -32,13 +33,11 @@
           @if let Some(lic) = ver.license() {
             <rights>@lic</rights>
           }
-          @if let Some(authors) = authors {
-            @for o in authors.into_iter().take(10) {
-              @if o.owner {
-                <author><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</author>
-              } else {
-                <contributor><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</contributor>
-              }
+          @for o in authors.into_iter().take(10) {
+            @if o.owner {
+              <author><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</author>
+            } else {
+              <contributor><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</contributor>
             }
           }
         </entry>

@@ -74,36 +74,31 @@ pub struct HomeCategory {
 /// Computes data used on the home page on https://lib.rs/
 pub struct HomePage<'a> {
     crates: &'a KitchenSink,
-    handle: tokio::runtime::Handle,
-    recently_updated_crates: Vec<(RichCrate, ArcRichCrateVersion, Option<Vec<CrateAuthor>>)>,
 }
 
-impl<'a> HomePage<'a> {
-    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx, include_authors: bool) -> Result<HomePage<'a>, anyhow::Error> {
-        let recents = crates.notable_recently_updated_crates(60, rend).await?;
+pub type Recents<'a> = &'a [(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)];
 
-        let recently_updated_crates = futures::stream::iter(recents)
+impl<'a> HomePage<'a> {
+    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx) -> Result<HomePage<'a>, anyhow::Error> {
+        Ok(Self {
+            crates,
+        })
+    }
+
+    pub async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
+        let recents = self.crates.notable_recently_updated_crates(60, rend).await?;
+        Ok(futures::stream::iter(recents)
             .map(move |(o, _)| async move {
-                let (c, v) = futures::try_join!(crates.rich_crate_async(&o), crates.rich_crate_version_async(&o)).ok()?;
-                let authors = if include_authors {
-                    crates.all_contributors(&v).await.ok().map(|(mut a, mut o, ..)| {
+                let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_async(&o)).ok()?;
+                let authors = self.crates.all_contributors(&v).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
-                    })
-                } else {
-                    None
-                };
+                    }).unwrap_or_default();
                 Some((c, v, authors))
             })
             .buffer_unordered(8)
             .filter_map(|x| async move {x})
-            .collect::<Vec<_>>().await;
-
-        Ok(Self {
-            crates,
-            recently_updated_crates,
-            handle: tokio::runtime::Handle::current(),
-        })
+            .collect::<Vec<_>>().await)
     }
 
     pub fn total_crates(&self) -> String {
@@ -272,10 +267,6 @@ impl<'a> HomePage<'a> {
     /// for the feed
     pub fn now(&self) -> String {
         chrono::Utc::now().to_rfc3339()
-    }
-
-    pub fn recently_updated_crates(&self) -> &[(RichCrate, ArcRichCrateVersion, Option<Vec<CrateAuthor>>)] {
-        &self.recently_updated_crates
     }
 
     pub fn page(&self) -> Page {
