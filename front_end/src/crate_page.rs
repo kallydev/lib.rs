@@ -148,7 +148,7 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let (is_build_or_dev, dependents_stats, traction_stats, top_keyword, all_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
+        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, all_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
             async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
             async {
                 Ok(kitchen_sink.crates_io_dependents_stats_of(origin).await?)
@@ -161,6 +161,10 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.github_stargazers_and_watchers(origin),
         )?;
+
+        if ver.category_slugs().iter().any(|s| &**s == "development-tools::build-utils") {
+            is_build_or_dev.0 = true;
+        }
 
         let deps = kitchen_sink.all_dependencies_flattened(ver);
         let has_docs_rs = kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()).await;
@@ -234,15 +238,16 @@ impl<'a> CratePage<'a> {
 
     pub fn page_title(&self) -> String {
         let slugs = self.ver.category_slugs();
+        let (is_build, is_dev) = self.is_build_or_dev;
         let kind = if self.ver.has_bin() {
             if slugs.iter().any(|s| &**s == "development-tools::cargo-plugins") {
-                "Rust/Cargo add-on"
-            } else if slugs.iter().any(|s| &**s == "development-tools::build-utils" || &**s == "development-tools") {
-                "utility for Rust"
-            } else if slugs.iter().any(|s| &**s == "emulators") {
-                "Rust emulator"
+                "Cargo add-on"
             } else if slugs.iter().any(|s| &**s == "command-line-utilities") {
                 "command-line utility in Rust"
+            } else if is_build {
+                "Rust build tool"
+            } else if is_dev {
+                "Rust dev tool"
             } else if self.ver.is_app() {
                 "Rust application"
             } else {
@@ -250,6 +255,8 @@ impl<'a> CratePage<'a> {
             }
         } else if self.ver.is_sys() {
             "system library interface for Rust"
+        } else if is_build && self.ver.has_lib() {
+            "Cargo library"
         } else if let Some(cat) = slugs.get(0).and_then(|slug| CATEGORIES.from_slug(slug).0.last().copied()) {
             &cat.title
         } else if self.ver.has_lib() {
@@ -259,7 +266,7 @@ impl<'a> CratePage<'a> {
         };
         let name_capital = self.ver.capitalized_name();
 
-        if self.ver.is_yanked() || self.former_glory < 0.3 {
+        if self.ver.is_yanked() || self.ver.is_spam() || self.former_glory < 0.3 {
             format!("{name_capital} {} [deprecated]", self.ver.version())
         } else {
             format!("{name_capital} — {kind}")

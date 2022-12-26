@@ -1589,6 +1589,7 @@ impl KitchenSink {
         }
     }
 
+    /// `(is_build, is_dev)` based only on usage stats
     pub async fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
         Ok(self.crates_io_dependents_stats_of(k).await?
         .map_or((false, false), |d| {
