@@ -105,7 +105,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             }
         }
         tokio::task::block_in_place(|| {
-            let mut inner = self.inner.try_write_for(Duration::from_secs(4)).ok_or(Error::Timeout)?;
+            let mut inner = self.inner.try_write_for(Duration::from_secs(6)).ok_or(Error::Timeout)?;
             if inner.data.is_none() {
                 let (size, data) = self.load_data()?;
                 inner.expected_size = AtomicU64::new(size);
@@ -126,7 +126,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         }
         tokio::task::block_in_place(|| {
             for _ in 0..5 {
-                let inner = self.inner.try_read_for(Duration::from_secs(6)).ok_or(Error::Timeout)?;
+                let inner = self.inner.try_read_for(Duration::from_secs(8)).ok_or(Error::Timeout)?;
                 if inner.data.is_some() {
                     return Ok(inner);
                 }
@@ -254,7 +254,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     pub fn save(&self) -> Result<(), Error> {
         tokio::task::block_in_place(|| {
-            let mut data = self.inner.try_write_for(Duration::from_secs(6)).ok_or(Error::Timeout)?;
+            let mut data = self.inner.try_write_for(Duration::from_secs(8)).ok_or(Error::Timeout)?;
             if data.writes > 0 {
                 self.expire_old(&mut data);
                 self.save_unlocked(&data)?;
@@ -365,7 +365,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
 impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash> Drop for TempCache<T, K> {
     fn drop(&mut self) {
-        if let Some(mut d) = self.inner.try_write_for(Duration::from_secs(6)) {
+        if let Some(mut d) = self.inner.try_write_for(Duration::from_secs(8)) {
             if d.writes > 0 {
                 self.expire_old(&mut d);
                 if let Err(err) = self.save_unlocked(&d) {
