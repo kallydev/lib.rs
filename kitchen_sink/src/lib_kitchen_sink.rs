@@ -3082,7 +3082,7 @@ impl KitchenSink {
 
     /// Merge authors, owners, contributors
     #[tracing::instrument(skip_all)]
-    pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor<'a>>, Vec<CrateAuthor<'a>>, usize)> {
+    pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await?;
 
         let has_verified_repo = self.has_verified_repository_link(krate).await;
@@ -3099,7 +3099,7 @@ impl KitchenSink {
             let mut ca = CrateAuthor {
                 nth_author: Some(i),
                 contribution: 0.,
-                info: Some(Cow::Borrowed(author)),
+                info: Some(author.clone()),
                 github: None,
                 owner: false,
                 is_a_team: false,
@@ -3154,12 +3154,12 @@ impl KitchenSink {
                         if !owner.contributor_only {
                             e.owner = true;
                         }
-                        let info = e.info.get_or_insert(Cow::Owned(Author { name: None, email: None, url: None, }));
+                        let info = e.info.get_or_insert(Author { name: None, email: None, url: None, });
                         if info.name.is_none() {
-                            info.to_mut().name = Some(owner.name().to_owned()).filter(|n| !n.is_empty());
+                            info.name = Some(owner.name().to_owned()).filter(|n| !n.is_empty());
                         }
                         if info.url.is_none() && owner.url.is_some() {
-                            info.to_mut().url = owner.url.as_deref().map(|u| u.into());
+                            info.url = owner.url.as_deref().map(|u| u.into());
                         }
                         let gh = e.github.get_or_insert(user);
                         if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
@@ -3173,11 +3173,11 @@ impl KitchenSink {
                         e.insert(CrateAuthor {
                             contribution: 0.,
                             github: Some(user),
-                            info: Some(Cow::Owned(Author {
+                            info: Some(Author {
                                 name: Some(owner.name().to_owned()).filter(|n| !n.is_empty()),
                                 email: None,
                                 url: owner.url.map(|u| u.to_string()),
-                            })),
+                            }),
                             nth_author: None,
                             owner: !owner.contributor_only,
                             is_a_team: false,
@@ -3234,7 +3234,7 @@ impl KitchenSink {
 
 
         authors_or_owners.sort_unstable_by(|a, b| {
-            fn score(a: &CrateAuthor<'_>) -> f64 {
+            fn score(a: &CrateAuthor) -> f64 {
                 let o = if a.owner { 200. } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
@@ -3246,7 +3246,7 @@ impl KitchenSink {
             owner: false,
             nth_author: None,
             contribution: 0.,
-            info: Some(Cow::Borrowed(team)),
+            info: Some(team.clone()),
             github: None,
             is_a_team: true,
         }));
@@ -3955,7 +3955,7 @@ impl Rustacean {
 }
 
 #[derive(Debug, Clone)]
-pub struct CrateAuthor<'a> {
+pub struct CrateAuthor {
     /// Is identified as owner of the crate by crates.io API?
     pub owner: bool,
     /// Order in the Cargo.toml file
@@ -3963,14 +3963,14 @@ pub struct CrateAuthor<'a> {
     /// Arbitrary value derived from number of commits. The more the better.
     pub contribution: f64,
     /// From Cargo.toml
-    pub info: Option<Cow<'a, Author>>,
+    pub info: Option<Author>,
     /// From GitHub API and/or crates.io API
     pub github: Option<User>,
 
     pub is_a_team: bool,
 }
 
-impl<'a> CrateAuthor<'a> {
+impl<'a> CrateAuthor {
     #[must_use] pub fn trusted_name(&self) -> &str {
         if let Some(gh) = &self.github {
             if let Some(created_at) = gh.created_at.as_deref() {

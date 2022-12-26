@@ -106,7 +106,7 @@ pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &Kitc
 /// See `homepage.rs.html`
 pub async fn render_homepage<W>(out: &mut W, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> where W: ?Sized, for<'a> &'a mut W: Write {
     let urler = Urler::new(None);
-    let home = home_page::HomePage::new(crates, rend).await?;
+    let home = home_page::HomePage::new(crates, rend, false).await?;
     let all = home.all_categories(rend).await;
     templates::homepage(out, &home, &all, &urler)?;
     Ok(())
@@ -115,7 +115,8 @@ pub async fn render_homepage<W>(out: &mut W, crates: &KitchenSink, rend: &RendCt
 /// See `atom.rs.html`
 pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    templates::atom(out, &home_page::HomePage::new(crates, rend).await?, &urler)?;
+    let home = home_page::HomePage::new(crates, rend, true).await?;
+    templates::atom(out, &home, &urler)?;
     Ok(())
 }
 

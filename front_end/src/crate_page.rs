@@ -60,7 +60,7 @@ pub struct CratePage<'a> {
     pub kitchen_sink: &'a KitchenSink,
     pub markup: &'a Renderer,
     pub top_keyword: Option<(u32, String)>,
-    pub all_contributors: (Vec<CrateAuthor<'a>>, Vec<CrateAuthor<'a>>, usize),
+    pub all_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
     /// own, deps (tarball, uncompressed source); last one is sloc
     pub sizes: Option<CrateSizes>,
     pub lang_stats: Option<(usize, Stats)>,
@@ -116,8 +116,8 @@ struct ReleaseCounts {
 }
 
 pub(crate) struct Contributors<'a> {
-    pub authors: &'a [CrateAuthor<'a>],
-    pub owners: &'a [CrateAuthor<'a>],
+    pub authors: &'a [CrateAuthor],
+    pub owners: &'a [CrateAuthor],
     pub co_owned: bool,
     pub contributors: usize,
     pub period_after_authors: bool,

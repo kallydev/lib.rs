@@ -164,7 +164,7 @@ impl Urler {
     /// Crate author's URL
     ///
     /// This will probably change to a listing page rather than arbitrary personal URL
-    pub fn author(&self, author: &CrateAuthor<'_>) -> Option<String> {
+    pub fn author(&self, author: &CrateAuthor) -> Option<String> {
         if let Some(ref gh) = author.github {
             Some(match (gh.user_type, author.owner) {
                 (UserType::User, true) => self.crates_io_user_by_github_login(&gh.login),

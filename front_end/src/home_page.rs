@@ -75,16 +75,25 @@ pub struct HomeCategory {
 pub struct HomePage<'a> {
     crates: &'a KitchenSink,
     handle: tokio::runtime::Handle,
-    recently_updated_crates: Vec<(RichCrate, ArcRichCrateVersion)>,
+    recently_updated_crates: Vec<(RichCrate, ArcRichCrateVersion, Option<Vec<CrateAuthor>>)>,
 }
 
 impl<'a> HomePage<'a> {
-    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx) -> Result<HomePage<'a>, anyhow::Error> {
+    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx, include_authors: bool) -> Result<HomePage<'a>, anyhow::Error> {
         let recents = crates.notable_recently_updated_crates(60, rend).await?;
 
         let recently_updated_crates = futures::stream::iter(recents)
             .map(move |(o, _)| async move {
-                futures::try_join!(crates.rich_crate_async(&o), crates.rich_crate_version_async(&o)).ok()
+                let (c, v) = futures::try_join!(crates.rich_crate_async(&o), crates.rich_crate_version_async(&o)).ok()?;
+                let authors = if include_authors {
+                    crates.all_contributors(&v).await.ok().map(|(mut a, mut o, ..)| {
+                        a.append(&mut o);
+                        a
+                    })
+                } else {
+                    None
+                };
+                Some((c, v, authors))
             })
             .buffer_unordered(8)
             .filter_map(|x| async move {x})
@@ -265,22 +274,8 @@ impl<'a> HomePage<'a> {
         chrono::Utc::now().to_rfc3339()
     }
 
-    pub fn all_contributors<'c>(&self, krate: &'c RichCrateVersion) -> Option<Vec<CrateAuthor<'c>>> {
-        self.block(self.crates.all_contributors(krate))
-            .map(|(mut a, mut o, ..)| {
-                a.append(&mut o);
-                a
-            })
-            .ok()
-    }
-
-    pub fn recently_updated_crates(&self) -> &[(RichCrate, ArcRichCrateVersion)] {
+    pub fn recently_updated_crates(&self) -> &[(RichCrate, ArcRichCrateVersion, Option<Vec<CrateAuthor>>)] {
         &self.recently_updated_crates
-    }
-
-    fn block<O>(&self, f: impl Future<Output = O>) -> O {
-        let _g = self.handle.enter();
-        futures::executor::block_on(f)
     }
 
     pub fn page(&self) -> Page {
