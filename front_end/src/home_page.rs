@@ -75,12 +75,24 @@ pub struct HomeCategory {
 pub struct HomePage<'a> {
     crates: &'a KitchenSink,
     handle: tokio::runtime::Handle,
+    recently_updated_crates: Vec<(RichCrate, ArcRichCrateVersion)>,
 }
 
 impl<'a> HomePage<'a> {
     pub async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
+        let recents = crates.notable_recently_updated_crates(60).await?;
+
+        let recently_updated_crates = futures::stream::iter(recents)
+            .map(move |(o, _)| async move {
+                futures::try_join!(crates.rich_crate_async(&o), crates.rich_crate_version_async(&o)).ok()
+            })
+            .buffer_unordered(8)
+            .filter_map(|x| async move {x})
+            .collect::<Vec<_>>().await;
+
         Ok(Self {
             crates,
+            recently_updated_crates,
             handle: tokio::runtime::Handle::current(),
         })
     }
@@ -254,19 +266,8 @@ impl<'a> HomePage<'a> {
             .ok()
     }
 
-    pub fn recently_updated_crates(&self) -> Vec<(RichCrate, ArcRichCrateVersion)> {
-        self.block(async {
-            futures::stream::iter(self.crates
-                .notable_recently_updated_crates(30).await
-                .expect("recent crates")
-                .into_iter())
-                .map(move |(o, _)| async move {
-                    futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_async(&o)).ok()
-                })
-                .buffer_unordered(8)
-                .filter_map(|x| async move {x})
-                .collect::<Vec<_>>().await
-            })
+    pub fn recently_updated_crates(&self) -> &[(RichCrate, ArcRichCrateVersion)] {
+        &self.recently_updated_crates
     }
 
     fn block<O>(&self, f: impl Future<Output = O>) -> O {
