@@ -7,14 +7,16 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
-use std::panic::RefUnwindSafe;
-use std::panic::UnwindSafe;
+use anyhow::Context;
+use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
-use anyhow::Context;
 use feat_extractor::is_deprecated_requirement;
 use futures::TryFutureExt;
+use std::panic::RefUnwindSafe;
+use std::panic::UnwindSafe;
+use std::sync::atomic::AtomicU32;
 use tokio::task::block_in_place;
 use tokio::time::Instant;
 
@@ -266,6 +268,8 @@ pub struct DownloadWeek {
 /// bucket (like age, number of releases) -> (number of crates in the bucket, sample of those crate names)
 pub type StatsHistogram = HashMap<u32, (u32, Vec<String>)>;
 
+static GLOBAL_INSTANCES: AtomicU32 = AtomicU32::new(0);
+
 /// This is a collection of various data sources. It mostly acts as a starting point and a factory for other objects.
 pub struct KitchenSink {
     pub index: Index,
@@ -350,6 +354,11 @@ impl KitchenSink {
         }).await?;
 
         let synonyms = categories::Synonyms::new(data_path)?;
+
+        let prev = GLOBAL_INSTANCES.fetch_add(1, AcqRel);
+        if prev > 0 {
+            warn!("There are already {prev} instances of KitchenSink");
+        }
 
         tokio::task::block_in_place(move || Ok(Self {
             crev: Arc::new(crev.context("crev")?),
@@ -3865,6 +3874,7 @@ impl KitchenSink {
     /// Prepare for drop: purge buffers, free memory
     #[tracing::instrument(level="debug",skip_all)]
     pub fn cleanup(&self) {
+        debug!("starting cleanup");
         let _ = self.crates_io_owners_cache.save();
         let _ = self.depender_changes.save();
         let _ = self.stats_histograms.save();
@@ -3901,7 +3911,9 @@ fn crate_name_namespace_prefix(crate_name: &str) -> &str {
 
 impl Drop for KitchenSink {
     fn drop(&mut self) {
-        self.cleanup()
+        self.cleanup();
+        info!("ks shutdown");
+        GLOBAL_INSTANCES.fetch_sub(1, AcqRel);
     }
 }
 

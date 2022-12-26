@@ -44,8 +44,14 @@ mod writer;
 
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
+#[cfg(not(feature = "dhat-heap"))]
+use std::alloc::System as GlobalAlloc;
+
+#[cfg(feature = "dhat-heap")]
+use dhat::Alloc as GlobalAlloc;
+
 #[global_allocator]
-static ALLOCATOR: Cap<std::alloc::System> = Cap::new(std::alloc::System, MAX_MEM);
+static ALLOCATOR: Cap<GlobalAlloc> = Cap::new(GlobalAlloc, MAX_MEM);
 
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
@@ -68,6 +74,9 @@ struct ServerState {
 type AServerState = web::Data<ServerState>;
 
 fn main() {
+    #[cfg(feature = "dhat-heap")]
+    let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
+
     console_subscriber::init();
 
     let mut b = env_logger::Builder::from_default_env();
@@ -254,7 +263,9 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 std::process::exit(5);
                             }
                             last_reload = Instant::now();
-                            state.crates.store(k);
+                            let old = state.crates.swap(k);
+                            info!("Swapped state; old has {} ref", Arc::strong_count(&old));
+                            drop(old);
                             let mem_after = ALLOCATOR.allocated() as isize;
                             info!("Reloaded state; added {}KB mem", mem_after - mem_before);
                         },
