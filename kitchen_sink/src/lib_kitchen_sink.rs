@@ -2031,7 +2031,7 @@ impl KitchenSink {
     #[tracing::instrument(skip_all)]
     pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
-        let cats = join_all(krate.category_slugs().iter().cloned().map(|slug| async move {
+        let cats = join_all(krate.category_slugs().iter().map(|slug| async move {
             let c = timeout("top category", 6, self.top_crates_in_category(&slug, rend)).await?;
             Ok::<_, CError>((c, slug))
         })).await;
@@ -2047,6 +2047,7 @@ impl KitchenSink {
             })
         })
         .min_by_key(|a| a.0)
+        .map(|(n, s)| (n, (**s).into()))
     }
 
     /// Returns (nth, keyword)

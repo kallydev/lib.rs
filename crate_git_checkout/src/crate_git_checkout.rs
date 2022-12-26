@@ -256,7 +256,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
         if name == "Cargo.toml" {
             match Manifest::from_slice(blob.content()) {
                 Ok(mut toml) => {
-                    toml.complete_from_abstract_filesystem(GitFS { repo, tree: inner_tree })?;
+                    toml.complete_from_abstract_filesystem::<(), _>(GitFS { repo, tree: inner_tree }, None)?;
                     if toml.package.is_some() {
                         tomls.push(FoundManifest {
                             inner_path: inner_path.to_owned(),

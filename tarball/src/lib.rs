@@ -244,7 +244,7 @@ impl Collector {
             None => return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
         };
 
-        manifest.complete_from_abstract_filesystem(FilesFs(&self.files))?;
+        manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
 
         Ok(CrateFilesSummary {
             decompressed_size: self.decompressed_size,
