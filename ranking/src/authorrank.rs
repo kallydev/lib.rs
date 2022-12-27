@@ -1,6 +1,6 @@
 use rich_crate::RichCrate;
 use ahash::HashMap;
-use kitchen_sink::{KitchenSink, CratesIndexCrate, Origin,, stopped};
+use kitchen_sink::{KitchenSink, CratesIndexCrate, Origin, stopped};
 use fxhash::FxHashMap;
 use fxhash::FxHashSet;
 use rayon::prelude::*;

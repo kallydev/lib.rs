@@ -178,10 +178,11 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 info!("Heard about outdated crate {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let s2 = state.clone();
-                                state.rt.spawn(async move {
+                                let _ = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
                                     let _b = s2.background_job.acquire().await;
                                     // this kicks off indexing if not cached
                                     let _ = s2.crates.load().rich_crate_version_async(&o).await;
+                                    Ok(())
                                 });
                             },
                             DailyStatsUpdated => {
@@ -1183,7 +1184,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static + Send {
 
-    let _ = rt_run_timeout(&state.clone().rt, "refreshbg", 300, {
+    let _ = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
             let start = Instant::now();
             debug!("Bg refresh of {}", cache_file.display());
@@ -1462,12 +1463,23 @@ where
     Box::pin(timeout)
 }
 
-#[tracing::instrument(skip(rt, secs, fut))]
+#[inline]
 fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
     SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut))))
+    .map(move |res| -> Result<T, anyhow::Error> {
+        res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
+    })
+}
+
+#[tracing::instrument(skip(rt, secs, fut))]
+fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
+where
+    R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
+{
+    rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)))
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     })
