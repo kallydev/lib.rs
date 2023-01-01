@@ -29,7 +29,10 @@ pub enum Error {
 }
 
 const HECK_NO: &[&str] = &[
-    "https://github.com/paomianzuis/rust-numerical-library.git"
+    "https://github.com/facebook/hhvm.git",
+    "https://github.com/github.com/clbexchange/certified-token-list.git",
+    "https://github.com/github.com/supercolony-net/openbrush-contracts.git",
+    "https://github.com/paomianzuis/rust-numerical-library.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
     "https://github.com/atsam-rs/atsam-pac.git",
@@ -52,8 +55,9 @@ const ALWAYS_SHALLOW: &[&str] = &[
     "https://github.com/pylon-protocol/pylon-core-contracts.git",
     "https://github.com/ruffle-rs/ruffle.git",
     "https://github.com/ruffle-rs/ruffle.git",
-    "https://github.com/ruffle-rs/ruffle.git/.git",
+    "https://github.com/ramirezmike/not_snake_game.git",
     "https://github.com/rusoto/rusoto.git",
+    "https://github.com/changecaps/ike.git",
     "https://github.com/sebcrozet/nphysics.git",
     "https://github.com/singularity-data/risingwave.git",
     "https://github.com/singularity-data/risingwave.git/.git",
@@ -75,7 +79,10 @@ pub struct ParseError(pub String);
 
 fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<HistoryIter<'a>, git2::Error> {
     if repo.is_shallow() {
-        repo.find_remote("origin")?.fetch(&["master"], None, None)?;
+        let mut origin = repo.find_remote("origin")?;
+        if !ALWAYS_SHALLOW.contains(&origin.url().unwrap_or_default()) {
+            origin.fetch(&["master"], None, None)?;
+        }
     }
     Ok(HistoryIter::new(commit.peel_to_commit()?))
 }
