@@ -665,7 +665,7 @@ impl KitchenSink {
         }
 
         // normalize data sample to be proportional to montly downloads
-        let actual_downloads_per_month = self.downloads_per_month(origin).await?.unwrap_or(total as usize * 30 / days);
+        let actual_downloads_per_month = self.downloads_per_month(origin).await?.unwrap_or(total as usize * 30 / days.max(3)); // avoid div/0 and extremes from incomplete data
         Ok(out.into_iter().map(|(k,v)|
             (k.clone(), (v as usize * actual_downloads_per_month / total.max(1) as usize) as u32)
         ).collect())
