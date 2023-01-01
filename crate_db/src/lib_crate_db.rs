@@ -359,8 +359,7 @@ impl CrateDb {
         if let Some(repo) = c.repository {
             let url = repo.canonical_git_url();
             insert_keyword.add_raw(format!("repo:{url}", ), 1., false); // crates in monorepo probably belong together
-            if let Some(owner) = repo.host().owner_name() {
-                // TODO: check if that's a GitHub org not user
+            if let Some(owner) = repo.host().url_owner_name() {
                 insert_keyword.add_raw(format!("by:{owner}"), if owner.ends_with("-rs") {1.} else {0.6}, false);
             }
         }
@@ -460,7 +459,6 @@ impl CrateDb {
         }).await
     }
 
-    /// Returns crate name (not origin)
     pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url = repo.canonical_git_url();
         let mut paths = self.with_read("parent_crate", move |conn| {
@@ -506,7 +504,7 @@ impl CrateDb {
 
         Ok(if let Some(child) = repo.repo_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefix(n)))).filter(|c| *c != child_name) {
             Origin::try_from_crates_io_name(child)
-        } else if let Some(child) = repo.owner_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefix(n)))).filter(|c| *c != child_name) {
+        } else if let Some(child) = repo.url_owner_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefix(n)))).filter(|c| *c != child_name) {
             Origin::try_from_crates_io_name(child)
         } else {
             None

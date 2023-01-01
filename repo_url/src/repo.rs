@@ -239,7 +239,8 @@ impl Repo {
         }
     }
 
-    #[must_use] pub fn owner_name(&self) -> Option<&str> {
+    /// This info may be out of date, because usernames can change, and URLs get redirected
+    #[must_use] pub fn url_owner_name(&self) -> Option<&str> {
         match self {
             Self::GitHub(SimpleRepo { ref owner, .. }) |
             Self::BitBucket(SimpleRepo { ref owner, .. }) |
@@ -287,7 +288,7 @@ fn repo_parse() {
     assert_eq!("https://gitlab.com/user/sub/project/-/raw/HEAD/baz/", repo.readme_base_image_url("baz/", None));
     assert_eq!("https://gitlab.com/user/sub/project/-/raw/main/baz/", repo.readme_base_image_url("baz/", Some("main")));
     assert_eq!("https://gitlab.com/user/sub/project/-/tree/HEAD/sub/dir", repo.canonical_http_url("sub/dir", None));
-    assert_eq!("user", repo.owner_name().unwrap());
+    assert_eq!("user", repo.url_owner_name().unwrap());
     assert_eq!("sub/project", repo.repo_name().unwrap());
 
     let repo = Repo::new("http://priv@example.com/#111").unwrap();

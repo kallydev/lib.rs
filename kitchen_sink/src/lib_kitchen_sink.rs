@@ -2882,9 +2882,9 @@ impl KitchenSink {
 
         let mut commonalities = 0;
 
-        let a_repo_owner = a.repository().and_then(|r| r.github_host()).and_then(|gh| gh.owner_name());
+        let a_repo_owner = a.repository().and_then(|r| r.github_host()).and_then(|gh| gh.url_owner_name());
         let have_same_repo_owner = {
-            let b_repo_owner = b.repository().and_then(|r| r.github_host()).and_then(|gh| gh.owner_name());
+            let b_repo_owner = b.repository().and_then(|r| r.github_host()).and_then(|gh| gh.url_owner_name());
             match (a_repo_owner, b_repo_owner) {
                 (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => true,
                 _ => false
@@ -3071,9 +3071,15 @@ impl KitchenSink {
         if let Ok(Some(_)) = self.crate_db.path_in_repo(repo, k.short_name()).await {
             return true;
         }
-        if let Some(repo_owner) = repo.github_host().and_then(|gh| gh.owner_name()) {
-            if let Ok(owners) = self.crate_owners(k.origin(), CrateOwners::Strict).await {
-                return owners.iter().filter_map(|o| o.github_login()).any(|gh| gh == repo_owner);
+        // can't use the URL, because the URL could be using an old username.
+        // can't support gitlab or others, because crates-io logins are GH-only.
+        if let Ok(Some(repo)) = self.github_repo(repo).await {
+            if let Some(repo_owner) = &repo.owner {
+                if let Ok(owners) = self.crate_owners(k.origin(), CrateOwners::Strict).await {
+                    return owners.iter()
+                        .filter_map(|o| o.github_id)
+                        .any(|gh_id| Some(gh_id) == repo_owner.id);
+                }
             }
         }
         false
