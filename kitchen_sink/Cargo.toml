@@ -38,7 +38,7 @@ url = "2.1.1"
 tokio = { version = "1.2.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
 itertools = "0.10"
 rayon = "1.3.0"
-reqwest = "0.11.0"
+reqwest = { version = "0.11.0", features = ["brotli", "gzip"] }
 chrono = { version = "0.4.22", default-features = false }
 semver = { version = "1.0.4", features = ["serde"] }
 ctrlc = "3.1.4"
