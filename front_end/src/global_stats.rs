@@ -105,7 +105,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
 pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (categories, recent_crates) = try_join(
         category_stats(kitchen_sink),
-        kitchen_sink.notable_recently_updated_crates(410, rend)).await?;
+        kitchen_sink.notable_recently_updated_crates(4100, rend)).await?;
 
     let urler = Urler::new(None);
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
