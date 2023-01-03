@@ -1081,7 +1081,7 @@ impl KeywordInsert {
         })
     }
 
-    pub fn add(&mut self, word: &str, mut weight: f64, visible: bool) {
+    pub fn add(&mut self, word: &str, mut weight: f64, mut visible: bool) {
         let word = word
             .trim_matches(|c: char| !c.is_alphanumeric())
             .trim_end_matches("-rs")
@@ -1095,6 +1095,9 @@ impl KeywordInsert {
         }
         if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
+        }
+        if word.len() > 50 { // too long
+            visible = false;
         }
         self.add_raw(word, weight, visible);
     }

@@ -1,10 +1,11 @@
 @use kitchen_sink::Cfg;
+@use crate::limit_text_len;
 
 @(cfg: &Cfg)
 
 
 @if let Cfg::Is(k) = cfg {
-    <span class="cfg k">@k</span>
+    <span class="cfg k">@limit_text_len(k, 10, 20)</span>
 }
 @if let Cfg::Equal(k, v) = cfg {
     <span class="cfg k" title="@k">@if k == "target_has_atomic" {atomic }@v@if k == "target_pointer_width" {-bit}</span>

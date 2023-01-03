@@ -3,6 +3,7 @@
 @use crate::templates::downloads;
 @use crate::templates::deps_list;
 @use crate::date_now;
+@use crate::limit_text_len;
 @use crate::iter::*;
 @use crate::Urler;
 @use crate::CratePage;
@@ -101,9 +102,9 @@
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(url) = url.author(a) {
             <a href="@url" @if a.owner {class="owner" title="owner"} else {class="contributor" title="contributor"}
-              property="author" typeof="Person"><span property="name">@a.trusted_name()</span></a>@if !last {,} else {@if period_after_authors {.}}
+              property="author" typeof="Person"><span property="name">@limit_text_len(a.trusted_name(), 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
-            @a.name()@if !last {,} else {@if period_after_authors {.}}
+            @limit_text_len(a.name(), 10, 50)@if !last {,} else {@if period_after_authors {.}}
           }
         }
         @if contributors > 1 {
@@ -120,7 +121,7 @@
           <span>@if co_owned {Co-owned} else {Owned}</span>
           by @for (last, a) in owners.iter().identify_last() {
             @if let Some(url) = url.author(a) {
-              <a href="@url" property="author" typeof="Person"><span property="name">@a.name()</span></a>@if !last {,} else {.}
+              <a href="@url" property="author" typeof="Person"><span property="name">@limit_text_len(a.trusted_name(), 10, 60)</span></a>@if !last {,} else {.}
             } else {
               @a.name()@if !last {,} else {.}
             }
@@ -144,13 +145,13 @@
       }
       @if c.banned.is_empty() {
         @for (url, label) in c.repository_links(url) {
-          <li><a href="@url" @if c.homepage_link().is_none() {property="url"}>@label</a></li>
+          <li><a href="@url" @if c.homepage_link().is_none() {property="url"}>@limit_text_len(&label, 10, 40)</a></li>
         }
         @if let Some((url, label)) = c.documentation_link() {
-          <li><a href="@url">@label</a></li>
+          <li><a href="@url">@limit_text_len(&label, 10, 40)</a></li>
         }
         @if let Some((url, label)) = c.homepage_link() {
-          <li><a href="@url" property="url" >@label</a></li>
+          <li><a href="@url" property="url" >@limit_text_len(&label, 10, 40)</a></li>
         }
       }
     </ul></nav>
@@ -185,7 +186,7 @@
                     @if c.is_version_new(&gr.ver, i) {
                       <span class=new vocab="" property="">new</span>
                     }
-                    @gr.ver.num
+                    @limit_text_len(gr.ver.num, 10, 30)
                   </th><td property="@if i == 0 {datePublished}" class="date">
                     @if gr.ver.yanked {
                       <del>@CratePage::format(&gr.ver.created_at)</del>
@@ -262,7 +263,7 @@
             <section id="sloc">
               <section id="license">
                 @if let Some(lic) = c.ver.license_name() {
-                  <b property="license">@lic</b>
+                  <b property="license">@limit_text_len(lic, 10, 40)</b>
                   @if lic.len() < 8 && c.viral_license.is_none() {
                     license
                   }
@@ -276,7 +277,7 @@
                   @if vir.optional {
                     maybe
                   }
-                  <a href="@url.crate_by_origin(&vir.origin)">@vir.license</a>
+                  <a href="@url.crate_by_origin(&vir.origin)">@limit_text_len(&vir.license, 10, 40)</a>
                   @if !vir.optional && vir.license.len() < 8 {
                     licenses
                   }
@@ -412,12 +413,12 @@
                   <li>
                     other feature@if f.len() != 1 {s}:
                     @for f in f.iter().take(100) {
-                      <span class="feature">@f</span>
+                      <span class="feature">@limit_text_len(f, 5, 20)</span>
                     }
                     @if f.len() > 100 {
                       <details><summary>and more…</summary>
                         @for f in f.iter().skip(100) {
-                          <span class="feature">@f</span>
+                          <span class="feature">@limit_text_len(f, 5, 20)</span>
                         }
                       </details>
                     }

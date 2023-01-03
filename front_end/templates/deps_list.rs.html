@@ -3,6 +3,7 @@
 @use kitchen_sink::Target;
 @use crate::Urler;
 @use crate::CratePage;
+@use crate::limit_text_len;
 
 @(c: &CratePage, url: &Urler, set: &[RichDep], label: Option<&str>)
 
@@ -31,6 +32,6 @@
         }
       }
       @if !d.dep.is_crates_io() {<span class="label label-git">git</span>&nbsp;}<a
-      href="@url.dependency(d)">@d.package</a>@if let Some(updclass)=Some(c.up_to_date_class(d)) {@if updclass != "common" {&nbsp;<span class="version @updclass">@c.pretty_print_req(d.dep.req())</span>}}@for f in d.dep.req_features() {<span class="with-feature"><wbr>+<span>@f</span></span>}
+      href="@url.dependency(d)">@d.package</a>@if let Some(updclass)=Some(c.up_to_date_class(d)) {@if updclass != "common" {&nbsp;<span class="version @updclass">@c.pretty_print_req(d.dep.req())</span>}}@for f in d.dep.req_features() {<span class="with-feature"><wbr>+<span>@limit_text_len(f, 5, 20)</span></span>}
     </li>
 }

@@ -1,5 +1,6 @@
 @use chrono_humanize::*;
 @use crate::AuthorPage;
+@use crate::limit_text_len;
 @use crate::iter::*;
 @use crate::templates::author_list;
 @use crate::templates::base;
@@ -32,10 +33,10 @@
 
     <h2>
       @if p.orgs.iter().any(|o| o.login == "rust-lang") {<span class=labels><span title="Member of the rust-lang org">Rust team</span></span>}
-      @p.login()
+      @limit_text_len(p.login(), 50, 100)
     </h2>
     @if let Some(n) = p.name() {
-      <p class=desc>@n</p>
+      <p class=desc>@limit_text_len(n, 50, 100)</p>
     }
     <p>@if let Some(d) = p.joined {
         Joined crates-io @HumanTime::from(d).to_text_en(Accuracy::Rough, Tense::Past).
@@ -52,13 +53,13 @@
       <li><a rel="ugc nofollow" href="@p.github_url()">GitHub</a></li>
       <li><a rel="ugc nofollow" href="https://crates.io/users/@p.aut.github.login">crates.io</a></li>
       @if let Some((url, label)) = p.homepage_link() {
-        <li><a href="@url" rel="ugc nofollow" >@label</a></li>
+        <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 20, 60)</a></li>
       }
       @if let Some((url, label)) = p.mastodon_link() {
-        <li><a href="@url" rel="ugc nofollow">@label</a></li>
+        <li><a href="@url" rel="ugc nofollow">@limit_text_len(&label, 20, 60)</a></li>
       }
       @if let Some((url, label)) = p.forum_link() {
-        <li><a href="@url" rel="ugc nofollow">Forum (@label)</a></li>
+        <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len(&label, 30, 60))</a></li>
       }
       @if p.founder_total != 0 || p.member_total != 0 {
         <li><a rel="nofollow" href="@url.crates_io_user_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
@@ -90,7 +91,7 @@
           <section>
             <h3>Member of GitHub orgs</h3>
             @for (last, org) in p.orgs.iter().identify_last() {
-              <a rel="ugc nofollow" href="@org.html_url">@AuthorPage::org_name(org)</a>@if !last {,}
+              <a rel="ugc nofollow" href="@org.html_url">@limit_text_len(AuthorPage::org_name(org), 20, 60)</a>@if !last {,}
             }
           </section>
         }
@@ -98,7 +99,7 @@
           <section>
             <h3>Collaborated with</h3>
             @for (last, user) in p.collab.iter().identify_last() {
-              <a href="@url.crates_io_user_by_github_login(&user.login)">@user.login</a>@if !last {,}
+              <a href="@url.crates_io_user_by_github_login(&user.login)">@limit_text_len(&user.login, 30, 60)</a>@if !last {,}
             }
           </section>
         }
@@ -107,7 +108,7 @@
         <div class="inner-col">
           @if p.founder_total > 0 {
             <section>
-              <h3>@p.aut.name() created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
+              <h3>@limit_text_len(p.aut.name(), 10, 40) created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
               @:author_list(&p.founder_crates, url)
             </section>
           }
