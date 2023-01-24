@@ -406,6 +406,7 @@ pub struct OverallScoreInputs {
     pub is_yanked: bool,
     pub is_squatspam: bool,
     pub is_vaporware_or_ponzi_scheme: bool,
+    pub ablocklist_hidden: bool,
 }
 
 #[must_use] pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
@@ -452,6 +453,10 @@ pub struct OverallScoreInputs {
     // k bye
     if f.is_yanked || f.is_squatspam {
         score *= 0.001;
+    }
+
+    if f.ablocklist_hidden {
+        score *= 0.7;
     }
 
     score

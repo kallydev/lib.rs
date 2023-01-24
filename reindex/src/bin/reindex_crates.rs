@@ -252,7 +252,8 @@ impl Reindexer {
             run_timeout("depstats", 20, crates.crates_io_dependents_stats_of(k.origin())),
             crates.is_sub_component(k),
         );
-        let is_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
+        let ablocklist_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
+        let ablocklist_hidden = !blocklist_reasons.1.is_empty() && blocklist_reasons.1.iter().all(|b| matches!(b, ABlockReason::Hidden {..}));
         let traction_stats = traction_stats?;
         let deps_stats = deps_stats?;
         let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
@@ -396,9 +397,10 @@ impl Reindexer {
             is_deprecated,
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
-            is_squatspam: is_squatspam(k) || is_banned,
+            is_squatspam: is_squatspam(k) || ablocklist_banned,
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
+            ablocklist_hidden,
         };
 
         debug!("score {base_score:?} {temp_score:?} {overall:?}");
