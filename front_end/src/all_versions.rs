@@ -215,9 +215,9 @@ impl AllVersions {
                     .filter(|k| required_deps.get(k).is_none()));
             }
             prev_required_deps = Some(required_deps);
-            deps_added.sort();
-            deps_upgraded.sort();
-            deps_removed.sort();
+            deps_added.sort_unstable();
+            deps_upgraded.sort_unstable();
+            deps_removed.sort_unstable();
 
             let features: HashSet<_> = version_meta.features().keys()
                 .filter(|k| !k.starts_with('_') && *k != "default")
@@ -227,8 +227,8 @@ impl AllVersions {
                 feat_removed.extend(prev.difference(&features).cloned());
             }
             prev_features = Some(features);
-            feat_added.sort();
-            feat_removed.sort();
+            feat_added.sort_unstable();
+            feat_removed.sort_unstable();
 
             let msrv = compat.get(&version).and_then(|c| {
                 c.oldest_ok().map(|oldest_ok| {

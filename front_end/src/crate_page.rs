@@ -616,7 +616,7 @@ impl<'a> CratePage<'a> {
         let mut cnt = ReleaseCounts::default();
         let mut prev: Option<Version<'a>> = None;
         let mut all: Vec<_> = self.all_versions().filter(|v| !v.yanked).collect();
-        all.sort_by(|a, b| a.semver.cmp(&b.semver));
+        all.sort_unstable_by(|a, b| a.semver.cmp(&b.semver));
         cnt.total = all.len() as u32;
         let recent = *all.iter().map(|d| &d.created_at).max()? - Duration::weeks(40);
         for v in all {

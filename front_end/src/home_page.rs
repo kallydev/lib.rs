@@ -79,7 +79,7 @@ pub struct HomePage<'a> {
 pub type Recents<'a> = &'a [(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)];
 
 impl<'a> HomePage<'a> {
-    pub async fn new(crates: &'a KitchenSink, rend: &RendCtx) -> Result<HomePage<'a>, anyhow::Error> {
+    pub async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
         Ok(Self {
             crates,
         })
@@ -225,6 +225,11 @@ impl<'a> HomePage<'a> {
             // this is artificially inflated by popularity of syn/quote in serde
             if let Some(pmh) = ranked.get_mut("development-tools::procedural-macro-helpers") {
                 pmh.0 /= 32;
+            }
+
+            // move new category out of parent for the homepage, so that it's are sorted by its own popularity
+            if let Some(geo) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::geo").unwrap())) {
+                ranked.insert(geo.cat.slug.as_str(), (geo.dl * geo.pop, geo));
             }
 
             for &(slug, adjust) in &CATEGORY_RANK_ADJUST {

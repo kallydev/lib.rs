@@ -349,7 +349,8 @@ impl KitchenSink {
                 rayon::join(|| rayon::join(
                     || crates_io_client::CratesIoClient::new(&data_path),
                     move || github_info::GitHub::new(&ghdb, &github_token)),
-                || rayon::join(|| Index::new(&data_path), || rayon::join(Creviews::new, || creviews::security::RustSec::new(&data_path))))
+                || rayon::join(|| Index::new(&data_path),
+                    || rayon::join(Creviews::new, || creviews::security::RustSec::new(&data_path))))
             }
         }).await?;
 
@@ -362,15 +363,15 @@ impl KitchenSink {
 
         tokio::task::block_in_place(move || Ok(Self {
             crev: Arc::new(crev.context("crev")?),
-            rustsec: Arc::new(Mutex::new(rustsec.map_err(std::sync::Arc::new)?)),
+            rustsec: Arc::new(Mutex::new(rustsec.context("rsc")?)),
             crates_io: crates_io.context("crates_io")?,
-            index: index?,
+            index: index.context("idx")?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, synonyms).context("db")?,
-            derived_storage: SimpleCache::new(data_path.join("derived.db"), true)?,
+            derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
             gh: gh.context("gh")?,
             loaded_rich_crate_version_cache: RwLock::new(FxHashMap::default()),
@@ -379,7 +380,7 @@ impl KitchenSink {
             top_crates_cached: Mutex::new(FxHashMap::default()),
             yearly: AllDownloads::new(data_path),
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
-            ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
+            ablocklist: ABlockList::new(&data_path.join("ablocklist.csv")).context("abl")?,
             crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
             depender_changes: TempCache::new(data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
             stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).context("tmp3")?,

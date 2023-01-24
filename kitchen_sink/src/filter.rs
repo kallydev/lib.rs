@@ -29,7 +29,7 @@ impl ImageOptimAPIFilter {
             img_prefix: format!("https://img.gs/{api_id}/full/"),
             img2x_prefix: format!("https://img.gs/{api_id}/full,2x/"),
             meta_prefix: format!("https://img.gs/{api_id}/meta,timeout=3/"),
-            cache: TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*15))?,
+            cache: TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?,
             handle: tokio::runtime::Handle::current(),
         })
     }
