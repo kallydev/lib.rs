@@ -191,7 +191,8 @@ impl Collector {
             return Ok(());
         }
 
-        let mut data = Vec::with_capacity(size.min(MAX_FILE_SIZE) as usize);
+        let mut data = Vec::new();
+        data.try_reserve(size.min(MAX_FILE_SIZE) as usize).unwrap();
         file_data.take(MAX_FILE_SIZE).read_to_end(&mut data)?;
         self.decompressed_size += data.len();
 
