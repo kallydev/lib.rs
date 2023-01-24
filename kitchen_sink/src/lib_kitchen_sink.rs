@@ -1658,11 +1658,14 @@ impl KitchenSink {
         }
 
         if let Ok(Some(html)) = self.crates_io.readme(name, ver).await {
-            debug!("Found readme on crates.io {}@{}", name, ver);
-            meta.readme = Some((String::new(), Markup::Html(String::from_utf8_lossy(&html).to_string())));
+            debug!("Found readme on crates.io {name}@{ver}");
+            let html = String::from_utf8_lossy(&html).into_owned();
+            if !html.trim_start().is_empty() {
+                meta.readme = Some((String::new(), Markup::Html(html)));
+            }
         } else {
             let _ = self.readme_check_cache.set(key, ());
-            debug!("No readme on crates.io for {}@{}", name, ver);
+            debug!("No readme on crates.io for {name}@{ver}");
         }
     }
 
