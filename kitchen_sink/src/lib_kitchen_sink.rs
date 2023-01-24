@@ -1494,6 +1494,10 @@ impl KitchenSink {
             if cat == "async" {
                 *cat = "asynchronous".to_string();
             }
+            if cat == "no-alloc" {
+                *cat = "no-std".to_string();
+                extra_keywords.push("no-alloc".into());
+            }
             if cat == "blockchain" {
                 *cat = "cryptography::cryptocurrencies".to_string();
             }
@@ -4289,13 +4293,13 @@ fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
     "external-ffi-bindings" |
     "game-engines" |
     "graphics" |
+    "no-std::no-alloc" |
     "localization" |
     "mathematics" |
     "multimedia::encoding" |
     "os::freebsd-apis" |
     "os::linux-apis" |
     "virtualization" |
-    "science::neuroscience" |
-    "science::robotics")
+    "science::neuroscience")
 }
 

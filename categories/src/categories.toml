@@ -33,7 +33,7 @@ Making your creations usable by as many people as possible. \
 """
 title = "a11y"
 short-description = "Assistive technologies"
-preference = 0.5
+preference = 1.5
 
 # [aerospace]
 # name = "Aerospace"
@@ -147,7 +147,7 @@ Tools for programming languages: compilers, interpreters, transpilers, and virtu
 """
 short-description = "Compilers"
 title = "Rust-lang"
-preference = 0.1
+preference = 0.2
 obvious-keywords = ["language", "programming-language"]
 
 [command-line-interface]
@@ -171,7 +171,7 @@ Applications to run at the command line.\
 short-description = """
 Applications to run at the command line."""
 obvious-keywords = ["cli", "command-line", "command-line-tool", "tool", "command-line-utility", "cli-utility"]
-preference = 0.8
+preference = 0.6
 
 [compression]
 name = "Compression"
@@ -232,6 +232,7 @@ The promises are empty. The real effects are proliferation of ransomware and oth
 """
 short-description = "Blockchains and other scams."
 obvious-keywords = ["cryptography", "crypto", "cryptocurrency"]
+siblings = ["finance"]
 preference = 1.2
 
 [database]
@@ -281,7 +282,7 @@ dimension.\
 """
 short-description = """
 Dealing with the fourth dimension."""
-preference = 1.15
+preference = 1.1
 
 [development-tools]
 name = "Development tools"
@@ -293,7 +294,7 @@ linting, performance profiling, autocompletion, formatting, and more.\
 short-description = """
 Testing, debugging, linting, performance profiling, autocompletion, formatting, and more."""
 obvious-keywords = ["development-tools", "development", "tool"]
-preference = 0.9
+preference = 0.8
 
 [development-tools.categories.build-utils]
 name = "Build Utils"
@@ -315,7 +316,7 @@ Subcommands that extend the capabilities of Cargo.\
 short-description = """
 Subcommands that extend the capabilities of Cargo."""
 obvious-keywords = ["cargo", "cargo-subcommand", "cargo-plugin", "subcommand", "cli", "plugin", "crates"]
-preference = 1.1
+preference = 1.15
 
 [development-tools.categories.debugging]
 name = "Debugging"
@@ -372,7 +373,7 @@ Crates to help you verify the correctness of your code.\
 short-description = """
 Verify the correctness of your code."""
 obvious-keywords = ["testing", "test", "tests"]
-preference = 1.05
+preference = 1
 
 [email]
 name = "Email"
@@ -463,7 +464,7 @@ description = """
 Crates for dealing with money. Accounting, trading, investments, taxes, banking and payment processing using government-backed currencies.\
 """
 obvious-keywords = ["finance", "financial", "finances", "stock"]
-preference = 0.8
+preference = 1
 
 [game-development]
 name = "Game dev"
@@ -516,7 +517,7 @@ short-description = """
 Interface with specific CPU or other hardware features."""
 siblings = ["embedded"]
 obvious-keywords = ["hardware", "hw"]
-preference = 1.05
+preference = 1
 
 [internationalization]
 name = "Internationalization (i18n)"
@@ -563,7 +564,7 @@ engines.\
 short-description = """
 Audio, video, and image processing or rendering engines."""
 obvious-keywords = ["multimedia", "media"]
-preference = 0.95
+preference = 0.9
 
 [multimedia.categories.audio]
 name = "Audio"
@@ -706,7 +707,7 @@ short-description = """
 Low-level tools and parser generators."""
 siblings = ["parser-implementations"]
 obvious-keywords = ["parser", "parsing", "parse"]
-preference = 0.9
+preference = 0.8
 
 [rendering]
 name = "Rendering"
@@ -718,7 +719,7 @@ usually with the help of a graphics card.\
 short-description = """
 Real-time or offline rendering of 2D or 3D graphics, usually on a GPU."""
 obvious-keywords = ["rendering", "graphics"]
-preference = 0.9
+preference = 1
 
 [rendering.categories.engine]
 name = "Rendering engine"
@@ -741,7 +742,7 @@ system's rendering capabilities.\
 short-description = """
 Direct access to the hardware's or the operating system's rendering capabilities."""
 obvious-keywords = ["graphics", "api", "rendering"]
-preference = 1
+preference = 1.1
 
 [rendering.categories.data-formats]
 name = "Data formats"
@@ -767,7 +768,7 @@ short-description = """
 Shared solutions for particular situations specific to programming in Rust."""
 siblings = ["no-std", "memory-management"]
 obvious-keywords = ["rust"]
-preference = 0.95
+preference = 0.9
 
 [science]
 name = "Science"
@@ -778,8 +779,19 @@ biology, machine learning, geoscience, and other scientific fields.\
 """
 short-description = """
 Solving problems involving math, physics, and other scientific fields."""
-preference = 1
+preference = 0.95
 obvious-keywords = ["science"]
+
+
+[science.categories.geo]
+name = "Geospatial"
+title = "Geo crate"
+description = """
+Processing of spatial information, maps, navigation data, and geographic information systems (GIS).
+"""
+preference = 1
+short-description = "GIS, maps, and stuff on Earth"
+obvious-keywords = ["geo", "geography", "geographic", "geospatial", "geo-spatial"]
 
 [science.categories.robotics]
 name = "Robotics"
@@ -788,7 +800,7 @@ short-description = "Robotics and vehicle engineering"
 siblings = ["embedded"]
 description = """
 Crates related to robotics. Build firmware for robots, drones, and autonomous machines."""
-preference = 0.2
+preference = 0.4
 obvious-keywords = ["robotics", "robot", "robotics-programming"]
 
 [science.categories.math]
@@ -811,7 +823,7 @@ description = """
 Artificial intelligence, neural networks, deep learning, recommendation systems, and statistics.\
 """
 short-description = """AI, ML, NN, etc."""
-obvious-keywords = ["ml", "machine-learning", "ai"]
+obvious-keywords = ["ml", "machine-learning", "ai", "neural-networks"]
 preference = 1.2
 
 # [science.categories.neuroscience]
@@ -907,7 +919,7 @@ Crates for use when targeting WebAssembly, or for manipulating WebAssembly.\
 short-description = """
 Targeting or manipulating WebAssembly."""
 obvious-keywords = ["web", "wasm", "webassembly", "web-assembly", "webasm"]
-preference = 1.1
+preference = 1
 
 [web-programming]
 name = "Web programming"
@@ -952,7 +964,7 @@ Crates to communicate over the WebSocket protocol.\
 short-description = """
 Communicate over the WebSocket protocol."""
 obvious-keywords = ["websocket", "websockets", "ws", "web"]
-preference = 1.2
+preference = 1.1
 
 [uncategorized]
 name = "Uncategorized"
@@ -962,7 +974,7 @@ Crates that don't have enough metadata to be assigned to any category. Please fi
 """
 short-description = """
 Everything else goes here."""
-preference = 0.0001
+preference = 0.000001
 obvious-keywords = []
 
 [std]
@@ -973,5 +985,5 @@ If Rust had a huge standard library, it would be like this.
 """
 short-description = """
 Popularity contest."""
-preference = 0.0001
+preference = 0.000001
 obvious-keywords = []
