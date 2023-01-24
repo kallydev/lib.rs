@@ -588,6 +588,8 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (66, "mixed_integer_ops"),
 (66, "proc_macro_source_text"),
 (66, "unzip_option"),
+(67, "int_log"),
+(67, "nonzero_bits"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

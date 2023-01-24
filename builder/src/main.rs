@@ -51,7 +51,7 @@ const RUST_VERSIONS: [RustcMinorVersion; 15] = [
     38,
     32,
     63,
-    30,
+    65,
 ];
 
 use crate_db::builddb::*;
