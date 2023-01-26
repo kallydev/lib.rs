@@ -282,7 +282,7 @@ lazy_static! {
         (Cond::All(&["parser", "combinators"]), &[("parsing", 1.3, 0.2), ("parser-implementations", 0.8, 0.), ("no-std", 0.9, 0.), ("multimedia", 0.5, 0.)]),
         (Cond::All(&["parser", "combinator"]), &[("parsing", 1.3, 0.2), ("parser-implementations", 0.8, 0.), ("no-std", 0.9, 0.), ("compilers", 0.8, 0.), ("multimedia", 0.5, 0.)]),
         (Cond::Any(&["dep:nom", "dep:lalrpop-util", "dep:lalrpop", "dep:pest_derive"]), &[("parser-implementations", 1.2, 0.1), ("parsing", 0.7, 0.)]),
-        (Cond::Any(&["dep:serde", "dep:colored", "dep:owo-colors", "dep:chrono"]), &[("parsing", 0.6, 0.)]),
+        (Cond::Any(&["dep:serde", "dep:csv", "dep:quick-xml", "dep:colored", "dep:owo-colors", "dep:chrono"]), &[("parsing", 0.4, 0.)]),
         (Cond::Any(&["dep:regex"]), &[("parsing", 0.9, 0.)]),
         (Cond::Any(&["dep:tree-sitter"]), &[("parsing", 0.1, 0.), ("parser-implementations", 1.3, 0.1), ("compilers", 1.2, 0.)]),
         (Cond::Any(&["dep:prost"]), &[("parsing", 0.9, 0.), ("parser-implementations", 1.2, 0.1)]),
@@ -293,10 +293,11 @@ lazy_static! {
             &[("parsing", 1.2, 0.), ("parser-implementations", 0.8, 0.)]),
         (Cond::Any(&["syntex", "decoder", "mime", "html", "dep:peg", "dep:pest"]),
             &[("parser-implementations", 1.2, 0.01), ("parsing", 0.6, 0.), ("caching", 0.8, 0.), ("no-std", 0.8, 0.)]),
-        (Cond::Any(&["json", "yaml", "asn1", "ue4", "javascript", "scraper", "blockchain", "irc", "twitch"]),
+        (Cond::Any(&["json", "yaml", "bencode", "asn1", "ue4", "javascript", "scraper", "blockchain", "irc", "twitch"]),
             &[("parsing", 0.1, 0.), ("development-tools::procedural-macro-helpers", 0.9, 0.),]),
-        (Cond::Any(&["xml", "yaml", "csv", "rss", "tex"]),
-            &[("parsing", 0.3, 0.), ("parser-implementations", 1.2, 0.01), ("rust-patterns", 0.7, 0.), ("no-std", 0.9, 0.), ("compilers", 0.8, 0.), ("data-structures", 0.8, 0.), ("os::macos-apis", 0.7, 0.), ("development-tools::ffi", 0.9, 0.),
+        (Cond::Any(&["xml", "yaml", "bencode", "bencode-parser", "csv", "rss", "tex"]),
+            &[("parsing", 0.3, 0.), ("parser-implementations", 1.2, 0.01), ("rust-patterns", 0.7, 0.), ("no-std", 0.9, 0.), ("compilers", 0.8, 0.),
+            ("data-structures", 0.8, 0.), ("os::macos-apis", 0.7, 0.), ("development-tools::ffi", 0.9, 0.),
             ("os::windows-apis", 0.7, 0.), ("os", 0.9, 0.), ("multimedia", 0.7, 0.), ("multimedia", 0.7, 0.)]),
         (Cond::All(&["xml", "parser"]), &[("parsing", 0.3, 0.), ("parser-implementations", 1.2, 0.01)]),
         (Cond::Any(&["font", "dom", "files", "language", "formats", "lua", "format", "asn", "loader", "dep:serde"]), &[("parsing", 0.5, 0.)]),
@@ -306,8 +307,10 @@ lazy_static! {
 
         (Cond::All(&["parser", "nom"]), &[("parser-implementations", 1.3, 0.1), ("algorithms", 0.8, 0.), ("multimedia", 0.4, 0.)]),
 
-        (Cond::Any(&["extraction", "serialization", "deserializer"]),
-            &[("parser-implementations", 1.25, 0.2), ("parsing", 1.1, 0.), ("authentication", 0.8, 0.), ("network-programming", 0.8, 0.), ("value-formatting", 1.1, 0.), ("encoding", 1.2, 0.1)]),
+        (Cond::Any(&["extraction", "deserializer", "deserialize", "deserialization"]),
+            &[("parser-implementations", 1.25, 0.2), ("parsing", 1.1, 0.), ("authentication", 0.8, 0.), ("network-programming", 0.8, 0.), ("value-formatting", 1.1, 0.), ("encoding", 1.2, 0.01)]),
+        (Cond::Any(&["serialization", "serialize"]),
+            &[("parser-implementations", 1.25, 0.2), ("parsing", 0.5, 0.), ("encoding", 1.2, 0.1)]),
         (Cond::Any(&["deserialize", "serializer", "serializes", "decoder", "decoding"]),
             &[("parser-implementations", 1.2, 0.15), ("parsing", 1.1, 0.), ("authentication", 0.8, 0.), ("compilers", 0.9, 0.), ("network-programming", 0.8, 0.), ("value-formatting", 1.1, 0.), ("encoding", 1.2, 0.1)]),
 
@@ -406,10 +409,10 @@ lazy_static! {
             "dep:ckb-types", "ethcore", "xynthe", "mimblewimble", "crypto", "contract", "safecoin", "contracts", "smart-contracts", "smart-contract", "cosmos", "eth", "stake", "staking", "near",
             "zk-snark", "dep:near-sdk", "dep:tet-core", "dep:solana-sdk", "dep:solana-program", "bech32", "fungible", "iota", "tezos", "dep:ethnum", "dep:ethabi", "dep:sp-core", "dep:frame-support", "dep:safecoin-sdk", "dep:ethereum-types", "dep:ethereumvm",
             "parity", "solidity", "dep:holochain_core_types", "dep:solid","kraken", "holochain", "lnp-bp", "dep:miniscript", "metaplex", "web3", "tendermint", "dep:bitcoin-cfg", "bitcoin", "daml", "dep:spl-token", "ink", "owasm", "solana", "monero", "xmr", "coinbase", "sovereign",
-            "litecoin", "bitfinex", "ledger", "bitcoin-wallet", "hyperledger", "btc", "sway", "fuel", "interledger", "dep:anchor-lang", "agsol", "dep:mv-core-types", "dep:move-deps", "apdu", "abci", "dep:wedpr_l_macros", "consensus", "contract", "dep:parity-scale-codec", "self-sovereign", "dep:libp2p", "dep:bitcoin", "dep:blockchain",
+            "litecoin", "bitfinex", "ledger", "bitcoin-wallet", "nakamoto", "hyperledger", "btc", "sway", "fuel", "interledger", "dep:anchor-lang", "agsol", "dep:mv-core-types", "dep:move-deps", "apdu", "abci", "dep:wedpr_l_macros", "consensus", "contract", "dep:parity-scale-codec", "self-sovereign", "dep:libp2p", "dep:bitcoin", "dep:blockchain",
             "nanocurrency", "currency", "stellar", "coin", "wallet", "eosio", "cardano", "supercolony", "pallas", "dep:cw2", "dep:cw20","dep:cw20-base", "dep:cosmwasm-std", "bitstamp"]),
             &[("cryptography::cryptocurrencies", 0.8, 0.)]),
-        (Cond::Any(&["ethereum", "erc20", "bitcoin-blockchain", "rapid-blockchain-prototypes", "ethcore", "lnp-bp", "corelightning", "owasm", "aptos", "fuel-vm", "xrpl", "algonaut", "tendermint", "randomx", "dep:wedpr_l_macros", "dep:solana-program", "tari", "safecoin",  "chainlink", "vapory", "arweave","nft", "web3", "dfinity", "snarkvm", "tetsy", "fluence", "dep:diem-types", "binance", "dep:ckb-types", "snarkos",
+        (Cond::Any(&["ethereum", "erc20", "bitcoin-blockchain", "nakamoto", "rapid-blockchain-prototypes", "ethcore", "lnp-bp", "corelightning", "owasm", "aptos", "fuel-vm", "xrpl", "algonaut", "tendermint", "randomx", "dep:wedpr_l_macros", "dep:solana-program", "tari", "safecoin",  "chainlink", "vapory", "arweave","nft", "web3", "dfinity", "snarkvm", "tetsy", "fluence", "dep:diem-types", "binance", "dep:ckb-types", "snarkos",
             "zcash", "bitcoin", "dep:bitcoin-cfg", "bitcoin-wallet", "dep:tet-core", "tetcore", "kraken", "tezos", "solana", "supercolony", "xynthe", "dep:anchor-lang", "soroban", "dep:miniscript", "dep:ic-cdk", "dep:ethereumvm", "solidity", "zk-snark", "smart-contracts", "holochain", "dep:solid", "mimblewimble",
             "dep:holochain_core_types", "gemachain-sdkreumvm", "dep:hdk", "eosio", "pallas", "nimiq", "dep:nimiq-primitives", "dep:cw2", "dep:cw20","dep:cw20-base", "cardano", "dep:cosmwasm-std", "dep:gemachain-sdk", "dep:ethers-core", "dep:mv-core-types", "dep:move-deps", "metaplex", "dep:spl-token", "dep:near-sdk","dep:gemachain-frozen-abi", "dep:safecoin-sdk", "dep:solana-sdk", "dep:ethabi", "dep:cxmr-currency",
             "dep:sp-core", "dep:frame-support", "monero", "hyperledger"]),
@@ -586,7 +589,7 @@ lazy_static! {
         (Cond::Any(&["qr-code", "qrcode"]), &[("multimedia::images", 1.2, 0.05)]),
         (Cond::Any(&["dicom"]), &[("multimedia::images", 1.2, 0.1), ("parser-implementations", 1.1, 0.05), ("science", 1.05, 0.)]),
         (Cond::Any(&["flif", "png", "jpeg2000", "j2k", "jpeg", "heif", "heic", "avif", "avic", "exif", "ocr", "svg", "pixel"]), &[
-            ("multimedia::images", 1.3, 0.15), ("encoding", 0.8, 0.), ("parsing", 0.8, 0.), ("rust-patterns", 0.6, 0.), ("data-structures", 0.9, 0.)]),
+            ("multimedia::images", 1.3, 0.15), ("parsing", 0.5, 0.), ("encoding", 0.8, 0.), ("parsing", 0.8, 0.), ("rust-patterns", 0.6, 0.), ("data-structures", 0.9, 0.)]),
         (Cond::Any(&["imagemagick", "gamma", "photo", "openexr", "pixiv"]), &[
             ("multimedia::images", 1.3, 0.15), ("encoding", 0.5, 0.), ("parsing", 0.6, 0.), ("data-structures", 0.8, 0.)]),
         (Cond::Any(&["color", "colors", "colour", "colours", "opencv", "colorspace", "hsl", "image-scramble"]), &[("multimedia::images", 1.2, 0.1), ("multimedia", 1.1, 0.)]),
@@ -782,7 +785,7 @@ lazy_static! {
         (Cond::Any(&["kv"]), &[("database", 1.1, 0.),("database-implementations", 1.1, 0.)]),
         (Cond::Any(&["oracle"]), &[("database", 1.2, 0.1), ("database-implementations", 0.8, 0.)]),
         (Cond::All(&["oracle", "odpi"]), &[("database", 1.3, 0.2), ("database-implementations", 0.5, 0.)]),
-        (Cond::Any(&["sqlite", "hadoop"]), &[("web-programming", 0.7, 0.), ("web-programming::http-client", 0.8, 0.)]),
+        (Cond::Any(&["sqlite", "hadoop"]), &[("web-programming", 0.7, 0.), ("database-implementations", 0.8, 0.), ("web-programming::http-client", 0.8, 0.)]),
         (Cond::Any(&["database", "db", "sqlite", "sqlite3", "leveldb", "diesel", "postgres", "postgresql", "mysql", "dynamodb", "hadoop"]),
                 &[("database", 1.4, 0.2), ("cryptography::cryptocurrencies", 0.5, 0.), ("cryptography", 0.7, 0.), ("text-processing", 0.7, 0.), ("rust-patterns", 0.7, 0.), ("database-implementations", 1.1, 0.),
                 ("value-formatting", 0.7, 0.), ("os::macos-apis", 0.5, 0.), ("internationalization", 0.7, 0.), ("hardware-support", 0.6, 0.), ("web-programming", 0.9, 0.), ("algorithms", 0.9, 0.), ("data-structures", 0.9, 0.), ("web-programming::http-server", 0.8, 0.),
@@ -1597,6 +1600,7 @@ lazy_static! {
     if_this_then_not_that(&mut candidates, "value-formatting", "algorithms");
     if_this_then_not_that(&mut candidates, "value-formatting", "data-structures");
     if_this_then_not_that(&mut candidates, "games", "science::geo");
+    if_this_then_not_that(&mut candidates, "games", "parsing");
     if_this_then_not_that(&mut candidates, "game-development", "science::geo");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "database");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "development-tools::procedural-macro-helpers");
@@ -1700,7 +1704,7 @@ lazy_static! {
     if_this_then_not_that(&mut candidates, "os", "compilers");
     if_this_then_not_that(&mut candidates, "multimedia", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "parsing", "command-line-utilities");
-    if_this_then_not_that(&mut candidates, "parsing", "compilers");
+    if_this_then_not_that(&mut candidates, "compilers", "parsing");
     if_this_then_not_that(&mut candidates, "asynchronous", "compilers");
     if_this_then_not_that(&mut candidates, "web-programming::http-server", "compilers");
     if_this_then_not_that(&mut candidates, "parser-implementations", "command-line-utilities");

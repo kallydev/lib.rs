@@ -67,9 +67,9 @@ fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, r
         if section.starts_with("minimum supported rust") || section.starts_with("minimum rust version") {
             continue;
         }
-        if matches!(section, "license" | "contact" | "get help" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
+        if matches!(section, "license" | "contact" | "todo" | "get help" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
             "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" |
-             "version compatibility" | "version support" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
+             "version compatibility" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;
         }
         let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
@@ -214,7 +214,8 @@ fn chop3words(s: &str) -> &str {
         "isatty" | "thread-scoped" | "target_build_utils" | "chan" | "chan-signal" |
         "glsl-to-spirv" => true,
         // futures 0.1
-        "futures-preview" | "futures-core-preview" | "tokio-io" | "tokio-timer" | "tokio-codec" |
+        "futures-preview" | "futures-tls" | "futures-mio" | "futures-channel-preview" | "futures-core-preview" |
+        "tokio-io" | "tokio-timer" | "tokio-codec" | "futures-stable" | "futures-async-runtime" | "futures01" |
         "tokio-executor" | "tokio-reactor" | "tokio-signal" | "tokio-core" | "futures-cpupool" |
         "tokio-compat" | "tokio-async-await" | "tokio-serde-json" | "tokio-udp" | "tokio-service" |
         "tokio-threadpool" | "tokio-tcp" | "tokio-current-thread" => true,
