@@ -189,9 +189,18 @@ impl CrateSearchIndex {
             };
         }
 
-
         // re-sort using our base score
         docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+
+        // throw away yanked and spammy crates, unless there nothing else to show
+        {
+            let keep_at_least = (docs.len() / 4).max(10);
+            let mut n = 0;
+            docs.retain(|doc| {
+                n += 1;
+                n <= keep_at_least || doc.crate_base_score > 0.01
+            });
+        }
 
         // Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
         let query_lower = query_text.to_ascii_lowercase();

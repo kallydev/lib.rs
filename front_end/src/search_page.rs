@@ -23,13 +23,7 @@ pub struct SearchPage<'a> {
 
 impl SearchPage<'_> {
     pub fn new<'a>(query: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
-        let half_score = results.crates.get(0).map_or(0., |r| r.score) * 0.33;
-        let num = results.crates.iter().take_while(|r| r.score >= half_score).count();
-        let (good_results, mut bad_results) = results.crates.split_at(num);
-
-        // don't show a long tail of garbage if the results really are bad
-        let bad_results_cap = 10 + bad_results.len() / 2;
-        bad_results = &bad_results[..bad_results_cap.min(bad_results.len())];
+        let (good_results, bad_results) = split_bad_results(results);
 
         SearchPage {
             query: SearchKind::Query(query),
@@ -42,11 +36,13 @@ impl SearchPage<'_> {
     }
 
     pub fn new_keyword<'a>(keyword: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
+        let (good_results, bad_results) = split_bad_results(results);
+
         SearchPage {
             query: SearchKind::Keyword(keyword),
             markup,
-            good_results: &results.crates,
-            bad_results: &[],
+            good_results,
+            bad_results,
             dividing_keywords: &results.keywords,
             normalized_query: results.normalized_query.as_deref(),
         }
@@ -179,6 +175,21 @@ impl SearchPage<'_> {
     #[must_use] pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         crate::render_maybe_markdown_str(s, self.markup, false, None)
     }
+}
+
+fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &[search_index::CrateFound]) {
+    // mark point where relevance drops off
+    let min_score = results.crates.get(0).map_or(0., |r| r.score) * 0.33;
+    // or where only spam is left
+    let min_base_score = (results.crates.get(0).map_or(0., |r| r.crate_base_score) * 0.9).min(0.2);
+    let num_good = results.crates.iter().take_while(|r| r.score >= min_score && r.crate_base_score > min_base_score).count();
+    let split_point = num_good.min(results.crates.len() * 9/10);
+    // when everything looks relevant, don't push feedback to the last line
+    let (good_results, mut bad_results) = results.crates.split_at(split_point);
+    // don't show a long tail of garbage if the results really are bad
+    let bad_results_cap = 10 + bad_results.len() / 2;
+    bad_results = &bad_results[..bad_results_cap.min(bad_results.len())];
+    (good_results, bad_results)
 }
 
 pub fn render_serp_page(out: &mut dyn Write, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
