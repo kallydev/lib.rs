@@ -318,7 +318,7 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
 fn cat_slugs(sub: &'static CategoryMap) -> Vec<TreeBox> {
     let mut out = Vec::with_capacity(sub.len());
     for c in sub.values() {
-        if c.slug == "uncategorized" {
+        if c.slug == "uncategorized" || c.slug == "std" {
             continue;
         }
         out.push(TreeBox {
