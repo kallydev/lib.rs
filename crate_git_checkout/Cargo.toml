@@ -2,7 +2,7 @@
 edition = "2021"
 description = "Analyze git repository containing Cargo crates"
 name = "crate_git_checkout"
-version = "0.4.7"
+version = "0.4.8"
 authors = ["Kornel <kornel@geekhood.net>"]
 
 [lib]
@@ -18,3 +18,4 @@ urlencoding = "2.1.2"
 lazy_static = "1.4.0"
 thiserror = "1.0.35"
 ahash = "0.8.0"
+log = "0.4.17"

@@ -340,17 +340,19 @@
             }
           }
 
-          @if c.is_readme_short() {
+          @if c.is_readme_short_or_irrelevant() {
             @if let Some(intro) = c.render_lib_intro() {
-              <hr>
+              @if c.ver.readme().is_some() { <hr> }
               <section id=lib_intro class="readme" vocab="">
-                <h3>
-                  @if let Some(doc) = c.api_reference_url() {
-                    <a href="@doc"><code>lib.rs</code></a>:
-                  } else {
-                    <code>lib.rs</code>:
-                  }
-                </h3>
+                @if c.ver.readme().is_some() {
+                  <h3>
+                    @if let Some(doc) = c.api_reference_url() {
+                      <a href="@doc"><code>lib.rs</code></a>:
+                    } else {
+                      <code>lib.rs</code>:
+                    }
+                  </h3>
+                }
                 @intro
               </section>
             }

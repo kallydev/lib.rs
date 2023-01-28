@@ -161,6 +161,10 @@ impl RichCrateVersion {
         self.derived.readme.as_ref()
     }
 
+    pub fn readme_was_missing(&self) -> bool {
+        self.derived.readme_was_missing
+    }
+
     pub fn readme_raw_path(&self) -> Option<&Path> {
         self.package().readme().as_path()
     }
@@ -513,6 +517,10 @@ pub struct Derived {
     pub hidden: bool,
     #[serde(default)]
     pub spam: bool,
+    /// If true, the readme may be scraped from root of the repo,
+    /// and not be specific to this crate.
+    #[serde(default)]
+    pub readme_was_missing: bool,
 }
 
 /// Metadata guessed
@@ -534,6 +542,7 @@ pub struct CrateVersionSourceData {
     pub has_buildrs: bool,
     pub has_code_of_conduct: bool,
     pub is_yanked: bool,
+    pub readme_was_missing: bool,
 }
 
 fn extract_doc_comments(code: &str) -> String {

@@ -1,13 +1,12 @@
-use crate::iter::HistoryIter;
-use cargo_toml::{Manifest, Package};
-
-use git2::build::RepoBuilder;
-use git2::Commit;
 pub use git2::Oid;
 pub use git2::Repository;
+use cargo_toml::{Manifest, Package};
+use crate::iter::HistoryIter;
+use git2::build::RepoBuilder;
+use git2::Commit;
 use git2::{Blob, ObjectType, Reference, Tree};
 use lazy_static::lazy_static;
-
+use log::debug;
 use render_readme::Markup;
 use repo_url::Repo;
 use std::collections::hash_map::Entry::Vacant;
@@ -15,10 +14,11 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicU32;
+use std::sync::Mutex;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -397,46 +397,48 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 }
 
 // FIXME: buggy, barely works
-pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(String, Markup)>, Error> {
+pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool)>, Error> {
     let head = repo.head()?;
     let commit_id = head.peel_to_commit()?.id();
     let tree = head.peel_to_tree()?;
     let mut readme = None;
     let mut found_best = false; // it'll find many readmes, including fallbacks
 
-    let mut f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
-    if let Some(f) = &mut f {
-        if !f.inner_path.ends_with('/') {
-            f.inner_path.push('/');
-        }
-    }
-    let prefix = f.as_ref().map_or("", |f| f.inner_path.as_str());
+    let f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
+    let prefix = Path::new(f.as_ref().map_or("", |f| f.inner_path.as_str()));
+    debug!("repo prefix of {} is {}", package.name, prefix.display());
 
     iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             panic!("stop");
         }
-
         if found_best {
             return Ok(()); // done
         }
-        let is_correct_dir = base.starts_with(prefix);
-        let rel_path = if is_correct_dir {
-            &base[prefix.len()..]
+
+
+        let base = Path::new(base);
+        let stripped = base.strip_prefix(prefix).ok();
+        let is_correct_dir = stripped.is_some();
+        let rel_path = if let Some(stripped) = stripped {
+            stripped
         } else if readme.is_none() {
             base
         } else {
             return Ok(()); // don't search bad dirs if there's some readme already
         };
-        let rel_path_name = Path::new(rel_path).join(name);
+        let rel_path_name = rel_path.join(name);
         if is_readme_filename(&rel_path_name, Some(package)) {
-            let text = String::from_utf8_lossy(blob.content()).to_string();
+            let text = String::from_utf8_lossy(blob.content()).into_owned();
+            if text.trim_start().is_empty() {
+                return Ok(()); // skip
+            }
             let markup = if rel_path_name.extension().map_or(false, |e| e == "rst") {
                 Markup::Rst(text)
             } else {
                 Markup::Markdown(text)
             };
-            readme = Some((base.to_owned(), markup));
+            readme = Some((base.to_owned(), markup, is_correct_dir));
             found_best = is_correct_dir;
         }
         Ok(())

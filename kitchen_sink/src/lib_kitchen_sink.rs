@@ -1329,11 +1329,6 @@ impl KitchenSink {
             }
         }
 
-        // lib file takes majority of space in cache, so remove it if it won't be used
-        if !self.is_readme_short(meta.readme.as_ref().map(|r| &r.1)) {
-            meta.lib_file = None;
-        }
-
         let capitalized_name = if package.name != package.name.to_ascii_lowercase() {
             // if the crate name isn't all-lowercase, then keep it as-is
             package.name.clone()
@@ -1366,7 +1361,12 @@ impl KitchenSink {
 
         let path_in_repo = meta.path_in_repo;
         let treeish_revision = meta.vcs_info_git_sha1.as_ref().map(hex::encode);
-        let readme = meta.readme.map(|(readme_path, markup)| {
+        let mut readme_was_missing = true;
+        let readme_is_short = self.is_readme_short(meta.readme.as_ref().map(|r| &r.1));
+        let mut readme = meta.readme.map(|(readme_path, markup, readme_is_relevant)| {
+            if readme_is_relevant {
+                readme_was_missing = false;
+            }
             let (base_url, base_image_url) = match maybe_repo {
                 Some(repo) => {
                     // Not parsing github URL, because "aboslute" path should not be allowed to escape the repo path,
@@ -1383,6 +1383,16 @@ impl KitchenSink {
                 base_image_url,
             }
         });
+
+        // lib file takes majority of space in cache, so remove it if it won't be used
+        if !readme_was_missing && !readme_is_short {
+            meta.lib_file = None;
+        }
+
+        // a good lib.rs text is better than bad readme text
+        if readme_was_missing && meta.lib_file.as_ref().map_or(false, |txt| txt.len() > 1000) {
+            readme = None;
+        }
 
         let crate_compressed_size = meta.compressed_size.min(u32::MAX as _) as u32;
         let src = CrateVersionSourceData {
@@ -1402,6 +1412,7 @@ impl KitchenSink {
             path_in_repo,
             is_yanked,
             vcs_info_git_sha1: meta.vcs_info_git_sha1,
+            readme_was_missing,
         };
         Ok((src, meta.manifest, warnings))
 
@@ -1631,13 +1642,14 @@ impl KitchenSink {
             let res = self.checkout_repo(repo.clone(), true).await
                 .map(|checkout| tokio::task::block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
-                Ok(Ok(Some(mut readme))) => {
+                Ok(Ok(Some((mut path, markup, found_relevant)))) => {
+                    debug!("scanned repo of {} for readme match={found_relevant}", package.name);
                     // Make the path absolute, because the readme is now absolute relative to repo root,
                     // rather than relative to crate's dir within the repo
-                    if !readme.0.starts_with('/') {
-                        readme.0.insert(0, '/');
+                    if !path.is_absolute() {
+                        path = Path::new("/").join(path);
                     }
-                    meta.readme = Some(readme);
+                    meta.readme = Some((path.display().to_string(), markup, found_relevant));
                 },
                 Ok(Ok(None)) => {
                     warnings.insert(Warning::NoReadmeInRepo(repo.canonical_git_url().into()));
@@ -1666,7 +1678,7 @@ impl KitchenSink {
             debug!("Found readme on crates.io {name}@{ver}");
             let html = String::from_utf8_lossy(&html).into_owned();
             if !html.trim_start().is_empty() {
-                meta.readme = Some((String::new(), Markup::Html(html)));
+                meta.readme = Some((String::new(), Markup::Html(html), true));
             }
         } else {
             let _ = self.readme_check_cache.set(key, ());
@@ -2296,6 +2308,7 @@ impl KitchenSink {
                 has_buildrs: source_data.has_buildrs,
                 has_code_of_conduct: source_data.has_code_of_conduct,
                 is_yanked: source_data.is_yanked,
+                readme_was_missing: source_data.readme_was_missing,
             },
             warnings,
         };

@@ -320,8 +320,9 @@ impl<'a> CratePage<'a> {
         })
     }
 
-    pub fn is_readme_short(&self) -> bool {
-        self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup))
+    pub fn is_readme_short_or_irrelevant(&self) -> bool {
+        log::debug!("missing readme? {}", self.ver.readme_was_missing());
+        self.ver.readme_was_missing() || self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup))
     }
 
     pub fn has_no_readme_or_lib(&self) -> bool {

@@ -103,8 +103,8 @@ pub struct CrateFilesSummary {
     pub lib_file: Option<String>,
     pub bin_file: Option<String>,
     pub files: Vec<PathBuf>,
-    /// relative path and markdown
-    pub readme: Option<(String, Markup)>,
+    /// relative path, markdown, and true if it's a good match, false if a fallback
+    pub readme: Option<(String, Markup, bool)>,
     pub compressed_size: usize,
     pub decompressed_size: usize,
     pub is_nightly: bool,
@@ -250,7 +250,7 @@ impl Collector {
         Ok(CrateFilesSummary {
             decompressed_size: self.decompressed_size,
             compressed_size: self.compressed_size,
-            readme: self.markup,
+            readme: self.markup.map(|(p,m)| (p,m,true)),
             manifest,
             files: self.files,
             lib_file: self.lib_file,
