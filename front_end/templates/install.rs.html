@@ -48,10 +48,10 @@
                 }
                 <p>Assuming you have <a href="https://www.rust-lang.org/tools/install">Rust/Cargo installed</a>, run this command in a terminal:</p>
                 @if c.ver.origin().is_crates_io() {
-                    <pre class="to-copy"><code><b>cargo install</b> -f @c.ver.short_name()</code></pre>
+                    <pre class="to-copy"><code><b>cargo install</b> @c.ver.short_name()</code></pre>
                 }
                 @if let Some((repo, package)) = c.ver.origin().clone().into_repo() {
-                    <pre class="to-copy"><code><b>cargo install</b> -f @package --git @repo.canonical_git_url()</code></pre>
+                    <pre class="to-copy"><code><b>cargo install</b> @package --git @repo.canonical_git_url()</code></pre>
                 }
                 <p>It will make @if bins.len()==1 {the } @for bin in &bins {<code>@bin</code> } command@if bins.len()>1 {s} available in your <code>PATH</code> if you've allowed the <code>PATH</code> to be modified when <a href="https://www.rust-lang.org/tools/install">installing Rust</a>. <code>cargo uninstall @c.ver.short_name()</code> uninstalls.</p>
             }
