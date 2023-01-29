@@ -3904,7 +3904,11 @@ impl KitchenSink {
 
 /// Any crate can get such owner. Takes crates_io_login with host prefix
 fn is_shared_collective_login(login: &str) -> bool {
-    login.eq_ignore_ascii_case("rust-bus-owner") || login.eq_ignore_ascii_case("rust-bus") || login.eq_ignore_ascii_case("actions-user") || login.starts_with("github:rust-bus:")
+    login.eq_ignore_ascii_case("rust-bus-owner") ||
+    login.eq_ignore_ascii_case("rust-lang-owner") ||
+    login.eq_ignore_ascii_case("rust-bus") ||
+    login.eq_ignore_ascii_case("actions-user") ||
+    login.starts_with("github:rust-bus:")
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo
