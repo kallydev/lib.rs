@@ -253,8 +253,8 @@ fn versions_score(ver: &[CrateVersion]) -> Score {
     // patch releases are correlated with stable, polished code
     s.n("patch releases", 20, 4 * semver.iter().filter(|v| v.major > 0 && v.patch > 0).count() as u32);
     s.n("a high patch release", 10, semver.iter().map(|v| v.patch as u32).max().unwrap_or(0));
-    // for 0.x crates it's hard to knwo what is a patch release
-    s.has("an unstable patch/feature release", 8, semver.iter().any(|v| v.major == 0 && v.patch > 1));
+    // for 0.x crates it's hard to know what is a patch release
+    s.has("an unstable patch/feature release", 4, semver.iter().any(|v| v.major == 0 && v.patch > 1));
     // careful release process is a sign of maturity
     s.has("a prerelease", 5, semver.iter().any(|v| !v.pre.is_empty()));
     s.has("a stable release", 10, semver.iter().any(|v| v.major > 0 && v.major < 20));
@@ -264,12 +264,13 @@ fn versions_score(ver: &[CrateVersion]) -> Score {
 
 fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option<u32>) -> Score {
     let mut s = Score::new();
-    s.has("more than one owner", 3, owners.len() > 1);
-    s.n("bus factor", 4, owners.len() as u32);
-    s.n("authors", 5, authors.len() as u32);
-    if let Some(contributors) = contributors {
-        s.frac("contributors", 7, (f64::from(contributors) / 7.).min(1.));
-    }
+    let owners = owners.len() as u32;
+    let authors = (authors.len() as u32).max(owners);
+    s.has("more than one owner", 3, owners > 1);
+    s.n("authors", 5, authors);
+    let contributors = f64::from(contributors.unwrap_or(0).max(owners));
+    s.frac("contributors", 6, (contributors / 10.).min(1.));
+    s.frac("lots contributors", 4, (contributors / 100.).min(1.));
     s
 }
 
