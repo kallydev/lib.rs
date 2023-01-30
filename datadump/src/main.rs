@@ -86,26 +86,37 @@ type BoxErr = Box<dyn std::error::Error + Sync + Send>;
 #[tokio::main]
 async fn main() {
     env_logger::init();
-    let path = std::env::args_os().nth(1);
 
-    let res: Result<(), BoxErr> = tokio::runtime::Handle::current().spawn(async move {
+    if let Err(e) = run().await {
+        eprintln!("datadump failed: {e}");
+        let mut src = e.source();
+        while let Some(e) = src {
+            eprintln!(" {e}");
+            src = e.source();
+        }
+        std::process::exit(1);
+    }
+}
+
+    async fn run() -> Result<(), BoxErr> {
+        let path = std::env::args_os().nth(1);
         let handle = tokio::runtime::Handle::current();
         let ksink = KitchenSink::new_default().await?;
-        let mut tmp1;
-        let mut tmp2;
-        let src: &mut dyn Read = if let Some(path) = path {
-            eprintln!("Loading local");
-            tmp1 = std::fs::File::open(path)?;
-            &mut tmp1
-        } else {
-            // I can't be bothered to make async stream adapter to make async body impl Read
-            tmp2 = reqwest::blocking::get("https://static.crates.io/db-dump.tar.gz")?;
-            &mut tmp2
-        };
-        let res = BufReader::with_capacity(8_000_000, src);
-        let mut a = Archive::new(Decoder::new(res)?);
 
-        tokio::task::block_in_place(move || {
+        handle.clone().spawn_blocking(move || {
+            let mut tmp1;
+            let mut tmp2;
+            let src: &mut dyn Read = if let Some(path) = path {
+                eprintln!("Loading local");
+                tmp1 = std::fs::File::open(path)?;
+                &mut tmp1
+            } else {
+                // I can't be bothered to make async stream adapter to make async body impl Read
+                tmp2 = reqwest::blocking::get("https://static.crates.io/db-dump.tar.gz")?;
+                &mut tmp2
+            };
+            let res = BufReader::with_capacity(8_000_000, src);
+            let mut a = Archive::new(Decoder::new(res)?);
             let mut crate_owners = None;
             let mut crates = None;
             let mut metadata = None;
@@ -200,20 +211,8 @@ async fn main() {
                 }
             }
             Ok(())
-        })
-    })
-    .await.unwrap();
-
-    if let Err(e) = res {
-        eprintln!("datadump failed: {e}");
-        let mut src = e.source();
-        while let Some(e) = src {
-            eprintln!(" {e}");
-            src = e.source();
-        }
-        std::process::exit(1);
+        }).await.unwrap()
     }
-}
 
 // Cap spammed download data to ~prev week's max during incident period
 #[inline(never)]
