@@ -499,6 +499,9 @@ impl CrateDb {
             if let Some(derusted) = s.strip_prefix("rust") {
                 return derusted;
             }
+            if let Some(uncli) = s.strip_suffix("-cli").or(s.strip_suffix("_cli")) {
+                return uncli;
+            }
             s
         }
 
