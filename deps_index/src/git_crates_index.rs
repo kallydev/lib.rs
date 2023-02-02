@@ -30,4 +30,8 @@ impl GitIndex {
     pub fn crates(&self) -> impl Iterator<Item = &Origin> {
         self.index.iter()
     }
+
+    pub fn len(&self) -> usize {
+        self.index.len()
+    }
 }

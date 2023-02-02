@@ -872,7 +872,7 @@ impl<'a> CratePage<'a> {
                     },
                 };
 
-                let commonality = self.kitchen_sink.index.version_global_popularity(&name, &semver).await.expect("depsstats").unwrap_or(0.);
+                let commonality = self.kitchen_sink.index().unwrap().version_global_popularity(&name, &semver).await.expect("depsstats").unwrap_or(0.);
                 let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.default); // you deserve full weight of it
 
                 // if optional, make it look less problematic (indirect - who knows, maybe platform-specific?)
@@ -966,7 +966,7 @@ impl<'a> CratePage<'a> {
         // FIXME: caching doesn't hold multiple versions, so fetchnig of precise old versions is super expensive
         self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name)).await
 
-        // let krate = self.kitchen_sink.index.crate_by_name(&Origin::from_crates_io_name(name))?;
+        // let krate = self.kitchen_sink.index()?.crate_by_name(&Origin::from_crates_io_name(name))?;
         // let ver = krate.versions()
         //     .iter().rev()
         //     .find(|k| SemVer::parse(k.version()).ok().map_or(false, |v| &v == semver))

@@ -222,6 +222,10 @@ impl Index {
         self.git_index.crates().cloned().chain(self.indexed_crates.keys().map(|n| Origin::from_crates_io_name(n)))
     }
 
+    pub fn number_of_all_crates(&self) -> usize {
+        self.git_index.len() + self.indexed_crates.len()
+    }
+
     #[tracing::instrument(skip_all)]
     pub async fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
         tokio::time::timeout(Duration::from_secs(60), self.deps_stats.get_or_init(async {

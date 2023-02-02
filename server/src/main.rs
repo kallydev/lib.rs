@@ -407,8 +407,9 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     let mut chars = path.chars();
     let path_capitalized = chars.next().into_iter().flat_map(|c| c.to_uppercase()).chain(chars).collect();
     let crates = state.crates.load();
-    let crate_num = crates.index.number_of_crates_io_crates();
-    let total_crate_num = crates.index.all_crates().count();
+    let index = crates.index().map_err(anyhow::Error::from)?;
+    let crate_num = index.number_of_crates_io_crates();
+    let total_crate_num = index.number_of_all_crates();
 
     let md = std::fs::read_to_string(md_path).context("reading static page")?
         .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))

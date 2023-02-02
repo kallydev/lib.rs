@@ -85,10 +85,11 @@ pub struct ChangesEntry {
 
 impl<'a> CratePageRevDeps<'a> {
     pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
-        let all_deps_stats = kitchen_sink.index.deps_stats().await?;
+        let index = kitchen_sink.index()?;
+        let all_deps_stats = index.deps_stats().await?;
         let own_name = &ver.short_name().to_ascii_lowercase();
-        let latest_stable_semver = &kitchen_sink.index.crate_highest_version(own_name, true)?.version().parse()?;
-        let latest_unstable_semver = &kitchen_sink.index.crate_highest_version(own_name, false)?.version().parse()?;
+        let latest_stable_semver = &index.crate_highest_version(own_name, true)?.version().parse()?;
+        let latest_unstable_semver = &index.crate_highest_version(own_name, false)?.version().parse()?;
         let stats = all_deps_stats.counts.get(own_name.as_str());
 
         let mut downloads_by_ver: Vec<_> = kitchen_sink.recent_downloads_by_version(ver.origin()).await?.into_iter().map(|(v, d)| (v.to_semver(), d)).collect();
@@ -102,7 +103,7 @@ impl<'a> CratePageRevDeps<'a> {
                     let origin = Origin::from_crates_io_name(rev_dep);
                     let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin)).await;
                     let downloads = downloads.ok().and_then(|x| x.ok()).and_then(|x| x).unwrap_or(0) as u32;
-                    let depender = kitchen_sink.index.crate_highest_version(&rev_dep.to_ascii_lowercase(), true).expect("rev dep integrity");
+                    let depender = index.crate_highest_version(&rev_dep.to_ascii_lowercase(), true).expect("rev dep integrity");
                     let (is_optional, req, kind) = depender.dependencies().iter().find(|d| {
                         own_name.eq_ignore_ascii_case(d.crate_name())
                     })

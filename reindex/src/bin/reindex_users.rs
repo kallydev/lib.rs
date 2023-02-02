@@ -20,7 +20,7 @@ async fn main() {
             },
         });
 
-        let all_crates = crates.index.all_crates();
+        let all_crates = crates.index().unwrap().all_crates();
         let waiting = futures::stream::FuturesUnordered::new();
         let concurrency = Arc::new(tokio::sync::Semaphore::new(16));
         let seen = Arc::new(Mutex::new(HashSet::new()));
