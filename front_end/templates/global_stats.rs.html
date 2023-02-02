@@ -148,7 +148,7 @@ display: -webkit-box;
             <p>Time since crate's first release.</p>
             @:histogram(&stats.hs_age, 5, url, url_for_crate_name)</section>
         <section>
-            <h3>How long a crate has been updated for</h3>
+            <h3>How long a crate has been in development</h3>
             <p>Time between its oldest and newest release.</p>
             @:histogram(&stats.hs_maintenance, 5, url, versions_for_crate_name)</section>
         <section>
@@ -156,7 +156,7 @@ display: -webkit-box;
             <p>Time since crate's most recent release. Keep in mind that some crates can be "done" and not need regular updates.</p>
             @:histogram(&stats.hs_languish, 5, url, url_for_crate_name)</section>
         <section id="rev-deps">
-            <h3>Number of transitive reverse dependencies</h3>
+            <h3>Number of transitive reverse dependencies (popularity)</h3>
             <p>How often each library crate is used as a dependency in other crates, directly or indirectly. Includes dev, build-time, and optional dependencies.</p>
             @:histogram(&stats.hs_rev_deps, 10, url, url_for_rev_deps)</section>
         <section id="crates-per-user">
