@@ -36,8 +36,8 @@ lazy_static::lazy_static! {
     "very", "via", "want", "way", "well", "we'll", "what", "when", "where", "which",
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
-    "file was generated", "easy to use",
-    ].iter().copied().collect();
+    "file was generated", "easy to use", "blazingly fast", "built with rust",
+    ].into_iter().collect();
 }
 
 // returns an array of lowercase phrases

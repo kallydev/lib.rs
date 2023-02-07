@@ -1255,15 +1255,13 @@ impl KitchenSink {
         };
         if let Some(mut topics) = gh {
             for t in &mut topics {
-                if t.starts_with("rust-") {
-                    *t = t.trim_start_matches("rust-").into();
-                }
-                if t.ends_with("-rs") {
-                    *t = t.trim_end_matches("-rs").into();
+                if t.starts_with("rust-") || t.ends_with("-rs") {
+                    *t = t.trim_start_matches("rust-").trim_end_matches("-rs").into();
                 }
             }
             topics.retain(|t| match t.as_str() {
-                "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" => false,
+                "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
+                "built-with-rust" | "blazingly-fast" => false,
                 _ => true,
             });
             if !topics.is_empty() {
