@@ -12,6 +12,6 @@ path = "src/lib_ranking.rs"
 [dependencies]
 rich_crate = { path = "../rich_crate" }
 chrono = { version = "0.4.22", default-features = false }
-cargo_toml = "0.14"
+cargo_toml = "0.15"
 render_readme = { path = "../render_readme" }
 semver = "1.0.14"

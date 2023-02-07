@@ -13,7 +13,7 @@ pub use crate::tuning::*;
 mod synonyms;
 pub use crate::synonyms::*;
 
-const CATEGORIES_TOML: &[u8] = include_bytes!("categories.toml");
+const CATEGORIES_TOML: &str = include_str!("categories.toml");
 
 #[derive(Debug, Clone)]
 pub struct Categories {
@@ -61,7 +61,7 @@ lazy_static! {
 impl Categories {
     fn new() -> CResult<Self> {
         Ok(Self {
-            root: Self::categories_from_table("", toml::from_slice(CATEGORIES_TOML)?)?
+            root: Self::categories_from_table("", toml::from_str(CATEGORIES_TOML)?)?
         })
     }
 
