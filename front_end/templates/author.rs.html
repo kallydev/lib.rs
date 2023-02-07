@@ -50,13 +50,13 @@
     </p>
 
     <nav><ul>
-      <li><a rel="ugc nofollow" href="@p.github_url()">GitHub</a></li>
+      <li><a rel="me ugc nofollow" href="@p.github_url()">GitHub</a></li>
       <li><a rel="ugc nofollow" href="https://crates.io/users/@p.aut.github.login">crates.io</a></li>
       @if let Some((url, label)) = p.homepage_link() {
         <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 20, 60)</a></li>
       }
       @if let Some((url, label)) = p.mastodon_link() {
-        <li><a href="@url" rel="ugc nofollow">@limit_text_len(&label, 20, 60)</a></li>
+        <li><a href="@url" rel="me ugc nofollow">@limit_text_len(&label, 20, 60)</a></li>
       }
       @if let Some((url, label)) = p.forum_link() {
         <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len(&label, 30, 60))</a></li>
