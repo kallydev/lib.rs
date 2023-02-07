@@ -558,6 +558,12 @@ impl KitchenSink {
         top
     }
 
+
+    /// When opening lib.rs/foo is foo a useful crate `true`, or squatted garbage `false`?
+    pub async fn is_crate_good_enough_for_short_url(&self, origin: &Origin) -> CResult<bool> {
+        Ok(self.crate_db.crate_rank(origin).await? > 0.22)
+    }
+
     pub async fn crate_ranking_for_builder(&self, origin: &Origin) -> CResult<f64> {
         Ok(self.crate_db.crate_rank(origin).await?)
     }

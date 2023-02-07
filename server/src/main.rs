@@ -475,8 +475,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             Some(o) => Box::pin(crates.rich_crate_async(&o)).await.ok(),
             _ => None,
         };
-        match crate_maybe {
-            Some(c) => Ok((Some(c), None)),
+        let (found_crate, found_keyword) = match crate_maybe {
+            Some(c) => (Some(c), None),
             None => {
                 let inverted_hyphens = invert_hyphens(&name);
                 let crate_maybe = match Origin::try_from_crates_io_name(&inverted_hyphens) {
@@ -484,21 +484,34 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
                     _ => None,
                 };
                 match crate_maybe {
-                    Some(c) => Ok((Some(c), None)),
+                    Some(c) => (Some(c), None),
                     None => {
                         if crates.is_it_a_keyword(&inverted_hyphens).await {
-                            Ok((None, Some(inverted_hyphens)))
+                            (None, Some(inverted_hyphens))
                         } else {
-                            Ok((None, None))
+                            (None, None)
                         }
                     },
                 }
             },
-        }
+        };
+        let found_crate = match found_crate {
+            Some(k) => {
+                // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
+                let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
+                Some((k, is_good))
+            }
+            None => None,
+        };
+        Ok((found_crate, found_keyword))
     }).await?;
 
-    if let Some(k) = found_crate {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(k.name())))).body(""));
+    if let Some((k, is_good)) = found_crate {
+        if is_good {
+            return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(k.name())))).body(""));
+        } else {
+            return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/search?q={}", Encoded(k.name())))).finish());
+        }
     }
     if let Some(keyword) = found_keyword {
         return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/keywords/{}", Encoded(&keyword)))).body(""));
