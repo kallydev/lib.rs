@@ -68,7 +68,7 @@ impl AllVersions {
                 }
             }
         );
-        let advisories = kitchen_sink.advisories_for_crate(&origin);
+        let advisories = kitchen_sink.advisories_for_crate(&origin)?;
         let mut all_owners = all_owners.unwrap_or_default();
         let only_owner = if all_owners.len() == 1 { all_owners.pop() } else { None };
         let mut release_meta: HashMap<_, _> = release_meta.into_iter()

@@ -294,7 +294,7 @@ pub struct KitchenSink {
     throttle: tokio::sync::Semaphore,
     auto_indexing_throttle: tokio::sync::Semaphore,
     crev: Arc<Creviews>,
-    rustsec: Arc<Mutex<creviews::security::RustSec>>,
+    rustsec: Arc<Mutex<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<BuildDb>,
     data_path: PathBuf,
@@ -341,7 +341,7 @@ impl KitchenSink {
             .filter(Some("tantivy"), log::LevelFilter::Error)
             .try_init();
 
-        let ((crates_io, gh), (index, (crev, rustsec))) = tokio::task::spawn_blocking({
+        let ((crates_io, gh), (index, crev)) = tokio::task::spawn_blocking({
             let data_path = data_path.to_owned();
             let github_token = github_token.to_owned();
             let ghdb = data_path.join("github.db");
@@ -349,8 +349,7 @@ impl KitchenSink {
                 rayon::join(|| rayon::join(
                     || crates_io_client::CratesIoClient::new(&data_path),
                     move || github_info::GitHub::new(&ghdb, &github_token)),
-                || rayon::join(|| Index::new(&data_path),
-                    || rayon::join(Creviews::new, || creviews::security::RustSec::new(&data_path))))
+                || rayon::join(|| Index::new(&data_path),Creviews::new))
             }
         }).await?;
 
@@ -363,7 +362,7 @@ impl KitchenSink {
 
         tokio::task::block_in_place(move || Ok(Self {
             crev: Arc::new(crev.context("crev")?),
-            rustsec: Arc::new(Mutex::new(rustsec.context("rsc")?)),
+            rustsec: Arc::new(Mutex::new(None)),
             crates_io: crates_io.context("crates_io")?,
             index: index.context("idx")?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
@@ -1323,7 +1322,7 @@ impl KitchenSink {
             let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         if meta.manifest.badges.maintenance.status != MaintenanceStatus::Deprecated {
             let semver: SemVer = package.version().parse()?;
-            let advisories = self.advisories_for_crate(&origin);
+            let advisories = self.advisories_for_crate(&origin)?;
             let is_unmaintained = advisories.iter()
                 .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
                 .filter_map(|a| a.metadata.informational.as_ref())
@@ -1858,7 +1857,9 @@ impl KitchenSink {
         let crev = self.crev.clone();
         let rustsec = self.rustsec.clone();
         rayon::spawn(move || {
-            let _ = rustsec.lock().unwrap().update().map_err(|e| error!("crev update: {e}"));
+            if let Some(rustsec) = rustsec.lock().unwrap().as_mut() {
+                rustsec.update().map_err(|e| error!("crev update: {e}"));
+            }
             let _ = crev.update().map_err(|e| error!("crev update: {e}"));
         });
         self.index.update();
@@ -1900,10 +1901,20 @@ impl KitchenSink {
     }
 
     /// Rustsec reviews
-    pub fn advisories_for_crate(&self, origin: &Origin) -> Vec<creviews::security::Advisory> {
+    pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<creviews::security::Advisory>, KitchenSinkErr> {
         match origin {
-            Origin::CratesIo(name) => self.rustsec.lock().unwrap().advisories_for_crate(name).into_iter().cloned().collect(),
-            _ => vec![],
+            Origin::CratesIo(name) => {
+                let mut r = self.rustsec.lock().unwrap();
+                let r = match &mut *r {
+                    None => {
+                        *r = Some(creviews::security::RustSec::new(&self.data_path).map_err(Arc::from)?);
+                        r.as_mut().unwrap()
+                    },
+                    Some(r) => r,
+                };
+                Ok(r.advisories_for_crate(name).into_iter().cloned().collect())
+            },
+            _ => Ok(vec![]),
         }
     }
 

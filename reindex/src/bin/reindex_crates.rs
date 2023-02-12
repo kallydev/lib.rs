@@ -258,7 +258,7 @@ impl Reindexer {
         let deps_stats = deps_stats?;
         let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
 
-        let advisories = crates.advisories_for_crate(k.origin());
+        let advisories = crates.advisories_for_crate(k.origin())?;
         let semver: SemVer = k.version().parse()?;
         let is_unmaintained = advisories.iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))

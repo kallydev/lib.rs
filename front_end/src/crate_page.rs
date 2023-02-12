@@ -138,7 +138,7 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.has_verified_repository_link(ver),
         );
-        let advisories = kitchen_sink.advisories_for_crate(origin);
+        let advisories = kitchen_sink.advisories_for_crate(origin)?;
         let semver: SemVer = ver.version().parse()?;
         let advisory = advisories.iter()
             .filter(|a| a.versions.is_vulnerable(&semver) && !a.withdrawn() && a.severity().is_some())
