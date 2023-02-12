@@ -64,6 +64,7 @@ pub struct CrateTemporalInputs<'a> {
     /// This way internal derive/impl/core crates that have one big user get 0 here.
     pub downloads_per_month_minus_most_downloaded_user: u32,
     pub is_app: bool,
+    pub is_proc_macro: bool,
     pub has_docs_rs: bool,
     pub is_nightly: bool,
 
@@ -352,6 +353,10 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     // if it's aging, it'd better have more users
     score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1000.);
 
+    // proc macro used in exactly 1 crate is most likley a private implementation detail
+    if cr.is_proc_macro {
+        score.has("Other users", 2, cr.number_of_direct_reverse_deps != 1);
+    }
 
     // Score added in an unusual way, because not being in Debian is not neccessarily a bad thing
     // (e.g. a crate may be for Windows or Mac only)
@@ -408,6 +413,7 @@ pub struct OverallScoreInputs {
     pub is_squatspam: bool,
     pub is_vaporware_or_ponzi_scheme: bool,
     pub ablocklist_hidden: bool,
+    pub traction_stats: Option<TractionStats>,
 }
 
 #[must_use] pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
@@ -418,9 +424,17 @@ pub struct OverallScoreInputs {
 
     score *= f.former_glory;
 
-    // there's usually a non-macro/non-sys sibling
-    if f.is_proc_macro || f.is_sys {
-        score *= 0.9;
+    // there's usually a non-macro sibling
+    if f.is_proc_macro {
+        // if the crate has no users except its owner, assume it's internal-only and not interesting
+        let active_users = f.traction_stats.map_or(2, |t| t.active_users);
+        score *= if active_users <= 1 { 0.4 } else { 0.8 };
+    }
+    // there's usually a higher-level wrapper
+    if f.is_sys {
+        // like proc-macro, but not as harsh, since sys crates may still be useful standalone
+        let active_users = f.traction_stats.map_or(2, |t| t.active_users);
+        score *= if active_users <= 1 { 0.8 } else { 0.95 };
     }
 
     if f.is_sub_component  {
@@ -456,6 +470,9 @@ pub struct OverallScoreInputs {
         score *= 0.001;
     }
 
+    // hidden crates show a "sorry the princes is in another castle" pages, which are
+    // not useful for lib.rs users. This is a balance between hiding useless pages,
+    // and not surprising users with crates entirely missing.
     if f.ablocklist_hidden {
         score *= 0.7;
     }

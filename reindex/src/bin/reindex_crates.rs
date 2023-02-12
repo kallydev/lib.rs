@@ -345,6 +345,7 @@ impl Reindexer {
             traction_stats,
             versions: all.versions(),
             is_app: k.is_app(),
+            is_proc_macro: k.is_proc_macro(),
             has_docs_rs,
             is_nightly: k.is_nightly(),
             downloads_per_month,
@@ -401,6 +402,7 @@ impl Reindexer {
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_hidden,
+            traction_stats,
         };
 
         debug!("score {base_score:?} {temp_score:?} {overall:?}");
