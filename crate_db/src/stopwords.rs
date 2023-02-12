@@ -31,6 +31,7 @@ lazy_static! {
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
     "file was generated", "easy to use", "general-purpose", "fundamental",
+    "zlib-license",
     ].iter().copied().collect();
 
     /// If one is present, ignore the others
@@ -173,8 +174,10 @@ lazy_static! {
         ("twitch", Some(&["kraken"])),
         ("chess", Some(&["bot"])),
         ("lichess", Some(&["bot"])),
+        ("zkp", Some(&["cairo"])),
         ("nftables", Some(&["nft"])),
 
+        ("fluence", None),
         ("placeholder", None), // spam
         ("reserved", None), // spam
         ("name-squatting", None), // spam

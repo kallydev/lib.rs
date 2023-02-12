@@ -804,9 +804,9 @@ blog,blogs,0
 blogging,blogs,4
 blogspot,blogger,1
 bloom,bloom-filter,0
-bloom-filters,bloom-filter,5
-bloomfilter,bloom-filter,4
-bloomfilters,bloomfilter,5
+bloom-filters,bloom-filter,4
+bloomfilter,bloom-filter,5
+bloomfilters,bloom-filter,5
 bls-signature,bls-signatures,5
 bls12381,bls12-381,4
 bls12curve,bls12-curve,4
@@ -1302,9 +1302,9 @@ coroutines,coroutine,5
 counters,counter,5
 counting-bloom-filters,counting-bloom-filter,5
 counting-networks,counting-network,5
-countingbloomfilter,counting-bloom-filter,1
+countingbloomfilter,counting-bloom-filter,5
 countrycode,country-code,5
-countrycodes,country-codes,1
+countrycodes,country-codes,5
 covid,covid-19,2
 covid19,covid-19,4
 cpanm,cpan,0

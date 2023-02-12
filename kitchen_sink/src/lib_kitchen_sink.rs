@@ -1266,7 +1266,7 @@ impl KitchenSink {
             }
             topics.retain(|t| match t.as_str() {
                 "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
-                "built-with-rust" | "blazingly-fast" => false,
+                "built-with-rust" | "blazingly-fast" | "zlib-license" | "mit-license" => false,
                 _ => true,
             });
             if !topics.is_empty() {

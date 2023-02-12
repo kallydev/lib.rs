@@ -69,7 +69,7 @@ fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, r
         }
         if matches!(section, "license" | "contact" | "todo" | "get help" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
             "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" |
-             "version compatibility" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
+             "version compatibility" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;
         }
         let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
@@ -166,6 +166,7 @@ fn chop3words(s: &str) -> &str {
         let orig_desc = orig_desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
         let desc = orig_desc.to_ascii_lowercase();
         return orig_desc.starts_with("WIP") || orig_desc.ends_with("WIP") ||
+            orig_desc.starts_with("Please use `gix-") ||
             desc.starts_with("unmaintained ") ||
             desc.starts_with("unmaintained! ") ||
             desc.starts_with("deprecated") ||
