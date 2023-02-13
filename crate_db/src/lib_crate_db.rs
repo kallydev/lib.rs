@@ -654,10 +654,10 @@ impl CrateDb {
                     }
                 });
                 let latest_timestamp: u32 = row.get_unwrap(3);
-                let crate_ranking: f64 = row.get_unwrap(4);
+                let crate_ranking: Option<f64> = row.get_unwrap(4);
                 Ok(CrateOwnerRow {
                     origin,
-                    crate_ranking: crate_ranking as f32,
+                    crate_ranking: crate_ranking.unwrap_or(0.) as f32,
                     invited_by_github_id,
                     invited_at,
                     latest_release: Utc.timestamp_opt(i64::from(latest_timestamp), 0).unwrap(),
@@ -809,6 +809,7 @@ impl CrateDb {
                 WHERE c1.origin = ?1
                 AND k2.crate_id != c1.id
                 AND c2.recent_downloads > ?2
+                AND c2.ranking > 0.01
                 GROUP by k2.crate_id
                 HAVING w > 200
                 ORDER by 1 desc
@@ -913,7 +914,7 @@ impl CrateDb {
             "SELECT k.origin, k.ranking as w
                 FROM crates k
                 LEFT JOIN categories c on c.crate_id = k.id
-                WHERE c.slug IS NULL
+                WHERE c.slug IS NULL AND w > 0.1
                 ORDER by w desc
                 LIMIT ?1",
             )?;
