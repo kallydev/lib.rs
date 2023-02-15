@@ -454,6 +454,7 @@ impl ManifestExt for Manifest {
             dep.sort_unstable_by(|a,b| {
                 a.dep.optional().cmp(&b.dep.optional())
                 .then(a.only_for_targets.is_empty().cmp(&b.only_for_targets.is_empty()))
+                .then(a.only_for_features.cmp(&b.only_for_features))
                 .then(a.package.cmp(&b.package))
             });
             dep
