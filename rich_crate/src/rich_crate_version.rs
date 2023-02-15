@@ -423,7 +423,8 @@ impl ManifestExt for Manifest {
         for (for_feature, wants) in self.features.iter().filter(|(n, _)| *n != "default") {
             for depstr in wants {
                 let mut depstr = depstr.splitn(2, '/');
-                let name = depstr.next().expect("name should be there");
+                let name = depstr.next().expect("name should be there")
+                    .trim_start_matches("dep:").trim_end_matches('?');
                 let with_feature = depstr.next();
 
                 if let Some(dep) = normal.get_mut(name).or_else(|| build.get_mut(name)) {
