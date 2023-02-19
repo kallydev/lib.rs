@@ -43,6 +43,7 @@ fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, Decoder<
 enum ReadAs {
     Toml,
     ReadmeMarkdown(String),
+    ReadmeAsciiDoc(String),
     ReadmeRst(String),
     Lib,
     Bin,
@@ -161,8 +162,11 @@ impl Collector {
                 p if is_bin_filename(p, self.manifest.as_ref()) => ReadAs::Bin,
                 p if is_readme_filename(p, self.manifest.as_ref().and_then(|m| m.package.as_ref())) => {
                     let path_prefix = p.parent().unwrap().display().to_string();
-                    if p.extension().map_or(false, |e| e == "rst") {
+                    let ext = p.extension().unwrap_or("".as_ref());
+                    if ext == "rst" {
                         ReadAs::ReadmeRst(path_prefix)
+                    } else if ext == "adoc" || ext == "asciidoc" {
+                        ReadAs::ReadmeAsciiDoc(path_prefix)
                     } else {
                         ReadAs::ReadmeMarkdown(path_prefix)
                     }
@@ -227,6 +231,9 @@ impl Collector {
             },
             ReadAs::ReadmeMarkdown(path_prefix) => {
                 self.markup = Some((path_prefix, Markup::Markdown(data)));
+            },
+            ReadAs::ReadmeAsciiDoc(path_prefix) => {
+                self.markup = Some((path_prefix, Markup::AsciiDoc(data)));
             },
             ReadAs::ReadmeRst(path_prefix) => {
                 self.markup = Some((path_prefix, Markup::Rst(data)));

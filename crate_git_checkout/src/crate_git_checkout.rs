@@ -433,8 +433,11 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             if text.trim_start().is_empty() {
                 return Ok(()); // skip
             }
-            let markup = if rel_path_name.extension().map_or(false, |e| e == "rst") {
+            let ext = rel_path_name.extension().unwrap_or("".as_ref());
+            let markup = if ext == "rst" {
                 Markup::Rst(text)
+            } else if ext == "adoc" || ext == "asciidoc" {
+                Markup::AsciiDoc(text)
             } else {
                 Markup::Markdown(text)
             };

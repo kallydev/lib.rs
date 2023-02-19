@@ -1608,7 +1608,7 @@ impl KitchenSink {
     pub fn is_readme_short(&self, readme: Option<&Markup>) -> bool {
         if let Some(r) = readme {
             match r {
-                Markup::Markdown(ref s) | Markup::Rst(ref s) | Markup::Html(ref s) => s.len() < 1000,
+                Markup::Markdown(ref s) | Markup::Rst(ref s) | Markup::AsciiDoc(ref s) | Markup::Html(ref s) => s.len() < 1000,
             }
         } else {
             true

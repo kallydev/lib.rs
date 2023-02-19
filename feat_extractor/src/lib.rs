@@ -259,7 +259,7 @@ fn chop3words(s: &str) -> &str {
         }
     } else if let Some(readme) = k.readme() {
         match &readme.markup {
-            Markup::Html(s) | Markup::Markdown(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
+            Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
                 return true;
             }
         }
