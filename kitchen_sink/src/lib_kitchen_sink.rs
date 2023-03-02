@@ -1318,6 +1318,27 @@ impl KitchenSink {
             }
         }
 
+        // crates can be published with a repo sha1 that is never pushed
+        let mut treeish_revision = meta.vcs_info_git_sha1.as_ref().map(hex::encode);
+        let canonical_http_url_sha1_broken = match &maybe_repo {
+            Some(repo) => {
+                let url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), meta.vcs_info_git_sha1);
+                let result = self.check_url_is_valid(&url).await;
+                if !result {
+                    treeish_revision = None;
+                    warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
+
+                    let fallback_url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), None);
+                    if !self.check_url_is_valid(&fallback_url).await {
+                        warnings.insert(Warning::BrokenLink("repository relative path".into(), fallback_url.into()));
+                        meta.path_in_repo = None;
+                    }
+                }
+                !result
+            },
+            None => false,
+        };
+
         catch_unwind(move || {
             let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         if meta.manifest.badges.maintenance.status != MaintenanceStatus::Deprecated {
@@ -1362,8 +1383,6 @@ impl KitchenSink {
         let has_buildrs = meta.has("build.rs");
         let has_code_of_conduct = meta.has("CODE_OF_CONDUCT.md") || meta.has("docs/CODE_OF_CONDUCT.md") || meta.has(".github/CODE_OF_CONDUCT.md");
 
-        let path_in_repo = meta.path_in_repo;
-        let treeish_revision = meta.vcs_info_git_sha1.as_ref().map(hex::encode);
         let mut readme_was_missing = true;
         let readme_is_short = self.is_readme_short(meta.readme.as_ref().map(|r| &r.1));
         let mut readme = meta.readme.map(|(readme_path, markup, readme_is_relevant)| {
@@ -1374,7 +1393,7 @@ impl KitchenSink {
                 Some(repo) => {
                     // Not parsing github URL, because "aboslute" path should not be allowed to escape the repo path,
                     // but it needs to normalize ../readme paths
-                    let url = url::Url::parse(&format!("http://localhost/{}", path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&readme_path));
+                    let url = url::Url::parse(&format!("http://localhost/{}", meta.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&readme_path));
                     let in_repo_url_path = url.as_ref().map_or("", |u| u.path().trim_start_matches('/'));
                     (Some(repo.readme_base_url(in_repo_url_path, treeish_revision.as_deref())), Some(repo.readme_base_image_url(in_repo_url_path, treeish_revision.as_deref())))
                 },
@@ -1412,10 +1431,11 @@ impl KitchenSink {
             bin_file: meta.bin_file,
             github_description,
             github_keywords,
-            path_in_repo,
+            path_in_repo: meta.path_in_repo,
             is_yanked,
             vcs_info_git_sha1: meta.vcs_info_git_sha1,
             readme_was_missing,
+            canonical_http_url_sha1_broken,
         };
         Ok((src, meta.manifest, warnings))
 
@@ -1443,7 +1463,7 @@ impl KitchenSink {
                     Some(p) => p,
                     None => self.crate_db.path_in_repo(&repo, &package.name).await?.unwrap_or_default(),
                 };
-                let url = repo.canonical_http_url(&path_in_repo, Some(&hex::encode(sha)));
+                let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
                 self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
                 return Ok(url);
             }
@@ -2325,6 +2345,7 @@ impl KitchenSink {
                 has_code_of_conduct: source_data.has_code_of_conduct,
                 is_yanked: source_data.is_yanked,
                 readme_was_missing: source_data.readme_was_missing,
+                canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
             },
             warnings,
         };

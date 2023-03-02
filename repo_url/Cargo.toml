@@ -14,3 +14,4 @@ path = "src/repo.rs"
 [dependencies]
 smartstring = "1.0.1"
 url = "2.1"
+hex = "0.4.3"

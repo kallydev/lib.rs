@@ -148,7 +148,8 @@ impl RichCrateVersion {
     pub fn repository_http_url(&self) -> Option<(&Repo, String)> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
-            (repo, repo.canonical_http_url(relpath, self.derived.vcs_info_git_sha1.map(hex::encode).as_deref()))
+            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
+            (repo, repo.canonical_http_url_sha1(relpath, sha1))
         })
     }
 
@@ -523,6 +524,9 @@ pub struct Derived {
     /// and not be specific to this crate.
     #[serde(default)]
     pub readme_was_missing: bool,
+
+    #[serde(default)]
+    pub canonical_http_url_sha1_broken: bool,
 }
 
 /// Metadata guessed
@@ -545,6 +549,7 @@ pub struct CrateVersionSourceData {
     pub has_code_of_conduct: bool,
     pub is_yanked: bool,
     pub readme_was_missing: bool,
+    pub canonical_http_url_sha1_broken: bool,
 }
 
 fn extract_doc_comments(code: &str) -> String {

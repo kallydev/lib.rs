@@ -212,8 +212,14 @@ impl Repo {
         }
     }
 
+    #[must_use]
+    pub fn canonical_http_url_sha1(&self, base_dir_in_repo: &str, commit_hash: Option<[u8; 20]>) -> String {
+        self.canonical_http_url(base_dir_in_repo, commit_hash.map(hex::encode).as_deref())
+    }
+
     /// URL for browsing the repository via web browser
-    #[must_use] pub fn canonical_http_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
+    #[must_use]
+    pub fn canonical_http_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
         assert!(!base_dir_in_repo.starts_with('/'));
         let treeish_revision = treeish_revision.unwrap_or("HEAD");
         let path_part = if !base_dir_in_repo.is_empty() || treeish_revision != "HEAD" {
