@@ -129,7 +129,7 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
 
     s.n("maintenance status", 30, match cr.maintenance {
         MaintenanceStatus::ActivelyDeveloped => 30,
-        MaintenanceStatus::Experimental => 25,
+        MaintenanceStatus::Experimental => 19,
         MaintenanceStatus::None => 20,
         MaintenanceStatus::PassivelyMaintained => 10,
         MaintenanceStatus::AsIs => 5,

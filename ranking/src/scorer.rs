@@ -6,9 +6,9 @@ pub struct Score {
     total: f64,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ScoreAdj<'a> {
-    score: Option<&'a mut f64>,
+    score: &'a mut f64,
 }
 
 impl Score {
@@ -44,7 +44,7 @@ impl Score {
         let n = n.into();
         self.total += max_score;
         self.scores.push((n.max(0.), max_score, for_what));
-        ScoreAdj { score: self.scores.last_mut().map(|(s, ..)| s) }
+        ScoreAdj { score: &mut self.scores.last_mut().unwrap().0 }
     }
 
     /// Start a new group of scores, and `max_score` is the max total score of the group
@@ -65,9 +65,7 @@ impl<'a> ScoreAdj<'a> {
     }
 
     pub fn adj(&mut self, adj_with: impl FnOnce(f64) -> f64) {
-        if let Some(s) = self.score.as_mut() {
-            **s = adj_with(**s);
-        }
+        *self.score = adj_with(*self.score);
     }
 }
 
