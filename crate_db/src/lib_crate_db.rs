@@ -747,7 +747,10 @@ impl CrateDb {
                 let mut query = conn.prepare_cached("SELECT k.keyword
                     FROM keywords k JOIN crate_keywords ck ON (ck.keyword_id = k.id)
                     WHERE k.visible
-                    GROUP BY k.id ORDER BY sum(ck.weight)*count(*) DESC
+                    GROUP BY k.id
+                    HAVING count(*) > 1
+                    ORDER BY sum(ck.weight)*count(*) DESC
+                    LIMIT 15000
                 ").map_err(|e| Error::Db(e, "akw"))?;
                 let res = query.query_map([], |row| {
                     Ok(SmolStr::from(row.get_ref(0)?.as_str()?))
