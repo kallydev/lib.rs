@@ -142,11 +142,6 @@ impl CrateSearchIndex {
             let origin = Origin::from_str(take_string(doc.remove("origin")));
 
             let keywords: Vec<_> = take_string(doc.remove("keywords")).split(", ").filter(|&k| !k.is_empty()).take(30).map(Box::from).collect();
-            let mut kw_dedupe = HashSet::new();
-            let keywords_normalized = keywords.iter().filter_map(|k| {
-                let normalized = self.synonyms.normalize(k);
-                kw_dedupe.insert(normalized).then(|| normalized.into())
-            }).collect();
 
             Ok(CrateFound {
                 crate_base_score: crate_base_score as f32,
@@ -155,7 +150,7 @@ impl CrateSearchIndex {
                 crate_name,
                 description: take_string(doc.remove("description")),
                 keywords,
-                keywords_normalized,
+                keywords_normalized: vec![],
                 version: take_string(doc.remove("crate_version")),
                 monthly_downloads: if origin.is_crates_io() { take_int(doc.get("monthly_downloads")) } else { 0 },
                 origin,
@@ -172,45 +167,18 @@ impl CrateSearchIndex {
 
         let reader = self.tantivy_index.reader()?;
         let searcher = reader.searcher();
-        let expanded_limit = (limit + 50 + limit / 2).max(250); // 250 is a hack for https://github.com/tantivy-search/tantivy/issues/700
+        let expanded_limit = (limit + 50 + limit / 2).max(200); // 200 is a hack for https://github.com/tantivy-search/tantivy/issues/700
         let mut docs = self.fetch_docs(&searcher, &query, expanded_limit)?;
 
-        let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
-        for doc in &mut docs {
-            doc.score = if sort_by_query_relevance {
-                // bonus for exact match
-                doc.crate_base_score * if doc.crate_name.eq_ignore_ascii_case(query_text) {
-                    max_relevance * 1.10
-                } else {
-                    doc.relevance_score
-                }
-            } else {
-                doc.crate_base_score
-            };
-        }
+        // the query could be a crate name, and tantivy keeps missing exact matches!
+        self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
 
-        // re-sort using our base score
-        docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+        sort_results_and_discard_irrelevant(&mut docs, sort_by_query_relevance, query_text);
 
-        // throw away yanked and spammy crates, unless there nothing else to show
-        {
-            let keep_at_least = (docs.len() / 4).max(10);
-            let mut n = 0;
-            docs.retain(|doc| {
-                n += 1;
-                n <= keep_at_least || doc.crate_base_score > 0.01
-            });
-        }
+        self.normalize_keywords(&mut docs);
 
-        // Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
-        let query_lower = query_text.to_ascii_lowercase();
-        let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-"); // "foo bar" == "foo-bar"
-        let query_rev = query_as_keyword.split('-').rev().join("-");
-        let query_keywords: Vec<_> = query_text.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
-            .chain([query_text, &query_lower, &query_as_keyword, &query_rev])
-            .map(|k| self.normalize_keyword(k))
-            .collect();
-        let dividing_keywords = Self::dividing_keywords(&docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default();
+        let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
+
         docs.truncate(limit); // truncate after getting all interesting keywords
 
         // Make sure that there's at least one crate ranked high for each of the interesting keywords
@@ -241,6 +209,51 @@ impl CrateSearchIndex {
             keywords: dividing_keywords,
             normalized_query: if normalized_query != query_text { Some(normalized_query) } else { None },
         })
+    }
+
+    /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
+    fn get_dividing_keywords(&self, docs: &[CrateFound], query_text: &str, limit: usize) -> Vec<String> {
+        let query_lower = query_text.to_ascii_lowercase();
+        let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-");
+        // "foo bar" == "foo-bar"
+        let query_rev = query_as_keyword.split('-').rev().join("-");
+        let query_keywords: Vec<_> = query_text.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
+            .chain([query_text, &query_lower, &query_as_keyword, &query_rev])
+            .map(|k| self.normalize_keyword(k))
+            .collect();
+        let dividing_keywords = Self::dividing_keywords(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default();
+        dividing_keywords
+    }
+
+    fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
+        if query_text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
+            let has_exact_match = docs.iter().any(|doc| doc.crate_name.eq_ignore_ascii_case(query_text));
+            if !has_exact_match {
+                let exact_crate_query = self.parse_query(&format!("crate_name:\"{query_text}\""))?;
+                let mut extra_docs = self.fetch_docs(searcher, &exact_crate_query, 3)?;
+
+                // it's probably quicker to loop once than make a hashtable
+                for doc in &*docs {
+                    extra_docs.retain(|d| d.crate_name != doc.crate_name);
+                    if extra_docs.len() <= 1 {
+                        break;
+                    }
+                }
+                docs.append(&mut extra_docs);
+            }
+        }
+        Ok(())
+    }
+
+    fn normalize_keywords(&self, docs: &mut [CrateFound]) {
+        let mut kw_dedupe = HashSet::new();
+        for doc in docs {
+            kw_dedupe.clear();
+            doc.keywords_normalized = doc.keywords.iter().filter_map(|k| {
+                let normalized = self.synonyms.normalize(k);
+                kw_dedupe.insert(normalized).then(|| normalized.into())
+            }).collect();
+        }
     }
 
     fn dividing_keywords(results: &[CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<Vec<String>> {
@@ -333,6 +346,35 @@ impl CrateSearchIndex {
             .map(|(k, _)| k)
     }
 
+}
+
+fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query_relevance: bool, query_text: &str) {
+    let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
+    for doc in docs.iter_mut() {
+        doc.score = if sort_by_query_relevance {
+            // bonus for exact match
+            doc.crate_base_score * if doc.crate_name.eq_ignore_ascii_case(query_text) {
+                max_relevance * 1.10
+            } else {
+                doc.relevance_score
+            }
+        } else {
+            doc.crate_base_score
+        };
+    }
+
+    // re-sort using our base score
+    docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+
+    // throw away yanked and spammy crates, unless there nothing else to show
+    {
+        let keep_at_least = (docs.len() / 4).max(10);
+        let mut n = 0;
+        docs.retain(|doc| {
+            n += 1;
+            n <= keep_at_least || doc.crate_base_score > 0.01
+        });
+    }
 }
 
 #[track_caller]
