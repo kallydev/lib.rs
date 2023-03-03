@@ -452,7 +452,7 @@ impl CrateDb {
                 SELECT crate_name
                 FROM repo_crates
                 WHERE repo = ?1
-                ORDER BY path, crate_name LIMIT 10
+                ORDER BY path, crate_name LIMIT 100
             ").map_err(|e| Error::Db(e, "repo c"))?;
             let q = q.query_map([&repo], |r| {
                 let s = r.get_ref_unwrap(0).as_str()?;

@@ -3048,19 +3048,21 @@ impl KitchenSink {
     async fn cachebust_string_for_repo(&self, crate_repo: &Repo) -> Result<String, KitchenSinkErr> {
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
+        let index = self.index().unwrap();
         Ok(self.crate_db.crates_in_repo(crate_repo).map_err(Arc::from).await?
             .into_iter()
             .filter_map(|origin| {
                 match origin {
-                    Origin::CratesIo(name) => self.index().unwrap().crate_highest_version(&name, false).ok(),
+                    Origin::CratesIo(name) => index.crate_highest_version(&name, false).ok(),
                     _ => None,
                 }
             })
-            .map(|c| c.version().to_string())
-            .next()
+            .map(|c| c.version())
+            .max()
+            .map(|c| c.to_string())
             .unwrap_or_else(|| {
-                let weeks = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 24 * 7);
-                format!("w{weeks}")
+                let fortnights = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 24 * 14);
+                format!("f{fortnights}")
             }))
     }
 
