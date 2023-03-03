@@ -14,8 +14,6 @@ use tantivy::collector::TopDocs;
 use tantivy::schema::*;
 use tantivy::query::QueryParser;
 
-const CRATE_SCORE_MAX: f64 = 1_000_000.;
-
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
     pub crates: Vec<CrateFound>,
@@ -28,7 +26,7 @@ pub struct CrateSearchIndex {
     origin_pkey: Field,
     /// as-is
     crate_name_field: Field,
-    /// ", "-separated
+    /// space-separated
     keywords_field: Field,
     description_field: Field,
     readme_field: Field,
@@ -67,7 +65,7 @@ impl CrateSearchIndex {
         let data_dir = data_dir.as_ref();
         let synonyms = Synonyms::new(data_dir)?;
 
-        let index_dir = data_dir.join("tantivy19");
+        let index_dir = data_dir.join("tantivy19b");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
@@ -95,15 +93,15 @@ impl CrateSearchIndex {
         let mut schema_builder = SchemaBuilder::default();
 
         let origin_pkey = schema_builder.add_text_field("origin", STRING | STORED);
-        let crate_name_field = schema_builder.add_text_field("crate_name", TEXT | STORED);
+        let crate_name_field = schema_builder.add_text_field("crate_name", STRING | STORED);
         let keywords_field = schema_builder.add_text_field("keywords", TEXT | STORED);
         let description_field = schema_builder.add_text_field("description", TEXT | STORED);
         let text_field_indexing = TextFieldIndexing::default().set_tokenizer("en_stem").set_index_option(IndexRecordOption::WithFreqs);
         let text_options = TextOptions::default().set_indexing_options(text_field_indexing);
         let readme_field = schema_builder.add_text_field("readme", text_options);
-        let crate_version = schema_builder.add_text_field("crate_version", STRING | STORED);
+        let crate_version = schema_builder.add_text_field("crate_version", STORED);
         let monthly_downloads = schema_builder.add_u64_field("monthly_downloads", STORED);
-        let crate_score = schema_builder.add_u64_field("crate_score", STORED);
+        let crate_score = schema_builder.add_f64_field("crate_score", STORED | FAST);
 
         let schema = schema_builder.build();
         let tantivy_index = Index::create_in_dir(index_dir, schema)?;
@@ -135,24 +133,23 @@ impl CrateSearchIndex {
     fn fetch_docs(&self, searcher: &tantivy::Searcher, query: &dyn Query, limit: usize) -> Result<Vec<CrateFound>, TantivyError> {
         let top_docs = searcher.search(query, &TopDocs::with_limit(limit))?;
         top_docs.into_iter().map(|(relevance_score, doc_address)| {
-            let retrieved_doc = searcher.doc(doc_address)?;
-            let mut doc = self.tantivy_index.schema().to_named_doc(&retrieved_doc).0;
-            let crate_base_score = take_int(doc.get("crate_score")) as f64 / CRATE_SCORE_MAX;
-            let crate_name = take_string(doc.remove("crate_name"));
-            let origin = Origin::from_str(take_string(doc.remove("origin")));
+            let doc = searcher.doc(doc_address)?;
+            let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
+            let crate_name = take_string(doc.get_first(self.crate_name_field)).to_owned();
+            let origin = Origin::from_str(take_string(doc.get_first(self.origin_pkey)));
 
-            let keywords: Vec<_> = take_string(doc.remove("keywords")).split(", ").filter(|&k| !k.is_empty()).take(30).map(Box::from).collect();
+            let keywords: Vec<_> = take_string(doc.get_first(self.keywords_field)).split(' ').filter(|&k| !k.is_empty()).take(30).map(Box::from).collect();
 
             Ok(CrateFound {
-                crate_base_score: crate_base_score as f32,
+                crate_base_score,
                 relevance_score,
                 score: 0.,
                 crate_name,
-                description: take_string(doc.remove("description")),
+                description: take_string(doc.get_first(self.description_field)).to_owned(),
                 keywords,
                 keywords_normalized: vec![],
-                version: take_string(doc.remove("crate_version")),
-                monthly_downloads: if origin.is_crates_io() { take_int(doc.get("monthly_downloads")) } else { 0 },
+                version: take_string(doc.get_first(self.crate_version)).to_owned(),
+                monthly_downloads: if origin.is_crates_io() { take_int(doc.get_first(self.monthly_downloads)) } else { 0 },
                 origin,
             })
         })
@@ -378,25 +375,36 @@ fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query
 }
 
 #[track_caller]
-fn take_string(val: Option<Vec<Value>>) -> String {
+fn take_string(val: Option<&Value>) -> &str {
     match val {
-        Some(mut val) => match val.remove(0) {
+        Some(val) => match val {
             Value::Str(s) => s,
             _ => panic!("invalid value type"),
         },
-        _ => String::new(),
+        _ => "",
     }
 }
 
 #[track_caller]
-fn take_int(val: Option<&Vec<Value>>) -> u64 {
+fn take_int(val: Option<&Value>) -> u64 {
     match val {
-        Some(val) => match val.get(0) {
-            Some(Value::U64(s)) => *s,
-            Some(Value::I64(s)) => *s as u64,
+        Some(val) => match val {
+            Value::U64(s) => *s,
+            Value::I64(s) => *s as u64,
             _ => panic!("invalid value type"),
         },
         _ => 0,
+    }
+}
+
+#[track_caller]
+fn take_f64(val: Option<&Value>) -> f64 {
+    match val {
+        Some(val) => match val {
+            Value::F64(s) => *s,
+            _ => panic!("invalid value type"),
+        },
+        _ => 0.0,
     }
 }
 
@@ -416,14 +424,14 @@ impl Indexer {
         let mut doc = Document::default();
         doc.add_text(self.index.origin_pkey, &origin);
         doc.add_text(self.index.crate_name_field, crate_name);
-        doc.add_text(self.index.keywords_field, &keywords.join(", "));
+        doc.add_text(self.index.keywords_field, &keywords.join(" "));
         doc.add_text(self.index.description_field, description);
         if let Some(readme) = readme {
             doc.add_text(self.index.readme_field, readme);
         }
         doc.add_text(self.index.crate_version, version);
         doc.add_u64(self.index.monthly_downloads, monthly_downloads);
-        doc.add_u64(self.index.crate_score, (score * CRATE_SCORE_MAX).ceil() as u64);
+        doc.add_f64(self.index.crate_score, score);
         self.writer.add_document(doc)?;
         Ok(())
     }

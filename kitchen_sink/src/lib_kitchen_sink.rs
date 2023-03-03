@@ -3451,6 +3451,7 @@ impl KitchenSink {
         Ok(self.stats_histograms.set(kind, data)?)
     }
 
+    /// Made by datadump
     pub fn get_stats_histogram(&self, kind: &str) -> CResult<Option<StatsHistogram>> {
         Ok(self.stats_histograms.get(kind)?)
     }
