@@ -179,30 +179,12 @@ impl CrateSearchIndex {
         docs.truncate(limit); // truncate after getting all interesting keywords
 
         // Make sure that there's at least one crate ranked high for each of the interesting keywords
-        let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
-            docs.iter().position(|k| k.keywords_normalized.iter().any(|k| &**k == dk))
-        }).collect::<Vec<_>>();
-        if docs.len() > 3 {
-            interesting_crate_indices.extend([0,1,2]); // but keep top 3 results as they are
-        }
-        interesting_crate_indices.sort_unstable();
-        interesting_crate_indices.dedup();
-        let mut top_crates = Vec::with_capacity(docs.len());
-        for idx in interesting_crate_indices.into_iter().rev() {
-            let tmp = docs.remove(idx);
-            top_crates.push(tmp);
-        }
-        top_crates.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
-
-        docs.truncate(limit.saturating_sub(top_crates.len())); // search picked a few more results to cut out chaff using crate_score
-        let min_score = docs.first().map(|f| f.score).unwrap_or_default();
-        // keep score monotonic
-        top_crates.iter_mut().for_each(|f| if f.score < min_score { f.score = min_score; });
-        top_crates.append(&mut docs);
+        let crates = move_representative_crates_to_top(&dividing_keywords, docs, limit);
 
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
+
         Ok(SearchResults {
-            crates: top_crates,
+            crates,
             keywords: dividing_keywords,
             normalized_query: if normalized_query != query_text { Some(normalized_query) } else { None },
         })
@@ -345,6 +327,33 @@ impl CrateSearchIndex {
 
 }
 
+fn move_representative_crates_to_top(dividing_keywords: &Vec<String>, mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
+    if docs.len() < 10 {
+        return docs;
+    }
+    let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
+        docs.iter().position(|k| k.keywords_normalized.iter().any(|k| &**k == dk))
+    }).collect::<Vec<_>>();
+    // but keep top 3 results as they are
+    interesting_crate_indices.extend(0..3);
+    interesting_crate_indices.sort_unstable();
+    interesting_crate_indices.dedup();
+    let mut top_crates = Vec::with_capacity(docs.len());
+    for idx in interesting_crate_indices.into_iter().rev() {
+        let tmp = docs.remove(idx);
+        top_crates.push(tmp);
+    }
+    top_crates.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+
+    docs.truncate(limit.saturating_sub(top_crates.len()));
+    // search picked a few more results to cut out chaff using crate_score
+    let min_score = docs.first().map(|f| f.score).unwrap_or_default();
+    // keep score monotonic
+    top_crates.iter_mut().for_each(|f| if f.score < min_score { f.score = min_score; });
+    top_crates.append(&mut docs);
+    top_crates
+}
+
 fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query_relevance: bool, query_text: &str) {
     let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
     for doc in docs.iter_mut() {
@@ -364,7 +373,7 @@ fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query
     docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
 
     // throw away yanked and spammy crates, unless there nothing else to show
-    {
+    if docs.len() > 3 {
         let keep_at_least = (docs.len() / 4).max(10);
         let mut n = 0;
         docs.retain(|doc| {
