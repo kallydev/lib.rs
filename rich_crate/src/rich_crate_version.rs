@@ -148,7 +148,9 @@ impl RichCrateVersion {
     pub fn repository_http_url(&self) -> Option<(&Repo, String)> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
-            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
+            // URLs with sha1 are ugly, so use them only if necessary (there's subdir that needs to be there)
+            // and use them only if we know the sha1 is valid.
+            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| relpath != "" && !self.derived.canonical_http_url_sha1_broken);
             (repo, repo.canonical_http_url_sha1(relpath, sha1))
         })
     }
