@@ -132,7 +132,7 @@ impl CrateSearchIndex {
 
     fn fetch_docs(&self, searcher: &tantivy::Searcher, query: &dyn Query, limit: usize) -> Result<Vec<CrateFound>, TantivyError> {
         let top_docs = searcher.search(query, &TopDocs::with_limit(limit))?;
-        top_docs.into_iter().map(|(relevance_score, doc_address)| {
+        let mut docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
             let doc = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
             let crate_name = take_string(doc.get_first(self.crate_name_field)).to_owned();
@@ -153,7 +153,14 @@ impl CrateSearchIndex {
                 origin,
             })
         })
-        .collect()
+        .collect::<Result<Vec<CrateFound>, TantivyError>>()?;
+
+        // Dedupe buggy tantivy
+        let mut unique = HashSet::new();
+        docs.retain(|c| {
+            unique.insert(c.crate_name.clone())
+        });
+        Ok(docs)
     }
 
     /// if `sort_by_query_relevance` is false, sorts by internal crate score (relevance is still used to select the crates)
@@ -428,6 +435,10 @@ impl Indexer {
         // delete old doc if any
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);
         self.writer.delete_term(pkey);
+
+        // bug workaround
+        let pkey2 = Term::from_field_text(self.index.crate_name_field, crate_name);
+        self.writer.delete_term(pkey2);
 
         // index new one
         let mut doc = Document::default();
