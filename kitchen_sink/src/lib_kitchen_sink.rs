@@ -1528,7 +1528,7 @@ impl KitchenSink {
             if cat == "async" {
                 *cat = "asynchronous".to_string();
             }
-            if cat == "no-alloc" {
+            if cat == "no-std::no-alloc" {
                 *cat = "no-std".to_string();
                 extra_keywords.push("no-alloc".into());
             }

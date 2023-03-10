@@ -10,7 +10,7 @@ lazy_static! {
     pub(crate) static ref KEYWORD_CATEGORIES: Vec<(Cond, &'static [(&'static str, f64, f64)])> = [
         (Cond::Any(&["no-std", "no_std"]), &[("no-std", 1.4, 0.15), ("command-line-utilities", 0.5, 0.), ("cryptography::cryptocurrencies", 0.9, 0.)][..]),
         // derived from features
-        (Cond::Any(&["feature:no_std", "feature:no-std", "heapless"]), &[("no-std", 1.2, 0.05)]),
+        (Cond::Any(&["feature:no_std", "feature:no-std", "heapless", "no-alloc"]), &[("no-std", 1.2, 0.05)]),
         (Cond::Any(&["feature:std"]), &[("no-std", 1., 0.)]),
         (Cond::Any(&["print", "font", "parsing", "hashmap", "money", "flags", "data-structure", "cache", "macros", "wasm", "emulator", "hash"]), &[("no-std", 0.6, 0.)]),
 
