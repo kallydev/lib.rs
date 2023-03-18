@@ -3134,6 +3134,9 @@ impl KitchenSink {
     }
 
     pub async fn has_verified_repository_link(&self, k: &RichCrateVersion) -> bool {
+        if !k.origin().is_crates_io() {
+            return true; // if it's not from crates.io, then it's from a repo, so surely it exists there
+        }
         let repo = match k.repository() {
             Some(repo) => repo,
             None => return false,
