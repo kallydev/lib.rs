@@ -586,10 +586,18 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (66, "duration_checked_float"),
 (66, "map_first_last"),
 (66, "mixed_integer_ops"),
+(66, "os_fd"),
 (66, "proc_macro_source_text"),
 (66, "unzip_option"),
 (67, "int_log"),
 (67, "nonzero_bits"),
+(68, "bool_to_string_specialization"),
+(68, "float_from_bool"),
+(68, "iterator_repeat_with_debug"),
+(68, "iter_once_with_debug"),
+(68, "main_separator_str"),
+(68, "path_buf_deref_mut"),
+(68, "pin_macro"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

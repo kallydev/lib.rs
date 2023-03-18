@@ -21,7 +21,7 @@ const CONCURRENCY: usize = 4; // builds in parallel
 const MAX_OLD_VERSIONS: usize = 3;
 
 const DOCKER_NAME: &str = "rustesting2";
-const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 61;
+const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
 const DOCKERFILE_PRELUDE: &str = r##"
 FROM rustops/crates-build-env
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
@@ -29,29 +29,26 @@ RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
 USER rustyuser
 WORKDIR /home/rustyuser
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.61.0 --verbose
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.68.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
 "##; // must have newline!
 
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
-const RUST_VERSIONS: [RustcMinorVersion; 15] = [
-    61,
-    60,
-    59,
-    58,
-    56,
-    55,
-    53,
-    51,
-    48,
-    47,
-    40,
-    38,
-    32,
-    63,
-    65,
+const RUST_VERSIONS: [RustcMinorVersion; 12] = [
+    31,
+    35,
+    39,
+    44,
+    49,
+    54,
+    57,
+    62,
+    64,
+    66,
+    67,
+    68,
 ];
 
 use crate_db::builddb::*;
