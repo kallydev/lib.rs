@@ -8,6 +8,7 @@ mod ablocklist;
 mod yearly;
 
 use anyhow::Context;
+use anyhow::bail;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
@@ -2091,7 +2092,7 @@ impl KitchenSink {
 
         let owners = self.crate_owners(krate.origin(), CrateOwners::Strict).await?;
         for github_id in owners.iter().filter_map(|o| o.github_id).take(20) {
-            let crates = self.crate_db.crates_of_author(github_id).await?;
+            let crates = self.crate_db.crates_of_github_id(github_id).await?;
             candidates.extend(crates.into_iter().take(1000)
                 .filter(|c| !dedup.contains(&c.origin))
                 .filter(|c| {
@@ -2218,6 +2219,148 @@ impl KitchenSink {
             }
         }
         Ok(())
+    }
+
+    #[tracing::instrument(level="debug",skip_all)]
+    #[inline(never)]
+    pub async fn index_owner(&self, owner: &CrateOwner, crates: &[CrateOwnerRow], score: f64) -> CResult<()> {
+        assert!(score.is_finite());
+        let Some(github_id) = owner.github_id else { bail!("owner without github ID!? {owner:?}") };
+        let Some(login) = owner.github_login() else { bail!("bad login") };
+
+        let (crate_weights, dependency_weights, coauthors_weights) = self.relative_trust_in_coauthors_and_crates(&crates, login, github_id).await?;
+
+        self.user_db.set_user_crate_relevance(github_id, &crate_weights)?;
+        self.user_db.set_user_dependency_trust(github_id, &dependency_weights)?;
+        self.user_db.set_coauthor_trust(github_id, &coauthors_weights)?;
+        self.user_db.set_owner_ranking_score(github_id, score)?;
+        Ok(())
+    }
+
+    // TODO: move it elsewhere
+    #[tracing::instrument(level="debug",skip(self))]
+    #[inline(never)]
+    pub async fn relative_trust_in_coauthors_and_crates(&self, crates: &[CrateOwnerRow], login: &str, github_id: u32) -> CResult<(HashMap<Origin, f64>, HashMap<Box<str>, f64>, HashMap<u32, f64>)> {
+        let mut dependency_weights = HashMap::with_capacity(crates.len() * 2);
+        let mut crate_weights = HashMap::with_capacity(crates.len());
+        let mut crate_weights_total = 0.;
+        let mut all_coauthors_weights = HashMap::new();
+        let now = Utc::now();
+        for &CrateOwnerRow { ref origin, latest_release, crate_ranking, .. } in crates {
+            // swallow errors, because active owners may still own some old broken crates
+            let Ok(k) = self.rich_crate_version_stale_is_ok(origin).await else { continue; };
+
+            let (downloads, contrib) = futures::join!(self.downloads_per_month(origin), self.all_contributors(&k));
+            let downloads = downloads?.unwrap_or(1000);
+            let (authors, owners, _) = contrib?;
+
+            let mut total_contribution = 0.;
+            let mut owners_contribution = 0.;
+
+            // it's crate's age, unless original owner has been kicked out
+            // but it's fine to scale to oldest existing owner, since ages are to filter out noobs
+            let oldest_owner_age = authors.iter().chain(owners.iter()).filter_map(|a| a.invited_at).min()
+                .map(|d| now.signed_duration_since(d).num_days().max(1)).unwrap_or(1) as f64;
+            debug_assert!(oldest_owner_age > 0.);
+
+            let mut coauthors_weights = Vec::with_capacity(authors.len() + owners.len());
+            for a in authors.iter().chain(owners.iter()) {
+                // it's not limited to owners, because forks should not assume that owner == author
+
+                let ownership_length_frac = a.invited_at.map(|d| now.signed_duration_since(d).num_days().max(0))
+                    .unwrap_or(0) as f64 / oldest_owner_age;
+                debug_assert!(ownership_length_frac.is_finite());
+
+                debug_assert!(a.contribution.is_finite());
+                let relevance_weight = (10. + a.contribution)
+                    * if a.owner { 1. } else { 0.05 } // previous authors of forked code are not necessarily trusted
+                    * (1. + ownership_length_frac)
+                    // this weight will be used for page-rank-like trust, so an explicit invitation is an important trust signal
+                    * if a.invited_by_github_id == Some(github_id) || a.github.as_ref().map(|g| g.id) == Some(github_id) { 3. } else { 1. };
+
+                total_contribution += relevance_weight;
+                if a.github.as_ref().map_or(false, |g| g.id == github_id) {
+                    owners_contribution += relevance_weight;
+                }
+
+                if let Some(a_id) = a.github.as_ref().map(|g| g.id) {
+                    coauthors_weights.push((relevance_weight, a_id));
+                }
+            }
+
+            // how much this user cares about this crate, since if they're not involved much,
+            // then we can't assume that crate's dependencies etc are their choice and endoresement.
+            let contrib_fraction = owners_contribution / total_contribution.max(1.);
+
+            let crate_age = now.signed_duration_since(latest_release).num_days().max(0) as f64;
+
+            // - smooth the contrib fraction (assume that owning always counts for something, even if we don't see the commits)
+            // - make older releases count less, as they're probably abandoned
+            let crate_importance_weight = (0.1 + contrib_fraction) / (crate_age + 365.)
+                // output of this is used in crate ranking, so it could get circular, so dampen that too
+                * ( 1. + crate_ranking as f64 )
+                // but kick known-bad crates hard (deprecated, yanked, spam, etc. get very low scores)
+                * if crate_ranking > 0.25 { 1. } else { 0.2 }
+                // with big downloads comes big responsibility
+                * ((10000 + downloads) as f64).log10();
+            crate_weights.insert(origin.clone(), crate_importance_weight);
+            crate_weights_total += crate_importance_weight;
+            debug_assert!(crate_importance_weight.is_finite());
+
+            for (coauthors_weight, github_id) in coauthors_weights {
+                *all_coauthors_weights.entry(github_id).or_insert(0.) += coauthors_weight * crate_importance_weight;
+            }
+
+            let (normal, build, dev) = k.direct_dependencies();
+            let deps = normal.into_iter().map(|n| (n, 1.))
+                .chain(build.into_iter().map(|b| (b, 1.)))
+                .chain(dev.into_iter().map(|d| (d, 0.1))); // dev deps aren't used by users
+            for (dep, base_dep_weight) in deps {
+                if !dep.dep.is_crates_io() {
+                    continue;
+                }
+                let dep_weight = crate_importance_weight * base_dep_weight
+                    * if dep.is_optional() { 0.5 } else { 1. }
+                    * if !dep.only_for_targets.is_empty() { 0.9 } else { 1. };
+                *dependency_weights.entry(dep.package).or_insert(0.) += dep_weight;
+            }
+        }
+
+        // normalize to add up to 1
+        if crate_weights_total > 0. {
+            crate_weights.values_mut().for_each(|w| *w /= crate_weights_total);
+        }
+
+        let dependency_weights_total = dependency_weights.values().sum::<f64>();
+        if dependency_weights_total > 0. {
+            dependency_weights.values_mut().for_each(|w| *w /= dependency_weights_total);
+        }
+
+        // this intentionally keeps the self owner, because if they rarely collaborate and only trust themselves,
+        // that's also an important signal (otherwise the first tiny coowner would get all the trust).
+        let coauthors_weights_total = all_coauthors_weights.values().sum::<f64>();
+        if coauthors_weights_total > 0. {
+            all_coauthors_weights.values_mut().for_each(|w| *w /= coauthors_weights_total);
+        }
+
+        if !crate_weights.is_empty() {
+            // interprets following someone on github as web-of-trust
+            if let Ok(Some(following)) = self.gh.user_following(login).await.map_err(|e| error!("{login} f: {e}")) {
+                for f in following {
+                    *all_coauthors_weights.entry(f.id).or_insert(0.) += 0.1;
+                }
+
+                // renormalize
+                let coauthors_weights_total = all_coauthors_weights.values().sum::<f64>();
+                if coauthors_weights_total > 0. {
+                    all_coauthors_weights.values_mut().for_each(|w| *w /= coauthors_weights_total);
+                }
+            }
+        }
+        // remove self now, after weights were adjusted for it (makes sql eaiser later)
+        all_coauthors_weights.remove(&github_id);
+
+        Ok((crate_weights, dependency_weights, all_coauthors_weights))
     }
 
     /// Maintenance: add crate to local db index
@@ -3249,6 +3392,8 @@ impl KitchenSink {
             let mut ca = CrateAuthor {
                 nth_author: Some(i),
                 contribution: 0.,
+                invited_at: None,
+                invited_by_github_id: None,
                 info: Some(author.clone()),
                 github: None,
                 owner: false,
@@ -3322,6 +3467,8 @@ impl KitchenSink {
                     Vacant(e) => {
                         e.insert(CrateAuthor {
                             contribution: 0.,
+                            invited_at: owner.invited_at,
+                            invited_by_github_id: owner.invited_by_github_id,
                             github: Some(user),
                             info: Some(Author {
                                 name: Some(owner.name().to_owned()).filter(|n| !n.is_empty()),
@@ -3341,6 +3488,8 @@ impl KitchenSink {
             authors.entry(github.id)
             .or_insert(CrateAuthor {
                 nth_author: None,
+                invited_at: None,
+                invited_by_github_id: None,
                 contribution: 0.,
                 info: None,
                 github: Some(github),
@@ -3407,6 +3556,8 @@ impl KitchenSink {
         authors_or_owners.extend(team_authors.into_iter().take(3).map(|team| CrateAuthor {
             owner: false,
             nth_author: None,
+            invited_at: None,
+            invited_by_github_id: None,
             contribution: 0.,
             info: Some(team.clone()),
             github: None,
@@ -3428,10 +3579,14 @@ impl KitchenSink {
         self.user_by_github_login(login).await?.ok_or_else(|| KitchenSinkErr::OwnerWithoutLogin.into())
     }
 
-    #[inline]
-    #[tracing::instrument(level="debug",skip_all)]
     pub async fn crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
-        Ok(self.crate_db.crates_of_author(aut.github.id).await?)
+        self.crates_of_github_id(aut.github.id).await
+    }
+
+    #[inline]
+    #[tracing::instrument(level="debug",skip(self))]
+    pub async fn crates_of_github_id(&self, github_id: u32) -> CResult<Vec<CrateOwnerRow>> {
+        Ok(self.crate_db.crates_of_github_id(github_id).await?)
     }
 
     fn owners_from_audit(current_owners: Vec<CrateOwner>, meta: CrateMetaFile) -> Vec<CrateOwner> {
@@ -4144,6 +4299,10 @@ impl Rustacean {
 pub struct CrateAuthor {
     /// Is identified as owner of the crate by crates.io API?
     pub owner: bool,
+    /// owner since
+    pub invited_at: Option<DateTime<Utc>>,
+    pub invited_by_github_id: Option<u32>,
+
     /// Order in the Cargo.toml file
     pub nth_author: Option<usize>,
     /// Arbitrary value derived from number of commits. The more the better.

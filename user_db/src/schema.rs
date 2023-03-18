@@ -23,8 +23,7 @@ impl UserDb {
                 fetched_timestamp INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(id, login)
             );
-            DROP INDEX IF EXISTS "github_users_idx";
-            DROP INDEX IF EXISTS "github_users_idx2";
+            CREATE INDEX IF NOT EXISTS github_login_idx on github_users(login);
 
             CREATE TABLE IF NOT EXISTS github_emails (
                 github_id     INTEGER NOT NULL,
@@ -32,7 +31,41 @@ impl UserDb {
                 name          TEXT
             );
             CREATE UNIQUE INDEX IF NOT EXISTS github_emails_idx on github_emails(github_id, email);
-            CREATE INDEX IF NOT EXISTS github_login_idx on github_users(login);
+            CREATE INDEX IF NOT EXISTS github_emails_email_idx on github_emails(email);
+
+            -- how important are crates to their owner
+            CREATE TABLE IF NOT EXISTS owner_crates_relevance (
+                github_id INTEGER NOT NULL,
+                origin TEXT NOT NULL,
+                relevance FLOAT NOT NULL,
+                PRIMARY KEY (github_id, origin)
+            );
+
+            -- how relevant and potentially trusted are other crates used by this user
+            CREATE TABLE IF NOT EXISTS owner_dependency_trust (
+                github_id INTEGER NOT NULL,
+                crate_name TEXT NOT NULL,
+                trust FLOAT NOT NULL,
+                PRIMARY KEY (crate_name, github_id)
+            );
+            CREATE INDEX IF NOT EXISTS owner_dependency_trust_r_idx on owner_dependency_trust(github_id);
+
+            -- how trusted are other crate owners, by this user
+            CREATE TABLE IF NOT EXISTS owner_coauthor_trust (
+                github_id INTEGER NOT NULL,
+                other_github_id INTEGER NOT NULL,
+                trust FLOAT NOT NULL,
+                PRIMARY KEY (github_id, other_github_id)
+            );
+            CREATE INDEX IF NOT EXISTS owner_coauthor_trust_r_idx on owner_coauthor_trust(other_github_id);
+
+            CREATE TABLE IF NOT EXISTS owner_rank (
+                github_id INTEGER NOT NULL PRIMARY KEY,
+                rank1 INTEGER NOT NULL,
+                rank2 INTEGER,
+                rank3 INTEGER
+            );
+
             COMMIT;"#)?;
         Ok(conn)
     }

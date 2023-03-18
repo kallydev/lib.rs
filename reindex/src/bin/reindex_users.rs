@@ -1,6 +1,6 @@
 use tokio::task::JoinSet;
 use anyhow::bail;
-use kitchen_sink::{stopped, KitchenSink};
+use kitchen_sink::{stopped, KitchenSink, OwnerKind, CrateOwner};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex}, process::ExitCode,
@@ -11,14 +11,18 @@ async fn main() -> ExitCode {
     let crates = Arc::new(KitchenSink::new_default().await.unwrap());
 
     if let Err(e) = run(crates).await {
-        eprintln!("••• error: {e}");
-        for c in e.chain() {
-            eprintln!("•   error: -- {c}");
-        }
+        dump_error(&e);
         ExitCode::FAILURE
     } else {
         eprintln!("finished");
         ExitCode::SUCCESS
+    }
+}
+
+fn dump_error(e: &anyhow::Error) {
+    eprintln!("••• error: {e}");
+    for c in e.chain() {
+        eprintln!("•   error: -- {c}");
     }
 }
 
@@ -27,6 +31,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
     let mut waiting = JoinSet::new();
     let concurrency = Arc::new(tokio::sync::Semaphore::new(16));
     let seen = Arc::new(Mutex::new(HashSet::new()));
+    let seen_owners = Arc::new(Mutex::new(HashSet::new()));
     for o in all_crates {
         if stopped() {
             eprintln!("STOPPING");
@@ -35,17 +40,30 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
         let crates = Arc::clone(&crates);
         let concurrency = Arc::clone(&concurrency);
         let seen = Arc::clone(&seen);
+        let seen_owners = Arc::clone(&seen_owners);
         waiting.spawn(async move {
             if stopped() { bail!("stop"); }
             let _f = concurrency.acquire().await?;
+            if stopped() { bail!("stop"); }
+
             print!("{}… ", o.short_crate_name());
             let c = match crates.rich_crate_version_async(&o).await {
                 Ok(c) => c,
                 Err(e) => {
-                    println!("{e}");
+                    dump_error(&e);
                     return Ok(()); // don't stop entire process due to one failed crate
                 }
             };
+            let owners = crates.crate_owners(&o, kitchen_sink::CrateOwners::All).await.unwrap_or_default();
+            for owner in owners.iter().filter(|o| o.kind == OwnerKind::User && o.github_id.is_some()) {
+                let github_id = owner.github_id.unwrap();
+                if seen_owners.lock().unwrap().insert(github_id) {
+                    if let Err(err) = index_owner(&crates, owner).await {
+                        eprint!("•• {}:", owner.crates_io_login);
+                        dump_error(&err);
+                    }
+                }
+            }
             for a in c.authors().iter().filter(|a| a.email.is_some()) {
                 if let Some(email) = a.email.as_ref() {
                     {
@@ -58,7 +76,8 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
                     if stopped() { bail!("stop"); }
 
                     if let Err(err) = crates.index_email(email, a.name.as_deref()).await {
-                        eprintln!("•• {email}: {err}");
+                        eprint!("•• {email}");
+                        dump_error(&err);
                     }
                 }
             }
@@ -74,4 +93,23 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
         res??;
     }
     Ok(())
+}
+
+async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), anyhow::Error> {
+    let Some(github_id) = owner.github_id else { bail!("owner without github ID!? {owner:?}") };
+    let Some(login) = owner.github_login() else { bail!("bad owner {owner:?}") };
+
+    let owner_crates = crates.crates_of_github_id(github_id).await?;
+
+    let owner_ranking_score = ranking::owner_ranking(&ranking::OwnerRankingInputs {
+        oldest_crate: owner_crates.iter().filter_map(|c| c.invited_at).min(),
+        github_id,
+        lowercase_github_org_names: crates.user_github_orgs(login).await?.unwrap_or_default()
+            .into_iter().map(|mut org| {
+                org.login.make_ascii_lowercase();
+                org.login
+            }).collect(),
+    });
+
+    Ok(crates.index_owner(&owner, &owner_crates, owner_ranking_score).await?)
 }

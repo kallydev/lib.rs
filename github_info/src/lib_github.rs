@@ -7,6 +7,7 @@ use std::pin::Pin;
 use github_v3::StatusCode;
 use serde::{Deserialize, Serialize};
 use log::{warn, info};
+use github_v3::StreamExt;
 
 mod model;
 pub use crate::model::*;
@@ -54,6 +55,7 @@ impl Error {
 pub struct GitHub {
     client: github_v3::Client,
     user_orgs: TempCache<(String, Option<Vec<UserOrg>>)>,
+    user_following: TempCache<(String, Option<Vec<User>>)>,
     orgs: TempCache<(String, Option<Org>)>,
     users: TempCache<(String, Option<User>)>,
     commits: TempCache<(String, Option<Vec<CommitMeta>>)>,
@@ -68,6 +70,7 @@ impl GitHub {
         Ok(Self {
             client: github_v3::Client::new(Some(token)),
             user_orgs: TempCache::new(cache_path.as_ref().with_file_name("github_user_orgs.bin"), Duration::from_secs(3600*24*30))?,
+            user_following: TempCache::new(cache_path.as_ref().with_file_name("github_user_following.bin"), Duration::from_secs(3600*24*31*3))?,
             orgs: TempCache::new(cache_path.as_ref().with_file_name("github_orgs2.bin"), Duration::from_secs(3600*24*31))?,
             users: TempCache::new(cache_path.as_ref().with_file_name("github_users3.bin"), Duration::from_secs(3600*24*31*2))?,
             commits: TempCache::new(cache_path.as_ref().with_file_name("github_commits2.bin"), Duration::from_secs(3600*24*60))?,
@@ -111,6 +114,13 @@ impl GitHub {
         self.get_cached(&self.user_orgs, (&key, ""), |client| client.get()
                        .path("users").arg(login).path("orgs")
                        .send(), id).await.map_err(|e| e.context("user_orgs"))
+    }
+
+    pub async fn user_following(&self, login: &str) -> CResult<Option<Vec<User>>> {
+        let key = login.to_ascii_lowercase();
+        self.get_cached_array(&self.user_following, (&key, ""), |client| client.get()
+                       .path("users").arg(login).path("following")
+                       .send(), 1000).await.map_err(|e| e.context("user_following"))
     }
 
     pub async fn org(&self, login: &str) -> CResult<Option<Org>> {
@@ -187,6 +197,31 @@ impl GitHub {
 
         let val = match Self::get_cached_miss(Box::pin(cb(&self.client)), key).await? {
             Some(res) => Some(postproc(Box::pin(res.obj()).await?)),
+            None => None,
+        };
+        let with_key = (key.1.to_string(), val);
+        cache.set(key.0, &with_key)?;
+        Ok(with_key.1)
+    }
+
+    async fn get_cached_array<F, R, A>(&self, cache: &TempCache<(String, Option<Vec<R>>)>, key: (&str, &str), cb: F, max_len: usize) -> CResult<Option<Vec<R>>>
+    where
+        F: FnOnce(&github_v3::Client) -> A,
+        A: Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send,
+        R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + Unpin + 'static,
+    {
+        if let Some((ver, payload)) = cache.get(key.0)? {
+            if ver == key.1 {
+                return Ok(payload);
+            }
+            info!("GH cache near miss {}@{ver} vs {}", key.0, key.1);
+        }
+
+        let val = match Self::get_cached_miss(Box::pin(cb(&self.client)), key).await? {
+            Some(res) => {
+                let res = Box::pin(res.array::<R>().take(max_len).collect::<Vec<_>>()).await;
+                Some(res.into_iter().collect::<Result<Vec<_>, _>>()?)
+            },
             None => None,
         };
         let with_key = (key.1.to_string(), val);

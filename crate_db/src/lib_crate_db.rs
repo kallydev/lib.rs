@@ -632,7 +632,7 @@ impl CrateDb {
         }).await
     }
 
-    pub async fn crates_of_author(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
+    pub async fn crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
         self.with_read("crates_of_author", move |conn| {
             let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), c.ranking
                 FROM author_crates ac

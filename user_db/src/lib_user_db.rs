@@ -1,11 +1,14 @@
+use ahash::HashMap;
 use github_info::User;
 use github_info::UserType;
+use log::info;
 use parking_lot::Mutex;
+use rich_crate::Origin;
+use rusqlite::OptionalExtension;
 use rusqlite::types::ToSql;
 use rusqlite::{Connection, Error, Row, Transaction};
 use std::path::Path;
 use std::time::SystemTime;
-use log::info;
 
 type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
 
@@ -226,6 +229,92 @@ impl UserDb {
                     insert_email.execute(args)?;
                 }
             }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_user_crate_relevance(&self, github_id: u32, crates: &HashMap<Origin, f64>) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_crates_relevance(github_id, origin, relevance) VALUES(?1,?2,?3)")?;
+            for (origin, &relevance) in crates {
+                assert!(relevance.is_finite());
+                if relevance < 0.00001 { continue; }
+                insert.execute((github_id, origin.to_str(), relevance))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_user_dependency_trust(&self, github_id: u32, deps: &HashMap<Box<str>, f64>) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut delete = tx.prepare_cached("DELETE FROM owner_dependency_trust WHERE github_id = ?1")?;
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_dependency_trust(github_id, crate_name, trust) VALUES(?1,?2,?3)")?;
+            delete.execute([github_id])?;
+            for (name, &trust) in deps {
+                assert!(trust.is_finite());
+                if trust < 0.00001 { continue; }
+                insert.execute((github_id, &**name, trust))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_coauthor_trust(&self, github_id: u32, users: &HashMap<u32, f64>) -> Result<()> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut delete = tx.prepare_cached("DELETE FROM owner_coauthor_trust WHERE github_id = ?1")?;
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_coauthor_trust(github_id, other_github_id, trust) VALUES(?1,?2,?3)")?;
+            delete.execute([github_id])?;
+            for (&other_github_id, &trust) in users {
+                assert!(trust.is_finite());
+                if trust < 0.00001 { continue; }
+                insert.execute((github_id, other_github_id, trust))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn set_owner_ranking_score(&self, github_id: u32, rank1: f64) -> Result<()> {
+        assert!(rank1.is_finite());
+
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction()?;
+        {
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_rank(github_id, rank1, rank2, rank3) VALUES(?1, ?2, ?3, ?4)")?;
+            let mut rank23 = tx.prepare_cached("SELECT
+                count(*) as cnt,
+                COALESCE(sum(o.rank1 * trust), 0) as rank2,
+                COALESCE(sum(COALESCE(o.rank2, 0) * trust), 0) as rank3
+                FROM owner_coauthor_trust ct
+                JOIN owner_rank o on o.github_id = ct.github_id
+                WHERE ct.other_github_id = ?1")?;
+            let (user_count, rank2, rank3): (i32, f64, f64) =
+                rank23.query_row([github_id], |row| Ok((row.get_unwrap(0), row.get_unwrap(1), row.get_unwrap(2))))
+                    .optional()?.unwrap_or_default();
+
+            // rank1 is from users' own properties (like orgs, account age)
+            // rank2 is rank1 spread through co-author trust relationships,
+            // rank3 is rank2 spread through co-author trust relationships.
+            //
+            // rank2 is also multiplied by the numer of users to bias towards popular accounts (assuming it's easier to trick 1 person into trusting, than a whole crowd)
+            // sqrt to dampen the winner-takes-all power curve.
+            // the value is unbounded, scaled by a fudge factor to roughly similar range as original rank.
+            let popularity_factor = (user_count as f64).sqrt() / 10.;
+            let rank2 = rank1 + rank2 * popularity_factor;
+            // rank3 is the trust relationship again, two levels removed. full page-rank doesn't make sense here, as trust isn't perfectly transitive.
+            // the max is because not all users collaborate, but may still be trusted themselves.
+            // FIXME: at this point it can loop (user_a -> user_b -> user_a) and amplify itself, so capped at 100.
+            let rank3 = (rank3 * popularity_factor).min(100.).max(rank2);
+            insert.execute((github_id, rank1, rank2, rank3))?;
         }
         tx.commit()?;
         Ok(())

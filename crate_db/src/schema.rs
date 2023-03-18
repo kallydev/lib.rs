@@ -20,6 +20,7 @@ impl CrateDb {
                 invited_at      TEXT
             );
             CREATE UNIQUE INDEX IF NOT EXISTS author_crates_idx ON author_crates(github_id, crate_id);
+            CREATE INDEX IF NOT EXISTS author_crate_id_idx ON author_crates(crate_id);
             CREATE TABLE IF NOT EXISTS keywords (
                 id              INTEGER PRIMARY KEY,
                 keyword         TEXT NOT NULL UNIQUE,

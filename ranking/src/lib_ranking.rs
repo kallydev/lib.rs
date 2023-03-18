@@ -10,6 +10,7 @@ use rich_crate::CrateVersion;
 use rich_crate::Edition;
 use rich_crate::TractionStats;
 use semver::Version as SemVer;
+use itertools::Itertools;
 
 /// Only changes when a new version is released
 pub struct CrateVersionInputs<'a> {
@@ -496,6 +497,65 @@ pub struct OverallScoreInputs {
     }
 
     score
+}
+
+pub struct OwnerRankingInputs {
+    pub oldest_crate: Option<DateTime<Utc>>,
+    pub github_id: u32,
+    pub lowercase_github_org_names: Vec<String>,
+}
+
+pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
+    debug_assert!(f.github_id > 0);
+
+    // unfortunately, the membership must be public. neither github nor crates-io disclose private orgs.
+    let score_from_orgs = f.lowercase_github_org_names.iter().filter_map(|org| {
+        let org = org.as_str();
+        debug_assert!(org.to_ascii_lowercase() == org);
+        Some(match org {
+            // if you use rust, you implicitly trust the rust org
+            "rust-lang" => 100,
+            "rust-lang-nursery" => 40,
+            "rust-lang-deprecated" => 10,
+
+            // bonus for early rust nostalgia
+            "mozilla" | "servo" => 20,
+
+            // they're supposed to know how to program… OTOH these are big orgs
+            "google" | "microsoft" | "cloudflare" | "epicgames" => 15,
+
+            // Some professional orgs that hopefully set inclusion bar higher than just "hey, can I join?".
+            // This intentionally doesn't include small crate-specific and community orgs.
+            "bytecodealliance" | "w3c" | "unicode-org" | "mozilla-standards" |
+            "whatwg" | "webassembly" | "llvm" | "rustsec" | "integer32llc" => 10,
+
+            // these may not be selective or that relevant to rust, but at least they may help
+            // differentiate between somewhat known people and drive-by anon accounts.
+            "rust-for-linux" | "rayon-rs" | "rust-community" | "sentry" | "actix" |
+            "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" |
+            "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" |
+            "rust-ml" | "pistondevelopers" | "image-rs" => 3,
+            "maintainers" | "apache" | "tc39" | "rails" | "django" | "googlers" => 2,
+            _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
+        })
+    })
+    // orgs are not pokemon, so count only the best two
+    .map(std::cmp::Reverse)
+    .k_smallest(2)
+    // and use half of the second one, since the orgs aren't entirely uncorrelated
+    .enumerate()
+    .map(|(i, n)| n.0 as f64 / (1 + i) as f64)
+    .sum::<f64>();
+
+    // you can't fake time, and staying on crates.io without getting banned is a good sign
+    let now = Utc::now();
+    let age_on_crates_io = f.oldest_crate.map(|s| now.signed_duration_since(s).num_days().max(0)).unwrap_or(0);
+    let age_score = ((age_on_crates_io as f64 / 365.) - 1.).clamp(0., 10.).powf(1.5);
+
+    // old github account. you can't get these IDs anymore!
+    let old_guard_score = 5. * 300_000. / (300_000. + f.github_id as f64);
+
+    score_from_orgs + age_score + old_guard_score
 }
 
 #[test]
