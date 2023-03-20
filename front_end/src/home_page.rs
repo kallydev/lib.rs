@@ -228,8 +228,11 @@ impl<'a> HomePage<'a> {
             }
 
             // move new category out of parent for the homepage, so that it's are sorted by its own popularity
-            if let Some(geo) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::geo").unwrap())) {
-                ranked.insert(geo.cat.slug.as_str(), (geo.dl * geo.pop, geo));
+            if let Some(c) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::bio").unwrap())) {
+                ranked.insert(c.cat.slug.as_str(), (c.dl * c.pop, c));
+            }
+            if let Some(c) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::robotics").unwrap())) {
+                ranked.insert(c.cat.slug.as_str(), (c.dl * c.pop, c));
             }
 
             for &(slug, adjust) in &CATEGORY_RANK_ADJUST {

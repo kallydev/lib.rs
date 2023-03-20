@@ -118,6 +118,7 @@ algorust: cryptography::cryptocurrencies
 algosdk: cryptography::cryptocurrencies
 alibaba-cloud-sdk-rust: web-programming
 alice_types: parser-implementations
+alignoth: science::bio
 alipay_sdk_rust: finance
 aliyun-openapi-core-rust-sdk: web-programming
 aliyundrive-webdav: web-programming::http-client
@@ -463,6 +464,8 @@ bio-types: science, rust-patterns
 bio: science, algorithms, data-structures
 bio_edit: science
 biodiff: algorithms
+biosignal: science::bio
+bioutils: science::bio
 bird-chat: games
 bird-protocol: game-development, network-programming
 bisector: algorithms
@@ -1094,6 +1097,7 @@ coord_2d: game-development
 coord_transforms: algorithms
 copo: command-line-utilities, date-and-time
 coppers: development-tools::testing
+coprosize: science::bio
 copyless: rust-patterns
 coral-lang: cryptography::cryptocurrencies
 coral-spl: cryptography::cryptocurrencies
@@ -1634,6 +1638,7 @@ elf64: parser-implementations, os
 elf_rs: os, parser-implementations
 elfkit: parser-implementations
 elfloader: os::unix-apis
+elias_fano_rust: science::bio
 eliza: text-processing, simulation
 ellie_native_bridge: development-tools::ffi
 ellipticoin-api: cryptography::cryptocurrencies
@@ -1967,6 +1972,7 @@ filecoin-proofs: cryptography::cryptocurrencies
 filesfinder: filesystem
 filetime: filesystem
 filmborders: multimedia::images
+filter_cigars: science::bio
 fin-rs: finance
 fin_data: value-formatting
 finalfrontier: science::ml, text-processing

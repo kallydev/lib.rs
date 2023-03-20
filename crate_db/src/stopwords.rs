@@ -178,6 +178,7 @@ lazy_static! {
         ("nftables", Some(&["nft"])),
 
         ("fluence", None),
+        ("holochain", None),
         ("placeholder", None), // spam
         ("reserved", None), // spam
         ("name-squatting", None), // spam

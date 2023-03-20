@@ -1582,7 +1582,9 @@ impl KitchenSink {
                 let is_math = |k: &String| {
                     k == "math" || eq(k,"calculus") || eq(k,"algebra") || eq(k,"linear-algebra") || eq(k,"mathematics") || eq(k,"maths") || eq(k,"number-theory")
                 };
-                if keywords.iter().any(is_nn) {
+                if keywords.iter().any(|k| k == "bioinformatics" || k == "biology") {
+                    *cat = "science::bio".into();
+                } else if keywords.iter().any(is_nn) {
                     *cat = "science::ml".into();
                 } else if keywords.iter().any(is_math) {
                     *cat = "science::math".into();

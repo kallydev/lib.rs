@@ -826,6 +826,16 @@ short-description = """AI, ML, NN, etc."""
 obvious-keywords = ["ml", "machine-learning", "ai", "neural-networks"]
 preference = 1.2
 
+[science.categories.bio]
+name = "Biology"
+title = "biology crate"
+description = """
+Biology, bioinformatics, genetics
+"""
+preference = 1
+short-description = "Bioinformatics"
+obvious-keywords = ["bio", "bioinformatics", "biology"]
+
 # [science.categories.neuroscience]
 # name = "Neuroscience"
 # description = """
