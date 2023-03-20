@@ -3291,6 +3291,19 @@ impl KitchenSink {
             }
         }
 
+
+        if authors.len() > 1 {
+            let owner_names: HashSet<_> = authors.values()
+                .filter(|a| a.owner)
+                .map(|a| a.name().to_ascii_lowercase())
+                .collect();
+            authors.retain(move |_, a| {
+                // some users have mutliple github accounts which get duped via email search or contributors
+                a.owner || !owner_names.contains(&a.name().to_ascii_lowercase())
+            });
+        }
+
+
         let max_author_contribution = authors
             .values()
             .map(|a| if a.owner || a.nth_author.is_some() { a.contribution } else { 0. })
