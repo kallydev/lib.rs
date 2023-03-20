@@ -1565,7 +1565,7 @@ impl KitchenSink {
             if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost" || k == "serde") ||
                     keywords.iter().any(|k| match k.to_ascii_lowercase().as_ref() {
                         "asn1" | "tls" | "idl" | "crawler" | "xml" | "nom" | "json" | "logs" | "elf" | "uri" | "html" | "protocol" | "semver" | "ecma" |
-                        "chess" | "vcard" | "exe" | "fasta" | "tree-sitter" => true,
+                        "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" => true,
                         _ => false,
                     })) {
                 *cat = "parser-implementations".into();
@@ -1613,7 +1613,7 @@ impl KitchenSink {
                 extra_keywords.push("drones".into());
             }
             if cat == "science::neuroscience" {
-                *cat = "science".into();
+                *cat = "science::bio".into();
                 extra_keywords.push("neuroscience".into());
             }
             if cat == "aerospace::unmanned-aerial-vehicles" {
@@ -1646,7 +1646,7 @@ impl KitchenSink {
                 let is_math = |k: &String| {
                     k == "math" || eq(k,"calculus") || eq(k,"algebra") || eq(k,"linear-algebra") || eq(k,"mathematics") || eq(k,"maths") || eq(k,"number-theory")
                 };
-                if keywords.iter().any(|k| k == "bioinformatics" || k == "biology") {
+                if keywords.iter().any(|k| k == "bioinformatics" || k == "biology" || k == "dna" || k == "rna-seq" || k == "fastq" || k == "fasta") {
                     *cat = "science::bio".into();
                 } else if keywords.iter().any(is_nn) {
                     *cat = "science::ml".into();
@@ -4363,10 +4363,14 @@ impl KitchenSink {
 /// Any crate can get such owner. Takes crates_io_login with host prefix
 fn not_a_personal_login(login: &str) -> bool {
     login.eq_ignore_ascii_case("rust-bus-owner") ||
+    login.eq_ignore_ascii_case("rust-lang") ||
     login.eq_ignore_ascii_case("rust-lang-owner") ||
     login.eq_ignore_ascii_case("rust-bus") ||
     login.eq_ignore_ascii_case("GodotRust") || // godot-rust automation
     login.eq_ignore_ascii_case("actions-user") ||
+    login.eq_ignore_ascii_case("wasmtime-publish") ||
+    login.eq_ignore_ascii_case("bgeron-typosquatting-protect") ||
+    login.starts_with("github:rust-lang:") ||
     login.starts_with("github:rust-bus:")
 }
 

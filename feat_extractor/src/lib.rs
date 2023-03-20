@@ -248,7 +248,7 @@ fn chop3words(s: &str) -> &str {
         "winapi" | "winmm-sys" if requirement.matches(&v01) || requirement.matches(&v02) => true,
         "tokio" | "secur32-sys" if requirement.matches(&v02) => true,
         "nom" if requirement.matches(&v4) => true, // future-incompat problem
-        "rustc-serialize" | "gcc" | "rustc-benchmarks" | "rust-crypto" |
+        "rustc-serialize" | "rmp-serialize" | "gcc" | "rustc-benchmarks" | "rust-crypto" |
         "flate2-crc" | "complex" | "simple_stats" | "concurrent" | "feed" |
         "isatty" | "thread-scoped" | "target_build_utils" | "chan" | "chan-signal" |
         "glsl-to-spirv" => true,
@@ -273,7 +273,7 @@ fn chop3words(s: &str) -> &str {
         "rustfmt" | "clippy" => true, // rustup
         "serde_derive_internals" | "serde_codegen_internals" | "serde_macros" | "serde_codegen" => true,
         "twoway" => true,
-        "bitcoin" => true, // planet-cooking PoW is deprecated
+        // "bitcoin" => true, // planet-cooking PoW is deprecated
         _ => false,
     }
 }
@@ -358,7 +358,8 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc.contains("if you want this name, please contact me") ||
         desc2.starts_with("reserved crate ") ||
         desc.contains("this crate is reserved ") ||
-        desc == "reserved" ||
+        desc2 == "reserved" ||
+        desc2 == "crate name reserved" ||
         desc2.starts_with("reserved for future use") ||
         desc2.starts_with("placeholder") ||
         desc.ends_with(" placeholder") ||
@@ -369,6 +370,7 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc2.starts_with("crate name reserved for") ||
         desc2.starts_with("wip: reserved") ||
         desc2.starts_with("placeholder") ||
+        desc2.starts_with("reserved coming") ||
         desc2.starts_with("empty crate") ||
         desc2.starts_with("an empty crate") ||
         desc2.starts_with("reserved for ") ||

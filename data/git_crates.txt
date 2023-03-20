@@ -1,5 +1,4 @@
 github:1password/typeshare/typeshare
-github:fathyb/carbonyl/carbonyl
 github:adilhasan/catalogue/catalogue
 github:advancedresearch/path_semantics/basic_theorem_prover
 github:advancedresearch/path_semantics/boolalg
@@ -19,10 +18,7 @@ github:amethyst/space-menace/space-menace
 github:amethyst/space_shooter_rs/space_shooter
 github:andars/pebble.rs/pebble
 github:andschwa/rust-genetic-algorithm/rust-genetic-algorithm
-github:appflowy-io/appflowy/dart-ffi
-github:appflowy-io/appflowy/flowy-core
-github:appflowy-io/appflowy/flowy-core-data-model
-github:appflowy-io/appflowy/flowy-document
+github:appflowy-io/appflowy/flowy-sdk
 github:arkworks-rs/pcd/ark-pcd
 github:arthrp/consoletimer/consoletimer
 github:arthrp/quick-skeleton/quickskeleton
@@ -134,6 +130,7 @@ github:facebookexperimental/eden/hgmain
 github:facebookexperimental/eden/hgproto
 github:facebookexperimental/eden/mononoke_api
 github:facebookexperimental/eden/vlqencoding
+github:fathyb/carbonyl/carbonyl
 github:fengalin/media-toc/media-toc
 github:filecoin-project/rust-fil-sector-builder/sector-builder-ffi
 github:firecracker-microvm/firecracker/devices
@@ -252,8 +249,10 @@ github:maikklein/unreal-rust/unreal-api-derive
 github:maikklein/unreal-rust/unreal-ffi
 github:maikklein/unreal-rust/unreal-movement
 github:maikklein/unreal-rust/unreal-reflect
-github:makepad/makepad/makepad
-github:makepad/makepad/makepad_wasm
+github:makepad/makepad/makepad-editor-core
+github:makepad/makepad/makepad-rope
+github:makepad/makepad/makepad-studio
+github:makepad/makepad/makepad-web-server
 github:maps4print/azul/azul-core
 github:maps4print/azul/azul-css
 github:maringa-gamedev/rust-igmc-2018/rust-igmc-2018
@@ -280,8 +279,6 @@ github:michaelb/sniprun/sniprun
 github:microsoft/electionguard-verifier/electionguard_verify
 github:microsoft/inno-updater/inno_updater
 github:microsoft/onefuzz/onefuzz
-github:microsoft/onefuzz/onefuzz-agent
-github:microsoft/onefuzz/onefuzz-supervisor
 github:millardjn/rusty_sr/rusty_sr
 github:mmstick/concurr/concurr
 github:mohanson/gameboy/gameboy
@@ -406,6 +403,8 @@ github:pop-os/upgrade/pop-upgrade
 github:pop-os/upgrade/pop-upgrade-gtk
 github:promethia-27/foretold/foretold
 github:purpleprotocol/purple/purple
+github:qdrant/qdrant/qdrant
+github:qdrant/qdrant/search-points
 github:ramirezmike/not_snake_game/not_snake
 github:ramirezmike/quien_es_el_mechaburro/quien_es_el_mechaburro
 github:rawrasaur/rust-jdbc/jdbc

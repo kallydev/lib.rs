@@ -147,7 +147,7 @@ Tools for programming languages: compilers, interpreters, transpilers, and virtu
 """
 short-description = "Compilers"
 title = "Rust-lang"
-preference = 0.2
+preference = 0.4
 obvious-keywords = ["language", "programming-language"]
 
 [command-line-interface]
@@ -171,7 +171,7 @@ Applications to run at the command line.\
 short-description = """
 Applications to run at the command line."""
 obvious-keywords = ["cli", "command-line", "command-line-tool", "tool", "command-line-utility", "cli-utility"]
-preference = 0.6
+preference = 0.5
 
 [compression]
 name = "Compression"
@@ -245,7 +245,7 @@ short-description = """
 Interface with database management systems."""
 siblings = ["database-implementations"]
 obvious-keywords = ["database", "db", "storage"]
-preference = 1.1
+preference = 1.15
 
 [database-implementations]
 name = "Database implementations"
@@ -270,7 +270,7 @@ specific purposes.\
 short-description = """
 Rust implementations of data structures for specific purposes."""
 obvious-keywords = ["data-structures", "data-structure"]
-preference = 0.9
+preference = 0.8
 
 [date-and-time]
 name = "Date and time"
@@ -305,7 +305,7 @@ Utilities for build scripts and other build time steps.\
 short-description = """
 Utilities for build scripts and other build time steps."""
 obvious-keywords = ["build-utils", "build", "build-dependencies", "build-script", "build-tool"]
-preference = 1.1
+preference = 1
 
 [development-tools.categories.cargo-plugins]
 name = "Cargo plugins"
@@ -351,7 +351,7 @@ short-description = """
 Extend Rust language with procedural macros.
 """
 obvious-keywords = ["proc-macro", "macro", "macros"]
-preference = 1.1
+preference = 1
 
 [development-tools.categories.profiling]
 name = "Profiling"
@@ -373,7 +373,7 @@ Crates to help you verify the correctness of your code.\
 short-description = """
 Verify the correctness of your code."""
 obvious-keywords = ["testing", "test", "tests"]
-preference = 1
+preference = 0.95
 
 [email]
 name = "Email"
@@ -447,7 +447,7 @@ Crates for dealing with files and filesystems.\
 short-description = """
 Crates for dealing with files and filesystems."""
 obvious-keywords = ["filesystem", "file", "fs", "directory"]
-preference = 1.1
+preference = 1.15
 
 # [game-engines]
 # name = "Game engines"
@@ -464,7 +464,7 @@ description = """
 Crates for dealing with money. Accounting, trading, investments, taxes, banking and payment processing using government-backed currencies.\
 """
 obvious-keywords = ["finance", "financial", "finances", "stock"]
-preference = 1
+preference = 1.1
 
 [game-development]
 name = "Game dev"
@@ -505,7 +505,7 @@ Crates to help you create a graphical user interface.\
 short-description = """
 Create a graphical user interface."""
 obvious-keywords = ["gui", "ui", "user-interface", "interface"]
-preference = 1.1
+preference = 1.15
 
 [hardware-support]
 name = "Hardware support"
@@ -600,7 +600,7 @@ short-description = """
 Process or make images.
 """
 obvious-keywords = ["image", "images", "graphics"]
-preference = 1.1
+preference = 1.15
 
 # [multimedia.categories.encoding]
 # name = "Encoding"
@@ -672,7 +672,7 @@ Bindings to Unix-specific APIs, including Linux and *BSD systems.\
 short-description = """
 Bindings to Unix-specific APIs."""
 obvious-keywords = ["unix", "system", "linux"]
-preference = 1.1
+preference = 1.15
 
 [os.categories.windows-apis]
 name = "Windows APIs"
@@ -683,7 +683,7 @@ Bindings to Microsoft Windows-specific APIs.\
 short-description = """
 Bindings to Windows-specific APIs."""
 obvious-keywords = ["windows", "win32", "winapi"]
-preference = 1.1
+preference = 1.15
 
 [parser-implementations]
 name = "Parser implementations"
@@ -695,7 +695,7 @@ short-description = """
 Parse data formats or languages."""
 siblings = ["parsing"]
 obvious-keywords = ["parser", "parsing", "parse", "file"]
-preference = 1.1
+preference = 1.15
 
 [parsing]
 name = "Parser tooling"
@@ -707,7 +707,7 @@ short-description = """
 Low-level tools and parser generators."""
 siblings = ["parser-implementations"]
 obvious-keywords = ["parser", "parsing", "parse"]
-preference = 0.8
+preference = 0.7
 
 [rendering]
 name = "Rendering"
@@ -730,7 +730,7 @@ High-level solutions for rendering on the screen.\
 short-description = """
 High-level solutions for rendering on the screen."""
 obvious-keywords = ["engine", "engines", "rendering", "renderer"]
-preference = 0.9
+preference = 0.8
 
 [rendering.categories.graphics-api]
 name = "Graphics APIs"
@@ -742,7 +742,7 @@ system's rendering capabilities.\
 short-description = """
 Direct access to the hardware's or the operating system's rendering capabilities."""
 obvious-keywords = ["graphics", "api", "rendering"]
-preference = 1.1
+preference = 1.15
 
 [rendering.categories.data-formats]
 name = "Data formats"
@@ -768,7 +768,7 @@ short-description = """
 Shared solutions for particular situations specific to programming in Rust."""
 siblings = ["no-std", "memory-management"]
 obvious-keywords = ["rust"]
-preference = 0.9
+preference = 1
 
 [science]
 name = "Science"
@@ -779,7 +779,7 @@ biology, machine learning, geoscience, and other scientific fields.\
 """
 short-description = """
 Solving problems involving math, physics, and other scientific fields."""
-preference = 0.95
+preference = 0.92
 obvious-keywords = ["science"]
 
 
@@ -789,7 +789,7 @@ title = "Geo crate"
 description = """
 Processing of spatial information, maps, navigation data, and geographic information systems (GIS).
 """
-preference = 1
+preference = 1.1
 short-description = "GIS, maps, and stuff on Earth"
 obvious-keywords = ["geo", "geography", "geographic", "geospatial", "geo-spatial"]
 
@@ -800,7 +800,7 @@ short-description = "Robotics and vehicle engineering"
 siblings = ["embedded"]
 description = """
 Crates related to robotics. Build firmware for robots, drones, and autonomous machines."""
-preference = 0.4
+preference = 0.5
 obvious-keywords = ["robotics", "robot", "robotics-programming"]
 
 [science.categories.math]
@@ -832,7 +832,7 @@ title = "biology crate"
 description = """
 Biology, bioinformatics, genetics
 """
-preference = 1
+preference = 1.15
 short-description = "Bioinformatics"
 obvious-keywords = ["bio", "bioinformatics", "biology"]
 
@@ -888,7 +888,7 @@ short-description = """
 Deal with the complexities of human language when expressed in textual form."""
 siblings = ["value-formatting", "template-engine"]
 obvious-keywords = ["text", "processing", "string", "text-processing"]
-preference = 1.1
+preference = 1.15
 
 [value-formatting]
 name = "Value formatting"
@@ -900,7 +900,7 @@ potentially adapting the display to various languages and regions.\
 short-description = """
 Format values for display to a user, potentially adapting the display to various languages and regions."""
 obvious-keywords = ["formatting", "format", "string"]
-preference = 1
+preference = 1.1
 
 # [virtualization]
 # name = "Virtualization"
@@ -952,7 +952,7 @@ Crates to make HTTP network requests.\
 short-description = """
 Make HTTP network requests."""
 obvious-keywords = ["web", "http", "client", "http-client"]
-preference = 1
+preference = 1.05
 
 [web-programming.categories.http-server]
 name = "HTTP server"
@@ -963,7 +963,7 @@ Crates to serve data over HTTP.\
 short-description = """
 Server-side programming"""
 obvious-keywords = ["web", "http", "server", "http-server"]
-preference = 1
+preference = 1.1
 
 [web-programming.categories.websocket]
 name = "WebSocket"
@@ -984,7 +984,7 @@ Crates that don't have enough metadata to be assigned to any category. Please fi
 """
 short-description = """
 Everything else goes here."""
-preference = 0.000001
+preference = 0.0000001
 obvious-keywords = []
 
 [std]
@@ -995,5 +995,5 @@ If Rust had a huge standard library, it would be like this.
 """
 short-description = """
 Popularity contest."""
-preference = 0.000001
+preference = 0.0000001
 obvious-keywords = []

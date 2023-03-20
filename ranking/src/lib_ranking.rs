@@ -580,7 +580,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
             "rust-ml" | "pistondevelopers" | "image-rs" | "materializeinc" | "gtk-rs" | "open-i18n" |
             "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" => 5,
             "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" |
-            "django" | "googlers" | "amethyst" | "rustasync" => 3,
+            "django" | "googlers" | "amethyst" | "rustasync" | "firefoxgraphics" => 3,
             _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
         })
     })
