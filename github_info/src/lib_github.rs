@@ -3,9 +3,10 @@ use repo_url::SimpleRepo;
 use simple_cache::TempCache;
 use std::future::Future;
 use std::path::Path;
-
+use std::pin::Pin;
 use github_v3::StatusCode;
 use serde::{Deserialize, Serialize};
+use log::{warn, info};
 
 mod model;
 pub use crate::model::*;
@@ -16,9 +17,6 @@ use quick_error::quick_error;
 quick_error! {
     #[derive(Debug)]
     pub enum Error {
-        NoBody(key: String) {
-            display("Reponse with no body ({})", key)
-        }
         TryAgainLater {
             display("Accepted, but no data available yet")
         }
@@ -176,7 +174,7 @@ impl GitHub {
     where
         P: FnOnce(B) -> R,
         F: FnOnce(&github_v3::Client) -> A,
-        A: Future<Output = Result<github_v3::Response, github_v3::GHError>>,
+        A: Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send,
         B: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
         R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
     {
@@ -184,63 +182,53 @@ impl GitHub {
             if ver == key.1 {
                 return Ok(payload);
             }
-            eprintln!("Cache near miss {}@{ver} vs {}", key.0, key.1);
+            info!("GH cache near miss {}@{ver} vs {}", key.0, key.1);
         }
 
-        let (status, res) = match Box::pin(cb(&self.client)).await {
+        Self::get_cached_miss(Box::pin(cb(&self.client)), key, postproc, cache).await
+    }
+
+    async fn get_cached_miss<'t, P, R, B>(req: Pin<Box<dyn Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send + 't>>, key: (&str, &str), postproc: P, cache: &TempCache<(String, Option<R>)>) -> CResult<Option<R>>
+    where
+        P: FnOnce(B) -> R,
+        B: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
+        R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
+    {
+        let val = match req.await {
             Ok(res) => {
                 let status = res.status();
                 let headers = res.headers();
-                eprintln!("Recvd {}@{} {status:?} {headers:?}", key.0, key.1);
-                (status, Some(res))
+                info!("Recvd {}@{} {status} {headers:?}", key.0, key.1);
+
+                if matches!(status, StatusCode::ACCEPTED | StatusCode::CREATED) {
+                    return Err(Error::TryAgainLater);
+                }
+
+                if status == StatusCode::NO_CONTENT {
+                    None
+                } else {
+                    assert!(status.is_success());
+                    Some(postproc(Box::pin(res.obj()).await?))
+                }
             },
             Err(github_v3::GHError::Response { status, message }) => {
-                eprintln!("GH Error {status} {}", message.as_deref().unwrap_or("??"));
-                (status, None)
+                let message = message.as_deref().unwrap_or("??");
+                warn!("GH {status} {message}");
+
+                match status {
+                    StatusCode::NO_CONTENT |
+                    StatusCode::NOT_FOUND |
+                    StatusCode::GONE |
+                    StatusCode::MOVED_PERMANENTLY => None,
+                    _ => return Err(Error::GitHub(format!("GH {status} {message}"))),
+                }
             },
             Err(e) => return Err(e.into()),
         };
-        let non_parsable_body = match status {
-            StatusCode::ACCEPTED |
-            StatusCode::CREATED => return Err(Error::TryAgainLater),
-            StatusCode::NO_CONTENT |
-            StatusCode::NOT_FOUND |
-            StatusCode::GONE |
-            StatusCode::MOVED_PERMANENTLY => true,
-            _ => false,
-        };
 
-        let keep_cached = match status {
-            StatusCode::NOT_FOUND |
-            StatusCode::GONE |
-            StatusCode::MOVED_PERMANENTLY => true,
-            _ => status.is_success(),
-        };
-        let body = match res {
-            Some(res) if !non_parsable_body => Some(Box::pin(res.obj()).await?),
-            _ => None,
-        };
-        match body.ok_or_else(|| Error::NoBody(format!("{},{}", key.0, key.1))).and_then(|stats| {
-            let dbg = format!("stats={stats:?}");
-            Ok(postproc(serde_json::from_value(stats).map_err(|e| {
-                eprintln!("Error matching JSON: {e}\n {} data: {dbg}", key.0); e
-            })?))
-        }) {
-            Ok(val) => {
-                let res = (key.1.to_string(), Some(val));
-                if keep_cached {
-                    cache.set(key.0, &res)?;
-                }
-                Ok(res.1)
-            },
-            Err(_) if non_parsable_body => {
-                if keep_cached {
-                    cache.set(key.0, (key.1.to_string(), None))?;
-                }
-                Ok(None)
-            },
-            Err(err) => Err(err),
-        }
+        let with_key = (key.1.to_string(), val);
+        cache.set(key.0, &with_key)?;
+        Ok(with_key.1)
     }
 }
 
