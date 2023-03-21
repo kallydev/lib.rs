@@ -60,7 +60,7 @@ pub struct CratePage<'a> {
     pub kitchen_sink: &'a KitchenSink,
     pub markup: &'a Renderer,
     pub top_keyword: Option<(u32, String)>,
-    pub all_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
+    pub crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
     /// own, deps (tarball, uncompressed source); last one is sloc
     pub sizes: Option<CrateSizes>,
     pub lang_stats: Option<(usize, Stats)>,
@@ -150,14 +150,14 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, all_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
+        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
             async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
             async {
                 Ok(kitchen_sink.crates_io_dependents_stats_of(origin).await?)
             },
             kitchen_sink.traction_stats(origin),
             kitchen_sink.top_keyword(all),
-            kitchen_sink.all_contributors(ver),
+            kitchen_sink.crate_owners_and_contributors(ver),
             async {
                 Ok(kitchen_sink.downloads_per_month(origin).await?)
             },
@@ -188,7 +188,7 @@ impl<'a> CratePage<'a> {
             github_stargazers_and_watchers,
             security_advisory_url,
             top_keyword,
-            all_contributors,
+            crate_owners_and_contributors,
             all,
             ver,
             kitchen_sink,
@@ -355,7 +355,7 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn all_contributors(&self) -> Contributors<'_> {
-        let (ref authors, ref owners, contributors) = self.all_contributors;
+        let (ref authors, ref owners, contributors) = self.crate_owners_and_contributors;
         let co_owned = authors.iter().any(|a| a.owner);
         let period_after_authors = !owners.is_empty() && contributors == 0;
         let contributors_as_a_team = authors.last().map_or(false, |last| last.is_a_team);

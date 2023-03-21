@@ -15,6 +15,7 @@ use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
 use feat_extractor::is_deprecated_requirement;
 use futures::TryFutureExt;
+use std::collections::hash_map::Entry;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::sync::atomic::AtomicU32;
@@ -2252,19 +2253,19 @@ impl KitchenSink {
 
             let (downloads, contrib) = futures::join!(self.downloads_per_month(origin), self.all_contributors(&k));
             let downloads = downloads?.unwrap_or(1000);
-            let (authors, owners, _) = contrib?;
+            let (authors, _teams) = contrib?;
 
             let mut total_contribution = 0.;
             let mut owners_contribution = 0.;
 
             // it's crate's age, unless original owner has been kicked out
             // but it's fine to scale to oldest existing owner, since ages are to filter out noobs
-            let oldest_owner_age = authors.iter().chain(owners.iter()).filter_map(|a| a.invited_at).min()
+            let oldest_owner_age = authors.values().filter_map(|a| a.invited_at).min()
                 .map(|d| now.signed_duration_since(d).num_days().max(1)).unwrap_or(1) as f64;
             debug_assert!(oldest_owner_age > 0.);
 
-            let mut coauthors_weights = Vec::with_capacity(authors.len() + owners.len());
-            for a in authors.iter().chain(owners.iter()) {
+            let mut coauthors_weights = Vec::with_capacity(authors.len());
+            for a in authors.values() {
                 // it's not limited to owners, because forks should not assume that owner == author
 
                 let ownership_length_frac = a.invited_at.map(|d| now.signed_duration_since(d).num_days().max(0))
@@ -3294,14 +3295,13 @@ impl KitchenSink {
     /// Returns (contrib, github user)
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    async fn contributors_from_repo(&self, crate_repo: &Repo, found_crate_in_repo: bool) -> CResult<(bool, HashMap<String, (f64, User)>)> {
-        let mut hit_max_contributor_count = false;
+    async fn contributors_from_repo(&self, crate_repo: &Repo, found_crate_in_repo: bool) -> CResult<HashMap<String, (f64, MinimalUser)>> {
         match crate_repo.host() {
             // TODO: warn on errors?
             Repo::GitHub(ref repo) => {
                 // don't use repo URL if it's not verified to belong to the crate
                 if !found_crate_in_repo {
-                    return Ok((false, HashMap::new()));
+                    return Ok(HashMap::new());
                 }
 
                 // multiple crates share a repo, which causes cache churn when version "changes"
@@ -3312,12 +3312,9 @@ impl KitchenSink {
                     Ok(c) => c.context("contributors")?.unwrap_or_default(),
                     Err(_timeout) => vec![],
                 };
-                if contributors.len() >= 100 {
-                    hit_max_contributor_count = true;
-                }
-                let mut by_login: HashMap<String, (f64, User)> = HashMap::new();
+                let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::new();
                 for contr in contributors {
-                    if let Some(author) = contr.author {
+                    if let Some(mut author) = contr.author {
                         if author.user_type == UserType::Bot {
                             continue;
                         }
@@ -3329,9 +3326,16 @@ impl KitchenSink {
                         use std::collections::hash_map::Entry;
                         match by_login.entry(author.login.to_ascii_lowercase()) {
                             Entry::Vacant(e) => {
-                                if let Ok(Some(user)) = self.user_by_github_login(&author.login).await {
-                                    e.insert((count, user));
+                                if author.id.is_none() {
+                                    warn!("github contributors gave no ID for {}", author.login);
+                                    if let Ok(Some(github)) = self.user_by_github_login(&author.login).await {
+                                        author.id = Some(github.id);
+                                    } else {
+                                        error!("github contributors gave no ID for {}", author.login);
+                                        continue;
+                                    }
                                 }
+                                e.insert((count, author));
                             },
                             Entry::Occupied(mut e) => {
                                 e.get_mut().0 += count;
@@ -3339,11 +3343,11 @@ impl KitchenSink {
                         }
                     }
                 }
-                Ok((hit_max_contributor_count, by_login))
+                Ok(by_login)
             },
             Repo::BitBucket(..) |
             Repo::GitLab(..) |
-            Repo::Other(_) => Ok((false, HashMap::new())), // TODO: could use git checkout...
+            Repo::Other(_) => Ok(HashMap::new()), // TODO: could use git checkout...
         }
     }
 
@@ -3373,17 +3377,18 @@ impl KitchenSink {
     }
 
     /// Merge authors, owners, contributors
+    /// Returns users by github ID, array of teams
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await?;
 
         let has_verified_repo = self.has_verified_repository_link(krate).await;
-        let (hit_max_contributor_count, mut contributors_by_login) = match krate.repository() {
+        let mut contributors_by_login = match krate.repository() {
             // Only get contributors from github if the crate has been found in the repo,
             // otherwise someone else's repo URL can be used to get fake contributor numbers
             Some(crate_repo) if has_verified_repo => watch("contrib", self.contributors_from_repo(crate_repo, has_verified_repo)).await?,
-            _ => (false, HashMap::new()),
+            _ => HashMap::new(),
         };
 
         let mut authors = HashMap::with_capacity(krate.authors().len());
@@ -3421,12 +3426,14 @@ impl KitchenSink {
             if let Some(name) = author.name.as_deref().or_else(|| author.email.as_deref().map(|e| e.split('@').next().unwrap())) {
                 let mut lc_ascii_name = deunicode::deunicode(name.trim());
                 lc_ascii_name.make_ascii_lowercase();
-                if let Some((contribution, github)) = contributors_by_login.remove(&lc_ascii_name) {
-                    let id = github.id;
-                    ca.github = Some(github);
-                    ca.info = None; // was useless; just a login; TODO: only clear name once it's Option
-                    ca.contribution = contribution;
-                    authors.insert(id, ca);
+                if let Some((contribution, contr)) = contributors_by_login.remove(&lc_ascii_name) {
+                    if let Ok(github) = User::try_from(contr) {
+                        let id = github.id;
+                        ca.github = Some(github);
+                        ca.info = None; // was useless; just a login; TODO: only clear name once it's Option
+                        ca.contribution = contribution;
+                        authors.insert(id, ca);
+                    }
                     continue;
                 }
             }
@@ -3435,7 +3442,18 @@ impl KitchenSink {
                 if author.email.is_none() && author.url.is_none() {
                     let name = name.to_ascii_lowercase();
                     if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
-                        team_authors.push(author);
+                        if team_authors.len() < 3 {
+                            team_authors.push(CrateAuthor {
+                                owner: false,
+                                nth_author: None,
+                                invited_at: None,
+                                invited_by_github_id: None,
+                                contribution: 0.,
+                                info: Some(author.clone()),
+                                github: None,
+                                is_a_team: true,
+                            });
+                        }
                     }
                 }
             }
@@ -3484,19 +3502,36 @@ impl KitchenSink {
             }
         }
 
-        for (_, (contribution, github)) in contributors_by_login {
-            authors.entry(github.id)
-            .or_insert(CrateAuthor {
-                nth_author: None,
-                invited_at: None,
-                invited_by_github_id: None,
-                contribution: 0.,
-                info: None,
-                github: Some(github),
-                owner: false,
-                is_a_team: false,
-            }).contribution += contribution;
+        for (_, (contribution, contributor)) in contributors_by_login {
+            let Some(id) = contributor.id else { continue; };
+            match authors.entry(id) {
+                Entry::Occupied(mut e) => {
+                    e.get_mut().contribution += contribution;
+                },
+                Entry::Vacant(e) => {
+                    let Ok(github) = User::try_from(contributor) else { continue; };
+                    e.insert(CrateAuthor {
+                        nth_author: None,
+                        invited_at: None,
+                        invited_by_github_id: None,
+                        contribution,
+                        info: None,
+                        github: Some(github),
+                        owner: false,
+                        is_a_team: false,
+                    });
+                },
+            }
         }
+
+        Ok((authors, team_authors))
+    }
+
+    // User-facing cleaned up version of all_contributors
+    #[tracing::instrument(level="debug",skip_all)]
+    #[inline(never)]
+    pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+        let (mut authors, team_authors) = self.all_contributors(krate).await?;
 
         for author in authors.values_mut() {
             if let Some(ref mut gh) = author.github {
@@ -3522,7 +3557,6 @@ impl KitchenSink {
                 a.owner || !owner_names.contains(&a.name().to_ascii_lowercase())
             });
         }
-
 
         let max_author_contribution = authors
             .values()
@@ -3553,20 +3587,10 @@ impl KitchenSink {
         });
         passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
 
-        authors_or_owners.extend(team_authors.into_iter().take(3).map(|team| CrateAuthor {
-            owner: false,
-            nth_author: None,
-            invited_at: None,
-            invited_by_github_id: None,
-            contribution: 0.,
-            info: Some(team.clone()),
-            github: None,
-            is_a_team: true,
-        }));
-
         authors_or_owners.truncate(15); // long lists look spammy
+        authors_or_owners.extend(team_authors);
 
-        Ok((authors_or_owners, passive_owners, if hit_max_contributor_count { 100 } else { contributors }))
+        Ok((authors_or_owners, passive_owners, contributors.min(100)))
     }
 
     #[inline]

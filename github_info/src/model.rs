@@ -84,6 +84,25 @@ pub struct MinimalUser {
     pub created_at: Option<Box<str>>,
 }
 
+impl TryFrom<MinimalUser> for User {
+    type Error = ();
+
+    fn try_from(m: MinimalUser) -> Result<Self, ()> {
+        Ok(Self {
+            id: m.id.ok_or(())?,
+            login: m.login,
+            name: m.name,
+            avatar_url: m.avatar_url,
+            gravatar_id: m.gravatar_id,
+            html_url: m.html_url,
+            blog: None,
+            two_factor_authentication: None,
+            user_type: m.user_type,
+            created_at: m.created_at,
+        })
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ContribWeek {
     #[serde(rename = "w")]

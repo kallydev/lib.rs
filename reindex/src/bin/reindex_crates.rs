@@ -278,7 +278,7 @@ impl Reindexer {
             }
         )?;
 
-        let contributors_count = (contrib_info.0.len() + contrib_info.2) as u32;
+        let contributors_count = contrib_info.0.len() as u32;
 
         let langs = k.language_stats();
         let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
