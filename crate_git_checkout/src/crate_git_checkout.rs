@@ -26,6 +26,8 @@ pub enum Error {
     Git(#[from] #[source] git2::Error),
     #[error("Cargo.toml")]
     Toml(#[from] #[source] cargo_toml::Error),
+    #[error("Aborted")]
+    Aborted,
 }
 
 const HECK_NO: &[&str] = &[
@@ -256,7 +258,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
     let mut warnings = Vec::new();
     iter_blobs_in_tree::<Error, _>(repo, start_tree, |inner_path, inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-            panic!("stop");
+            return Err(Error::Aborted);
         }
 
         if name == "Cargo.toml" {
@@ -410,7 +412,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
 
     iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-            panic!("stop");
+            return Err(Error::Aborted);
         }
         if found_best {
             return Ok(()); // done
