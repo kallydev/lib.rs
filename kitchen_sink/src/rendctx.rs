@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 #[derive(Debug, Default)]
 pub struct RendCtx {
     incomplete: AtomicBool,
-    last_modified_timestamp: AtomicU64,
+    // last_modified_timestamp: AtomicU64,
 }
 
 impl RendCtx {
