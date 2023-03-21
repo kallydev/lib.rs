@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::Duration;
 use repo_url::SimpleRepo;
 use simple_cache::TempCache;
@@ -8,6 +11,7 @@ use github_v3::StatusCode;
 use serde::{Deserialize, Serialize};
 use log::{warn, info};
 use github_v3::StreamExt;
+use tokio::sync::Mutex as AsyncMutex;
 
 mod model;
 pub use crate::model::*;
@@ -63,6 +67,7 @@ pub struct GitHub {
     contribs: TempCache<(String, Option<Vec<UserContrib>>)>,
     repos: TempCache<(String, Option<GitHubRepo>)>,
     emails: TempCache<(String, Option<Vec<User>>)>,
+    wip: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
 impl GitHub {
@@ -78,6 +83,7 @@ impl GitHub {
             contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600*24*30*3))?,
             repos: TempCache::new(cache_path.as_ref().with_file_name("github_repos2.bin"), Duration::from_secs(3600*24*28))?,
             emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600*24*31*4))?,
+            wip: Mutex::new(HashMap::new()),
         })
     }
 
@@ -188,6 +194,10 @@ impl GitHub {
         B: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
         R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
     {
+        // don't fetch the same thing multiple times
+        let async_lock = self.wip.lock().unwrap().entry(key.0.to_owned()).or_default().clone();
+        let _guard = async_lock.lock().await;
+
         if let Some((ver, payload)) = cache.get(key.0)? {
             if ver == key.1 {
                 return Ok(payload);
