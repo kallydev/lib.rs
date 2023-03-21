@@ -185,16 +185,17 @@ impl GitHub {
             info!("GH cache near miss {}@{ver} vs {}", key.0, key.1);
         }
 
-        Self::get_cached_miss(Box::pin(cb(&self.client)), key, postproc, cache).await
+        let val = match Self::get_cached_miss(Box::pin(cb(&self.client)), key).await? {
+            Some(res) => Some(postproc(Box::pin(res.obj()).await?)),
+            None => None,
+        };
+        let with_key = (key.1.to_string(), val);
+        cache.set(key.0, &with_key)?;
+        Ok(with_key.1)
     }
 
-    async fn get_cached_miss<'t, P, R, B>(req: Pin<Box<dyn Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send + 't>>, key: (&str, &str), postproc: P, cache: &TempCache<(String, Option<R>)>) -> CResult<Option<R>>
-    where
-        P: FnOnce(B) -> R,
-        B: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
-        R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
-    {
-        let val = match req.await {
+    async fn get_cached_miss(req: Pin<Box<dyn Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send + '_>>, key: (&str, &str)) -> CResult<Option<github_v3::Response>> {
+        match req.await {
             Ok(res) => {
                 let status = res.status();
                 let headers = res.headers();
@@ -205,10 +206,10 @@ impl GitHub {
                 }
 
                 if status == StatusCode::NO_CONTENT {
-                    None
+                    Ok(None)
                 } else {
                     assert!(status.is_success());
-                    Some(postproc(Box::pin(res.obj()).await?))
+                    Ok(Some(res))
                 }
             },
             Err(github_v3::GHError::Response { status, message }) => {
@@ -219,16 +220,12 @@ impl GitHub {
                     StatusCode::NO_CONTENT |
                     StatusCode::NOT_FOUND |
                     StatusCode::GONE |
-                    StatusCode::MOVED_PERMANENTLY => None,
+                    StatusCode::MOVED_PERMANENTLY => Ok(None),
                     _ => return Err(Error::GitHub(format!("GH {status} {message}"))),
                 }
             },
             Err(e) => return Err(e.into()),
-        };
-
-        let with_key = (key.1.to_string(), val);
-        cache.set(key.0, &with_key)?;
-        Ok(with_key.1)
+        }
     }
 }
 
