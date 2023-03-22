@@ -17,7 +17,7 @@ pub use repo_url::SimpleRepo;
 /// URL-like identifier of location where crate has been published + normalized crate name
 #[derive(Clone, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum Origin {
-    CratesIo(Box<str>),
+    CratesIo(SmolStr),
     GitHub { repo: SimpleRepo, package: Box<str> },
     GitLab { repo: SimpleRepo, package: Box<str> },
 }

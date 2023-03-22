@@ -1888,7 +1888,7 @@ impl KitchenSink {
 
     pub fn force_crate_reindexing(&self, origin: &Origin) {
         if let Origin::CratesIo(crate_name) = origin {
-            let _ = self.crates_io_owners_cache.delete(crate_name);
+            let _ = self.crates_io_owners_cache.delete(&**crate_name);
         }
         let origin_str = origin.to_str();
         let _ = self.derived_storage.delete((origin_str.as_str(), ""));
@@ -3449,7 +3449,7 @@ impl KitchenSink {
         let mut owners: Vec<_> = match origin {
             Origin::CratesIo(crate_name) => {
                 let current_owners = async {
-                    Ok(match self.crates_io_owners_cache.get(crate_name)? {
+                    Ok(match self.crates_io_owners_cache.get(&**crate_name)? {
                         Some(o) => o,
                         None => timeout("owners-fallback", 3, self.crates_io.crate_owners(crate_name, "fallback").map(|r| r.map_err(KitchenSinkErr::from))).await?.unwrap_or_default(),
                     })
@@ -3775,7 +3775,7 @@ impl KitchenSink {
 
             for (origin, owners) in all_owners {
                 if let Origin::CratesIo(name) = origin {
-                    self.crates_io_owners_cache.set(name, owners)?;
+                    self.crates_io_owners_cache.set(&*name, owners)?;
                 }
             }
             Ok(())
