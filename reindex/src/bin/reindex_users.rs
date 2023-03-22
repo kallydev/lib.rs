@@ -1,3 +1,4 @@
+use rand::seq::SliceRandom;
 use tokio::task::JoinSet;
 use anyhow::bail;
 use kitchen_sink::{stopped, KitchenSink, OwnerKind, CrateOwner};
@@ -27,16 +28,20 @@ fn dump_error(e: &anyhow::Error) {
 }
 
 async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
-    let all_crates = crates.index().unwrap().all_crates();
+    let mut all_crates = crates.index().unwrap().all_crates().collect::<Vec<_>>();
+    all_crates.shuffle(&mut rand::thread_rng());
+
     let mut waiting = JoinSet::new();
     let concurrency = Arc::new(tokio::sync::Semaphore::new(16));
     let seen = Arc::new(Mutex::new(HashSet::new()));
     let seen_owners = Arc::new(Mutex::new(HashSet::new()));
     for o in all_crates {
+        let _f = concurrency.acquire().await?;
         if stopped() {
             eprintln!("STOPPING");
             break;
         }
+
         let crates = Arc::clone(&crates);
         let concurrency = Arc::clone(&concurrency);
         let seen = Arc::clone(&seen);
@@ -58,6 +63,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             for owner in owners.iter().filter(|o| o.kind == OwnerKind::User && o.github_id.is_some()) {
                 let github_id = owner.github_id.unwrap();
                 if seen_owners.lock().unwrap().insert(github_id) {
+                    print!("@{}… ", owner.crates_io_login);
                     if let Err(err) = index_owner(&crates, owner).await {
                         eprint!("•• {}:", owner.crates_io_login);
                         dump_error(&err);
@@ -84,14 +90,12 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             Ok::<_, anyhow::Error>(())
         });
     }
-    if stopped() {
-        eprintln!("waiting for shutdown");
-        waiting.shutdown().await;
-        return Ok(());
+    if !stopped() {
+        while let Some(res) = waiting.join_next().await {
+            res??;
+        }
     }
-    while let Some(res) = waiting.join_next().await {
-        res??;
-    }
+    waiting.shutdown().await;
     Ok(())
 }
 
