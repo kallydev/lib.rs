@@ -3408,7 +3408,7 @@ impl KitchenSink {
                 info: Some(author.clone()),
                 github: None,
                 owner: false,
-                is_a_team: false,
+                is_a_team_or_shared_account: false,
             };
             if let Some(ref email) = author.email {
                 if let Ok(Some(github)) = self.user_by_email(email) {
@@ -3449,16 +3449,9 @@ impl KitchenSink {
                     let name = name.to_ascii_lowercase();
                     if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
                         if team_authors.len() < 3 {
-                            team_authors.push(CrateAuthor {
-                                owner: false,
-                                nth_author: None,
-                                invited_at: None,
-                                invited_by_github_id: None,
-                                contribution: 0.,
-                                info: Some(author.clone()),
-                                github: None,
-                                is_a_team: true,
-                            });
+                            ca.is_a_team_or_shared_account = true;
+                            ca.nth_author = None;
+                            team_authors.push(ca);
                         }
                     }
                 }
@@ -3501,7 +3494,7 @@ impl KitchenSink {
                             }),
                             nth_author: None,
                             owner: !owner.contributor_only,
-                            is_a_team: false,
+                            is_a_team_or_shared_account: owner.shared_account,
                         });
                     },
                 }
@@ -3510,7 +3503,7 @@ impl KitchenSink {
             }
         }
 
-        for (_, (contribution, contributor)) in contributors_by_github_id {
+        for (_, (contribution, contributor)) in contributors_by_login {
             let Some(id) = contributor.github_id() else {
                 debug!("discarded contributor {contributor:?}");
                 continue;
@@ -3529,7 +3522,7 @@ impl KitchenSink {
                         info: None,
                         github: Some(github),
                         owner: false,
-                        is_a_team: false,
+                        is_a_team_or_shared_account: false,
                     });
                 },
             }
@@ -3586,10 +3579,9 @@ impl KitchenSink {
                 a.nth_author.is_some() || a.contribution > 0.
             });
 
-
         authors_or_owners.sort_unstable_by(|a, b| {
             fn score(a: &CrateAuthor) -> f64 {
-                let o = if a.owner { 200. } else { 1. };
+                let o = if a.owner { if !a.is_a_team_or_shared_account { 200. } else { 10. } } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
             score(b).total_cmp(&score(a))
@@ -3653,6 +3645,7 @@ impl KitchenSink {
                     // most recent action is assumed to be done by an owner,
                     // but we can't be sure about past ones
                     contributor_only: idx > 0,
+                    shared_account: false,
                 });
             }
         }
@@ -3683,7 +3676,7 @@ impl KitchenSink {
                 } else {
                     let (current_owners, meta) = futures::try_join!(current_owners, self.crates_io_meta(crate_name))?;
                     let mut res = Self::owners_from_audit(current_owners, meta);
-                    res.iter_mut().for_each(|o| if is_shared_collective_login(&o.crates_io_login) { o.contributor_only = true; });
+                    res.iter_mut().for_each(|o| if is_shared_collective_login(&o.crates_io_login) { o.shared_account = true; });
                     res
                 }
             },
@@ -3703,6 +3696,7 @@ impl KitchenSink {
                     invited_by_github_id: None,
                     last_seen_at: None,
                     contributor_only: false,
+                    shared_account: false,
                 }
             ],
         };
@@ -4074,7 +4068,8 @@ impl KitchenSink {
                     return None;
                 },
             };
-            let owners = owners.unwrap_or_default();
+            let mut owners = owners.unwrap_or_default();
+            owners.retain(|o| !o.shared_account && o.github_id.is_some());
             Some((o, score, owners, keywords))
         })
         .buffer_unordered(16)
@@ -4354,7 +4349,7 @@ pub struct CrateAuthor {
     /// From GitHub API and/or crates.io API
     pub github: Option<User>,
 
-    pub is_a_team: bool,
+    pub is_a_team_or_shared_account: bool,
 }
 
 impl<'a> CrateAuthor {

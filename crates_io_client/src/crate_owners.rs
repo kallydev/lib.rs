@@ -44,6 +44,10 @@ pub struct CrateOwner {
     /// not from the API, added later
     #[serde(default)]
     pub contributor_only: bool,
+
+    // rust-bus
+    #[serde(default)]
+    pub shared_account: bool,
 }
 
 impl CrateOwner {

@@ -535,6 +535,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             kind: OwnerKind::User,
                             last_seen_at: None,
                             contributor_only: false,
+                            shared_account: false,
                         }
                     },
                     1 => {
@@ -556,6 +557,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             kind: OwnerKind::Team,
                             last_seen_at: None,
                             contributor_only: false,
+                            shared_account: false,
                         }
                     },
                     _ => unreachable!("bad owner type"),

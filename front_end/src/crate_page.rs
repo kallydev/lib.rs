@@ -358,7 +358,7 @@ impl<'a> CratePage<'a> {
         let (ref authors, ref owners, contributors) = self.crate_owners_and_contributors;
         let co_owned = authors.iter().any(|a| a.owner);
         let period_after_authors = !owners.is_empty() && contributors == 0;
-        let contributors_as_a_team = authors.last().map_or(false, |last| last.is_a_team);
+        let contributors_as_a_team = authors.last().map_or(false, |last| !last.owner && last.is_a_team_or_shared_account);
         Contributors { authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team }
     }
 
