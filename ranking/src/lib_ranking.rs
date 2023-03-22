@@ -306,6 +306,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         score.frac("Growth", 2, (growth-1.).clamp(0., 1.));
     }
 
+    let now = Utc::now();
+    let oldest = cr.versions.iter().map(|v| v.created_at).min().expect("at least 1 ver?");
     let newest = cr.versions.iter().max_by_key(|v| &v.created_at).expect("at least 1 ver?");
     // Assume higher versions, and especially patch versions, mean the crate is more mature
     // and needs fewer updates
@@ -318,8 +320,9 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         _ => 80,
     };
     let expected_update_interval = version_stability_interval.min(cr.versions.len() as u32 * 50) / if cr.is_nightly { 4 } else { 1 };
-    let age = (Utc::now() - newest.created_at).num_days().max(0) as u32;
-    let days_past_expiration_date = age.saturating_sub(expected_update_interval);
+    let latest_release_age = (now - newest.created_at).num_days().max(0) as u32;
+    let crate_age = (now - oldest).num_days();
+    let days_past_expiration_date = latest_release_age.saturating_sub(expected_update_interval);
     // score decays for a ~year after the crate should have been updated
     let decay_days = expected_update_interval/2 + if cr.is_nightly { 30 } else if is_app_only {300} else {200};
     // multiply by growth - new traction saves old crates, loss of traction quickens demise
@@ -340,18 +343,24 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let pop_cleaned = (downloads_cleaned.log2() - 5.0).max(0.);
     assert!(pop > 0.);
     assert!(pop_cleaned > 0.);
-    // FIXME: max should be based on the most downloaded crate?
     score.score_f("Downloads", 5., pop);
-    score.score_f("Downloads (cleaned)", 17., pop_cleaned);
+
+    // downloads are a smaller part of the score for brand new crates, since they're expected to grow slowly
+    let max_download_score = 10. + 7. * (crate_age as f64 / 365.).min(1.);
+    score.score_f("Downloads (cleaned)", max_download_score, pop_cleaned);
 
     // amplify by user growth
     let active_users = if let Some(t) = cr.traction_stats {
         t.growth.min(1.2) * f64::from(t.active_users)
     } else { 1. };
 
-    // if it's new, it doesn't have to have many downloads.
-    // if it's aging, it'd better have more users
-    score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1000.);
+    if crate_age < 30 {
+        // give very very new crates a chance to show up
+        score.has("Brand new", 5, true);
+    } else {
+        // freshness_score, because if it's aging, it'd better have more users
+        score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1000.);
+    }
 
     // proc macro used in exactly 1 crate is most likley a private implementation detail
     if cr.is_proc_macro {
@@ -363,7 +372,6 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     if cr.is_in_debian {
         score.has("Debian endorsement", 4, true);
     }
-
 
     // Don't expect apps to have rev deps (omitting these entirely proprtionally increases importance of other factors)
     let rev_deps_sqrt = (external_usage * f64::from(cr.number_of_direct_reverse_deps)).sqrt();
@@ -378,7 +386,6 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         score.score_f("Direct rev deps", 10., rev_deps_sqrt);
         let indirect = 1. + (external_usage * f64::from(cr.number_of_indirect_reverse_optional_deps)) / 4.;
         score.score_f("Indirect rev deps", 6., indirect.log2());
-
     }
 
     // If it's super popular, nothing else matters. Millions of crustaceans can't be wrong.
