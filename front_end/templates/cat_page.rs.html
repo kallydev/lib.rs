@@ -1,5 +1,5 @@
-@use crate::templates::base;
-@use crate::templates::labels;
+@use crate::templates::base_html;
+@use crate::templates::labels_html;
 @use crate::cat_page::CatPage;
 @use rich_crate::Origin;
 @use crate::format_downloads;
@@ -9,7 +9,7 @@
 
 @(p: &CatPage, url: &Urler)
 
-@:base(&p.page(), {
+@:base_html(&p.page(), {
     <header id="category">
         <div class="inner-col">
             <div class="breadcrumbs" typeof="BreadcrumbList">
@@ -96,7 +96,7 @@
                             @if *downloads >= 100 {
                               <span class=downloads title="@downloads recent downloads">@if let Some((num,unit)) = Some(format_downloads(*downloads)) {@num<b>@unit</b>}</span>
                             }
-                            @:labels(c, (false, false))
+                            @:labels_html(c, (false, false))
                             @for k in c.keywords() {
                                 <span class=k><span>#</span>@k</span>
                             }

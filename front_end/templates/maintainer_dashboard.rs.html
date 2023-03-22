@@ -1,11 +1,11 @@
 @use crate::MaintainerDashboard;
-@use crate::templates::base;
+@use crate::templates::base_html;
 @use crate::Urler;
 @use crate::iter::IdentifyLast;
 
 @(url: &Urler, p: &MaintainerDashboard)
 
-@:base(&p.page(), {
+@:base_html(&p.page(), {
   <header id="author">
     <div class="inner-col">
     <div class="breadcrumbs">

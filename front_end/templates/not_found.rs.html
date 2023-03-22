@@ -1,10 +1,10 @@
-@use crate::templates::base;
+@use crate::templates::base_html;
 @use crate::Urler;
 @use crate::NotFoundPage;
 
 @(p: &NotFoundPage, url: &Urler)
 
-@:base(&p.page(), {
+@:base_html(&p.page(), {
 
 <header id="error">
     <div class="inner-col">

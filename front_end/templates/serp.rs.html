@@ -1,5 +1,5 @@
 @use crate::iter::IdentifyLast;
-@use crate::templates::base;
+@use crate::templates::base_html;
 @use crate::Urler;
 @use crate::limit_text_len;
 @use crate::SearchPage;
@@ -8,7 +8,7 @@
 
 @(p: &SearchPage, url: &Urler)
 
-@:base(&p.page(), {
+@:base_html(&p.page(), {
 
 <header id="serp">
     <div class="inner-col">

@@ -214,7 +214,7 @@ pub async fn render_global_stats(out: &mut impl Write, kitchen_sink: &KitchenSin
         hs_rev_deps,
     };
 
-    templates::global_stats(out, &Page {
+    templates::global_stats_html(out, &Page {
         title: "State of the Rust/Cargo crates ecosystem".to_owned(),
         description: Some("How many packages there are? How many dependencies they have? Which crate is the oldest or biggest? Is Rust usage growing?".to_owned()),
         noindex: false,

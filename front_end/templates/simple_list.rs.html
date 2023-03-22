@@ -2,7 +2,7 @@
 @use chrono_humanize::HumanTime;
 @use crate::limit_text_len;
 @use crate::render_maybe_markdown_str;
-@use crate::templates::labels;
+@use crate::templates::labels_html;
 @use crate::Urler;
 @use kitchen_sink::Origin;
 @use kitchen_sink::RichCrate;
@@ -22,12 +22,12 @@
             <div class=meta>
                 @if with_ver_and_date {
                     <span class="version"><span>@if let Origin::GitHub{..} = k.origin() {GitHub } else {v}</span>@k.version()</span>
-                    @:labels(k, (false, false))
+                    @:labels_html(k, (false, false))
                     @if let Some(at) = all.versions().iter().map(|v| &v.created_at).max() {
                         <span class=pubdate>@HumanTime::from(*at)</span>
                     }
                 } else {
-                    @:labels(k, (false, false))
+                    @:labels_html(k, (false, false))
                     @for k in k.keywords() {
                         <span class=k><span>#</span>@k</span>
                     }

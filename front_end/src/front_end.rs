@@ -99,16 +99,16 @@ impl Page {
 pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = cat_page::CatPage::new(cat, crates, renderer, rend).await?;
-    templates::cat_page(out, &page, &urler)?;
+    templates::cat_page_html(out, &page, &urler)?;
     Ok(())
 }
 
 /// See `homepage.rs.html`
-pub async fn render_homepage<W>(out: &mut W, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> where W: ?Sized, for<'a> &'a mut W: Write {
+pub async fn render_homepage(out: &mut impl Write, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
     let all = home.all_categories(rend).await;
-    templates::homepage(out, &home, &all, &urler)?;
+    templates::homepage_html(out, &home, &all, &urler)?;
     Ok(())
 }
 
@@ -117,7 +117,7 @@ pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink, rend: &Rend
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
     let recents = home.recently_updated_crates(rend).await?;
-    templates::atom(out, &home, &urler, &recents)?;
+    templates::atom_html(out, &home, &urler, &recents)?;
     Ok(())
 }
 
@@ -157,7 +157,7 @@ pub async fn render_author_page<W: Write>(out: &mut W, rows: Vec<CrateOwnerRow>,
 
     let urler = Urler::new(None);
     let c = AuthorPage::new(aut, rows, kitchen_sink, renderer).await.context("Can't load data for author page")?;
-    templates::author(out, &urler, &c).context("author page io")?;
+    templates::author_html(out, &urler, &c).context("author page io")?;
     Ok(())
 }
 
@@ -171,9 +171,9 @@ pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool,
     let urler = Urler::new(None);
     let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, renderer, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
     if !atom_feed {
-        templates::maintainer_dashboard(out, &urler, &c)
+        templates::maintainer_dashboard_html(out, &urler, &c)
     } else {
-        templates::maintainer_dashboard_atom(out, &urler, &c)
+        templates::maintainer_dashboard_atom_html(out, &urler, &c)
     }.context("maintainer dashboard io")?;
     Ok(())
 }
@@ -190,7 +190,7 @@ pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &Ric
 
     let urler = Urler::new(Some(ver.origin().clone()));
     let c = CratePage::new(all, ver, kitchen_sink, renderer, rend).await.context("Can't load data for crate page")?;
-    templates::crate_page(out, &urler, &c).context("crate page io")?;
+    templates::crate_page_html(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }
 
@@ -201,7 +201,7 @@ pub async fn render_crate_reverse_dependencies<W: Write>(out: &mut W, ver: &Rich
     }
     let urler = Urler::new(None);
     let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, renderer).await?;
-    templates::reverse_dependencies(out, &urler, &c)?;
+    templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }
 
@@ -212,7 +212,7 @@ pub async fn render_install_page(out: &mut impl Write, ver: &RichCrateVersion, k
     }
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let c = crate::install_page::InstallPage::new(ver, kitchen_sink, renderer).await;
-    templates::install(out, &urler, &c).context("install page io")?;
+    templates::install_html(out, &urler, &c).context("install page io")?;
     Ok(())
 }
 
@@ -223,7 +223,7 @@ pub async fn render_all_versions_page(out: &mut impl Write, all: RichCrate, ver:
     }
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let c = crate::all_versions::AllVersions::new(all, ver, kitchen_sink, &urler).await?;
-    templates::all_versions(out, &urler, &c).context("all_versions page io")?;
+    templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
     Ok(())
 }
 
@@ -234,7 +234,7 @@ pub async fn render_crate_reviews(out: &mut impl Write, reviews: &[Review], ver:
     }
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let c = crate::crev::ReviewsPage::new(reviews, ver, kitchen_sink, renderer).await;
-    templates::crev(out, &urler, &c).context("crev page io")?;
+    templates::crev_html(out, &urler, &c).context("crev page io")?;
     Ok(())
 }
 
@@ -271,7 +271,7 @@ pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &Kitchen
     });
 
     let urler = Urler::new(None);
-    templates::trending(out, &Page {
+    templates::trending_html(out, &Page {
         title: "New and trending crates".to_owned(),
         description: Some("Rust packages that have been recently published or gained popularity. See what's new.".to_owned()),
         noindex: false,
@@ -323,12 +323,12 @@ pub async fn render_compat_page(out: &mut impl Write, all: RichCrate, kitchen_si
 
     let mut rustc_versions = rustc_versions.into_iter().collect::<Vec<u16>>();
     rustc_versions.sort_unstable();
-    templates::compat(out, (rustc_versions, by_crate_ver))?;
+    templates::compat_html(out, (rustc_versions, by_crate_ver))?;
     Ok(())
 }
 
 pub fn render_error(out: &mut impl Write, err: &anyhow::Error) {
-    templates::error_page(out, err).expect("error rendering error page");
+    templates::error_page_html(out, err).expect("error rendering error page");
 }
 
 /// See `crate_page.rs.html`
@@ -342,7 +342,7 @@ pub fn render_static_page(out: &mut impl Write, title: String, page: &Markup, re
         eprintln!("static: {warnings:?}");
     }
 
-    templates::static_page(out, &Page {
+    templates::static_page_html(out, &Page {
         title,
         local_css_data: Some("main li {margin-top:0.25em;margin-bottom:0.25em}"),
         noindex: false,
@@ -358,7 +358,7 @@ pub fn render_static_trusted_html(out: &mut impl Write, title: String, html: Str
         return Err(KitchenSinkErr::Stopped.into());
     }
 
-    templates::static_page(out, &Page {
+    templates::static_page_html(out, &Page {
         title,
         local_css_data: Some("main li {margin-top:0.25em;margin-bottom:0.25em}"),
         noindex: false,

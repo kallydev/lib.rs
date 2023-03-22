@@ -196,16 +196,16 @@ fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &
     (good_results, bad_results)
 }
 
-pub fn render_serp_page(out: &mut dyn Write, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_serp_page(out: &mut impl Write, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = SearchPage::new(query, results, markup);
-    templates::serp(out, &page, &urler)?;
+    templates::serp_html(out, &page, &urler)?;
     Ok(())
 }
 
-pub fn render_keyword_page(out: &mut dyn Write, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_keyword_page(out: &mut impl Write, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = SearchPage::new_keyword(keyword, results, markup);
-    templates::serp(out, &page, &urler)?;
+    templates::serp_html(out, &page, &urler)?;
     Ok(())
 }

@@ -1,12 +1,12 @@
-@use crate::templates::base;
-@use crate::templates::home_categories;
+@use crate::templates::base_html;
+@use crate::templates::home_categories_html;
 @use crate::home_page::HomePage;
 @use crate::home_page::HomeCategory;
 @use crate::Urler;
 
 @(home: &HomePage, categories: &[HomeCategory], url: &Urler)
 
-@:base(&home.page(), {
+@:base_html(&home.page(), {
     <header id="home">
         <div class="inner-col" role="banner">
             <h1><a href="/about">Lib.rs</a></h1>
@@ -27,7 +27,7 @@
         <section id="home-categories">
             <nav class="inner-col">
                 <ul class=cat>
-                @:home_categories(categories, url, true)
+                @:home_categories_html(categories, url, true)
                 </ul>
             </nav>
         </section>

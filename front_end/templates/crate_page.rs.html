@@ -1,7 +1,7 @@
-@use crate::templates::base;
-@use crate::templates::labels;
-@use crate::templates::downloads;
-@use crate::templates::deps_list;
+@use crate::templates::base_html;
+@use crate::templates::labels_html;
+@use crate::templates::downloads_html;
+@use crate::templates::deps_list_html;
 @use crate::date_now;
 @use crate::limit_text_len;
 @use crate::iter::*;
@@ -17,7 +17,7 @@
 
 @(url: &Urler, c: &CratePage)
 
-@:base(&c.page(url), {
+@:base_html(&c.page(url), {
   <div typeof="SoftwareApplication">
   <header id="package" @if c.ver.is_yanked() || !c.banned.is_empty() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
@@ -62,7 +62,7 @@
       </span>
     }
     <h2>
-      @:labels(&c.ver, c.is_build_or_dev())
+      @:labels_html(&c.ver, c.is_build_or_dev())
 
       <span property="name">
       @if c.ver.is_yanked() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
@@ -210,7 +210,7 @@
               @if let Some(dl) = c.downloads_per_month() {
                 @if dl > 50 {
                   @if let Some(g) = c.download_graph(182, 56) {
-                    @:downloads(&g)
+                    @:downloads_html(&g)
                   }
                 }
               } else {
@@ -396,7 +396,7 @@
             }
             <nav aria-label="Dependencies">
             <ul class="@if normal.len() > 4 {long}">
-              @:deps_list(c, url, &normal, None)
+              @:deps_list_html(c, url, &normal, None)
               @if let Some(links) = c.ver.links() {
                 <li><span class="label label-build">links</span> <code>@links</code></li>
               }
@@ -405,8 +405,8 @@
               @if c.ver.has_buildrs() {
                 <li><span class="label label-build">build</span> <code>build.rs</code></li>
               }
-              @:deps_list(c, url, &build, Some("build"))
-              @:deps_list(c, url, &dev, Some("dev"))
+              @:deps_list_html(c, url, &build, Some("build"))
+              @:deps_list_html(c, url, &dev, Some("dev"))
               @if !dev.is_empty() || !build.is_empty() || !normal.is_empty() || c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
                   <li>

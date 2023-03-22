@@ -1,11 +1,11 @@
-@use crate::templates::base;
+@use crate::templates::base_html;
 @use crate::crev::ReviewsPage;
 @use crate::crev::Rating;
 @use crate::Urler;
 
 @(url: &Urler, c: &ReviewsPage)
 
-@:base(&c.page(), {
+@:base_html(&c.page(), {
   <header id="creviews" @if c.ver.is_yanked() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
     <div class="breadcrumbs">

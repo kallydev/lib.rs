@@ -5,14 +5,14 @@
 @use crate::global_stats::url_for_crate_name;
 @use crate::global_stats::url_for_rev_deps;
 @use crate::global_stats::versions_for_crate_name;
-@use crate::templates::base;
-@use crate::templates::histogram;
-@use crate::templates::global_stats_rustc;
+@use crate::templates::base_html;
+@use crate::templates::histogram_html;
+@use crate::templates::global_stats_rustc_html;
 @use crate::Urler;
 
 @(page: &Page, dl_by_week: &[(u64, u64)], stats: &GlobalStats, url: &Urler)
 
-@:base(page, {
+@:base_html(page, {
     <header id="home">
         <div class="inner-col" role="banner">
             <h1><a href="/">Lib.rs</a> › Stats</h1>
@@ -133,36 +133,36 @@ display: -webkit-box;
         <section id="num-deps">
             <h3>Number of direct dependencies</h3>
             <p>Number of libraries explicitly used by each crate. Includes dev, build-time and optional dependencies.</p>
-            @:histogram(&stats.hs_deps1, 0, url, url_for_crate_name)
-            @:histogram(&stats.hs_deps2, 5, url, url_for_crate_name)</section>
+            @:histogram_html(&stats.hs_deps1, 0, url, url_for_crate_name)
+            @:histogram_html(&stats.hs_deps2, 5, url, url_for_crate_name)</section>
         <section>
             <h3>Crate size (KB)</h3>
             <p>Amount of data downloaded as a compressed tarball. Size of code + bundled data files. Individual crate pages show size of uncompressed code.</p>
-            @:histogram(&stats.hs_sizes, 5, url, url_for_crate_name)</section>
+            @:histogram_html(&stats.hs_sizes, 5, url, url_for_crate_name)</section>
         <section>
             <h3>Number of releases per crate</h3>
             <p>Number of unique versions of each crate, excluding yanked versions.</p>
-            @:histogram(&stats.hs_releases, 5, url, versions_for_crate_name)</section>
+            @:histogram_html(&stats.hs_releases, 5, url, versions_for_crate_name)</section>
         <section id="crate-age">
             <h3>Age</h3>
             <p>Time since crate's first release.</p>
-            @:histogram(&stats.hs_age, 5, url, url_for_crate_name)</section>
+            @:histogram_html(&stats.hs_age, 5, url, url_for_crate_name)</section>
         <section>
             <h3>How long a crate has been in development</h3>
             <p>Time between its oldest and newest release.</p>
-            @:histogram(&stats.hs_maintenance, 5, url, versions_for_crate_name)</section>
+            @:histogram_html(&stats.hs_maintenance, 5, url, versions_for_crate_name)</section>
         <section>
             <h3>Time without any updates</h3>
             <p>Time since crate's most recent release. Keep in mind that some crates can be "done" and not need regular updates.</p>
-            @:histogram(&stats.hs_languish, 5, url, url_for_crate_name)</section>
+            @:histogram_html(&stats.hs_languish, 5, url, url_for_crate_name)</section>
         <section id="rev-deps">
             <h3>Number of transitive reverse dependencies (popularity)</h3>
             <p>How often each library crate is used as a dependency in other crates, directly or indirectly. Includes dev, build-time, and optional dependencies.</p>
-            @:histogram(&stats.hs_rev_deps, 10, url, url_for_rev_deps)</section>
+            @:histogram_html(&stats.hs_rev_deps, 10, url, url_for_rev_deps)</section>
         <section id="crates-per-user">
             <h3>Number of crates per user</h3>
             <p>How many crates a single account (user or team) owns. Excluding all other people in the world who have 0 crates.</p>
-            @:histogram(&stats.hs_owner_crates, 8, url, Urler::crates_io_user_by_github_login)</section>
+            @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crates_io_user_by_github_login)</section>
     </section>
 
     <section id="categories">
@@ -206,11 +206,11 @@ display: -webkit-box;
       <div class="breakdowns">
         <section>
             <h3>All crates, including unmaintained ones</h3>
-            @:global_stats_rustc(&stats.rustc_stats_all)
+            @:global_stats_rustc_html(&stats.rustc_stats_all)
         </section>
         <section>
             <h3>@stats.rustc_stats_recent_num most recently updated crates</h3>
-            @:global_stats_rustc(&stats.rustc_stats_recent)
+            @:global_stats_rustc_html(&stats.rustc_stats_recent)
         </section>
       </div>
     </td></tr>

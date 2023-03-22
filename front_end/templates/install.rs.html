@@ -1,11 +1,11 @@
-@use crate::templates::base;
+@use crate::templates::base_html;
 @use crate::install_page::InstallPage;
 @use crate::Urler;
 @use rich_crate::Origin;
 
 @(url: &Urler, c: &InstallPage)
 
-@:base(&c.page(), {
+@:base_html(&c.page(), {
   <header id="package" @if c.ver.is_yanked() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
     <div class="breadcrumbs">
