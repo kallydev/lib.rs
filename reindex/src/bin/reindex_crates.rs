@@ -341,7 +341,10 @@ impl Reindexer {
 
         let is_in_debian = self.deblist.has(k.short_name()).map_err(|e| log::error!("debcargo check: {}", e)).unwrap_or(false);
 
+        let owner_trust = crates.crate_owners_trust(&owners)?;
         let mut temp_inp = CrateTemporalInputs {
+            owners: &owners,
+            owner_trust: &owner_trust,
             traction_stats,
             versions: all.versions(),
             is_app: k.is_app(),

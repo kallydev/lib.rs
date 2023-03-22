@@ -2252,6 +2252,10 @@ impl KitchenSink {
             // swallow errors, because active owners may still own some old broken crates
             let Ok(k) = self.rich_crate_version_stale_is_ok(origin).await else { continue; };
 
+            if k.is_yanked() || k.is_hidden() || k.is_spam() || k.maintenance() == MaintenanceStatus::Deprecated {
+                continue;
+            }
+
             let (downloads, contrib) = futures::join!(self.downloads_per_month(origin), self.all_contributors(&k));
             let downloads = downloads?.unwrap_or(1000);
             let (authors, _teams) = contrib?;
@@ -2275,6 +2279,7 @@ impl KitchenSink {
 
                 debug_assert!(a.contribution.is_finite());
                 let relevance_weight = (10. + a.contribution)
+                    * if a.is_a_team_or_shared_account { 0.01 } else { 1. }
                     * if a.owner { 1. } else { 0.05 } // previous authors of forked code are not necessarily trusted
                     * (1. + ownership_length_frac)
                     // this weight will be used for page-rank-like trust, so an explicit invitation is an important trust signal
@@ -2333,10 +2338,9 @@ impl KitchenSink {
             crate_weights.values_mut().for_each(|w| *w /= crate_weights_total);
         }
 
-        let dependency_weights_total = dependency_weights.values().sum::<f64>();
-        if dependency_weights_total > 0. {
-            dependency_weights.values_mut().for_each(|w| *w /= dependency_weights_total);
-        }
+        // 1+ so that if there's only one dependency used, it doesn't dump all of the trust into it
+        let dependency_weights_total = 1. + dependency_weights.values().sum::<f64>();
+        dependency_weights.values_mut().for_each(|w| *w /= dependency_weights_total);
 
         // this intentionally keeps the self owner, because if they rarely collaborate and only trust themselves,
         // that's also an important signal (otherwise the first tiny coowner would get all the trust).
@@ -2348,8 +2352,9 @@ impl KitchenSink {
         if !crate_weights.is_empty() {
             // interprets following someone on github as web-of-trust
             if let Ok(Some(following)) = self.gh.user_following(login).await.map_err(|e| error!("{login} f: {e}")) {
-                for f in following {
-                    *all_coauthors_weights.entry(f.id).or_insert(0.) += 0.1;
+                for (i, f) in following.iter().enumerate() {
+                    // github sorts follows starting from latest, so assume more recent is a bit better
+                    *all_coauthors_weights.entry(f.id).or_insert(0.) += 0.1 * 100. / (100 + i) as f64;
                 }
 
                 // renormalize
@@ -3534,16 +3539,14 @@ impl KitchenSink {
     pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let (mut authors, team_authors) = self.all_contributors(krate).await?;
 
-        for author in authors.values_mut() {
-            if let Some(ref mut gh) = author.github {
-                if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
-                    gh.name = None;
-                }
-                if gh.name.is_none() {
-                    let res = self.user_by_github_login(&gh.login).await;
-                    if let Ok(Some(new_gh)) = res {
-                        *gh = new_gh
-                    }
+        for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
+            if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
+                gh.name = None;
+            }
+            if gh.name.is_none() {
+                let res = self.user_by_github_login(&gh.login).await;
+                if let Ok(Some(new_gh)) = res {
+                    *gh = new_gh
                 }
             }
         }
@@ -3588,7 +3591,8 @@ impl KitchenSink {
         });
         passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
 
-        authors_or_owners.truncate(15); // long lists look spammy
+        passive_owners.truncate(15); // long lists look spammy
+        authors_or_owners.truncate(15);
         authors_or_owners.extend(team_authors);
 
         Ok((authors_or_owners, passive_owners, contributors.min(100)))
@@ -3648,6 +3652,10 @@ impl KitchenSink {
             }
         }
         current_owners_by_login.into_values().collect()
+    }
+
+    pub fn crate_owners_trust(&self, owners: &[CrateOwner]) -> CResult<Vec<f64>> {
+        Ok(self.user_db.trust_for_owners(owners)?)
     }
 
     /// true if it's verified current owner, false if may be a past owner (contributor now)
@@ -4230,7 +4238,7 @@ impl KitchenSink {
         self.index().unwrap().clear_cache();
     }
 
-    #[inline]
+    #[tracing::instrument(level="debug",skip_all)]
     pub async fn author_by_login(&self, login: &str) -> CResult<RichAuthor> {
         let github = self.user_by_github_login(login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(login.into()))?;
         Ok(RichAuthor { github })

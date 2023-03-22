@@ -6,6 +6,7 @@ use render_readme::Handle;
 use render_readme::NodeData;
 use rich_crate::Author;
 use rich_crate::CrateOwner;
+use rich_crate::OwnerKind;
 use rich_crate::CrateVersion;
 use rich_crate::Edition;
 use rich_crate::TractionStats;
@@ -57,6 +58,9 @@ pub struct CrateVersionInputs<'a> {
 
 /// Changes over time, but doesn't depend on crate's own ranking
 pub struct CrateTemporalInputs<'a> {
+    pub owners: &'a [CrateOwner],
+    pub owner_trust: &'a [f64],
+
     pub versions: &'a [CrateVersion],
     // 1.0 fresh, 0.0 totally outdated and deprecated
     pub dependency_freshness: Vec<f32>,
@@ -269,6 +273,8 @@ fn versions_score(ver: &[CrateVersion]) -> Score {
 }
 
 fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option<u32>) -> Score {
+    // trust/reputation score is not used here, because it's indexed separately, and varies over time
+    // see temporal inputs for trust.
     let mut s = Score::new();
     let owners = owners.len() as u32;
     let authors = (authors.len() as u32).max(owners);
@@ -311,6 +317,10 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         score.frac("Growth", 2, (growth-1.).clamp(0., 1.));
     }
 
+    let active_users = if let Some(t) = cr.traction_stats {
+        t.growth.min(1.2) * f64::from(t.active_users) // amplify by user growth
+    } else { 1. };
+
     let now = Utc::now();
     let oldest = cr.versions.iter().map(|v| v.created_at).min().expect("at least 1 ver?");
     let newest = cr.versions.iter().max_by_key(|v| &v.created_at).expect("at least 1 ver?");
@@ -323,7 +333,10 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         Ok(ref ver) if ver.major > 0 => 200,
         Ok(ref ver) if ver.minor > 3 => 140,
         _ => 80,
-    };
+    }
+     * if cr.downloads_per_month > 50_000 { 2 } else { 1 } // there are some old but still used crates, like fxhash
+     * if active_users > 10. { 2 } else { 1 };
+
     let expected_update_interval = version_stability_interval.min(cr.versions.len() as u32 * 50) / if cr.is_nightly { 4 } else { 1 };
     let latest_release_age = (now - newest.created_at).num_days().max(0) as u32;
     let crate_age = (now - oldest).num_days();
@@ -332,8 +345,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let decay_days = expected_update_interval/2 + if cr.is_nightly { 30 } else if is_app_only {300} else {200};
     // multiply by growth - new traction saves old crates, loss of traction quickens demise
     let freshness_score = (growth * f64::from(decay_days.saturating_sub(days_past_expiration_date)) / f64::from(decay_days)).min(1.);
-    score.frac("Freshness of latest release", 14, freshness_score);
-    score.frac("Freshness of deps", 10, cr.dependency_freshness.iter()
+    score.frac("Freshness of latest release", 16, freshness_score);
+    score.frac("Freshness of deps", 12, cr.dependency_freshness.iter()
         .map(|d| 0.2 + d * 0.8) // one bad dep shouldn't totally kill the score
         .product::<f32>());
 
@@ -354,17 +367,12 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let max_download_score = 10. + 7. * (crate_age as f64 / 365.).min(1.);
     score.score_f("Downloads (cleaned)", max_download_score, pop_cleaned);
 
-    // amplify by user growth
-    let active_users = if let Some(t) = cr.traction_stats {
-        t.growth.min(1.2) * f64::from(t.active_users)
-    } else { 1. };
-
     if crate_age < 30 {
         // give very very new crates a chance to show up
         score.has("Brand new", 5, true);
     } else {
         // freshness_score, because if it's aging, it'd better have more users
-        score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1000.);
+        score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1200.);
     }
 
     // proc macro used in exactly 1 crate is most likley a private implementation detail
@@ -378,6 +386,23 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         score.has("Debian endorsement", 4, true);
     }
 
+    debug_assert_eq!(cr.owners.len(), cr.owner_trust.len());
+    // Newly-published crates can ride on their author's reputation (or be treated with suspicion if comes out of nowhere)
+    let reputation_importance = (2. + 5.*365. / ( 365. + crate_age as f64)) as u32;
+    // your best owner is your endorsement
+    let trust_from_owners = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
+        if o.github_id.is_none() || o.contributor_only { None } else { Some(t) }
+    });
+    let best_owner_reputation = trust_from_owners.max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
+    score.frac("Best owner reputation", reputation_importance, best_owner_reputation.min(200.) / 200.);
+    // your worst owner is your weakest link.
+    let trust_except_orgs = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
+        // unfortunately org membership is mostly opaque and we don't have good reputation data for orgs, so ranking shouldn't punish for that.
+        // t is exactly 0 only if we're missing data
+        if o.github_id.is_none() || o.kind == OwnerKind::Team || o.shared_account || o.contributor_only || t == 0. { None } else { Some(t) }
+    });
+    score.frac("Worst owner reputation", reputation_importance/2, trust_except_orgs.min_by(|a,b| a.total_cmp(b)).unwrap_or(best_owner_reputation).min(200.) / 200.);
+
     // Don't expect apps to have rev deps (omitting these entirely proprtionally increases importance of other factors)
     let rev_deps_sqrt = (external_usage * f64::from(cr.number_of_direct_reverse_deps)).sqrt();
     let active_users_sqrt = active_users.sqrt();
@@ -387,8 +412,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         score.score_f("Active users (bonus)", bonus, bonus);
     }
     if !is_app_only {
-        score.score_f("Active users", 8., active_users_sqrt);
-        score.score_f("Direct rev deps", 10., rev_deps_sqrt);
+        score.score_f("Active users", 10., active_users_sqrt);
+        score.score_f("Direct rev deps", 9., rev_deps_sqrt);
         let indirect = 1. + (external_usage * f64::from(cr.number_of_indirect_reverse_optional_deps)) / 4.;
         score.score_f("Indirect rev deps", 6., indirect.log2());
     }
@@ -517,14 +542,14 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
         Some(match org {
             // if you use rust, you implicitly trust the rust org
             "rust-lang" => 100,
-            "rust-lang-nursery" => 40,
+            "rust-lang-nursery" => 50,
             "rust-lang-deprecated" => 10,
 
             // bonus for early rust nostalgia
-            "mozilla" | "servo" => 20,
+            "mozilla" | "servo" => 25,
 
             // they're supposed to know how to program… OTOH these are big orgs
-            "google" | "microsoft" | "cloudflare" | "epicgames" => 15,
+            "google" | "microsoft" | "cloudflare" | "epicgames" => 20,
 
             // Some professional orgs that hopefully set inclusion bar higher than just "hey, can I join?".
             // This intentionally doesn't include small crate-specific and community orgs.
@@ -534,16 +559,18 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
             // these may not be selective or that relevant to rust, but at least they may help
             // differentiate between somewhat known people and drive-by anon accounts.
             "rust-for-linux" | "rayon-rs" | "rust-community" | "sentry" | "actix" |
-            "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" |
-            "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" |
-            "rust-ml" | "pistondevelopers" | "image-rs" => 3,
-            "maintainers" | "apache" | "tc39" | "rails" | "django" | "googlers" => 2,
+            "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" | "diesel-rs" |
+            "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" | "bevyengine" | "rust-fuzz" |
+            "rust-ml" | "pistondevelopers" | "image-rs" | "materializeinc" | "gtk-rs" | "open-i18n" |
+            "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" => 5,
+            "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" |
+            "django" | "googlers" | "amethyst" | "rustasync" => 3,
             _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
         })
     })
-    // orgs are not pokemon, so count only the best two
+    // orgs are not pokemon, so count only the best three
     .map(std::cmp::Reverse)
-    .k_smallest(2)
+    .k_smallest(3)
     // and use half of the second one, since the orgs aren't entirely uncorrelated
     .enumerate()
     .map(|(i, n)| n.0 as f64 / (1 + i) as f64)
@@ -555,7 +582,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     let age_score = ((age_on_crates_io as f64 / 365.) - 1.).clamp(0., 10.).powf(1.5);
 
     // old github account. you can't get these IDs anymore!
-    let old_guard_score = 5. * 300_000. / (300_000. + f.github_id as f64);
+    let old_guard_score = 10. * 300_000. / (300_000. + f.github_id as f64);
 
     score_from_orgs + age_score + old_guard_score
 }

@@ -291,17 +291,18 @@ pub async fn render_debug_page(out: &mut impl Write, kitchen_sink: &KitchenSink,
     let dep = kitchen_sink.crates_io_dependents_stats_of(origin).await?;
     let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap()).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
+    let trusts = kitchen_sink.crate_owners_trust(&owners)?;
 
     writeln!(out, "<pre>{t:#?}
 rank: {r}
 dl: {dl}
 pop: {pop:#?}
 {dep:#?}
-").unwrap();
-    for o in owners {
-        writeln!(out, "{o:?}").unwrap();
+")?;
+    for (i, o) in owners.iter().enumerate() {
+        writeln!(out, "tr={:0.2} {o:?} ", trusts.get(i).copied().unwrap_or(-1.))?;
     }
-    write!(out, "</pre>").unwrap();
+    write!(out, "</pre>")?;
     Ok(())
 }
 

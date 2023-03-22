@@ -3,6 +3,7 @@ use github_info::User;
 use github_info::UserType;
 use log::info;
 use parking_lot::Mutex;
+use rich_crate::CrateOwner;
 use rich_crate::Origin;
 use rusqlite::OptionalExtension;
 use rusqlite::types::ToSql;
@@ -264,6 +265,17 @@ impl UserDb {
         }
         tx.commit()?;
         Ok(())
+    }
+
+    pub fn trust_for_owners(&self, owners: &[CrateOwner]) -> Result<Vec<f64>> {
+        let conn = self.conn.lock();
+        let mut query = conn.prepare_cached("SELECT rank3 FROM owner_rank WHERE github_id = ?1")?;
+
+        owners.iter().map(|o| {
+            let Some(id) = o.github_id else { return Ok(0.); };
+            Ok(query.query_row([id], |row| row.get(0)).optional()?.unwrap_or(0.))
+        })
+        .collect()
     }
 
     pub fn set_coauthor_trust(&self, github_id: u32, users: &HashMap<u32, f64>) -> Result<()> {

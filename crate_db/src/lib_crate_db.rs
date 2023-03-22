@@ -3,7 +3,7 @@ use ahash::HashSet;
 use categories::normalize_keyword;
 use categories::Synonyms;
 use chrono::prelude::*;
-use log::{debug, warn, error};
+use log::{debug, info, warn, error};
 use once_cell::sync::OnceCell;
 use rich_crate::CrateOwner;
 use rich_crate::CrateVersionSourceData;
@@ -566,7 +566,7 @@ impl CrateDb {
             update_recent.execute((recent_90_days, score, crate_id))?;
 
             if (prev_ranking - score).abs() > 0.01 {
-                debug!("ranking changed by {:0.4}; {:?} = {:0.5} => {:0.5}", (prev_ranking - score), all.origin(), prev_ranking, score);
+                info!("ranking changed by {:0.4}; {:?} = {:0.5} => {:0.5}", (prev_ranking - score), all.origin(), prev_ranking, score);
             }
 
             for ver in all.versions() {

@@ -32,16 +32,17 @@ impl Score {
     #[track_caller]
     pub fn frac(&mut self, for_what: &'static str, max_score: u32, n: impl Into<f64>) -> ScoreAdj<'_> {
         let n = n.into();
-        assert!(n >= 0.);
-        assert!(n <= 1.);
+        assert!(n >= 0. && n <= 1.);
         let max_score = f64::from(max_score);
         self.score_f(for_what, max_score, n * max_score)
     }
 
     #[inline]
+    #[track_caller]
     /// Add `n` of `max_score` points
     pub fn score_f(&mut self, for_what: &'static str, max_score: f64, n: impl Into<f64>) -> ScoreAdj<'_> {
         let n = n.into();
+        assert!(max_score > 0.);
         self.total += max_score;
         self.scores.push((n.max(0.), max_score, for_what));
         ScoreAdj { score: &mut self.scores.last_mut().unwrap().0 }
