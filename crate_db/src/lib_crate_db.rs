@@ -1016,7 +1016,7 @@ impl CrateDb {
                 SELECT origin, ranking, max(created) as last_update
                 FROM crates c
                 JOIN crate_versions v ON c.id = v.crate_id
-                WHERE ranking > 0.25
+                WHERE ranking > 0.28
                 GROUP BY c.id
             "#)?;
             let q = q.query_map([], |row| -> Result<(Origin, f64, i64)> {
