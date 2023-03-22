@@ -104,6 +104,7 @@ async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), any
     let owner_ranking_score = ranking::owner_ranking(&ranking::OwnerRankingInputs {
         oldest_crate: owner_crates.iter().filter_map(|c| c.invited_at).min(),
         github_id,
+        login,
         lowercase_github_org_names: crates.user_github_orgs(login).await?.unwrap_or_default()
             .into_iter().map(|mut org| {
                 org.login.make_ascii_lowercase();

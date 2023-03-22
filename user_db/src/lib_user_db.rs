@@ -254,12 +254,12 @@ impl UserDb {
         let tx = conn.transaction()?;
         {
             let mut delete = tx.prepare_cached("DELETE FROM owner_dependency_trust WHERE github_id = ?1")?;
-            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_dependency_trust(github_id, crate_name, trust) VALUES(?1,?2,?3)")?;
+            let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_dependency_trust(github_id, origin, trust) VALUES(?1,?2,?3)")?;
             delete.execute([github_id])?;
             for (name, &trust) in deps {
                 assert!(trust.is_finite());
                 if trust < 0.00001 { continue; }
-                insert.execute((github_id, &**name, trust))?;
+                insert.execute((github_id, Origin::from_crates_io_name(&name).to_str(), trust))?;
             }
         }
         tx.commit()?;
@@ -292,12 +292,12 @@ impl UserDb {
             let mut insert = tx.prepare_cached("INSERT OR REPLACE INTO owner_rank(github_id, rank1, rank2, rank3) VALUES(?1, ?2, ?3, ?4)")?;
             let mut rank23 = tx.prepare_cached("SELECT
                 count(*) as cnt,
-                COALESCE(sum(o.rank1 * trust), 0) as rank2,
-                COALESCE(sum(COALESCE(o.rank2, 0) * trust), 0) as rank3
+                COALESCE(sum(o.rank1 * trust), 0) as rank1_given,
+                COALESCE(sum(COALESCE(o.rank2, 0) * trust), 0) as rank2_given
                 FROM owner_coauthor_trust ct
                 JOIN owner_rank o on o.github_id = ct.github_id
                 WHERE ct.other_github_id = ?1")?;
-            let (user_count, rank2, rank3): (i32, f64, f64) =
+            let (user_count, rank1_given, rank2_given): (i32, f64, f64) =
                 rank23.query_row([github_id], |row| Ok((row.get_unwrap(0), row.get_unwrap(1), row.get_unwrap(2))))
                     .optional()?.unwrap_or_default();
 
@@ -308,12 +308,12 @@ impl UserDb {
             // rank2 is also multiplied by the numer of users to bias towards popular accounts (assuming it's easier to trick 1 person into trusting, than a whole crowd)
             // sqrt to dampen the winner-takes-all power curve.
             // the value is unbounded, scaled by a fudge factor to roughly similar range as original rank.
-            let popularity_factor = (user_count as f64).sqrt() / 10.;
-            let rank2 = rank1 + rank2 * popularity_factor;
+            let popularity_factor = (user_count.min(10) as f64 / 10.) + (user_count as f64).sqrt() / 20.;
+            let rank2 = rank1 + rank1_given * popularity_factor;
             // rank3 is the trust relationship again, two levels removed. full page-rank doesn't make sense here, as trust isn't perfectly transitive.
             // the max is because not all users collaborate, but may still be trusted themselves.
-            // FIXME: at this point it can loop (user_a -> user_b -> user_a) and amplify itself, so capped at 100.
-            let rank3 = (rank3 * popularity_factor).min(100.).max(rank2);
+            // At this point it can loop (user_a -> user_b -> user_a) and amplify itself, so it's capped.
+            let rank3 = rank2 + rank2_given.min(rank2 + 100.) / 2.;
             insert.execute((github_id, rank1, rank2, rank3))?;
         }
         tx.commit()?;

@@ -44,9 +44,9 @@ impl UserDb {
             -- how relevant and potentially trusted are other crates used by this user
             CREATE TABLE IF NOT EXISTS owner_dependency_trust (
                 github_id INTEGER NOT NULL,
-                crate_name TEXT NOT NULL,
+                origin TEXT NOT NULL,
                 trust FLOAT NOT NULL,
-                PRIMARY KEY (crate_name, github_id)
+                PRIMARY KEY (origin, github_id)
             );
             CREATE INDEX IF NOT EXISTS owner_dependency_trust_r_idx on owner_dependency_trust(github_id);
 

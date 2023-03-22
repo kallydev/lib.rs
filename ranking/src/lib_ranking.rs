@@ -499,17 +499,19 @@ pub struct OverallScoreInputs {
     score
 }
 
-pub struct OwnerRankingInputs {
+pub struct OwnerRankingInputs<'a> {
     pub oldest_crate: Option<DateTime<Utc>>,
     pub github_id: u32,
     pub lowercase_github_org_names: Vec<String>,
+    pub login: &'a str,
 }
 
 pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     debug_assert!(f.github_id > 0);
 
     // unfortunately, the membership must be public. neither github nor crates-io disclose private orgs.
-    let score_from_orgs = f.lowercase_github_org_names.iter().filter_map(|org| {
+    // in github, orgs and usernames of orgs are the same thing, so behave as if org-named user belongs to its org
+    let score_from_orgs = f.lowercase_github_org_names.iter().chain(Some(&f.login.to_lowercase())).filter_map(|org| {
         let org = org.as_str();
         debug_assert!(org.to_ascii_lowercase() == org);
         Some(match org {
