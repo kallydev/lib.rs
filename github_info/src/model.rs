@@ -84,12 +84,22 @@ pub struct MinimalUser {
     pub created_at: Option<Box<str>>,
 }
 
+impl MinimalUser {
+    pub fn github_id(&self) -> Option<u32> {
+        if self.id.is_some() {
+            return self.id;
+        }
+        let suffix = self.avatar_url.as_ref()?.splitn(2, ".githubusercontent.com/u/").next()?;
+        suffix.split('?').next().unwrap().parse().ok()
+    }
+}
+
 impl TryFrom<MinimalUser> for User {
     type Error = ();
 
     fn try_from(m: MinimalUser) -> Result<Self, ()> {
         Ok(Self {
-            id: m.id.ok_or(())?,
+            id: m.github_id().ok_or(())?,
             login: m.login,
             name: m.name,
             avatar_url: m.avatar_url,

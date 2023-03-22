@@ -3332,7 +3332,7 @@ impl KitchenSink {
                         use std::collections::hash_map::Entry;
                         match by_login.entry(author.login.to_ascii_lowercase()) {
                             Entry::Vacant(e) => {
-                                if author.id.is_none() {
+                                if author.github_id().is_none() {
                                     warn!("github contributors gave no ID for {}", author.login);
                                     if let Ok(Some(github)) = self.user_by_github_login(&author.login).await {
                                         author.id = Some(github.id);
@@ -3505,11 +3505,16 @@ impl KitchenSink {
                         });
                     },
                 }
+            } else {
+                debug!("discarded owner no gh {owner:?}");
             }
         }
 
-        for (_, (contribution, contributor)) in contributors_by_login {
-            let Some(id) = contributor.id else { continue; };
+        for (_, (contribution, contributor)) in contributors_by_github_id {
+            let Some(id) = contributor.github_id() else {
+                debug!("discarded contributor {contributor:?}");
+                continue;
+            };
             match authors.entry(id) {
                 Entry::Occupied(mut e) => {
                     e.get_mut().contribution += contribution;
@@ -3636,11 +3641,11 @@ impl KitchenSink {
                 }
             } else {
                 current_owners_by_login.insert(a.user.login.to_ascii_lowercase(), CrateOwner {
+                    github_id: a.user.github_id(),
                     kind: OwnerKind::User,
                     url: Some(format!("https://github.com/{}", a.user.login).into()),
                     crates_io_login: a.user.login,
                     name: a.user.name,
-                    github_id: None,
                     avatar: a.user.avatar,
                     last_seen_at: Some(a.time),
                     invited_at: Some(a.time),
@@ -4094,7 +4099,7 @@ impl KitchenSink {
             let mut weight_sum = 0;
             let mut score_sum = 0.0;
             for owner in owners.iter().take(5) {
-                let n = seen_owners.entry(&owner.crates_io_login).or_insert(0u32);
+                let n = seen_owners.entry(owner.github_id.unwrap_or(0)).or_insert(0u32);
                 score_sum += f64::from((*n).saturating_sub(3)); // authors can have a few crates with no penalty
                 weight_sum += 2;
                 *n += 2;

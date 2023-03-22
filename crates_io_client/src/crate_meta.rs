@@ -84,6 +84,12 @@ pub struct CrateMetaUser {
     pub avatar: Option<Box<str>>, // leaks GitHub ID
 }
 
+impl CrateMetaUser {
+    pub fn github_id(&self) -> Option<u32> {
+        crate::github_id_from_avatar_url(self.avatar.as_ref()?)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditAction {
     pub action: String,

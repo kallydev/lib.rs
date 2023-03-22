@@ -115,6 +115,10 @@ impl CratesIoClient {
         let mut t: CrateTeamsFile = cioopt!(res2?);
         let mut out = u.users;
         out.append(&mut t.teams);
+
+        out.iter_mut().filter(|o| o.github_id.is_none()).for_each(|o| {
+            o.github_id = o.avatar.as_ref().and_then(|url| github_id_from_avatar_url(url));
+        });
         Ok(Some(out))
     }
 
@@ -135,6 +139,11 @@ impl CratesIoClient {
         let res = from_cache.get_json(key.0, url, |raw: B| Some((key.1.to_string(), raw))).await?;
         Ok(res.map(|(_, res)| res))
     }
+}
+
+fn github_id_from_avatar_url(avatar: &str) -> Option<u32> {
+    let suffix = avatar.splitn(2, ".githubusercontent.com/u/").next()?;
+    suffix.split('?').next().unwrap().parse().ok()
 }
 
 fn fs_safe(name: &str) -> Cow<str> {
