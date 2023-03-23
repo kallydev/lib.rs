@@ -424,10 +424,17 @@ pub struct OverallScoreInputs {
 }
 
 #[must_use] pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
-    let base_score = base_score.total();
-    let temp_score = temp_score.total();
+    let base_score = base_score.total(); debug_assert!(base_score >= 0. && base_score <= 1.);
+    let temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
     let excels = base_score.max(temp_score);
     let mut score = base_score * 0.4 + temp_score * 0.5 + excels * 0.1;
+
+    // The scores are averages of many individual properties, which gives them a normal distribution.
+    // Due to sturgeon's law, this normal is centered close to 0.
+    // Then subsequent multiplications shift it further towards exponential distribution.
+    // However, it's much nicer to work with ranking as a linear 0..1 property,
+    // so here's a linearizing fudge factor
+    score = 1. - (1. - score).powf(1.25);
 
     score *= f.former_glory;
 
