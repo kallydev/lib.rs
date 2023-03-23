@@ -15,6 +15,7 @@ use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
 use crate::writer::*;
+use either::Either;
 use futures::future::Future;
 use futures::future::FutureExt;
 use kitchen_sink::filter::ImageOptimAPIFilter;
@@ -430,7 +431,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
 async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if let Some(u) = query.strip_prefix("username=") {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{u}/dash"))).body(""));
+        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{u}/dash"))).finish());
     }
 
     let mut page = Vec::with_capacity(5000);
@@ -456,7 +457,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     let path = req.uri().path();
     assert!(path.starts_with('/'));
     if path.ends_with('/') {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", path.trim_end_matches('/'))).body(""));
+        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", path.trim_end_matches('/'))).finish());
     }
 
     if let Some(cat) = find_category(path.split('/').skip(1)) {
@@ -508,14 +509,22 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     }).await?;
 
     if let Some((k, is_good)) = found_crate {
-        if is_good {
-            return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(k.name())))).body(""));
+        let show_crate = if is_good { true } else {
+            let name = k.name().to_owned();
+            let state = state.clone();
+            tokio::task::spawn_blocking(move || {
+                // if search just find this crate (+ its -derive or -core or such), there's no point showing the search
+                state.index.search(&name, 4, false).unwrap_or_default().crates.len() <= 2
+            }).await.unwrap()
+        };
+        if show_crate {
+            return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(k.name())))).finish());
         } else {
             return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/search?q={}", Encoded(k.name())))).finish());
         }
     }
     if let Some(keyword) = found_keyword {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/keywords/{}", Encoded(&keyword)))).body(""));
+        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/keywords/{}", Encoded(&keyword)))).finish());
     }
 
     render_404_page(state, path, "crate or category").await
@@ -615,7 +624,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("rest");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/{rest}"))).body("")
+    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/{rest}"))).finish()
 }
 
 
@@ -661,19 +670,19 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
 async fn handle_crate_reverse_dependencies_redir(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("crate");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{rest}/rev"))).body("")
+    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{rest}/rev"))).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_author_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("author");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{rest}"))).body("")
+    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{rest}"))).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_game_redirect(_: HttpRequest) -> HttpResponse {
-    HttpResponse::PermanentRedirect().insert_header(("Location", "/game-development")).body("")
+    HttpResponse::PermanentRedirect().insert_header(("Location", "/game-development")).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -810,14 +819,14 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     };
     debug!("author page for {login:?}", );
     if aut.github.login != login && aut.github.login.to_ascii_uppercase() != login { // FIXME: for transition lowercase urls are allowed
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).body(""));
+        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
     let crates = state.crates.load();
     let aut2 = aut.clone();
     let rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.crates_of_author(&aut2).await }).await?;
     if rows.is_empty() {
         debug!("author {login:?} has 0 crates");
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("https://github.com/{}", Encoded(&aut.github.login)))).body(""));
+        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
     }
     let stale = is_bot(&req);
     let cache_time = 3600;
@@ -878,19 +887,19 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         Ok(aut) => aut,
         Err(e) => {
             if let Some(gh) = author_by_crate_name(login, state).await {
-                return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).body(""));
+                return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).finish());
             }
             debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
         }
     };
     if aut.github.login != login && aut.github.login.to_ascii_lowercase() != login && !atom_feed {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(&aut.github.login)))).body(""));
+        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
     }
 
     let crates = state.crates.load();
     if crates.crates_io_login_on_blocklist(login).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).body(""));
+        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
 
     let aut2 = aut.clone();
@@ -898,9 +907,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
 
     if rows.is_empty() {
         if let Some(gh) = author_by_crate_name(login, state).await {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).body(""));
+            return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).finish());
         }
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).body(""));
+        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
@@ -1417,20 +1426,27 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         q if !q.trim_start().is_empty() => {
             let state: &AServerState = req.app_data().expect("appdata");
             let query = q.to_owned();
-            let page = tokio::task::spawn_blocking({
+            let found = tokio::task::spawn_blocking({
                 let state = state.clone();
                 move || {
                     let mut results = state.index.search(&query, 150, true)?;
                     let crates = state.crates.load();
                     results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
+                    if results.crates.len() == 1 {
+                        return Ok(Either::Left(results.crates.remove(0).crate_name));
+                    }
+
                     let mut page = Vec::with_capacity(32000);
                     front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
                     minify_html(&mut page);
-                    Ok::<_, anyhow::Error>(Rendered {page, cache_time: 600, refresh: false, last_modified: None})
+                    Ok::<_, anyhow::Error>(Either::Right(Rendered {page, cache_time: 600, refresh: false, last_modified: None}))
                 }
             }).await??;
-            Ok(serve_page(page))
+            Ok(match found {
+                Either::Left(only_one) => HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(only_one)))).finish(),
+                Either::Right(page) => serve_page(page),
+            })
         },
         _ => Ok(HttpResponse::PermanentRedirect().insert_header(("Location", "/")).finish()),
     }
