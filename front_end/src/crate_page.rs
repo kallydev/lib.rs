@@ -65,6 +65,7 @@ pub struct CratePage<'a> {
     pub sizes: Option<CrateSizes>,
     pub lang_stats: Option<(usize, Stats)>,
     pub viral_license: Option<CrateLicense>,
+    pub is_obsolete: bool,
     top_category: Option<(u32, &'static Category)>,
     is_build_or_dev: (bool, bool),
     api_reference_url: Option<String>,
@@ -127,7 +128,8 @@ pub(crate) struct Contributors<'a> {
 impl<'a> CratePage<'a> {
     pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
-        let (top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
+        let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
+            kitchen_sink.is_crate_obsolete(all),
             kitchen_sink.top_category(ver, rend),
             kitchen_sink.parent_crate(ver),
             kitchen_sink.keywords_populated(ver),
@@ -179,6 +181,7 @@ impl<'a> CratePage<'a> {
         };
         let has_reviews = !kitchen_sink.reviews_for_crate(origin).is_empty();
         let mut page = Self {
+            is_obsolete,
             up_to_date_class_cache: HashMap::new(),
             direct_dependencies: ver.direct_dependencies(),
             downloads_per_month_cached,

@@ -566,6 +566,22 @@ impl KitchenSink {
         Ok(self.crate_db.crate_rank(origin).await? > 0.22)
     }
 
+    /// Does not check for deprecation directly, just ranking and age. Used for visual tweak of crate page.
+    pub async fn is_crate_obsolete(&self, k: &RichCrate) -> bool {
+        let Ok(score) = self.crate_db.crate_rank(k.origin()).await else { return false; };
+        if score > 0.5 {
+            return false;
+        }
+        let age_days = Utc::now().signed_duration_since(k.most_recent_release()).num_days();
+        if score > 0.1 && age_days < 6*30 {
+            return false;
+        }
+        if score < 0.15 || age_days > 365*6 {
+            return true;
+        }
+        age_days > 365*5 && score < 0.25
+    }
+
     pub async fn crate_ranking_for_builder(&self, origin: &Origin) -> CResult<f64> {
         Ok(self.crate_db.crate_rank(origin).await?)
     }

@@ -18,8 +18,9 @@
 @(url: &Urler, c: &CratePage)
 
 @:base_html(&c.page(url), {
-  <div typeof="SoftwareApplication">
-  <header id="package" @if c.ver.is_yanked() || !c.banned.is_empty() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>
+  <div typeof="SoftwareApplication" @if c.is_obsolete {class="obsolete-crate"}>
+  <header id="package" @if c.ver.is_yanked() || c.ver.is_spam() || !c.banned.is_empty() {class="yanked"}
+    else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
     <div class="breadcrumbs" typeof="BreadcrumbList">
     <h1>
