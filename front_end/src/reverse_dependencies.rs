@@ -242,6 +242,8 @@ impl<'a> CratePageRevDeps<'a> {
 
     /// entries + year and colspan
     pub fn changes_graph(&self) -> Option<(Vec<ChangesEntry>, Vec<(u16, u16)>)> {
+        const MAX_ENTRIES: usize = 88;
+
         let total_max = self.changes.iter().map(|c| c.running_total()).max().unwrap_or(0).max(1);
         let users_total_max = self.changes.iter().map(|c| c.users_total).max().unwrap_or(0).max(1);
 
@@ -254,9 +256,9 @@ impl<'a> CratePageRevDeps<'a> {
 
         let adds_chart_height = 20;
         let totals_chart_height = 80;
-        let width = (800 / self.changes.len()).max(1).min(30) as _;
+        let width = (800 / self.changes.len().min(MAX_ENTRIES)).max(1).min(30) as _;
 
-        let entries: Vec<_> = self.changes.iter().map(|ch| {
+        let mut entries: Vec<_> = self.changes.iter().map(|ch| {
             let removed = ch.removed + ch.expired;
             let running_totals_height = f64::from(ch.running_total() * totals_chart_height) / f64::from(total_max.max(50));
             let users_totals_height = f64::from(u32::from(ch.users_total) * totals_chart_height) / f64::from(users_total_max.max(50));
@@ -276,6 +278,11 @@ impl<'a> CratePageRevDeps<'a> {
                 users_label_inside: (f64::from(ch.users_total).log10().ceil() * 5.8 + 7.) < users_totals_height,
             }
         }).collect();
+
+        // wide chart doesn't fit on the page
+        if entries.len() > MAX_ENTRIES {
+            entries.drain(.. entries.len()-MAX_ENTRIES);
+        }
 
         let mut years = Vec::with_capacity(entries.len() / 12 + 1);
         let mut curr_year = entries[0].year;
