@@ -572,14 +572,17 @@ impl KitchenSink {
         if score > 0.5 {
             return false;
         }
-        let age_days = Utc::now().signed_duration_since(k.most_recent_release()).num_days();
-        if score > 0.1 && age_days < 6*30 {
-            return false;
-        }
-        if score < 0.15 || age_days > 365*6 {
+        if score < 0.05 {
             return true;
         }
-        age_days > 365*5 && score < 0.25
+        let age_days = Utc::now().signed_duration_since(k.most_recent_release()).num_days();
+        if age_days < 365*2 {
+            return false;
+        }
+        if age_days > 365*6 {
+            return true;
+        }
+        age_days > 365*4 && score < 0.25
     }
 
     pub async fn crate_ranking_for_builder(&self, origin: &Origin) -> CResult<f64> {

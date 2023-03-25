@@ -137,20 +137,24 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
         MaintenanceStatus::Deprecated => 0,
     });
 
-    // TODO: being nightly should be a negative score
-    s.has("works on stable", 20, !cr.is_nightly);
+    if cr.is_nightly {
+        s.has("works on stable", 20, false);
+    }
     // fresh
     s.n("edition", 5, match cr.edition { Edition::E2015 => 0, Edition::E2018 => 4, Edition::E2021 => 5 });
 
+    let common_permissive = cr.license.contains("MIT") || cr.license.contains("BSD") ||
+        cr.license.contains("Apache") || cr.license.contains("CC0") ||
+        cr.license.contains("IJG") || cr.license.contains("Zlib");
+    let common_relaxed_copyleft = cr.license.contains("MPL");
+    let common_copyleft = cr.license.contains("GPL") || cr.license.contains("CC-BY-SA");
     // license proliferation is bad
-    s.has("useful license", 10, if cr.is_app {
+    s.n("useful license", 10, if cr.is_app {
         // for end-user apps assume user freedom > developer freedom
-        cr.license.contains("GPL") || cr.license.contains("CC-BY-SA") || cr.license.contains("MPL")
+        if common_copyleft || common_relaxed_copyleft {10} else if common_permissive {8} else {0}
     } else {
         // for libs assume developer freedom > user freedom
-        cr.license.contains("MIT") || cr.license.contains("BSD") ||
-        cr.license.contains("Apache") || cr.license.contains("CC0") ||
-        cr.license.contains("IJG") || cr.license.contains("Zlib")
+        if common_permissive {10} else if common_relaxed_copyleft {9} else if common_copyleft {1} else {0}
     });
 
     s
@@ -434,7 +438,7 @@ pub struct OverallScoreInputs {
     // Then subsequent multiplications shift it further towards exponential distribution.
     // However, it's much nicer to work with ranking as a linear 0..1 property,
     // so here's a linearizing fudge factor
-    score = 1. - (1. - score).powf(1.25);
+    score = 1. - (1. - score).powf(1.3);
 
     score *= f.former_glory;
 
