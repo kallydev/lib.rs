@@ -53,7 +53,7 @@ impl ImageFilter for ImageOptimAPIFilter {
         let image_url = image_url.trim_start_matches(&self.img_prefix).trim_start_matches(&self.img2x_prefix);
         let api_url = format!("{}{image_url}", self.meta_prefix);
         let rt = self.handle.enter();
-        let cache_future = timeout(Duration::from_secs(5), self.cache.get_json(image_url, api_url, |f| f));
+        let cache_future = timeout(Duration::from_secs(3), self.cache.get_json(image_url, api_url, |f| f));
         let ImageOptimImageMeta { mut width, mut height } = futures::executor::block_on(cache_future)
             .map_err(|_| {
                 eprintln!("warning: image req to meta of {image_url} timed out");
@@ -64,11 +64,11 @@ impl ImageFilter for ImageOptimAPIFilter {
             })
             .ok()??;
         drop(rt);
-        if height > 1000 {
+        if height > 1200 {
             width /= 2;
             height /= 2;
         }
-        if width > 1000 {
+        if width > 1600 {
             width /= 2;
             height /= 2;
         }
