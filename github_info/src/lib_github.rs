@@ -67,6 +67,7 @@ pub struct GitHub {
     contribs: TempCache<(String, Option<Vec<UserContrib>>)>,
     repos: TempCache<(String, Option<GitHubRepo>)>,
     emails: TempCache<(String, Option<Vec<User>>)>,
+    social: TempCache<(String, Option<Vec<SocialAccount>>)>,
     wip: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
 }
 
@@ -83,6 +84,7 @@ impl GitHub {
             contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600*24*30*3))?,
             repos: TempCache::new(cache_path.as_ref().with_file_name("github_repos2.bin"), Duration::from_secs(3600*24*28))?,
             emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600*24*31*4))?,
+            social: TempCache::new(cache_path.as_ref().with_file_name("github_social.bin"), Duration::from_secs(3600*24*31*5))?,
             wip: Mutex::new(HashMap::new()),
         })
     }
@@ -149,6 +151,12 @@ impl GitHub {
         self.get_cached(&self.releases, (&key, as_of_version), |client| client.get()
                            .path("repos").arg(&repo.owner).arg(&repo.repo).path("releases")
                            .send(), id).await.map_err(|e| e.context("releases"))
+    }
+
+    pub async fn social(&self, login: &str) -> CResult<Option<Vec<SocialAccount>>> {
+        self.get_cached(&self.social, (login, ""), |client| client.get()
+                           .path("users").arg(login).path("social_accounts")
+                           .send(), id).await.map_err(|e| e.context("social"))
     }
 
     pub async fn topics(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<Vec<String>>> {

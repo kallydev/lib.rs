@@ -56,6 +56,7 @@ pub use github_info::Org;
 pub use github_info::User;
 pub use github_info::UserOrg;
 pub use github_info::UserType;
+pub use github_info::SocialAccount;
 pub use rich_crate::DependerChangesMonthly;
 pub use rich_crate::TractionStats;
 pub use rich_crate::Edition;
@@ -4159,6 +4160,10 @@ impl KitchenSink {
         let path = self.data_path.join(format!("rustaceans/data/{login}.json"));
         let json = std::fs::read(path).ok()?;
         serde_json::from_slice(&json).ok()
+    }
+
+    pub async fn github_social(&self, login: &str) -> Option<Vec<SocialAccount>> {
+        self.gh.social(login).await.ok().flatten()
     }
 
     #[inline]

@@ -1,5 +1,6 @@
 use ahash::HashMapExt;
 use kitchen_sink::ABlockReason;
+use url::Url;
 use crate::templates;
 use crate::url_domain;
 use crate::Page;
@@ -12,6 +13,7 @@ use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Org;
+use kitchen_sink::SocialAccount;
 use kitchen_sink::OwnerKind;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::Rustacean;
@@ -38,6 +40,7 @@ pub struct AuthorPage<'a> {
     pub(crate) founder_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
     pub(crate) member_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
     pub(crate) orgs: Vec<Org>,
+    pub(crate) social: Vec<SocialAccount>,
     pub(crate) joined: Option<DateTime<Utc>>,
     pub(crate) founder_total: usize,
     pub(crate) member_total: usize,
@@ -63,6 +66,8 @@ impl<'a> AuthorPage<'a> {
         .filter_map(|c| async move {c})
         .collect().await;
         let joined = rows.iter().filter_map(|row| row.invited_at).min();
+
+        let social = kitchen_sink.github_social(&aut.github.login).await.unwrap_or_default();
 
         let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter().partition(|c| c.invited_by_github_id.is_none());
         let founder_total = founder.len();
@@ -128,6 +133,7 @@ impl<'a> AuthorPage<'a> {
             aut,
             markup,
             orgs,
+            social,
             joined,
             keywords,
             collab,
@@ -166,8 +172,21 @@ impl<'a> AuthorPage<'a> {
         self.rustacean.as_ref().and_then(|r| r.name.as_deref())
     }
 
-    pub fn mastodon_link(&self) -> Option<(String, &str)> {
-        self.rustacean.as_ref()?.mastodon()
+    fn github_mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
+        let s = self.social.iter().find(|i| i.provider == "mastodon")?;
+        let url = Url::parse(&s.url).ok()?;
+        let host = url.host_str()?;
+        let user = url.path().trim_matches('/').trim_start_matches('@');
+
+        Some((s.url.as_str().into(), format!("@{user}@{host}").into()))
+    }
+
+    /// URL, label
+    pub fn mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
+        if let Some(l) = self.github_mastodon_link() {
+            return Some(l);
+        }
+        self.rustacean.as_ref()?.mastodon().map(|(url, label)| (url.into(), label.into()))
     }
 
     pub fn forum_link(&self) -> Option<(String, &str)> {
@@ -183,7 +202,8 @@ impl<'a> AuthorPage<'a> {
     pub fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
         let url = self.aut.github.blog.as_deref()
             .or_else(|| self.rustacean.as_ref().and_then(|r| r.website.as_deref()))
-            .or_else(|| self.rustacean.as_ref().and_then(|r| r.blog.as_deref()));
+            .or_else(|| self.rustacean.as_ref().and_then(|r| r.blog.as_deref()))
+            .or_else(|| self.social.iter().find(|r| r.provider == "generic").map(|r| r.url.as_str()));
         if let Some(url) = url {
             if url.starts_with("https://") || url.starts_with("http://") {
                 let label = url_domain(url)

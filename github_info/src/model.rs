@@ -211,6 +211,12 @@ pub struct UserOrg {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SocialAccount {
+    pub provider: String, // "mastodon", "generic"
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Org {
     id: u32,
     pub login: String, // "github",
