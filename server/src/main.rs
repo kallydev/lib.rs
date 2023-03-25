@@ -1433,7 +1433,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                     let crates = state.crates.load();
                     results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
-                    if results.crates.len() == 1 {
+                    if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.4 {
                         return Ok(Either::Left(results.crates.remove(0).crate_name));
                     }
 
