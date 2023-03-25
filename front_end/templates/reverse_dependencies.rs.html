@@ -59,8 +59,11 @@
       @if let Some(stats) = p.stats {
         <p>
           @if stats.runtime.all() > 0 {
-            <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.runtime.all())</b> crate@if stats.runtime.all() != 1 {s}@if stats.runtime.all() > u32::from(stats.direct.runtime) {
-              (@if stats.runtime.opt > 0 {of which @p.format_number(stats.runtime.opt) optionally, }@p.format_number(stats.direct.runtime) directly)}.
+            <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.runtime.all())</b> crate@if stats.runtime.all() != 1 {s}@if stats.runtime.opt > 0 { (of which @p.format_number(stats.runtime.opt) optionally)}.
+
+            @if (stats.runtime.all()*8) > (u32::from(stats.direct.runtime)*9+1) {
+              It is a <em>direct</em> run-time dependency in @p.format_number(stats.direct.runtime) crate@if stats.direct.runtime != 1 {s}.
+            }
           }
 
           @if stats.build.all() > 0 {
@@ -69,8 +72,8 @@
           }
 
           @if stats.dev > 0 {
-            It's used only as a dev dependency in <b>@p.format_number(stats.dev)</b> crate@if stats.dev != 1 {s}@if stats.dev > stats.direct.dev && stats.direct.dev > 0 {
-            (@p.format_number(stats.direct.dev) directly)}.
+            It's used only as a dev dependency in @p.format_number(stats.dev) crate@if stats.dev != 1 {s}@if stats.dev > stats.direct.dev && stats.direct.dev > 0 {
+            (of which @p.format_number(stats.direct.dev) directly)}.
           }
         </p>
 
