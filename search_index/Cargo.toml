@@ -17,3 +17,5 @@ rand = "0.8"
 itertools = "0.10.5"
 categories = { path = "../categories" }
 ahash = "0.8.0"
+levenshtein_automata = "0.2.1"
+unicase = "2.6.0"

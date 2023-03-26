@@ -1,24 +1,29 @@
-use ahash::HashSetExt;
+use ahash::HashMap;
 use ahash::HashMapExt;
+use ahash::HashSet;
+use ahash::HashSetExt;
 use categories::Synonyms;
 use itertools::Itertools;
+use levenshtein_automata::Distance;
+use levenshtein_automata::LevenshteinAutomatonBuilder;
 use rich_crate::Origin;
-use ahash::HashMap;
-use ahash::HashSet;
 use std::{fs, path::Path};
+use tantivy::collector::TopDocs;
+use tantivy::query::FuzzyTermQuery;
 use tantivy::query::Query;
+use tantivy::query::QueryParser;
 use tantivy::query::QueryParserError;
+use tantivy::schema::*;
 use tantivy::TantivyError;
 use tantivy::{Index, IndexWriter};
-use tantivy::collector::TopDocs;
-use tantivy::schema::*;
-use tantivy::query::QueryParser;
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
     pub crates: Vec<CrateFound>,
+    /// Did you mean? queries.
+    pub dym: Vec<String>,
+    pub nothing_found_without_dym: bool,
     pub keywords: Vec<String>,
-    pub normalized_query: Option<String>,
 }
 
 pub struct CrateSearchIndex {
@@ -177,6 +182,9 @@ impl CrateSearchIndex {
         // the query could be a crate name, and tantivy keeps missing exact matches!
         self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
 
+        let nothing_found_without_dym = docs.is_empty();
+        let mut dym = self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?;
+
         sort_results_and_discard_irrelevant(&mut docs, sort_by_query_relevance, query_text);
 
         self.normalize_keywords(&mut docs);
@@ -189,12 +197,70 @@ impl CrateSearchIndex {
         let crates = move_representative_crates_to_top(&dividing_keywords, docs, limit);
 
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
+        if normalized_query != query_text && !dym.contains(&normalized_query) { dym.push(normalized_query) };
 
         Ok(SearchResults {
             crates,
+            dym,
             keywords: dividing_keywords,
-            normalized_query: if normalized_query != query_text { Some(normalized_query) } else { None },
+            nothing_found_without_dym,
         })
+    }
+
+    fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<String>, TantivyError> {
+        // docs are still sorted by tantivy here, which is pure textual relevance, without quality ranking
+        // so sometimes the first result is a pretty bad crate
+        let top_results_score = docs.iter().take(3).fold(0f32, |a, b| a.max(b.crate_base_score));
+        if top_results_score > 0.5 || (top_results_score > 0.2 && docs.len() > 20) {
+            // results seem good enough
+            return Ok(Vec::new());
+        }
+
+        let max_dist = if query_text.len() > 8 && query_text.len() < 30 { 2 } else { 1 };
+        let crate_like_query = query_text.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }).collect::<String>();
+        let fuzzy_crate_name = FuzzyTermQuery::new(Term::from_field_text(self.crate_name_field, &crate_like_query), max_dist, true);
+        let fuzzy_keyword = FuzzyTermQuery::new(Term::from_field_text(self.keywords_field, query_text), max_dist, true);
+        let mut added = 0;
+        for q in [fuzzy_crate_name, fuzzy_keyword] {
+            let mut tmp = self.fetch_docs(&searcher, &q, 5)?;
+            tmp.iter_mut().for_each(|d| d.relevance_score *= 0.75); // reduce relevance, since they're fuzzy
+            added += Self::add_extra_docs(docs, tmp);
+        }
+
+        let mut words = HashMap::new();
+        for doc in &docs[docs.len() - added ..] {
+            if doc.crate_base_score < 0.1 {
+                continue;
+            }
+            for word in doc.keywords.iter().map(|k| &**k).chain([doc.crate_name.as_str()]) {
+                *words.entry(unicase::Ascii::new(word)).or_insert(0.) += doc.relevance_score * doc.crate_base_score;
+            }
+        }
+
+        fn normalize_char(c: u8) -> u8 {
+            if c == b'-' || c == b'_' { b' ' } else { c.to_ascii_lowercase() }
+        }
+
+        let mut dym_scores = Vec::new();
+        let dfa = LevenshteinAutomatonBuilder::new(max_dist, true).build_dfa(&String::from_utf8(query_text.bytes().map(normalize_char).collect::<Vec<_>>()).unwrap());
+        for (&word, &score) in &words {
+            let mut state = dfa.initial_state();
+            for b in word.bytes() {
+                state = dfa.transition(state, normalize_char(b));
+            }
+            let dist = match dfa.distance(state) {
+                Distance::Exact(dist) => dist,
+                Distance::AtLeast(_) => continue,
+            };
+
+            if dist > 0 && dist < 4 && score > 0.1 {
+                dym_scores.push((score / dist as f32, word));
+            }
+        }
+        dym_scores.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
+        dym_scores.truncate(3);
+
+        Ok(dym_scores.into_iter().map(|(_, w)| w.to_string()).collect())
     }
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
@@ -212,23 +278,33 @@ impl CrateSearchIndex {
     }
 
     fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
-        if query_text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') {
-            let has_exact_match = docs.iter().any(|doc| doc.crate_name.eq_ignore_ascii_case(query_text));
-            if !has_exact_match {
-                let exact_crate_query = self.parse_query(&format!("crate_name:\"{query_text}\""))?;
-                let mut extra_docs = self.fetch_docs(searcher, &exact_crate_query, 3)?;
+        let query_is_crate_name = query_text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+        if !query_is_crate_name {
+            return Ok(());
+        }
 
-                // it's probably quicker to loop once than make a hashtable
-                for doc in &*docs {
-                    extra_docs.retain(|d| d.crate_name != doc.crate_name);
-                    if extra_docs.len() <= 1 {
-                        break;
-                    }
-                }
-                docs.append(&mut extra_docs);
+        let has_exact_match = docs.iter().any(|doc| doc.crate_name.eq_ignore_ascii_case(query_text));
+        if has_exact_match {
+            return Ok(());
+        }
+
+        let exact_crate_query = self.parse_query(&format!("crate_name:\"{query_text}\""))?;
+        let extra_docs = self.fetch_docs(searcher, &exact_crate_query, 3)?;
+        Self::add_extra_docs(docs, extra_docs);
+        Ok(())
+    }
+
+    fn add_extra_docs(docs: &mut Vec<CrateFound>, mut extra_docs: Vec<CrateFound>) -> usize {
+        // it's probably quicker to loop once than make a hashtable
+        for doc in &*docs {
+            extra_docs.retain(|d| d.crate_name != doc.crate_name);
+            if extra_docs.len() <= 1 {
+                break;
             }
         }
-        Ok(())
+        let added = extra_docs.len();
+        docs.append(&mut extra_docs);
+        added
     }
 
     fn normalize_keywords(&self, docs: &mut [CrateFound]) {

@@ -18,7 +18,8 @@ pub struct SearchPage<'a> {
     pub bad_results: &'a [search_index::CrateFound],
     pub query: SearchKind<'a>,
     dividing_keywords: &'a [String],
-    pub normalized_query: Option<&'a str>,
+    pub dym: &'a [String],
+    pub nothing_found_without_dym: bool,
 }
 
 impl SearchPage<'_> {
@@ -30,8 +31,9 @@ impl SearchPage<'_> {
             markup,
             good_results,
             bad_results,
+            dym: &results.dym,
+            nothing_found_without_dym: results.nothing_found_without_dym,
             dividing_keywords: &results.keywords,
-            normalized_query: results.normalized_query.as_deref(),
         }
     }
 
@@ -44,7 +46,8 @@ impl SearchPage<'_> {
             good_results,
             bad_results,
             dividing_keywords: &results.keywords,
-            normalized_query: results.normalized_query.as_deref(),
+            dym: &results.dym,
+            nothing_found_without_dym: results.nothing_found_without_dym,
         }
     }
 
@@ -60,7 +63,7 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub fn did_you_mean(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use] pub fn alternative_searches(&self) -> Option<impl Iterator<Item=(String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         }.trim();
