@@ -1,11 +1,14 @@
 use fetcher::Fetcher;
+use futures::executor::block_on;
+use log::warn;
+use render_readme::FilteredImage;
 use render_readme::ImageFilter;
 use simple_cache::{Error, TempCacheJson};
-use tokio::time::timeout;
-use std::borrow::Cow;
+use std::time::Instant;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::timeout_at;
 
 #[derive(Clone, Copy, Deserialize, Serialize, Debug)]
 struct ImageOptimImageMeta {
@@ -17,7 +20,6 @@ struct ImageOptimImageMeta {
 pub struct ImageOptimAPIFilter {
     /// Get one from https://imageoptim.com/api/register
     img_prefix: String,
-    img2x_prefix: String,
     meta_prefix: String,
     cache: TempCacheJson<ImageOptimImageMeta>,
     handle: tokio::runtime::Handle,
@@ -26,8 +28,7 @@ pub struct ImageOptimAPIFilter {
 impl ImageOptimAPIFilter {
     pub async fn new(api_id: &str, cache_path: impl AsRef<Path>) -> Result<Self, Error> {
         Ok(Self {
-            img_prefix: format!("https://img.gs/{api_id}/full/"),
-            img2x_prefix: format!("https://img.gs/{api_id}/full,2x/"),
+            img_prefix: format!("https://img.gs/{api_id}/"),
             meta_prefix: format!("https://img.gs/{api_id}/meta,timeout=3/"),
             cache: TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?,
             handle: tokio::runtime::Handle::current(),
@@ -36,42 +37,55 @@ impl ImageOptimAPIFilter {
 }
 
 impl ImageFilter for ImageOptimAPIFilter {
-    fn filter_url<'a>(&self, url: &'a str) -> (Cow<'a, str>, Option<Cow<'a, str>>) {
+    fn filter_url<'a>(&self, url: &'a str, wanted_width: Option<u32>, wanted_height: Option<u32>, deadline: Instant) -> FilteredImage<'a> {
         // let some badges through, because they're SVG (don't need 2x scaling),
         // and show uncacheable info that needs to be up to date.
         // Can't let them all through, because of CSP.
-        if url.starts_with("https://img.shields.io/") && url.contains(".svg") {
-            return (url.into(), None);
-        }
-        (
-            format!("{}{url}", self.img_prefix).into(),
-            Some(format!("{}{url} 2x", self.img2x_prefix).into())
-        )
-    }
+        let no_proxying = url.starts_with("https://img.shields.io/") || url.starts_with("https://img.gs/");
 
-    fn image_size(&self, image_url: &str) -> Option<(u32, u32)> {
-        let image_url = image_url.trim_start_matches(&self.img_prefix).trim_start_matches(&self.img2x_prefix);
+        let Some((width, height)) = self.image_size(url, deadline) else {
+            return FilteredImage {
+                src: if no_proxying { url.into() } else { format!("{}800,2x/{url}", self.img_prefix).into() },
+                srcset: None,
+                width: None,
+                height: None,
+            };
+        };
+
+        let ratio = (wanted_width.unwrap_or(800).min(800) as f64 / width as f64)
+            .min(wanted_height.unwrap_or(1000).min(1000) as f64 / height as f64)
+            .min(1.);
+        let width = ((width as f64 * ratio).round() as u32).max(1);
+        let height = ((height as f64 * ratio).round() as u32).max(1);
+        if ratio > 0.75 || no_proxying {
+            FilteredImage {
+                src: if no_proxying { url.into() } else { format!("{}full/{url}", self.img_prefix).into() },
+                srcset: None,
+                width: Some(width),
+                height: Some(height),
+            }
+        } else {
+            FilteredImage {
+                src: format!("{}{width}/{url}", self.img_prefix).into(),
+                srcset: Some(format!("{}{width},2x/{url} 2x", self.img_prefix).into()),
+                width: Some(width),
+                height: Some(height),
+            }
+        }
+    }
+}
+
+impl ImageOptimAPIFilter {
+    fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
         let rt = self.handle.enter();
-        let cache_future = timeout(Duration::from_secs(3), self.cache.get_json(image_url, api_url, |f| f));
-        let ImageOptimImageMeta { mut width, mut height } = futures::executor::block_on(cache_future)
-            .map_err(|_| {
-                eprintln!("warning: image req to meta of {image_url} timed out");
-            })
+        let cache_future = timeout_at(deadline.into(), self.cache.get_json(image_url, api_url, |f| f));
+        let ImageOptimImageMeta { width, height } = block_on(cache_future)
+            .map_err(|_| warn!("image req to meta of {image_url} timed out"))
             .ok()?
-            .map_err(|e| {
-                eprintln!("warning: image req to meta of {image_url} failed: {e}");
-            })
+            .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
             .ok()??;
         drop(rt);
-        if height > 1200 {
-            width /= 2;
-            height /= 2;
-        }
-        if width > 1600 {
-            width /= 2;
-            height /= 2;
-        }
         Some((width, height))
     }
 }
