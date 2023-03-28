@@ -516,19 +516,21 @@ impl Indexer {
         let pkey2 = Term::from_field_text(self.index.crate_name_field, crate_name);
         self.writer.delete_term(pkey2);
 
-        // index new one
-        let mut doc = Document::default();
-        doc.add_text(self.index.origin_pkey, &origin);
-        doc.add_text(self.index.crate_name_field, crate_name);
-        doc.add_text(self.index.keywords_field, &keywords.join(" "));
-        doc.add_text(self.index.description_field, description);
-        if let Some(readme) = readme {
-            doc.add_text(self.index.readme_field, readme);
+        if score > 0.001 {
+            // index new one
+            let mut doc = Document::default();
+            doc.add_text(self.index.origin_pkey, &origin);
+            doc.add_text(self.index.crate_name_field, crate_name);
+            doc.add_text(self.index.keywords_field, &keywords.join(" "));
+            doc.add_text(self.index.description_field, description);
+            if let Some(readme) = readme {
+                doc.add_text(self.index.readme_field, readme);
+            }
+            doc.add_text(self.index.crate_version, version);
+            doc.add_u64(self.index.monthly_downloads, monthly_downloads);
+            doc.add_f64(self.index.crate_score, score);
+            self.writer.add_document(doc)?;
         }
-        doc.add_text(self.index.crate_version, version);
-        doc.add_u64(self.index.monthly_downloads, monthly_downloads);
-        doc.add_f64(self.index.crate_score, score);
-        self.writer.add_document(doc)?;
         Ok(())
     }
 
