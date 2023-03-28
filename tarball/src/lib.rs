@@ -98,6 +98,14 @@ pub fn read_archive(archive: &[u8], name: &str, ver: &str) -> Result<CrateFilesS
 }
 
 #[derive(Debug, Clone)]
+pub struct Readme {
+    pub rel_path: String,
+    pub markup: Markup,
+    pub found_relevant: bool,
+    pub git_sha1: Option<[u8; 20]>,
+}
+
+#[derive(Debug, Clone)]
 pub struct CrateFilesSummary {
     pub manifest: Manifest,
     /// Rust source
@@ -105,7 +113,7 @@ pub struct CrateFilesSummary {
     pub bin_file: Option<String>,
     pub files: Vec<PathBuf>,
     /// relative path, markdown, and true if it's a good match, false if a fallback
-    pub readme: Option<(String, Markup, bool)>,
+    pub readme: Option<Readme>,
     pub compressed_size: usize,
     pub decompressed_size: usize,
     pub is_nightly: bool,
@@ -255,14 +263,16 @@ impl Collector {
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
 
         Ok(CrateFilesSummary {
+            language_stats: self.stats.finish(),
+            readme: self.markup.map(|(rel_path, markup)| Readme {
+                rel_path, markup, found_relevant: true, git_sha1: self.vcs_info_git_sha1
+            }),
+            manifest,
             decompressed_size: self.decompressed_size,
             compressed_size: self.compressed_size,
-            readme: self.markup.map(|(p,m)| (p,m,true)),
-            manifest,
             files: self.files,
             lib_file: self.lib_file,
             bin_file: self.bin_file,
-            language_stats: self.stats.finish(),
             is_nightly: self.is_nightly,
             path_in_repo: self.vcs_info_path,
             vcs_info_git_sha1: self.vcs_info_git_sha1,

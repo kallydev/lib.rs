@@ -399,7 +399,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 }
 
 // FIXME: buggy, barely works
-pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool)>, Error> {
+pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool, Option<[u8; 20]>)>, Error> {
     let head = repo.head()?;
     let commit_id = head.peel_to_commit()?.id();
     let tree = head.peel_to_tree()?;
@@ -443,7 +443,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             } else {
                 Markup::Markdown(text)
             };
-            readme = Some((base.to_owned(), markup, is_correct_dir));
+            readme = Some((base.to_owned(), markup, is_correct_dir, commit_id.as_bytes().try_into().ok()));
             found_best = is_correct_dir;
         }
         Ok(())

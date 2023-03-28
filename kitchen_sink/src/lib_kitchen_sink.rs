@@ -1352,13 +1352,13 @@ impl KitchenSink {
         }
 
         // crates can be published with a repo sha1 that is never pushed
-        let mut treeish_revision = meta.vcs_info_git_sha1.as_ref().map(hex::encode);
+        let mut vcs_info_git_sha1_is_broken = false;
         let canonical_http_url_sha1_broken = match &maybe_repo {
             Some(repo) => {
                 let url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), meta.vcs_info_git_sha1);
                 let result = self.check_url_is_valid(&url).await;
                 if !result {
-                    treeish_revision = None;
+                    vcs_info_git_sha1_is_broken = true;
                     warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
 
                     let fallback_url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), None);
@@ -1394,7 +1394,7 @@ impl KitchenSink {
             let mut words = vec![package.name.as_str()];
             let readme_txt;
             if let Some(ref r) = meta.readme {
-                readme_txt = render_readme::Renderer::new(None).visible_text_by_section(&r.1);
+                readme_txt = render_readme::Renderer::new(None).visible_text_by_section(&r.markup);
                 for (s, txt) in &readme_txt {
                     words.push(s);
                     words.push(txt);
@@ -1417,17 +1417,18 @@ impl KitchenSink {
         let has_code_of_conduct = meta.has("CODE_OF_CONDUCT.md") || meta.has("docs/CODE_OF_CONDUCT.md") || meta.has(".github/CODE_OF_CONDUCT.md");
 
         let mut readme_was_missing = true;
-        let readme_is_short = self.is_readme_short(meta.readme.as_ref().map(|r| &r.1));
-        let mut readme = meta.readme.map(|(readme_path, markup, readme_is_relevant)| {
-            if readme_is_relevant {
+        let readme_is_short = self.is_readme_short(meta.readme.as_ref().map(|r| &r.markup));
+        let mut readme = meta.readme.map(|tarball::Readme {rel_path, markup, found_relevant, git_sha1}| {
+            if found_relevant {
                 readme_was_missing = false;
             }
             let (base_url, base_image_url) = match maybe_repo {
                 Some(repo) => {
                     // Not parsing github URL, because "aboslute" path should not be allowed to escape the repo path,
                     // but it needs to normalize ../readme paths
-                    let url = url::Url::parse(&format!("http://localhost/{}", meta.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&readme_path));
+                    let url = url::Url::parse(&format!("http://localhost/{}", meta.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&rel_path));
                     let in_repo_url_path = url.as_ref().map_or("", |u| u.path().trim_start_matches('/'));
+                    let treeish_revision = if vcs_info_git_sha1_is_broken && git_sha1 == meta.vcs_info_git_sha1 { None } else { git_sha1.as_ref().map(hex::encode) };
                     (Some(repo.readme_base_url(in_repo_url_path, treeish_revision.as_deref())), Some(repo.readme_base_image_url(in_repo_url_path, treeish_revision.as_deref())))
                 },
                 None => (None, None),
@@ -1703,14 +1704,17 @@ impl KitchenSink {
             let res = self.checkout_repo(repo.clone(), true).await
                 .map(|checkout| tokio::task::block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
-                Ok(Ok(Some((mut path, markup, found_relevant)))) => {
+                Ok(Ok(Some((mut path, markup, found_relevant, git_sha1)))) => {
                     debug!("scanned repo of {} for readme match={found_relevant}", package.name);
                     // Make the path absolute, because the readme is now absolute relative to repo root,
                     // rather than relative to crate's dir within the repo
                     if !path.is_absolute() {
                         path = Path::new("/").join(path);
                     }
-                    meta.readme = Some((path.display().to_string(), markup, found_relevant));
+                    meta.readme = Some(tarball::Readme {
+                        rel_path: path.display().to_string(), markup, found_relevant,
+                        git_sha1,
+                    });
                 },
                 Ok(Ok(None)) => {
                     warnings.insert(Warning::NoReadmeInRepo(repo.canonical_git_url().into()));
@@ -1740,7 +1744,12 @@ impl KitchenSink {
             debug!("Found readme on crates.io {name}@{ver}");
             let html = String::from_utf8_lossy(&html).into_owned();
             if !html.trim_start().is_empty() {
-                meta.readme = Some((String::new(), Markup::Html(html), true));
+                meta.readme = Some(tarball::Readme {
+                    rel_path: meta.manifest.package().readme().as_path().and_then(|p| p.to_str()).unwrap_or_default().to_owned(),
+                    markup: Markup::Html(html),
+                    found_relevant: true,
+                    git_sha1: meta.vcs_info_git_sha1,
+                });
             }
         } else {
             let _ = self.readme_check_cache.set(key, ());
