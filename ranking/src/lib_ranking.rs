@@ -359,8 +359,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     // apps have much harder to get high download numbers.
     let pop = (downloads.log2() - 6.0).max(0.) / (if is_app_only { 5. } else { 6. });
     let pop_cleaned = (downloads_cleaned.log2() - 5.0).max(0.);
-    assert!(pop > 0.);
-    assert!(pop_cleaned > 0.);
+    debug_assert!(pop > 0.);
+    debug_assert!(pop_cleaned > 0.);
     score.score_f("Downloads", 5., pop);
 
     // downloads are a smaller part of the score for brand new crates, since they're expected to grow slowly
@@ -370,10 +370,13 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     if crate_age < 30 {
         // give very very new crates a chance to show up
         score.has("Brand new", 5, true);
-    } else {
-        // freshness_score, because if it's aging, it'd better have more users
-        score.has("Any traction", 2, active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1200.);
+    } else if latest_release_age > 356*5 {
+        score.score_f("Old crates must have users", 20., ((active_users/10. + cr.downloads_per_month as f64 / 200_000.) - 1.).max(0.));
     }
+
+    let has_any_traction = active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1200.;
+    // freshness_score, because if it's aging, it'd better have more users
+    score.has("Any traction", 2, has_any_traction);
 
     // proc macro used in exactly 1 crate is most likley a private implementation detail
     if cr.is_proc_macro {
@@ -457,7 +460,7 @@ pub struct OverallScoreInputs {
     let base_score = base_score.total(); debug_assert!(base_score >= 0. && base_score <= 1.);
     let temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
     let excels = base_score.max(temp_score);
-    let mut score = base_score * 0.4 + temp_score * 0.5 + excels * 0.1;
+    let mut score = base_score * 0.4 + temp_score * 0.5 + if excels > 0.3 { excels * 0.1 } else { 0. };
 
     // The scores are averages of many individual properties, which gives them a normal distribution.
     // Due to sturgeon's law, this normal is centered close to 0.
