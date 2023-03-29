@@ -126,16 +126,16 @@ pub(crate) struct Contributors<'a> {
 }
 
 impl<'a> CratePage<'a> {
-    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
+    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
         let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
             kitchen_sink.is_crate_obsolete(all),
             kitchen_sink.top_category(ver, rend),
             kitchen_sink.parent_crate(ver),
             kitchen_sink.keywords_populated(ver),
-            async {
+            async move {
                 let downloads_per_month_or_equivalent = kitchen_sink.downloads_per_month_or_equivalent(origin).await.ok().and_then(|x| x);
-                let (related_crates, ns_crates) = Self::make_related_crates(kitchen_sink, ver, downloads_per_month_or_equivalent).await;
+                let (related_crates, ns_crates) = Self::make_related_crates(kitchen_sink, ver, downloads_per_month_or_equivalent, similar).await;
                 (related_crates, ns_crates, downloads_per_month_or_equivalent)
             },
             kitchen_sink.has_verified_repository_link(ver),
@@ -795,14 +795,14 @@ impl<'a> CratePage<'a> {
         if self.ns_crates.is_empty() { None } else { Some(&self.ns_crates) }
     }
 
-    async fn make_related_crates(kitchen_sink: &KitchenSink, ver: &RichCrateVersion, downloads_per_month_or_equivalent: Option<usize>) -> (Vec<Origin>, Vec<ArcRichCrateVersion>) {
+    async fn make_related_crates(kitchen_sink: &KitchenSink, ver: &RichCrateVersion, downloads_per_month_or_equivalent: Option<usize>, similar: Vec<(Origin, f32)>) -> (Vec<Origin>, Vec<ArcRichCrateVersion>) {
         // require some level of downloads to avoid recommending spam
         // but limit should be relative to the current crate, so that minor crates
         // get related suggestions too
 
         let dl = downloads_per_month_or_equivalent.unwrap_or(100);
-        let min_recent_downloads = (dl as u32 / 2).min(200);
-        kitchen_sink.related_crates(ver, min_recent_downloads).await.map_err(|e| warn!("related crates fail: {}", e)).ok().unwrap_or_default()
+        let min_recent_downloads = (dl as u32 / 2).max(200);
+        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {}", e)).ok().unwrap_or_default()
     }
 
     /// data for piechart

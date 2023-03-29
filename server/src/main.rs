@@ -1253,7 +1253,8 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
-        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, &crates, &state.markup, &rend)).await?;
+        let similar = state.index.similar_crates(&origin).map_err(|e| error!("similar: {e}")).unwrap_or_default();
+        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         if rend.is_incomplete() {

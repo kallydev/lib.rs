@@ -179,7 +179,7 @@ pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool,
 }
 
 /// See `crate_page.rs.html`
-pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
+pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -189,7 +189,7 @@ pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &Ric
     }
 
     let urler = Urler::new(Some(ver.origin().clone()));
-    let c = CratePage::new(all, ver, kitchen_sink, renderer, rend).await.context("Can't load data for crate page")?;
+    let c = CratePage::new(all, ver, kitchen_sink, similar, renderer, rend).await.context("Can't load data for crate page")?;
     templates::crate_page_html(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }

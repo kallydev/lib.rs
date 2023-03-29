@@ -1,3 +1,6 @@
+use tantivy::SegmentReader;
+use tantivy::query::MoreLikeThisQuery;
+use tantivy::query::TermQuery;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -136,7 +139,15 @@ impl CrateSearchIndex {
     }
 
     fn fetch_docs(&self, searcher: &tantivy::Searcher, query: &dyn Query, limit: usize) -> Result<Vec<CrateFound>, TantivyError> {
-        let top_docs = searcher.search(query, &TopDocs::with_limit(limit))?;
+        let crate_score_field = self.crate_score;
+        let top_docs = searcher.search(query, &TopDocs::with_limit(limit).tweak_score(move |segment_reader: &SegmentReader| {
+            let crate_score_reader = segment_reader.fast_fields().f64(crate_score_field).unwrap();
+                move |doc, score| {
+                    let mut crate_score = crate_score_reader.get_val(doc);
+                    if crate_score > 0.4 { crate_score += 1. }; // if it's decent, relevancy starts to matter more than crate rank
+                    (score as f64 * crate_score) as f32
+                }
+        }))?;
         let mut docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
             let doc = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
@@ -166,6 +177,50 @@ impl CrateSearchIndex {
             unique.insert(c.crate_name.clone())
         });
         Ok(docs)
+    }
+
+    pub fn similar_crates(&self, origin: &Origin) -> tantivy::Result<Vec<(Origin, f32)>> {
+        let reader = self.tantivy_index.reader()?;
+        let searcher = reader.searcher();
+        // let origin = origin.to_str();
+        let crate_name = origin.short_crate_name();
+        let pkey = Term::from_field_text(self.crate_name_field, crate_name);
+        let query = TermQuery::new(
+            pkey,
+            IndexRecordOption::Basic,
+        );
+        let mut the_doc = searcher.search(&query, &TopDocs::with_limit(1))?;
+        let Some((_, the_doc_addr)) = the_doc.pop() else { eprintln!("not found {crate_name}"); return Ok(vec![]) };
+        let the_doc = searcher.doc(the_doc_addr)?;
+
+        let query = MoreLikeThisQuery::builder()
+            .with_min_term_frequency(1)
+             .with_min_doc_frequency(2)
+             .with_max_doc_frequency(5000) // async is important and popular…
+             .with_stop_words(["proc-macro", "implementation", "api", "tool", "parser", "utility", "crate", "subcommand", "rust", "for",
+                "macro", "client", "test", "wrapper", "bindings", "no-std"].into_iter().map(String::from).collect())
+             .with_document_fields(vec![
+                (self.keywords_field, the_doc.get_all(self.crate_name_field).chain(the_doc.get_all(self.keywords_field)).cloned().collect()),
+                (self.readme_field, the_doc.get_all(self.readme_field).cloned().collect())
+            ]);
+             // .with_document(*doc_addr);
+        let crate_score_field = self.crate_score;
+        let similar_docs = searcher.search(&query, &TopDocs::with_limit(10).tweak_score(move |segment_reader: &SegmentReader| {
+            let crate_score_reader = segment_reader.fast_fields().f64(crate_score_field).unwrap();
+                move |doc, match_score| {
+                    let mut crate_score = crate_score_reader.get_val(doc);
+                    if crate_score > 0.5 { crate_score += 2. };
+                    (match_score as f64 * crate_score) as f32
+                }
+        }))?;
+
+        similar_docs.into_iter()
+            .filter(move |&(_, addr)| addr != the_doc_addr)
+            .map(move |(similarity, addr)| {
+                let doc = searcher.doc(addr)?;
+                let origin = Origin::from_str(take_string(doc.get_first(self.origin_pkey)));
+                Ok((origin, similarity))
+            }).collect()
     }
 
     /// if `sort_by_query_relevance` is false, sorts by internal crate score (relevance is still used to select the crates)
@@ -407,7 +462,6 @@ impl CrateSearchIndex {
             .max_by_key(|&(_, (pop, weight))| if pop >= 10 && pop <= good_pop { weight * 2 } else { weight })
             .map(|(k, _)| k)
     }
-
 }
 
 fn move_representative_crates_to_top(dividing_keywords: &Vec<String>, mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {

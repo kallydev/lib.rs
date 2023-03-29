@@ -2039,42 +2039,53 @@ impl KitchenSink {
     /// Recommendations for similar and related crates
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32) -> CResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
-        let (mut same_namespace, mut replacements, mut see_also) = futures::try_join!(
+    pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32, other_related: Vec<(Origin, f32)>) -> CResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
+        let (mut same_namespace, replacements, keyword_related) = futures::try_join!(
             self.related_namespace_crates(krate),
             self.crate_db.replacement_crates(krate.short_name()).map_err(From::from),
             self.crate_db.related_crates(krate.origin(), min_recent_downloads).map_err(From::from),
         )?;
 
-        // Dedupe all
-        let mut dupe_origins: HashSet<_> = same_namespace.iter().map(|k| k.origin()).collect();
-        replacements.retain(|r| dupe_origins.get(r).is_none());
-        dupe_origins.extend(replacements.iter());
-        see_also.retain(|r| dupe_origins.get(&r.0).is_none());
+        // 1+s, because multiple sources agreeing is more important than crate rank
+        let mut scored: HashMap<&Origin, f32> = keyword_related.iter().map(|(o, s)| (o, 1. + s)).collect();
 
-        let replacements = join_all(replacements.into_iter().map(|origin| async move {
-            let rank = self.crate_db.crate_rank(&origin).await.unwrap_or(0.);
-            (origin, rank as f32)
-        })).await;
+        for (i, o) in replacements.iter().enumerate() {
+            let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
+            *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+        }
 
-        see_also.extend(replacements);
-        see_also.sort_unstable_by(|a,b| b.1.total_cmp(&a.1));
-        see_also.truncate(15);
+        let other_related_scale = other_related.get(0).map(|&(_, s)| s).unwrap_or(0.).max(1.);
+        for (o, s) in &other_related {
+            *scored.entry(o).or_insert(0.) += 1. + s / other_related_scale;
+        }
 
-        let best_ranking = see_also.iter().map(|&(_,ranking)| ranking).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
-        let cut_off = (0.3f32).min(best_ranking / 2.);
-        see_also.retain(|&(_, ranking)| ranking >= cut_off);
+        scored.remove(krate.origin());
+        for k in &same_namespace {
+            scored.remove(k.origin());
+        }
+
+        let mut scored: Vec<(&Origin, f32)> = scored.into_iter().collect();
+        scored.sort_unstable_by(|a,b| b.1.total_cmp(&a.1));
+        scored.truncate(25);
+
+        // -1 drops crates from single source
+        let best_ranking = scored.get(0).map(|&(_, score)| score - 1.).unwrap_or(0.);
+        let cut_off = (0.3f32).min(best_ranking / 5.);
+        let mut see_also: Vec<_> = scored.into_iter()
+            .filter(move |&(_, score)| score >= cut_off)
+            .map(|(o, s)| (o.to_owned(), s))
+            .collect();
 
         // there may still be related among similar, and may not even share name prefix (e.g. rand + getrandom)
         let see_also_related = self.filter_namespace_related_origins(krate, see_also.clone()).await;
         for r in see_also_related {
             if let Some(pos) = see_also.iter().position(|(o, _)| o == r.origin()) {
                 see_also.remove(pos);
-                same_namespace.insert(0, r);
+                if same_namespace.len() < 20 { same_namespace.insert(0, r); }
             }
         }
 
-        let see_also = see_also.into_iter().map(|(o, _)| o).take(10).collect();
+        let see_also = see_also.into_iter().take(11).map(|(o, _)| o).collect();
 
         Ok((see_also, same_namespace))
     }
