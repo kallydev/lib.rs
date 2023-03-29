@@ -566,7 +566,10 @@ impl KitchenSink {
 
     /// When opening lib.rs/foo is foo a useful crate `true`, or squatted garbage `false`?
     pub async fn is_crate_good_enough_for_short_url(&self, origin: &Origin) -> CResult<bool> {
-        Ok(self.crate_db.crate_rank(origin).await? > 0.22)
+        if self.crate_db.crate_rank(origin).await? > 0.23 {
+            return Ok(true);
+        }
+        Ok(!self.is_crate_obsolete(&self.rich_crate_async(origin).await?).await)
     }
 
     /// Does not check for deprecation directly, just ranking and age. Used for visual tweak of crate page.
