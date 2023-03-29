@@ -2892,7 +2892,8 @@ impl KitchenSink {
         }
 
         if let Some(minor) = package.rust_version().and_then(|v| v.split('.').nth(1)).and_then(|minor| minor.parse().ok()) {
-            if msrv < minor {
+            // <= to prefer rust-version over other indicators
+            if msrv <= minor {
                 reason = "rust-version";
                 msrv = minor;
                 working_msrv = Some(minor);
