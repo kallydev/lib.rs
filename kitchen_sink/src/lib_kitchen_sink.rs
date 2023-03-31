@@ -2526,7 +2526,8 @@ impl KitchenSink {
         category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
         bad_categories.append(&mut keywords_from_categories);
 
-        let extracted_auto_keywords = feat_extractor::auto_keywords(&manifest, source_data.github_description.as_deref(), readme_text.as_deref().unwrap_or_default());
+        let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), readme_text.as_deref().unwrap_or_default());
+        let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
             cache_key,
@@ -2539,7 +2540,8 @@ impl KitchenSink {
             is_build, is_dev,
             manifest: &manifest,
             source_data: &source_data,
-            extracted_auto_keywords,
+            extracted_auto_keywords: &extracted_auto_keywords,
+            ranked_phrases: &ranked_phrases,
         });
         let d = timeout("db-index", 16, db_index.map_err(anyhow::Error::from)).await?;
 

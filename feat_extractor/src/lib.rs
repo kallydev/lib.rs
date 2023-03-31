@@ -41,7 +41,7 @@ lazy_static::lazy_static! {
 }
 
 // returns an array of lowercase phrases
-fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
+pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
     let mut out = Vec::new();
 
     if let Some(s) = &manifest.package().description() {
@@ -119,21 +119,20 @@ fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, r
     out
 }
 
-#[must_use] pub fn auto_keywords(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
-    let d = extract_text_phrases(manifest, github_description, readme_by_section);
+#[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, String)> {
     let mut sw = rake::StopWords::new();
     sw.reserve(STOPWORDS.len());
     sw.extend(STOPWORDS.iter().map(|s| (*s).to_string())); // TODO: use real stopwords, THEN filter via STOPWORDS again, because multiple Rust-y words are fine
     // normalize space and _ to -
     let r = rake::Rake::new(sw);
-    let rake_keywords = r.run_fragments(d.iter().map(|(_, s)| s.as_str()));
+    let rake_keywords = r.run_fragments(ranked_phrases.iter().map(|(_, s)| s.as_str()));
     let rake_keywords = rake_keywords.iter()
         .map(|k| (
             k.score.min(1.1), //
             chop3words(k.keyword.as_str()) // rake generates very long setences sometimes
         ));
     // split on / and punctuation too
-    let keywords = d.iter().flat_map(|&(w2, ref d)| d.split_whitespace().map(move |s| (w2, s.trim_end_matches("'s"))))
+    let keywords = ranked_phrases.iter().flat_map(|&(w2, ref d)| d.split_whitespace().map(move |s| (w2, s.trim_end_matches("'s"))))
         .filter(|&(_, k)| k.len() >= 2)
         .filter(|&(_, k)| STOPWORDS.get(k).is_none());
 

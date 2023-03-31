@@ -52,7 +52,7 @@ pub struct CrateDb {
     url: String,
     conn: Mutex<Option<Connection>>,
     tag_synonyms: Synonyms,
-    all_explicit_keywords_cache: OnceCell<HashSet<SmolStr>>,
+    all_explicit_keywords_cache: OnceCell<HashMap<SmolStr, u32>>,
 }
 
 pub struct CrateVersionData<'a> {
@@ -66,7 +66,8 @@ pub struct CrateVersionData<'a> {
     pub category_slugs: &'a [Cow<'a, str>],
     pub bad_categories: &'a [String],
     pub repository: Option<&'a Repo>,
-    pub extracted_auto_keywords: Vec<(f32, String)>,
+    pub extracted_auto_keywords: &'a [(f32, String)],
+    pub ranked_phrases: &'a [(f32, String)],
     pub cache_key: u64,
 }
 
@@ -286,7 +287,7 @@ impl CrateDb {
             let w: f64 = w * 100. / (6 + i * 2) as f64;
             if let Some((prev, prev_w)) = prev_keyword.replace((k, w)) {
                 let compound = format!("{prev}-{k}");
-                if all_keywords.contains(compound.as_str()) {
+                if all_keywords.contains_key(compound.as_str()) {
                     insert_keyword.add(&compound, prev_w, true);
                     insert_keyword.add(k, w/2., false);
                     continue;
@@ -312,7 +313,9 @@ impl CrateDb {
         if let Some(Readme { markup: Markup::Markdown(txt) | Markup::Html(txt) | Markup::Rst(txt) , ..}) = c.source_data.readme.as_ref() {
             insert_keyword.add_raw(hex_hash(txt), 1., false);
         }
-        for (i, (w2, k)) in c.extracted_auto_keywords.iter().enumerate() {
+
+        let readme_tfidf_keywords = extract_readme_tfidf_keywords(c, all_keywords);
+        for (i, (w2, k)) in readme_tfidf_keywords.iter().chain(c.extracted_auto_keywords.iter()).enumerate() {
             let w = f64::from(*w2) * 150. / (80 + i) as f64;
             if let Some((other, wother)) = self.tag_synonyms.get(k) {
                 // intentionally flipped around to prefer normalized
@@ -737,25 +740,25 @@ impl CrateDb {
     }
 
     /// Sorted by most popular first
-    pub async fn all_explicit_keywords(&self) -> FResult<&HashSet<SmolStr>> {
+    pub async fn all_explicit_keywords(&self) -> FResult<&HashMap<SmolStr, u32>> {
         if let Some(res) = self.all_explicit_keywords_cache.get() {
             return Ok(res)
         }
 
         self.with_read("allkw", |conn| {
             self.all_explicit_keywords_cache.get_or_try_init(move || {
-                let mut query = conn.prepare_cached("SELECT k.keyword
+                let mut query = conn.prepare_cached("SELECT k.keyword, count(*) as cnt
                     FROM keywords k JOIN crate_keywords ck ON (ck.keyword_id = k.id)
                     WHERE k.visible
                     GROUP BY k.id
                     HAVING count(*) > 1
                     ORDER BY sum(ck.weight)*count(*) DESC
-                    LIMIT 15000
+                    LIMIT 25000
                 ").map_err(|e| Error::Db(e, "akw"))?;
                 let res = query.query_map([], |row| {
-                    Ok(SmolStr::from(row.get_ref(0)?.as_str()?))
+                    Ok((SmolStr::from(row.get_ref(0)?.as_str()?), row.get_ref(1)?.as_i64()? as u32))
                 })?;
-                Ok(res.collect::<std::result::Result<_,_>>()?)
+                Ok(res.collect::<Result<_,_>>()?)
             })
         }).await
     }
@@ -1072,6 +1075,41 @@ impl CrateDb {
     }
 }
 
+fn extract_readme_tfidf_keywords(c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>) -> Vec<(f32, String)> {
+    let mut readme_keywords = HashMap::default();
+    for (w, text) in c.ranked_phrases {
+        let mut prev_word = None;
+        for next_word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+            if next_word.len() < 2 || STOPWORDS.contains(next_word) {
+                continue;
+            }
+            if let Some(p) = prev_word {
+                let k = normalize_keyword(&format!("{p}-{next_word}"));
+                if all_keywords.contains_key(k.as_str()) {
+                    *readme_keywords.entry(k).or_insert(0.) += w * 1.05; // slight boost to prefer compound keywords over single words
+                }
+            }
+            prev_word = Some(next_word);
+
+            let k = normalize_keyword(next_word);
+            if all_keywords.contains_key(k.as_str()) {
+                *readme_keywords.entry(k).or_insert(0.) += w;
+            }
+        }
+    }
+
+    let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
+        let pop = all_keywords.get(k.as_str()).copied().unwrap() as f32;
+        (v / pop, k)
+    }).collect::<Vec<_>>();
+    readme_keywords.sort_by(|a,b| b.0.total_cmp(&a.0));
+    readme_keywords.truncate(4);
+    if let Some(max) = readme_keywords.get(0).map(|&(k, _)| k) {
+        readme_keywords.iter_mut().for_each(|(k, _)| *k /= max);
+    }
+    dbg!(readme_keywords)
+}
+
 pub enum RepoChange {
     Removed { crate_name: String, weight: f64 },
     Replaced { crate_name: String, replacement: String, weight: f64 },
@@ -1257,7 +1295,8 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         bad_categories: &["face".into(), "book".into()],
         repository: None,
         cache_key: 1,
-        extracted_auto_keywords: Vec::new(),
+        extracted_auto_keywords: &[],
+        ranked_phrases: &[],
     }).await.unwrap();
     assert_eq!(1, db.crates_with_keyword("test-crate").await.unwrap());
     assert_eq!(new_derived.categories.len(), 1); // uses slugs, not manifest
