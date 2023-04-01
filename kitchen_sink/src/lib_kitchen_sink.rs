@@ -4036,7 +4036,7 @@ impl KitchenSink {
         let res = cell.get_or_try_init(async {
             watch("topcc", async {
                 let (total_count, _) = self.category_crate_count(slug).await?;
-                let wanted_num = ((total_count / 2 + 25) / 50 * 50).max(100).min(3000);
+                let wanted_num = ((total_count * 2 / 3 + 25) / 50 * 50).max(100).min(3000);
 
                 let mut crates = if slug == "uncategorized" {
                     self.crate_db.top_crates_uncategorized(wanted_num + 50).await?
