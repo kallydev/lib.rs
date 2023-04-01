@@ -17,8 +17,8 @@ use std::io::BufReader;
 use std::io::Write;
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 4; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 3;
+const CONCURRENCY: usize = 5; // builds in parallel
+const MAX_OLD_VERSIONS: usize = 6;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
@@ -347,7 +347,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         if msrv > 1 {
             c.rustc_compat.add_compat(msrv - 1, Compat::DefinitelyIncompatible, None);
         }
-        if meta.lib_file.is_none() && meta.bin_file.is_some() {
+        if meta.manifest.lib.is_none() && !meta.manifest.bin.is_empty() {
             c.is_app = true;
         }
         Ok::<_, CError>(())
