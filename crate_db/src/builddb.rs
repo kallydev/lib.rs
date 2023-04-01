@@ -191,13 +191,13 @@ impl Compat {
 
     #[must_use] pub fn certainity(&self) -> u8 {
         match self {
-            Compat::VerifiedWorks => 3,
-            Compat::ProbablyWorks => 1,
-            Compat::BrokenDeps => 0,
-            Compat::SuspectedIncompatible => 1,
+            Compat::DefinitelyIncompatible => 6,
+            Compat::VerifiedWorks => 5,
+            Compat::LikelyIncompatible => 4,
+            Compat::SuspectedIncompatible => 3,
             Compat::BrokenDepsLikely => 2,
-            Compat::LikelyIncompatible => 3,
-            Compat::DefinitelyIncompatible => 4,
+            Compat::BrokenDeps => 1,
+            Compat::ProbablyWorks => 0,
         }
     }
 

@@ -2897,6 +2897,7 @@ impl KitchenSink {
             reason = "resolver = 2";
         }
 
+        let mut profiles = manifest.profile.release.iter().chain(&manifest.profile.dev).chain(&manifest.profile.test).chain(&manifest.profile.bench).chain(&manifest.profile.doc);
         if msrv < 59 && profiles.any(|p| p.strip.is_some()) {
             msrv = 59;
             reason = "strip";
