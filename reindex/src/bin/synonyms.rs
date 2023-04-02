@@ -14,7 +14,7 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let all_kw = crates.crate_db.all_explicit_keywords().await?;
 
-    for k in &all_kw {
+    for (k, _) in all_kw {
         if let Some((most_related, alt1)) = top_other_keyword(&index, &k, &[&k, "rust", "api", "client", "macro", "proc-macro", "no-std", "cargo"], &["blockchain", "ethereum", "bitcoin", "cryptocurrency", "solana"]) {
             if let Some((first_set, alt2)) = top_other_keyword(&index, &format!("{k} -\"{most_related}\""), &[&k, "no-std", "cli", "rust", "client", "wasm"], &[&most_related, "blockchain", "cryptocurrency"]) {
                 if let Some((second_set, alt3)) = top_other_keyword(&index, &format!("{k} -\"{first_set}\""), &[&k, &most_related, "api", "cli", "macro", "macros", "rust"], &[&first_set]) {
@@ -85,11 +85,11 @@ fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str], 
         return None; // noisy data?
     }
     let mut keyword_sets = res.iter().filter_map(|k| {
-        if k.keywords.iter().any(|k| skip_results.contains(&k.as_str())) {
+        if k.keywords.iter().any(|k| skip_results.contains(&&**k)) {
             return None;
         }
         let mut k: Vec<_> = k.keywords.iter()
-            .map(|k| k.as_str())
+            .map(|k| &**k)
             .filter(|k| !skip_words.contains(k)).collect();
         k.sort_unstable();
         Some(k)
