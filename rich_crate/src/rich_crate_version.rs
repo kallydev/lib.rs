@@ -127,12 +127,15 @@ impl RichCrateVersion {
 
     /// Without trailing '.' to match website's style
     pub fn description(&self) -> Option<&str> {
-        self.package().description().map(|d| {
-            let d = d.trim();
-            if d.contains(". ") {d} // multiple sentences, leave them alone
-            else {d.trim_end_matches('.')}
-        })
-        .filter(|&d| d != self.short_name()) // spams
+        let d = self.package().description()
+            .filter(|&d| d != "description")? // win crates
+            .trim();
+
+        if d.contains(". ") { // multiple sentences, leave them alone
+            return Some(d)
+        }
+        Some(d.trim_end_matches('.'))
+            .filter(|&d| d != self.short_name()) // spams
     }
 
     /// Only explicitly-specified authors
