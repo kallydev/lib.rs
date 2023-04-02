@@ -333,11 +333,11 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         Ok(ref ver) if ver.major > 0 => 200,
         Ok(ref ver) if ver.minor > 3 => 140,
         _ => 80,
-    }
-     * if cr.downloads_per_month > 50_000 { 2 } else { 1 } // there are some old but still used crates, like fxhash
-     * if active_users > 10. { 2 } else { 1 };
-
-    let expected_update_interval = version_stability_interval.min(cr.versions.len() as u32 * 50) / if cr.is_nightly { 4 } else { 1 };
+    };
+    let expected_update_interval = version_stability_interval.min(cr.versions.len() as u32 * 50)
+        * if cr.downloads_per_month > 50_000 { 2 } else { 1 } // there are some old but still used crates, like fxhash
+        * if active_users > 10. { 2 } else { 1 }
+        / if cr.is_nightly { 4 } else { 1 };
     let latest_release_age = (now - newest.created_at).num_days().max(0) as u32;
     let crate_age = (now - oldest).num_days();
     let days_past_expiration_date = latest_release_age.saturating_sub(expected_update_interval);
@@ -346,8 +346,16 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     // multiply by growth - new traction saves old crates, loss of traction quickens demise
     let freshness_score = (growth * f64::from(decay_days.saturating_sub(days_past_expiration_date)) / f64::from(decay_days)).min(1.);
     score.frac("Freshness of latest release", 16, freshness_score);
+
+    // one bad dep shouldn't totally kill the score, unless it is the only dep
+    let dep_score_base = match cr.dependency_freshness.len() {
+        1 => 0.,
+        2 => 0.2,
+        _ => 0.3,
+        // if you have more deps it's your problem to keep them up to date
+    };
     score.frac("Freshness of deps", 12, cr.dependency_freshness.iter()
-        .map(|d| 0.2 + d * 0.8) // one bad dep shouldn't totally kill the score
+        .map(|d| dep_score_base + d * (1.-dep_score_base))
         .product::<f32>());
 
     let external_usage = cr.traction_stats.map_or(1., |t| t.external_usage);
