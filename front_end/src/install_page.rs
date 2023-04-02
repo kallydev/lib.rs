@@ -5,6 +5,7 @@ use render_readme::Links;
 use render_readme::Renderer;
 use rich_crate::Readme;
 use rich_crate::RichCrateVersion;
+use log::warn;
 
 pub struct InstallPage<'a> {
     pub is_dev: bool,
@@ -52,7 +53,7 @@ impl<'a> InstallPage<'a> {
         };
         let (html, warnings) = self.markup.page(&readme.markup, urls, Links::Ugc, Some(self.ver.short_name()));
         if !warnings.is_empty() {
-            eprintln!("{} readme: {warnings:?}", self.ver.short_name());
+            warn!("{} readme: {warnings:?}", self.ver.short_name());
         }
         templates::Html(html)
     }

@@ -1108,7 +1108,7 @@ fn extract_readme_tfidf_keywords(c: &CrateVersionData, all_keywords: &HashMap<Sm
     if let Some(max) = readme_keywords.get(0).map(|&(k, _)| k) {
         readme_keywords.iter_mut().for_each(|(k, _)| *k /= max);
     }
-    dbg!(readme_keywords)
+    readme_keywords
 }
 
 pub enum RepoChange {

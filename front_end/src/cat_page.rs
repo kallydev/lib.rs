@@ -15,6 +15,7 @@ use rich_crate::RichCrateVersion;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio::time::timeout_at;
+use log::error;
 
 /// Data for category page template
 pub struct CatPage<'a> {
@@ -47,11 +48,11 @@ impl<'a> CatPage<'a> {
                             c
                         },
                         Err(e) => {
-                            eprintln!("Skipping in cat {o:?} because timed out {e}");
+                            error!("Skipping in cat {o:?} because timed out {e}");
                             return None;
                         },
                         Ok(Err(e)) => {
-                            eprintln!("Skipping in cat {o:?} because {e}");
+                            error!("Skipping in cat {o:?} because {e}");
                             return None;
                         },
                     };
@@ -61,7 +62,7 @@ impl<'a> CatPage<'a> {
                     let d = match crates.downloads_per_month_or_equivalent(&o).await {
                         Ok(d) => d.unwrap_or(0) as u32,
                         Err(e) => {
-                            eprintln!("Skipping {o:?} because dl {e}");
+                            error!("Skipping {o:?} because dl {e}");
                             return None;
                         },
                     };

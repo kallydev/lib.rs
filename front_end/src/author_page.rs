@@ -23,6 +23,7 @@ use render_readme::Renderer;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use ahash::HashMap;
+use log::error;
 use smartstring::alias::String as SmolStr;
 
 pub struct OtherOwner {
@@ -59,7 +60,7 @@ impl<'a> AuthorPage<'a> {
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
         let orgs = futures::stream::iter(orgs.unwrap_or_default()).map(|org| async move {
             kitchen_sink.github_org(&org.login).await
-                .map_err(|e| eprintln!("org: {} {e}", &org.login))
+                .map_err(|e| error!("org: {} {e}", &org.login))
                 .ok().and_then(|x| x)
         })
         .buffered(8)
@@ -122,7 +123,7 @@ impl<'a> AuthorPage<'a> {
         let mut collab: Vec<_> = collab.into_values().collect();
         collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let collab: Vec<_> = join_all(collab.into_iter().take(100).map(|(_, login)| async move {
-            kitchen_sink.user_by_github_login(login).await.map_err(|e| eprintln!("{login}: {e}")).ok().and_then(|x| x)
+            kitchen_sink.user_by_github_login(login).await.map_err(|e| error!("{login}: {e}")).ok().and_then(|x| x)
         })).await.into_iter().flatten().collect();
 
         let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&aut.github.login);
@@ -146,9 +147,9 @@ impl<'a> AuthorPage<'a> {
     async fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>) -> Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)> {
         futures::stream::iter(rows.into_iter())
             .map(|row| async move {
-                let c = kitchen_sink.rich_crate_version_async(&row.origin).await.map_err(|e| eprintln!("{e}")).ok()?;
-                let dl = kitchen_sink.downloads_per_month(&row.origin).await.map_err(|e| eprintln!("{e}")).ok()?.unwrap_or(0) as u32;
-                let owners = kitchen_sink.crate_owners(&row.origin, CrateOwners::All).await.map_err(|e| eprintln!("o: {e}")).ok()?.into_iter().filter_map(|o| {
+                let c = kitchen_sink.rich_crate_version_async(&row.origin).await.map_err(|e| error!("{e}")).ok()?;
+                let dl = kitchen_sink.downloads_per_month(&row.origin).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
+                let owners = kitchen_sink.crate_owners(&row.origin, CrateOwners::All).await.map_err(|e| error!("o: {e}")).ok()?.into_iter().filter_map(|o| {
                     Some(OtherOwner {
                         invited_at: o.invited_at()?,
                         github_id: o.github_id?,

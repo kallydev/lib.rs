@@ -6,7 +6,7 @@ use git2::build::RepoBuilder;
 use git2::Commit;
 use git2::{Blob, ObjectType, Reference, Tree};
 use lazy_static::lazy_static;
-use log::debug;
+use log::{debug, warn, info, error};
 use render_readme::Markup;
 use repo_url::Repo;
 use std::collections::hash_map::Entry::Vacant;
@@ -150,7 +150,7 @@ fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Reposito
     let _lock = match lock.try_lock() {
         Ok(l) => l,
         Err(_) => {
-            eprintln!("Alredy busy with checkout of {}", url);
+            info!("Alredy busy with checkout of {}", url);
             lock.lock().unwrap()
         },
     };
@@ -169,7 +169,7 @@ fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Reposito
         Ok(repo) => Ok(repo),
         Err(err) => {
             if !url.starts_with("http://") && !url.starts_with("https://") && !url.starts_with("git@github.com:") {
-                eprintln!("Rejecting non-HTTP git URL: {url}");
+                warn!("Rejecting non-HTTP git URL: {url}");
                 return Err(err);
             }
             if err.code() == git2::ErrorCode::Exists {
@@ -307,8 +307,8 @@ pub fn find_versions(repo: &Repository, stop: &AtomicU32) -> Result<PackageVersi
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
     for commit in repo.tag_names(None)?.iter()
         .flatten()
-        .filter_map(|tag| repo.find_reference(&format!("refs/tags/{tag}")).map_err(|e| eprintln!("bad tag {tag}: {e}")).ok())
-        .filter_map(|r| r.peel_to_commit().map_err(|e| eprintln!("bad ref/tag: {e}")).ok())
+        .filter_map(|tag| repo.find_reference(&format!("refs/tags/{tag}")).map_err(|e| error!("bad tag {tag}: {e}")).ok())
+        .filter_map(|r| r.peel_to_commit().map_err(|e| error!("bad ref/tag: {e}")).ok())
     {
         for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
             if let Some(pkg) = f.manifest.package {
@@ -317,7 +317,7 @@ pub fn find_versions(repo: &Repository, stop: &AtomicU32) -> Result<PackageVersi
         }
     }
 
-    eprintln!("no tags, falling back to slow versions");
+    info!("no tags, falling back to slow versions");
     if package_versions.is_empty() {
         return find_dependency_changes(repo, |_, _, _| {}, stop);
     }
@@ -331,7 +331,7 @@ fn is_alnum(q: &str) -> bool {
 
 fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, commit: &Commit) {
     if pkg.name.is_empty() || !is_alnum(&pkg.name) {
-        eprintln!("bad crate name {}", pkg.name);
+        info!("bad crate name {}", pkg.name);
         return;
     }
 

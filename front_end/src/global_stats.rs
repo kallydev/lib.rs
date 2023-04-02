@@ -550,7 +550,6 @@ fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
 
 async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     let all_owners = kitchen_sink.crate_all_owners().await?;
-    eprintln!("got {} owners", all_owners.len());
     assert!(all_owners.len() > 1000);
     let mut owner_crates_with_ids = HashMap::new();
     let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
