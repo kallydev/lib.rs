@@ -363,6 +363,11 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     debug_assert!(pop_cleaned > 0.);
     score.score_f("Downloads", 5., pop);
 
+    // there are internal-use-only libraries that get downloads, but no other users
+    if !is_app_only && downloads > 300_000. && active_users < 1. {
+        score.has("Not internal detail", 3, false);
+    }
+
     // downloads are a smaller part of the score for brand new crates, since they're expected to grow slowly
     let max_download_score = 10. + 7. * (crate_age as f64 / 365.).min(1.);
     score.score_f("Downloads (cleaned)", max_download_score, pop_cleaned);
