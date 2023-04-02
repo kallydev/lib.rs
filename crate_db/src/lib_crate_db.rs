@@ -901,6 +901,7 @@ impl CrateDb {
                 FROM categories c
                 JOIN crates k on c.crate_id = k.id
                 WHERE c.slug = ?1
+                AND k.ranking > 0.12
                 ORDER by w desc
                 LIMIT ?2",
             )?;
@@ -920,7 +921,7 @@ impl CrateDb {
             "SELECT k.origin, k.ranking as w
                 FROM crates k
                 LEFT JOIN categories c on c.crate_id = k.id
-                WHERE c.slug IS NULL AND w > 0.1
+                WHERE c.slug IS NULL AND w > 0.2
                 ORDER by w desc
                 LIMIT ?1",
             )?;

@@ -35,11 +35,7 @@ impl<'a> CatPage<'a> {
             crates.top_keywords_in_category(cat),
             crates.related_categories(&cat.slug),
         );
-        Ok(Self {
-            count: count?.0 as usize,
-            keywords: keywords?,
-            related: related?,
-            crates: futures::stream::iter(crates
+        let mut crates = futures::stream::iter(crates
                 .top_crates_in_category(&cat.slug, rend).await?.iter().cloned())
                 .map(|o| async move {
                     let crate_timeout = Instant::now() + Duration::from_secs(5);
@@ -73,7 +69,17 @@ impl<'a> CatPage<'a> {
                 })
                 .buffered(8)
                 .filter_map(|c| async move {c})
-                .collect::<Vec<_>>().await,
+                .collect::<Vec<_>>().await;
+
+        let round_by = if crates.len() > 1000 { 100 } else if crates.len() > 150 { 50 } else { 10 };
+        let round_len = crates.len() / round_by * round_by;
+        crates.truncate(round_len);
+
+        Ok(Self {
+            crates,
+            count: count?.0 as usize,
+            keywords: keywords?,
+            related: related?,
             cat,
             markup,
         })

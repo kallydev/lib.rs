@@ -4019,24 +4019,15 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
     pub async fn top_crates_in_category(&self, slug: &str, rend: &RendCtx) -> CResult<Arc<Vec<Origin>>> {
-        use std::collections::hash_map::Entry::{Occupied, Vacant};
-
         let cell = {
             let mut cache = self.top_crates_cached.lock().unwrap();
-            match cache.entry(slug.to_owned()) {
-                Occupied(e) => Arc::clone(e.get()),
-                Vacant(e) => {
-                    let cell = Arc::new(DoubleCheckedCell::new());
-                    e.insert(cell.clone());
-                    cell
-                }
-            }
+            Arc::clone(cache.entry(slug.to_owned()).or_insert_with(|| Arc::new(DoubleCheckedCell::new())))
         };
 
         let res = cell.get_or_try_init(async {
             watch("topcc", async {
                 let (total_count, _) = self.category_crate_count(slug).await?;
-                let wanted_num = ((total_count * 2 / 3 + 25) / 50 * 50).max(100).min(3000);
+                let wanted_num = (total_count * 2 / 3 + 50).max(105).min(3000);
 
                 let mut crates = if slug == "uncategorized" {
                     self.crate_db.top_crates_uncategorized(wanted_num + 50).await?
@@ -4046,7 +4037,9 @@ impl KitchenSink {
                     self.crate_db.top_crates_in_category_partially_ranked(slug, wanted_num + 50).await?
                 };
                 watch("dupes", self.knock_duplicates(&mut crates, rend)).await;
-                let crates: Vec<_> = crates.into_iter().map(|(o, _)| o).take(wanted_num as usize).collect();
+                let crates: Vec<_> = crates.into_iter()
+                    .map(|(o, _)| o).take(wanted_num as usize)
+                    .collect();
                 Ok::<_, anyhow::Error>(Arc::new(crates))
             }).await
         }).await?;
@@ -4059,11 +4052,11 @@ impl KitchenSink {
     async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, rend: &RendCtx) {
         let deadline = Instant::now() + Duration::from_secs(4);
         let with_owners = futures::stream::iter(crates.drain(..))
-        .map(|(o, score)| async move {
+        .map(|(o, relevance_score)| async move {
             if Instant::now() > deadline {
                 rend.set_incomplete();
                 warn!("Everything timed out in ranking");
-                return Some((o, score, vec![], vec![]));
+                return Some((o, relevance_score, vec![], vec![]));
             }
             let get_crate = tokio::time::timeout_at(deadline, self.rich_crate_version_stale_is_ok(&o));
             let (k, owners) = futures::join!(get_crate, self.crate_owners(&o, CrateOwners::All));
@@ -4088,7 +4081,7 @@ impl KitchenSink {
             };
             let mut owners = owners.unwrap_or_default();
             owners.retain(|o| !o.shared_account && o.github_id.is_some());
-            Some((o, score, owners, keywords))
+            Some((o, relevance_score, owners, keywords))
         })
         .buffer_unordered(16)
         .filter_map(|x| async {x})
@@ -4108,7 +4101,7 @@ impl KitchenSink {
         let mut seen_owners = HashMap::new();
         let mut seen_keywords = HashMap::new();
         let mut seen_owner_keywords = HashMap::new();
-        for (origin, score, owners, keywords) in &with_owners {
+        for (origin, score, owners, keywords) in &with_owners { // borrows keywords
             let mut weight_sum = 0;
             let mut score_sum = 0.0;
             for owner in owners.iter().take(5) {
@@ -4212,7 +4205,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn category_crate_count(&self, slug: &str) -> Result<(u32, f64), KitchenSinkErr> {
         if slug == "uncategorized" {
-            return Ok((300, 0.));
+            return Ok((500, 0.));
         }
         if slug == "std" {
             return Ok((self.index()?.number_of_crates_io_crates() as u32, 0.));
