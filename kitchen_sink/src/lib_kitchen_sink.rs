@@ -2293,7 +2293,7 @@ impl KitchenSink {
 
                 debug_assert!(a.contribution.is_finite());
                 let relevance_weight = (10. + a.contribution)
-                    * if a.is_a_team_or_shared_account { 0.01 } else { 1. }
+                    * if a.not_a_person { 0.01 } else { 1. }
                     * if a.owner { 1. } else { 0.05 } // previous authors of forked code are not necessarily trusted
                     * (1. + ownership_length_frac)
                     // this weight will be used for page-rank-like trust, so an explicit invitation is an important trust signal
@@ -3426,7 +3426,7 @@ impl KitchenSink {
                 info: Some(author.clone()),
                 github: None,
                 owner: false,
-                is_a_team_or_shared_account: false,
+                not_a_person: false,
             };
             if let Some(ref email) = author.email {
                 if let Ok(Some(github)) = self.user_by_email(email) {
@@ -3467,7 +3467,7 @@ impl KitchenSink {
                     let name = name.to_ascii_lowercase();
                     if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
                         if team_authors.len() < 3 {
-                            ca.is_a_team_or_shared_account = true;
+                            ca.not_a_person = true;
                             ca.nth_author = None;
                             team_authors.push(ca);
                         }
@@ -3512,7 +3512,7 @@ impl KitchenSink {
                             }),
                             nth_author: None,
                             owner: !owner.contributor_only,
-                            is_a_team_or_shared_account: owner.shared_account,
+                            not_a_person: owner.not_a_person,
                         });
                     },
                 }
@@ -3540,7 +3540,7 @@ impl KitchenSink {
                         info: None,
                         github: Some(github),
                         owner: false,
-                        is_a_team_or_shared_account: false,
+                        not_a_person: false,
                     });
                 },
             }
@@ -3599,7 +3599,7 @@ impl KitchenSink {
 
         authors_or_owners.sort_unstable_by(|a, b| {
             fn score(a: &CrateAuthor) -> f64 {
-                let o = if a.owner { if !a.is_a_team_or_shared_account { 200. } else { 10. } } else { 1. };
+                let o = if a.owner { if !a.not_a_person { 200. } else { 10. } } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
             score(b).total_cmp(&score(a))
@@ -3663,7 +3663,7 @@ impl KitchenSink {
                     // most recent action is assumed to be done by an owner,
                     // but we can't be sure about past ones
                     contributor_only: idx > 0,
-                    shared_account: false,
+                    not_a_person: false,
                 });
             }
         }
@@ -3689,12 +3689,12 @@ impl KitchenSink {
                 if set == CrateOwners::Strict {
                     let mut owners = current_owners.await?;
                     // anyone can join rust-bus, so it's meaningless as a common owner between crates
-                    owners.retain(|o| !is_shared_collective_login(&o.crates_io_login));
+                    owners.retain(|o| !not_a_personal_login(&o.crates_io_login));
                     owners
                 } else {
                     let (current_owners, meta) = futures::try_join!(current_owners, self.crates_io_meta(crate_name))?;
                     let mut res = Self::owners_from_audit(current_owners, meta);
-                    res.iter_mut().for_each(|o| if is_shared_collective_login(&o.crates_io_login) { o.shared_account = true; });
+                    res.iter_mut().for_each(|o| if not_a_personal_login(&o.crates_io_login) { o.not_a_person = true; });
                     res
                 }
             },
@@ -3714,7 +3714,7 @@ impl KitchenSink {
                     invited_by_github_id: None,
                     last_seen_at: None,
                     contributor_only: false,
-                    shared_account: false,
+                    not_a_person: false,
                 }
             ],
         };
@@ -4080,7 +4080,7 @@ impl KitchenSink {
                 },
             };
             let mut owners = owners.unwrap_or_default();
-            owners.retain(|o| !o.shared_account && o.github_id.is_some());
+            owners.retain(|o| !o.not_a_person && o.github_id.is_some());
             Some((o, relevance_score, owners, keywords))
         })
         .buffer_unordered(16)
@@ -4263,10 +4263,11 @@ impl KitchenSink {
 }
 
 /// Any crate can get such owner. Takes crates_io_login with host prefix
-fn is_shared_collective_login(login: &str) -> bool {
+fn not_a_personal_login(login: &str) -> bool {
     login.eq_ignore_ascii_case("rust-bus-owner") ||
     login.eq_ignore_ascii_case("rust-lang-owner") ||
     login.eq_ignore_ascii_case("rust-bus") ||
+    login.eq_ignore_ascii_case("GodotRust") || // godot-rust automation
     login.eq_ignore_ascii_case("actions-user") ||
     login.starts_with("github:rust-bus:")
 }
@@ -4360,7 +4361,7 @@ pub struct CrateAuthor {
     /// From GitHub API and/or crates.io API
     pub github: Option<User>,
 
-    pub is_a_team_or_shared_account: bool,
+    pub not_a_person: bool,
 }
 
 impl<'a> CrateAuthor {

@@ -415,7 +415,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let trust_except_orgs = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
         // unfortunately org membership is mostly opaque and we don't have good reputation data for orgs, so ranking shouldn't punish for that.
         // t is exactly 0 only if we're missing data
-        if o.github_id.is_none() || o.kind == OwnerKind::Team || o.shared_account || o.contributor_only || t == 0. { None } else { Some(t) }
+        if o.github_id.is_none() || o.kind == OwnerKind::Team || o.not_a_person || o.contributor_only || t == 0. { None } else { Some(t) }
     });
     score.frac("Worst owner reputation", reputation_importance/2, trust_except_orgs.min_by(|a,b| a.total_cmp(b)).unwrap_or(best_owner_reputation).min(200.) / 200.);
 

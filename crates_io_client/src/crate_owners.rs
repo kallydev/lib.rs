@@ -47,7 +47,7 @@ pub struct CrateOwner {
 
     // rust-bus
     #[serde(default)]
-    pub shared_account: bool,
+    pub not_a_person: bool,
 }
 
 impl CrateOwner {
