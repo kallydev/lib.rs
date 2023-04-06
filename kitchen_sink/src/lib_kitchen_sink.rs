@@ -1238,8 +1238,15 @@ impl KitchenSink {
             }
         }
 
-        // Guess repo URL if none was specified; must be done before getting stuff from the repo
-        if package.repository().is_none() {
+        if let Some(repo_url) = package.repository().and_then(|u| url::Url::parse(u).ok()) {
+            let host = repo_url.host_str().unwrap_or_default();
+            // definitely not a repo
+            if matches!(host, "crates.io" | "docs.rs" | "lib.rs" | "localhost") {
+                warnings.insert(Warning::NoRepositoryProperty);
+                package.repository = None;
+            }
+        } else {
+            // Guess repo URL if none was specified; must be done before getting stuff from the repo
             warnings.insert(Warning::NoRepositoryProperty);
             // it may contain data from nowhere! https://github.com/rust-lang/crates.io/issues/1624
             if let Some(repo) = crates_io_krate.repository {
