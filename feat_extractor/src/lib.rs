@@ -40,23 +40,16 @@ lazy_static::lazy_static! {
     ].into_iter().collect();
 }
 
-// returns an array of lowercase phrases
-pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(String, String)]) -> Vec<(f32, String)> {
-    let mut out = Vec::new();
-
-    if let Some(s) = &manifest.package().description() {
-        out.push((1.0f32, s.to_lowercase()));
-    }
-    if let Some(s) = github_description {
-        out.push((1., s.to_lowercase()));
-    }
+// drops boilerplate sections
+pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: &'a [(String, String)]) -> Vec<(f32, &'a str)> {
+    let mut out = Vec::with_capacity(readme_by_section.len());
 
     let own_name = manifest.package().name();
     let install_boilerplate1 = format!("cargo install {own_name}");
     let install_boilerplate2 = format!("cargo add {own_name}");
     let install_boilerplate3 = format!("{own_name} = ");
-    for (section, text) in readme_by_section.iter() {
-        let section_s = section.trim().to_lowercase();
+    for (section_orig, text) in readme_by_section.iter() {
+        let section_s = section_orig.trim().to_lowercase();
         let section = section_s
             .trim_start_matches(|c: char| c as u32 > 0xFFFF) // strip decorative emoji
             .trim_start_matches("the ").trim_start_matches("rust ")
@@ -82,14 +75,14 @@ pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str
             "release history" | "troubleshooting" | "testing" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
             "author" | "warning" | "versioning" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
         else {
-            out.push((if section_s.contains(own_name) {1.} else {0.1}, section_s));
+            out.push((if section_s.contains(own_name) {1.} else {0.1}, section_orig.as_str()));
             0.4
         };
 
         // render readme to DOM, extract nodes
         for par in text.split('\n') {
-            let par = par.trim_start_matches(|c: char| c.is_whitespace() || c == '#' || c == '=' || c == '*' || c == '-');
-            let par = par.to_lowercase();
+            let par_orig = par.trim_start_matches(|c: char| c.is_whitespace() || c == '#' || c == '=' || c == '*' || c == '-');
+            let par = par_orig.to_ascii_lowercase();
             if par == "cargo test" || par == "cargo build" || par.starts_with("cargo build ") {
                 continue;
             }
@@ -102,17 +95,33 @@ pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str
                 continue;
             }
             if !par.trim_start().is_empty() {
-                out.push((relevance, par));
+                out.push((relevance, par_orig));
             }
         }
     }
+    out
+}
+
+// returns an array of lowercase phrases
+pub fn extract_text_phrases<'a>(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
+    let mut out = Vec::with_capacity(2 + readme_by_section.len());
+
+    if let Some(s) = &manifest.package().description() {
+        out.push((1.0f32, s.to_lowercase()));
+    }
+    if let Some(s) = github_description {
+        out.push((1., s.to_lowercase()));
+    }
+
+    out.extend(readme_by_section.iter().map(|(v, s)| {
+        (*v, s.replace("http://", " ").replace("https://", " ").to_lowercase().replace("the rust programming language", "rust"))
+    }));
 
     out.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
     let mut len = 0;
     out.retain_mut(|(_, par)| if len > 300 {
             false
         } else {
-            *par = par.replace("http://", " ").replace("https://", " ").replace("the rust programming language", "rust");
             len += par.len();
             true
         });

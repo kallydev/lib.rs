@@ -2493,7 +2493,6 @@ impl KitchenSink {
         Self::override_bad_categories(&mut manifest, &mut keywords_from_categories);
 
         let package = manifest.package();
-        let readme_text = source_data.readme.as_ref().map(|r| render_readme::Renderer::new(None).visible_text_by_section(&r.markup));
         let repository = package.repository().and_then(|r| Repo::new(r).ok());
         let authors = package.authors().iter().map(|a| Author::new(a)).collect::<Vec<_>>();
 
@@ -2533,7 +2532,9 @@ impl KitchenSink {
         category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
         bad_categories.append(&mut keywords_from_categories);
 
-        let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), readme_text.as_deref().unwrap_or_default());
+        let readme_text = source_data.readme.as_ref().map(|r| render_readme::Renderer::new(None).visible_text_by_section(&r.markup)).unwrap_or_default();
+        let readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
+        let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
