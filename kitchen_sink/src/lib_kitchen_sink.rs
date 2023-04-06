@@ -3205,7 +3205,7 @@ impl KitchenSink {
         }
         let have_same_homepage = match (a.homepage(), b.homepage()) {
             (Some(a), Some(b)) if a.trim_end_matches('/') == b.trim_end_matches('/') => true,
-            _ => true,
+            _ => false,
         };
         if have_same_homepage {
             commonalities += 1;
