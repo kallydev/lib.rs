@@ -2616,6 +2616,7 @@ impl KitchenSink {
             },
             Origin::GitHub { .. } | Origin::GitLab { .. } => {
                 if !self.crate_exists(origin) {
+                    let _ = self.crate_db.delete_crate(origin).await;
                     return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
                 }
                 let res = watch("reindexing-repodata", self.rich_crate_version_from_repo(origin)).await?;
