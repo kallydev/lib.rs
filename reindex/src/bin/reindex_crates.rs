@@ -41,7 +41,7 @@ fn main() {
         Origin::try_from_crates_io_name(&name).unwrap_or_else(|| Origin::from_str(name))
     }).collect();
 
-    let repos = !everything && !search_only;
+    let repos = !everything && !search_only && specific.len() < 20;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("reindex")
@@ -233,6 +233,10 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
                 dedup.add_text(par);
             }
         }
+    }
+
+    if stopped() {
+        anyhow::bail!("aborted");
     }
 
     indexer.add(k.origin(), k.short_name(), version, k.description().unwrap_or(""), &keywords, Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()), downloads_per_month as u64, score)?;

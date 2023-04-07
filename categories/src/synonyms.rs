@@ -59,8 +59,12 @@ impl Synonyms {
         return k.to_lowercase();
     }
 
-    // i-os looks bad
     let mut k = k;
+    if k == "SSDs" || k == "APIs" {
+        k = k.trim_end_matches('s');
+    }
+
+    // i-os looks bad
     let tmp;
     if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") {
         tmp = k.to_lowercase();

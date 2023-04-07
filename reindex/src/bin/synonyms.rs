@@ -1,8 +1,10 @@
 #![allow(dead_code)]
 
+use itertools::Itertools;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use ahash::HashMap;
+use categories::Synonyms;
 use search_index::CrateSearchIndex;
 use kitchen_sink::KitchenSink;
 
@@ -11,36 +13,49 @@ async fn main() -> Result<(), anyhow::Error> {
     let crates = kitchen_sink::KitchenSink::new_default().await?;
 
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
+    let synon = Synonyms::new(&KitchenSink::data_path()?)?;
 
     let all_kw = crates.crate_db.all_explicit_keywords().await?;
 
-    for (k, _) in all_kw {
-        if let Some((most_related, alt1)) = top_other_keyword(&index, &k, &[&k, "rust", "api", "client", "macro", "proc-macro", "no-std", "cargo"], &["blockchain", "ethereum", "bitcoin", "cryptocurrency", "solana"]) {
-            if let Some((first_set, alt2)) = top_other_keyword(&index, &format!("{k} -\"{most_related}\""), &[&k, "no-std", "cli", "rust", "client", "wasm"], &[&most_related, "blockchain", "cryptocurrency"]) {
-                if let Some((second_set, alt3)) = top_other_keyword(&index, &format!("{k} -\"{first_set}\""), &[&k, &most_related, "api", "cli", "macro", "macros", "rust"], &[&first_set]) {
-                    if let Some((third_set, alt4)) = top_other_keyword(&index, &format!("{k} -\"{first_set}\" -\"{second_set}\""), &[&k, &most_related, "client", "api"], &[&first_set, &second_set]) {
-                        eprintln!("{k} => {first_set} | {second_set} | {third_set} # {alt1:?} {alt2:?} {alt3:?} {alt4:?}");
-                    } else {
-                        eprintln!("{k} => {first_set} | {second_set} # {alt1:?} {alt2:?} {alt3:?}");
-                    }
+    for k in all_kw.iter() {
+        let mut groups = HashSet::default();
+        let mut check = |prefixed: String| {
+            if all_kw.contains(prefixed.as_str()) {
+                groups.insert(prefixed);
+            } else if let Some((alias, _)) = synon.get(&prefixed) {
+                if alias.contains('-') && all_kw.contains(alias) {
+                   groups.insert(alias.into());
+               }
+            }
+        };
+
+        if let Ok(serp) = index.search(k, 150, false) {
+            for other in &serp.keywords {
+                check(format!("{other}-{k}"));
+                check(format!("{k}-{other}"));
+                if let Some((alias, _)) = synon.get(k) {
+                    check(format!("{other}-{alias}"));
+                    check(format!("{alias}-{other}"));
                 }
             }
         }
-
+        if !groups.is_empty() {
+            println!("{k} => {}", groups.iter().join(", "));
+        }
     }
 
-    // let mut rev_match: HashMap<String, String> = HashMap::new();
-    // for k in &all_kw {
-    //     if let Some(other) = top_other_keyword(&index, &k, &[&k]) {
-    //         if let Some(reverse) = rev_match.get(&other) {
-    //             if reverse == k {
-    //                 println!("{other},{k},2");
-    //             }
-    //         } else {
-    //             rev_match.insert(k.clone(), other);
-    //         }
-    //     }
-    // }
+    let mut rev_match: HashMap<String, String> = HashMap::new();
+    for k in all_kw.iter() {
+        if let Some((other, _)) = top_other_keyword(&index, &k, &[&k], &[]) {
+            if let Some(reverse) = rev_match.get(&other) {
+                if reverse == k {
+                    println!("{other},{k},2");
+                }
+            } else {
+                rev_match.insert(k.to_string(), other);
+            }
+        }
+    }
 
     Ok(())
 }
@@ -85,11 +100,11 @@ fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str], 
         return None; // noisy data?
     }
     let mut keyword_sets = res.iter().filter_map(|k| {
-        if k.keywords.iter().any(|k| skip_results.contains(&&**k)) {
+        if k.keywords_normalized.iter().any(|k| skip_results.contains(&&**k)) {
             return None;
         }
-        let mut k: Vec<_> = k.keywords.iter()
-            .map(|k| &**k)
+        let mut k: Vec<_> = k.keywords_normalized.iter()
+            .map(|k| k as &str)
             .filter(|k| !skip_words.contains(k)).collect();
         k.sort_unstable();
         Some(k)

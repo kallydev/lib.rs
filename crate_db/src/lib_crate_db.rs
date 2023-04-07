@@ -314,7 +314,7 @@ impl CrateDb {
             insert_keyword.add_raw(hex_hash(txt), 1., false);
         }
 
-        let readme_tfidf_keywords = extract_readme_tfidf_keywords(c, all_keywords);
+        let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords);
         for (i, (w2, k)) in readme_tfidf_keywords.iter().chain(c.extracted_auto_keywords.iter()).enumerate() {
             let w = f64::from(*w2) * 150. / (80 + i) as f64;
             if let Some((other, wother)) = self.tag_synonyms.get(k) {
@@ -1074,41 +1074,51 @@ impl CrateDb {
             Ok(())
         }).await
     }
-}
 
-fn extract_readme_tfidf_keywords(c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>) -> Vec<(f32, String)> {
-    let mut readme_keywords = HashMap::default();
-    for (w, text) in c.ranked_phrases {
-        let mut prev_word = None;
-        for next_word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
-            if next_word.len() < 2 || STOPWORDS.contains(next_word) {
-                continue;
-            }
-            if let Some(p) = prev_word {
-                let k = normalize_keyword(&format!("{p}-{next_word}"));
+    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>) -> Vec<(f32, String)> {
+        let mut readme_keywords = HashMap::default();
+        for (w, text) in c.ranked_phrases {
+            let mut prev_word = None;
+            for next_word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                if next_word.len() < 2 || STOPWORDS.contains(next_word) {
+                    continue;
+                }
+                let next_word = self.tag_synonyms.normalize(next_word);
+                if let Some(p) = prev_word {
+                    let k = normalize_keyword(&format!("{p}-{next_word}"));
+                    if all_keywords.contains_key(k.as_str()) {
+                        *readme_keywords.entry(k).or_insert(0.) += w * 1.05; // slight boost to prefer compound keywords over single words
+                    }
+                }
+                prev_word = Some(next_word);
+
+                let k = normalize_keyword(next_word);
                 if all_keywords.contains_key(k.as_str()) {
-                    *readme_keywords.entry(k).or_insert(0.) += w * 1.05; // slight boost to prefer compound keywords over single words
+                    *readme_keywords.entry(k).or_insert(0.) += w;
                 }
             }
-            prev_word = Some(next_word);
-
-            let k = normalize_keyword(next_word);
-            if all_keywords.contains_key(k.as_str()) {
-                *readme_keywords.entry(k).or_insert(0.) += w;
-            }
         }
-    }
 
-    let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
-        let pop = all_keywords.get(k.as_str()).copied().unwrap() as f32;
-        (v / pop, k)
-    }).collect::<Vec<_>>();
-    readme_keywords.sort_by(|a,b| b.0.total_cmp(&a.0));
-    readme_keywords.truncate(4);
-    if let Some(max) = readme_keywords.get(0).map(|&(k, _)| k) {
-        readme_keywords.iter_mut().for_each(|(k, _)| *k /= max);
+        let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
+            let pop = 1+all_keywords.get(k.as_str()).copied().unwrap();
+            (v / (pop as f32), k)
+        }).collect::<Vec<_>>();
+
+        let max = readme_keywords.iter()
+            // keyword == crate name is always most popular, and kills other ones
+            .filter(|k| k.1 != c.origin.short_crate_name())
+            .max_by(|a,b| a.0.total_cmp(&b.0)).map(|&(k, _)| k).unwrap_or(0.).max(0.00001);
+        readme_keywords.retain_mut(|(k, _)| {
+            *k = (*k / max).min(1.);
+            *k > 0.05
+        });
+
+        readme_keywords.sort_by(|a,b| b.0.total_cmp(&a.0));
+        readme_keywords.truncate(4 + readme_keywords.len()/2);
+
+        eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.short_crate_name());
+        readme_keywords
     }
-    readme_keywords
 }
 
 pub enum RepoChange {

@@ -1,14 +1,21 @@
+use ahash::HashMap;
+use ahash::HashSet;
+use itertools::Itertools;
+use lazy_static::lazy_static;
+use log::debug;
+use once_cell::sync::OnceCell;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
-use ahash::HashSet;
-use log::debug;
+use std::io;
+use std::path::Path;
+use std::path::PathBuf;
 
 pub mod wlita;
 
-lazy_static::lazy_static! {
+lazy_static! {
     /// ignore these as keywords
     pub(crate) static ref STOPWORDS: HashSet<&'static str> = [
     "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs",
@@ -48,7 +55,11 @@ pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: 
     let install_boilerplate1 = format!("cargo install {own_name}");
     let install_boilerplate2 = format!("cargo add {own_name}");
     let install_boilerplate3 = format!("{own_name} = ");
+    let mut seen_text = HashSet::default();
     for (section_orig, text) in readme_by_section.iter() {
+        if !seen_text.insert(text) {
+            continue;
+        }
         let section_s = section_orig.trim().to_lowercase();
         let section = section_s
             .trim_start_matches(|c: char| c as u32 > 0xFFFF) // strip decorative emoji
@@ -67,7 +78,7 @@ pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: 
         }
         let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
         else if matches!(section, "feature flag" | "feature" | "" | "basic example") || section.starts_with("example") || section.starts_with("usage example") { 0.6 }
-        else if matches!(section, "usage" | "how to use") { 0.5 }
+        else if matches!(section, "usage" | "how to use" | "how to use it") { 0.5 }
         else if matches!(section, "getting started" | "quickstart" | "documentation") || section.starts_with("compiling") { 0.3 }
         else if section.starts_with("install") || section.starts_with("contributing") || section.starts_with("license") || section_s.starts_with("rust version") ||
             matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" |
@@ -106,29 +117,42 @@ pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: 
 pub fn extract_text_phrases<'a>(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
     let mut out = Vec::with_capacity(2 + readme_by_section.len());
 
-    if let Some(s) = &manifest.package().description() {
-        out.push((1.0f32, s.to_lowercase()));
+    if let Some(s) = manifest.package().description() {
+        out.push((1.0f32, s));
     }
     if let Some(s) = github_description {
-        out.push((1., s.to_lowercase()));
+        out.push((1., s));
     }
-
-    out.extend(readme_by_section.iter().map(|(v, s)| {
-        (*v, s.replace("http://", " ").replace("https://", " ").to_lowercase().replace("the rust programming language", "rust"))
-    }));
+    out.extend(readme_by_section);
 
     out.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
     let mut len = 0;
-    out.retain_mut(|(_, par)| if len > 300 {
+    out.retain_mut(|(v, par)| if (len > 300 && *v < 0.5) || len > 1000 {
             false
         } else {
             len += par.len();
             true
         });
-    out
+
+    out.into_iter().map(|(v, line)| {
+        let line = line.replace("http://", " ").replace("https://", " ")
+            .to_lowercase().replace("rust programming language", "rust");
+        let mut tmp = line.trim_start_matches(|c:char| !c.is_alphanumeric());
+        // trim boilerplate "this is a crate for …"
+        while let Some((word, rest)) = tmp.split_once(' ') {
+            if STOPWORDS.contains(word) || matches!(word,  "i" | "tool" | "was" | "going" | "software" | "package" |  "lets" |  "integrates" | "facilitates" |
+              "designed" | "let" | "provide" | "support" | "for" | "help" | "helps" | "methods" | "functions" | "convenient") {
+                tmp = rest;
+            } else { break; }
+        }
+        (v, tmp.to_string())
+    })
+    .collect()
 }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, String)> {
+    debug!("guessing auto_keywords from phrases: {ranked_phrases:?}");
+
     let mut sw = rake::StopWords::new();
     sw.reserve(STOPWORDS.len());
     sw.extend(STOPWORDS.iter().map(|s| (*s).to_string())); // TODO: use real stopwords, THEN filter via STOPWORDS again, because multiple Rust-y words are fine
@@ -353,4 +377,69 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc2.starts_with("reserved name") ||
         desc2.starts_with("reserved package") ||
         desc2.starts_with("reserve the name")
+}
+
+
+#[derive(serde::Deserialize)]
+struct CompletionResponseChoice {
+    text: String,
+}
+
+#[derive(serde::Deserialize)]
+struct CompletionResponse {
+    choices: Vec<CompletionResponseChoice>,
+}
+
+pub fn additional_keywords_for_crate(crate_name: &str, data_dir: &Path) -> io::Result<String> {
+    static FILES: OnceCell<HashMap<String, Vec<PathBuf>>> = OnceCell::new();
+
+    let files = FILES.get_or_try_init(|| {
+        let dir = data_dir.join("hallucinations");
+        let mut out = HashMap::default();
+        for e in std::fs::read_dir(dir)? {
+            let e = e?;
+            let path = e.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()).filter(|n| n.ends_with(".res.txt")) else { continue };
+            let Some((crate_name, _)) = name.split_once('+') else { continue };
+            out.entry(crate_name.to_string()).or_insert_with(Vec::new).push(path);
+        }
+        io::Result::Ok(out)
+    })?;
+
+    let Some(paths) = files.get(crate_name) else { return Ok(String::new()) };
+
+    let mut out = Vec::new();
+    for p in paths {
+        let data: CompletionResponse = serde_json::from_slice(&std::fs::read(p)?)?;
+        for c in data.choices {
+            out.extend(c.text.lines().filter_map(|line| {
+                if let Some((word, rest)) = line.split_once(' ') {
+                    if word == "keywords" || word == "categories" || word == "alternative-keywords" {
+                        return Some(rest.split(|c:char| c == ',' || c == ';' || c == '/' || c == '\\').map(|w| categories::normalize_keyword(w.trim().trim_end_matches("-rs"))).join("\n"));
+                    }
+                }
+                // trim kv headers or http-like headers
+                let line = line.split_once('=').or_else(|| line.split_once(':')).map(|(_, text)| text)
+                    .unwrap_or(line)
+                    .trim_start()
+                    .trim_matches('"');
+
+                let line_lower = line.to_ascii_lowercase();
+                let first_ok_word = line_lower.split(|c:char| !c.is_ascii_alphanumeric()).filter(|word| {
+                    if STOPWORDS.contains(word) { return false; }
+                    // guessed categories are too generic
+                    !matches!(word.trim_end_matches('s'), "" | "make" | "let" | "robust" | "better" | "easier" | "help" | "package" | "super" | "development" |
+                        "tool" | "library" | "librarie" | "rust" | "software" | "going" | "functionality" | "take" | "powerful" |
+                        "programming" | "utilitie" | "utility" | "tbd" | "language" | "system" | "misc" | "application" | "lib" | "provide")
+                }).next();
+                if let Some(first_ok_word) = first_ok_word {
+                    let skip_len = (first_ok_word.as_ptr() as usize) - (line_lower.as_ptr() as usize);
+                    Some(line.get(skip_len..).unwrap_or(line).replace("\\n", "\n"))
+                } else {
+                    return None;
+                }
+            }))
+        }
+    }
+    Ok(out.join("\n"))
 }

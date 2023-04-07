@@ -7,6 +7,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use itertools::Itertools;
 use anyhow::Context;
 use anyhow::bail;
 use core::sync::atomic::Ordering::AcqRel;
@@ -2532,8 +2533,20 @@ impl KitchenSink {
         category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
         bad_categories.append(&mut keywords_from_categories);
 
-        let readme_text = source_data.readme.as_ref().map(|r| render_readme::Renderer::new(None).visible_text_by_section(&r.markup)).unwrap_or_default();
-        let readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
+        let renderer = render_readme::Renderer::new(None);
+
+        let mut readme_text = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
+        let mut lib_text = source_data.lib_file.as_ref().map(|rs| {
+            let lines = rs.lines().filter_map(|l| l.strip_prefix("//!")).join("\n");
+            renderer.visible_text_by_section(&Markup::Markdown(lines))
+        }).unwrap_or_default();
+        readme_text.append(&mut lib_text);
+
+        let other_text = feat_extractor::additional_keywords_for_crate(&package.name, self.main_cache_dir())?;
+        let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
+        if !other_text.is_empty() {
+            readme_sections.push((0.5, &other_text));
+        }
         let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
