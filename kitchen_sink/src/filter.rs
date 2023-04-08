@@ -45,7 +45,9 @@ impl ImageFilter for ImageOptimAPIFilter {
 
         let Some((width, height)) = self.image_size(url, deadline) else {
             return FilteredImage {
-                src: if no_proxying { url.into() } else { format!("{}800,2x/{url}", self.img_prefix).into() },
+                src: if no_proxying { url.into() }
+                    else if url.contains(".svg") { format!("{}full/{url}", self.img_prefix).into() }
+                    else { format!("{}800,2x/{url}", self.img_prefix).into() },
                 srcset: None,
                 width: None,
                 height: None,
