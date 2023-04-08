@@ -539,6 +539,7 @@ pub struct CrateVersionSourceData {
     pub github_keywords: Option<Vec<String>>,
     pub github_description: Option<String>,
     pub language_stats: udedokei::Stats,
+    pub modules: Vec<udedokei::ModuleScrape>,
     pub crate_compressed_size: u32,
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,

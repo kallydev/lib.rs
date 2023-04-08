@@ -13,6 +13,7 @@ use std::time::Duration;
 use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
+pub use udedokei::ModuleScrape;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UnarchiverError {
@@ -54,8 +55,8 @@ enum ReadAs {
 
 const MAX_FILE_SIZE: u64 = 50_000_000;
 
-pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
-    let mut collect = Collector::new(0);
+pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, crate_name: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
+    let mut collect = Collector::new(crate_name, 0);
     crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, Some(path_in_tree), |path, _, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             panic!("stop");
@@ -69,16 +70,16 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
     collect.finish()
 }
 
-pub fn read_archive(archive: &[u8], name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
+pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
-    debug!("untar {name}-{ver}");
+    debug!("untar {crate_name}-{ver}");
 
-    let prefix = PathBuf::from(format!("{name}-{ver}"));
-    let mut collect = Collector::new(archive.len());
+    let prefix = PathBuf::from(format!("{crate_name}-{ver}"));
+    let mut collect = Collector::new(crate_name, archive.len());
     let mut n = 0;
     read_archive_files(archive, |mut file| {
         if start.elapsed() > Duration::from_secs(30) || n > 100_000 {
-            error!("untar of {name}-{ver} is taking too long {}B/{n}", archive.len());
+            error!("untar of {crate_name}-{ver} is taking too long {}B/{n}", archive.len());
             return Err(UnarchiverError::Timeout);
         }
         n += 1;
@@ -122,11 +123,14 @@ pub struct CrateFilesSummary {
     pub path_in_repo: Option<String>,
     pub vcs_info_git_sha1: Option<[u8; 20]>,
 
-    /// From all code-like files
+    /// From all code-like files + extra parsing of Rust files
     pub language_stats: udedokei::Stats,
+    pub modules: Vec<ModuleScrape>,
 }
 
 struct Collector {
+    crate_name: String,
+
     manifest: Option<Manifest>,
     lib_file: Option<String>,
     bin_file: Option<String>,
@@ -145,8 +149,9 @@ struct Collector {
 }
 
 impl Collector {
-    pub fn new(compressed_size: usize) -> Self {
+    pub fn new(crate_name: &str, compressed_size: usize) -> Self {
         Self {
+            crate_name: crate_name.into(),
             manifest: None,
             markup: None,
             files: Vec::new(),
@@ -181,7 +186,7 @@ impl Collector {
                 },
                 p => {
                     // don't include test files in crate code size stats
-                    if p.starts_with("tests") || p.starts_with("benches") {
+                    if p.starts_with("tests") || p.starts_with("benches") || p.starts_with("examples") {
                         return Ok(());
                     }
 
@@ -199,6 +204,10 @@ impl Collector {
         };
 
         self.files.push(relpath);
+        let last_file_path = self.files.last().unwrap();
+        let module_file_stem = if last_file_path.file_name().unwrap_or_default() == "mod.rs" { last_file_path.parent().and_then(|s| s.file_name()) } else { last_file_path.file_stem() };
+        let module_file_stem = module_file_stem.and_then(|s| s.to_str()).unwrap_or("");
+
         if path_match == ReadAs::Skip {
             return Ok(());
         }
@@ -214,16 +223,17 @@ impl Collector {
             return Ok(());
         }
 
+
         match path_match {
             ReadAs::Lib => {
-                self.stats.add_to_stats(udedokei::from_path("lib.rs").unwrap(), &data);
+                self.stats.add_to_stats(udedokei::from_path("lib.rs").unwrap(), &self.crate_name, &data);
                 if check_if_uses_nightly_features(&data) {
                     self.is_nightly = true;
                 }
                 self.lib_file = Some(data);
             },
             ReadAs::Bin => {
-                self.stats.add_to_stats(udedokei::from_path("main.rs").unwrap(), &data);
+                self.stats.add_to_stats(udedokei::from_path("main.rs").unwrap(), &self.crate_name, &data);
                 if check_if_uses_nightly_features(&data) {
                     self.is_nightly = true;
                 }
@@ -247,7 +257,7 @@ impl Collector {
                 self.markup = Some((path_prefix, Markup::Rst(data)));
             },
             ReadAs::GetStatsOfFile(lang) => {
-                self.stats.add_to_stats(lang, &data);
+                self.stats.add_to_stats(lang, module_file_stem, &data);
             },
             ReadAs::Skip => unreachable!(),
         }
@@ -262,8 +272,9 @@ impl Collector {
 
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
 
+        let (language_stats, modules) = self.stats.finish();
         Ok(CrateFilesSummary {
-            language_stats: self.stats.finish(),
+            language_stats, modules,
             readme: self.markup.map(|(rel_path, markup)| Readme {
                 rel_path, markup, found_relevant: true, git_sha1: self.vcs_info_git_sha1
             }),
@@ -399,7 +410,7 @@ fn unpack_repo() {
     let tree_id = f.tree;
     let manifest = f.manifest;
 
-    let d = read_repo(&checkout, tree_id, &AtomicU32::new(0)).unwrap();
+    let d = read_repo(&checkout, tree_id, "test", &AtomicU32::new(0)).unwrap();
     assert_eq!(d.manifest.package, manifest.package);
 
     assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");

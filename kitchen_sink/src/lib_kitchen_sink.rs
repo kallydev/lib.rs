@@ -1167,7 +1167,7 @@ impl KitchenSink {
                 })?;
 
 
-            let mut meta = tarball::read_repo(&checkout, found.tree, &stop)?;
+            let mut meta = tarball::read_repo(&checkout, found.tree, origin.short_crate_name(), &stop)?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
 
@@ -1479,6 +1479,7 @@ impl KitchenSink {
         let src = CrateVersionSourceData {
             capitalized_name,
             language_stats: meta.language_stats,
+            modules: meta.modules,
             crate_compressed_size,
             // sometimes uncompressed sources without junk are smaller than tarball with junk
             crate_decompressed_size: (meta.decompressed_size as u32).max(crate_compressed_size),

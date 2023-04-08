@@ -2,12 +2,15 @@ use serde_derive::{Deserialize, Serialize};
 use ahash::HashMap;
 use std::path::Path;
 
+mod synscrape;
+pub use synscrape::ModuleScrape;
+pub use synscrape::Item;
+
 pub use tokei::LanguageType as Language;
 
 #[derive(Debug, PartialEq, Eq, Clone, Default, Serialize, Deserialize)]
 pub struct Stats {
     pub langs: HashMap<Language, Lines>,
-    pub has_old_try: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Default, Serialize, Deserialize)]
@@ -19,6 +22,7 @@ pub struct Lines {
 #[derive(Debug)]
 pub struct Collect {
     stats: Stats,
+    items: Vec<ModuleScrape>,
 }
 
 pub trait LanguageExt {
@@ -217,16 +221,16 @@ impl LanguageExt for Language {
 
 impl Collect {
     #[must_use] pub fn new() -> Self {
-        Self { stats: Stats::default() }
+        Self { stats: Stats::default(), items: vec![] }
     }
 
-    #[must_use] pub fn finish(self) -> Stats {
-        self.stats
+    #[must_use] pub fn finish(self) -> (Stats, Vec<ModuleScrape>) {
+        (self.stats, self.items)
     }
 
-    pub fn add_to_stats(&mut self, lang: Language, file_content: &str) {
+    pub fn add_to_stats(&mut self, lang: Language, file_stem: &str, file_content: &str) {
         if lang == Language::Rust {
-            self.rust_code_stats(file_content);
+            self.rust_code_stats(file_stem.into(), file_content);
         }
         let res = lang.parse_from_str(file_content, &tokei::Config {
             no_ignore: Some(true),
@@ -239,14 +243,10 @@ impl Collect {
         stats.code += res.code as u32;
     }
 
-    fn rust_code_stats(&mut self, file_content: &str) {
-        for line in file_content.lines().take(10000) {
-            // half-assed effort to remove comments
-            let line = line.find("//").map_or(line, |pos| &line[0..pos]);
-
-            if !self.stats.has_old_try {
-                self.stats.has_old_try = line.contains("try!(");
-            }
-        }
+    fn rust_code_stats(&mut self, file_stem: String, file_content: &str) {
+        match ModuleScrape::from_file(file_stem, file_content) {
+            Ok(m) => self.items.push(m),
+            Err(e) => log::error!("syn parse error: {e}"),
+        };
     }
 }
