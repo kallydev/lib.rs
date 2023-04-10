@@ -15,7 +15,7 @@ use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
-use smartstring::alias::String as SmolStr;
+pub use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::path::Path;

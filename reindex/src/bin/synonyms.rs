@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+use std::cmp::Reverse;
+
+use crate_db::SmolStr;
 use itertools::Itertools;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -11,19 +14,46 @@ use kitchen_sink::KitchenSink;
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     let crates = kitchen_sink::KitchenSink::new_default().await?;
-
-    let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
+    let all_kw = crates.crate_db.all_explicit_keywords().await?;
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
 
-    let all_kw = crates.crate_db.all_explicit_keywords().await?;
+    if true {
+        let index = CrateSearchIndex::new(KitchenSink::data_path()?, false)?;
+        // other(all_kw, &synon, &index);
+        for k1 in all_kw.keys() {
+            let res = index.search(k1, 100, true)?;
+            if res.keywords.is_empty() {
+                continue;
+            }
+            let mut printed = false;
+            for k in &res.keywords {
+                if all_kw.contains_key(format!("{k1}-{k}").as_str()) {
+                    if !printed { print!("{k1}:"); printed = true; }
+                    print!(" +{k}");
+                }
+                if all_kw.contains_key(format!("{k}-{k1}").as_str()) {
+                    if !printed { print!("{k1}:"); printed = true; }
+                    print!(" {k}+");
+                }
+            }
+            if printed { println!(); }
+        }
+        return Ok(());
+    }
 
-    for k in all_kw.iter() {
+    normalize_dashes(&synon, all_kw.keys().map(|k| k.as_str()));
+    normalize_plural(&synon, all_kw);
+    Ok(())
+}
+
+fn other<'a>(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+    for k in all_kw.keys() {
         let mut groups = HashSet::default();
         let mut check = |prefixed: String| {
-            if all_kw.contains(prefixed.as_str()) {
+            if all_kw.contains_key(prefixed.as_str()) {
                 groups.insert(prefixed);
             } else if let Some((alias, _)) = synon.get(&prefixed) {
-                if alias.contains('-') && all_kw.contains(alias) {
+                if alias.contains('-') && all_kw.contains_key(alias) {
                    groups.insert(alias.into());
                }
             }
@@ -45,8 +75,8 @@ async fn main() -> Result<(), anyhow::Error> {
     }
 
     let mut rev_match: HashMap<String, String> = HashMap::new();
-    for k in all_kw.iter() {
-        if let Some((other, _)) = top_other_keyword(&index, &k, &[&k], &[]) {
+    for k in all_kw.keys() {
+        if let Some((other, _)) = top_other_keyword(index, k, &[k], &[]) {
             if let Some(reverse) = rev_match.get(&other) {
                 if reverse == k {
                     println!("{other},{k},2");
@@ -56,38 +86,41 @@ async fn main() -> Result<(), anyhow::Error> {
             }
         }
     }
-
-    Ok(())
 }
 
-fn normalize_dashes(all_kw: &[String]) {
+fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a str> + Clone) {
     let mut most_popular: HashMap<String, &str> = HashMap::new();
-    for k in all_kw {
+    for k in all_kw.clone() {
         let nodashed = k.replace('-', "");
         most_popular.entry(nodashed)
             .or_insert(k); // relies on sort order to pick most common
 
     }
     for k in all_kw {
-        if let Some(undashed) = most_popular.get(k) {
-            if k != undashed {
+        if let Some(undashed) = most_popular.get(k).copied() {
+            if k != undashed && synon.get(k).is_none() && synon.get(undashed).is_none() {
                 println!("{k},{undashed},4");
             }
         }
     }
 }
 
-fn normalize_plural(all_kw: &[String]) {
+fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+    let mut all_kw = all_kw.iter()
+        .filter(|&(_, v)| *v > 2)
+        .map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, u32)>>();
+    all_kw.sort_by_key(|(_, v)| Reverse(*v));
+
     let mut most_popular: HashMap<&str, &str> = HashMap::new();
-    for k in all_kw {
+    for (k, _) in all_kw {
         let singular = k.strip_suffix('s').unwrap_or(k);
         most_popular.entry(singular)
-            .and_modify(|prev| { println!("{k},{prev},5"); })
+            .and_modify(|prev| { if synon.get(k).is_none() { println!("{k},{prev},5"); } })
             .or_insert_with(|| k); // relies on sort order to pick most common
 
         if let Some(singular) = k.strip_suffix("es") {
             most_popular.entry(singular)
-                .and_modify(|prev| { println!("{k},{prev},5"); })
+                .and_modify(|prev| { if synon.get(k).is_none() { println!("{k},{prev},5"); } })
                 .or_insert_with(|| k);
         }
     }
