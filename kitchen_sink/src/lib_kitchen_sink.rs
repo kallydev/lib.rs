@@ -818,11 +818,11 @@ impl KitchenSink {
                 })).collect::<Result<_,chrono::ParseError>>()?;
                 Ok(RichCrate::new(origin.clone(), meta.krate.name, versions))
             },
-            Origin::GitHub { repo, package } => {
-                watch("repocrate", self.rich_crate_gh(origin, repo, package)).await
+            Origin::GitHub(r) => {
+                watch("repocrate", self.rich_crate_gh(origin, &r.repo, &r.package)).await
             },
-            Origin::GitLab { repo, package } => {
-                watch("repocrate2", self.rich_crate_gitlab(origin, repo, package)).await
+            Origin::GitLab(r) => {
+                watch("repocrate2", self.rich_crate_gitlab(origin, &r.repo, &r.package)).await
             },
         }
     }
@@ -844,9 +844,9 @@ impl KitchenSink {
     #[inline(never)]
     async fn get_repo_versions(&self, origin: &Origin, repo: &Repo, cachebust: &str) -> CResult<Vec<CrateVersion>> {
         let package = match origin {
-            Origin::GitLab { package, .. } => package,
-            Origin::GitHub { repo, package } => {
-                let releases = self.gh.releases(repo, cachebust).await?.ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone())).context("releases not found")?;
+            Origin::GitLab(r) => &r.package,
+            Origin::GitHub(r) => {
+                let releases = self.gh.releases(&r.repo, cachebust).await?.ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone())).context("releases not found")?;
                 let versions: Vec<_> = releases.into_iter().filter_map(|r| {
                     let num_full = r.tag_name?;
                     let num = num_full.trim_start_matches(|c:char| !c.is_numeric());
@@ -866,7 +866,7 @@ impl KitchenSink {
                 if !versions.is_empty() {
                     return Ok(versions);
                 }
-                package
+                &r.package
             },
             _ => unreachable!(),
         };
@@ -974,8 +974,8 @@ impl KitchenSink {
     /// Only for GitHub origins, not for crates-io crates
     #[inline(never)]
     pub async fn github_stargazers_and_watchers(&self, origin: &Origin) -> CResult<Option<(u32, u32)>> {
-        if let Origin::GitHub { repo, .. } = origin {
-            let repo = Repo::GitHub(repo.clone()).try_into().expect("repohost");
+        if let Origin::GitHub(r) = origin {
+            let repo = Repo::GitHub(r.repo.clone()).try_into().expect("repohost");
             if let Some(gh) = self.github_repo(&repo).await? {
                 return Ok(Some((gh.stargazers_count, gh.subscribers_count)));
             }
@@ -3693,13 +3693,13 @@ impl KitchenSink {
                 }
             },
             Origin::GitLab {..} => vec![],
-            Origin::GitHub {repo, ..} => vec![
+            Origin::GitHub(r) => vec![
                 CrateOwner {
                     avatar: None,
                     // FIXME: read from GH
-                    url: Some(format!("https://github.com/{}", repo.owner).into()),
+                    url: Some(format!("https://github.com/{}", r.repo.owner).into()),
                     // FIXME: read from GH
-                    crates_io_login: repo.owner.clone(),
+                    crates_io_login: r.repo.owner.clone(),
                     kind: OwnerKind::User, // FIXME: crates-io uses teams, and we'd need to find the right team? is "owners" a guaranteed thing?
                     name: None,
 

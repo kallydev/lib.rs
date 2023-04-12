@@ -943,10 +943,10 @@ fn cache_file_name_for_origin(origin: &Origin) -> String {
             assert!(!crate_name.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
             format!("{crate_name}.html")
         },
-        Origin::GitHub { repo, package } | Origin::GitLab { repo, package } => {
-            assert!(!package.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
+        Origin::GitHub(r) | Origin::GitLab(r) => {
+            assert!(!r.package.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
             let slug = if let Origin::GitHub {..} = origin { "gh" } else { "lab" };
-            format!("{slug},{},{},{package}.html", repo.owner, repo.repo)
+            format!("{slug},{},{},{}.html", r.repo.owner, r.repo.repo, r.package)
         }
     }
 }

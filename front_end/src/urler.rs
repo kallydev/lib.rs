@@ -30,11 +30,11 @@ impl Urler {
                 };
             }
         } else if dep.dep.detail().map_or(false, |d| d.path.is_some()) {
-            if let Some(Origin::GitHub { ref repo, .. }) = self.own_crate {
-                return format!("/gh/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package));
+            if let Some(Origin::GitHub(r)) = &self.own_crate {
+                return format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
             }
-            if let Some(Origin::GitLab { ref repo, .. }) = self.own_crate {
-                return format!("/lab/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package));
+            if let Some(Origin::GitLab(r)) = &self.own_crate {
+                return format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
             }
         }
         format!("/crates/{}", Encoded(&*dep.package))
@@ -44,8 +44,8 @@ impl Urler {
     pub fn deps(&self, krate: &RichCrateVersion) -> Option<String> {
         match krate.origin() {
             Origin::CratesIo(_) => None,
-            Origin::GitHub { repo, .. } => Some(format!("https://deps.rs/repo/github/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo))),
-            Origin::GitLab { repo, .. } => Some(format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo))),
+            Origin::GitHub(r) => Some(format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo))),
+            Origin::GitLab(r) => Some(format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo))),
         }
     }
 
@@ -54,9 +54,9 @@ impl Urler {
             Origin::CratesIo(lowercase_name) => {
                 format!("/install/{}", Encoded::str(lowercase_name))
             }
-            Origin::GitHub { repo, package } | Origin::GitLab { repo, package } => {
+            Origin::GitHub(r)| Origin::GitLab(r)=> {
                 let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                format!("/install/{host}/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded::str(package))
+                format!("/install/{host}/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             }
         }
     }
@@ -66,9 +66,9 @@ impl Urler {
             Origin::CratesIo(lowercase_name) => {
                 Some(format!("/crates/{}/versions", Encoded::str(lowercase_name)))
             }
-            Origin::GitHub { repo: _, package: _ } | Origin::GitLab { repo: _, package: _ } => {
+            Origin::GitHub(_) | Origin::GitLab(_) => {
                 // let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                // format!("/{}/{}/{}/{}/versions", host, Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded::str(&package))
+                // format!("/{}/{}/{}/{}/versions", host, Encoded(&*r.repo.owner), Encoded(&*repo.repo), Encoded::str(&package))
                 None
             }
         }
@@ -137,11 +137,11 @@ impl Urler {
             Origin::CratesIo(lowercase_name) => {
                 format!("/crates/{}", Encoded::str(lowercase_name))
             }
-            Origin::GitHub { repo, package } => {
-                format!("/gh/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded::str(package))
+            Origin::GitHub(r)=> {
+                format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             }
-            Origin::GitLab { repo, package } => {
-                format!("/lab/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded::str(package))
+            Origin::GitLab(r)=> {
+                format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             }
         }
     }

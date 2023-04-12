@@ -20,6 +20,12 @@ pub struct SimpleRepo {
     pub repo: SmolStr,
 }
 
+#[derive(Debug, Clone, Hash, Eq, PartialEq, Ord, PartialOrd)]
+pub struct RepoPackage {
+    pub repo: SimpleRepo,
+    pub package: SmolStr,
+}
+
 impl SimpleRepo {
     pub fn new(owner: impl Into<SmolStr>, repo: impl Into<SmolStr>) -> Self {
         Self {
