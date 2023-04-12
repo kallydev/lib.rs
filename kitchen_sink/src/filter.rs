@@ -37,25 +37,28 @@ impl ImageOptimAPIFilter {
 }
 
 impl ImageFilter for ImageOptimAPIFilter {
-    fn filter_url<'a>(&self, url: &'a str, wanted_width: Option<u32>, wanted_height: Option<u32>, deadline: Instant) -> FilteredImage<'a> {
+    fn filter_url<'a>(&self, url: &'a str, wanted_width: Option<u32>, wanted_height: Option<u32>, container_max_width: u32, deadline: Instant) -> FilteredImage<'a> {
         // let some badges through, because they're SVG (don't need 2x scaling),
         // and show uncacheable info that needs to be up to date.
         // Can't let them all through, because of CSP.
         let no_proxying = url.starts_with("https://img.shields.io/") || url.starts_with("https://img.gs/");
 
+        let container_max_width = container_max_width.min(wanted_width.unwrap_or(container_max_width));
+
         let Some((width, height)) = self.image_size(url, deadline) else {
             return FilteredImage {
                 src: if no_proxying { url.into() }
                     else if url.contains(".svg") { format!("{}full/{url}", self.img_prefix).into() }
-                    else { format!("{}800,2x/{url}", self.img_prefix).into() },
+                    else { format!("{}{container_max_width},2x/{url}", self.img_prefix).into() },
                 srcset: None,
                 width: None,
                 height: None,
             };
         };
 
-        let ratio = (wanted_width.unwrap_or(800).min(800) as f64 / width as f64)
-            .min(wanted_height.unwrap_or(1000).min(1000) as f64 / height as f64)
+        let container_max_height = container_max_width * 4 / 3;
+        let ratio = (wanted_width.unwrap_or(container_max_width).min(container_max_width) as f64 / width as f64)
+            .min(wanted_height.unwrap_or(container_max_height).min(container_max_height) as f64 / height as f64)
             .min(1.);
         let width = ((width as f64 * ratio).round() as u32).max(1);
         let height = ((height as f64 * ratio).round() as u32).max(1);
