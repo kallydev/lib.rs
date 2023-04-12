@@ -1,7 +1,7 @@
 [package]
 edition = "2021"
 name = "rich_crate"
-version = "0.5.4"
+version = "0.6.0"
 authors = ["Kornel <kornel@geekhood.net>"]
 description = "Crate struct enriched with additional crates.rs metadata"
 license = "Apache-2.0 OR MIT"
