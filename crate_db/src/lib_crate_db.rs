@@ -1101,6 +1101,7 @@ impl CrateDb {
 
         let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
             let pop = 1+all_keywords.get(k.as_str()).copied().unwrap();
+            let v = if v < 2. { v * 0.5 } else { v }; // words that occur only once are suspect, more likely to be mentions of something else
             (v / (pop as f32), k)
         }).collect::<Vec<_>>();
 

@@ -64,9 +64,9 @@ impl Synonyms {
         k = k.trim_end_matches('s');
     }
 
-    // i-os looks bad
+    // i-os and java-script look bad
     let tmp;
-    if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") {
+    if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") || k.ends_with("Script") {
         tmp = k.to_lowercase();
         k = &tmp;
     }
