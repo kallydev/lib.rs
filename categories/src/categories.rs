@@ -4,6 +4,7 @@
 #[macro_use] extern crate lazy_static;
 #[macro_use] extern crate quick_error;
 
+use ahash::HashSet;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use toml::value::{Table, Value};
@@ -177,6 +178,43 @@ impl Category {
         self.standalone_name.as_ref().unwrap_or(&self.name).as_str()
     }
 }
+
+
+// deps that are closely related to crates in some category
+#[inline(never)]
+pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
+    match name {
+        "futures" | "async-trait" | "tokio" | "actix-web" | "warp" | "rocket_codegen" | "iron" | "rusoto_core" | "rocket" | "router" | "async-std" |
+        "constant_time_eq" | "digest" | "subtle" |
+        "quoted_printable" | "mime" | "rustls" | "websocket" | "hyper" |
+        "piston2d-graphics" | "amethyst_core" | "amethyst" | "specs" | "piston" | "allegro" | "minifb" | "bevy" |
+        "rgb" | "imgref" | "gstreamer" | "gtk" | "gtk4" |
+        "bare-metal" | "usb-device" |
+        "core-foundation" |
+        "proc-macro2" | "proc-macro-hack" | "darling" | "quote" |
+        "cargo" | "cargo_metadata" | "git2" | "dbus" |
+        "hound" | "lopdf" |
+        "nom" | "lalrpop" | "combine" | "pest" | "unicode-xid" |
+        "clap" | "structopt" | "ansi_term" |
+        "alga" | "bio" | "nalgebra" |
+        "syntect" | "stdweb" | "parity-wasm" | "wasm-bindgen" |
+        "solana-program" | "ethabi" | "bitcoin" | "ink_primitives" | "parity-scale-codec" | "ethnum" | "borsh" | "solana-sdk" | "anchor-lang" | "mpl-token-metadata" | "spl-token" => Some(true),
+        /////////
+        "threadpool" | "rayon" | "md5" | "arrayref" | "memmmap" | "xml" | "crossbeam" | "pyo3" |
+        "rustc_version" | "crossbeam-channel" | "cmake" | "errno" | "zip" | "enum_primitive" | "pretty_env_logger" |
+        "skeptic" | "crc" | "hmac" | "sha1" | "serde_macros" | "serde_codegen" | "derive_builder" |
+        "derive_more" | "ron" | "fxhash" | "simple-logger" | "chan" | "stderrlog" => Some(false),
+        _ => {
+            lazy_static! {
+                static ref DEP_KEYS: HashSet<&'static str> = tuning::KEYWORD_CATEGORIES.iter().flat_map(|(c, _)| match c {
+                    Cond::Any(c) | Cond::All(c) | Cond::NotAny(c) => c.iter().filter_map(|c| c.strip_prefix("dep:")),
+                }).collect();
+            };
+            if DEP_KEYS.contains(name) { Some(true) } else { None }
+        },
+    }
+}
+
 
 #[test]
 fn cat() {
