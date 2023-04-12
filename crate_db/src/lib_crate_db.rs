@@ -991,7 +991,7 @@ impl CrateDb {
     pub async fn most_downloaded_crates(&self, limit: u32) -> FResult<Vec<(Origin, u32)>> {
         self.with_read("recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
-                select recent_downloads, origin from crates order by 1 desc limit ?1
+                select recent_downloads, origin from crates order by recent_downloads * min(0.5, ranking) desc limit ?1
             "#)?;
             let q = query.query_map([&limit], |row| {
                 let origin = Origin::from_str(row.get_ref_unwrap(1).as_str()?);
