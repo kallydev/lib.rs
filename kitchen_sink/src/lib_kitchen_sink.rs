@@ -4240,7 +4240,9 @@ impl KitchenSink {
         self.crate_rustc_compat_cache.write().clear();
         self.crates_io.cleanup();
         self.loaded_rich_crate_version_cache.write().clear();
-        self.index().unwrap().clear_cache();
+        if let Some(idx) = self.index.get() {
+            idx.clear_cache();
+        }
     }
 
     #[tracing::instrument(level="debug",skip_all)]
@@ -4279,8 +4281,8 @@ fn crate_name_namespace_prefix(crate_name: &str) -> &str {
 impl Drop for KitchenSink {
     fn drop(&mut self) {
         self.cleanup();
-        info!("ks shutdown");
-        GLOBAL_INSTANCES.fetch_sub(1, AcqRel);
+        let n = GLOBAL_INSTANCES.fetch_sub(1, AcqRel);
+        info!("ks shutdown {n}");
     }
 }
 
