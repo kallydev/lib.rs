@@ -182,6 +182,7 @@ fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Reposito
                 let ok = Command::new("git")
                     .arg("clone")
                     .arg("--depth=64")
+                    .arg("--bare")
                     .arg("--config").arg("core.askPass=true")
                     .arg("--")
                     .arg(url)
