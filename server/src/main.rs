@@ -14,7 +14,7 @@ use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
-use crate::writer::*;
+use crate::writer::writer;
 use either::Either;
 use futures::future::Future;
 use futures::future::FutureExt;
@@ -188,7 +188,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 info!("Heard about outdated crate {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let s2 = state.clone();
-                                let _ = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
+                                let _runs_in_bg = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
                                     let _b = s2.background_job.acquire().await;
                                     // this kicks off indexing if not cached
                                     let _ = s2.crates.load().rich_crate_version_async(&o).await;
@@ -406,7 +406,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     }
 
     let mut chars = path.chars();
-    let path_capitalized = chars.next().into_iter().flat_map(|c| c.to_uppercase()).chain(chars).collect();
+    let path_capitalized = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
     let crates = state.crates.load();
     let index = crates.index().map_err(anyhow::Error::from)?;
     let crate_num = index.number_of_crates_io_crates();
@@ -1218,7 +1218,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static + Send {
 
-    let _ = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
+    let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
             let start = Instant::now();
             debug!("Bg refresh of {}", cache_file.display());
@@ -1457,7 +1457,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let (w, page) = writer::<_, ServerError>().await;
     let state: &AServerState = req.app_data().expect("appdata");
-    let _ = state.rt.spawn({
+    let _runs_in_bg = state.rt.spawn({
         let state = state.clone();
         async move {
             let mut w = std::io::BufWriter::with_capacity(16000, w);

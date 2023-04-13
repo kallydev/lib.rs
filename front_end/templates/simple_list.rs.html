@@ -12,7 +12,7 @@
 
 @for (k, all) in crates {
     <li>
-        <a href="@url.krate(&k)">
+        <a href="@url.krate(k)">
             <div class=h>
                 <h4>@if let Some((repo, _)) = k.origin().simple_repo() {@repo.owner/}@k.short_name()</h4>
                 @if let Some(desc) = k.description() {

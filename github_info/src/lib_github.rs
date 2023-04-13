@@ -274,10 +274,10 @@ impl GitHub {
                     StatusCode::NOT_FOUND |
                     StatusCode::GONE |
                     StatusCode::MOVED_PERMANENTLY => Ok(None),
-                    _ => return Err(Error::GitHub(format!("GH {status} {message}"))),
+                    _ => Err(Error::GitHub(format!("GH {status} {message}"))),
                 }
             },
-            Err(e) => return Err(e.into()),
+            Err(e) => Err(e.into()),
         }
     }
 }

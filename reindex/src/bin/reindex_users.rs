@@ -116,5 +116,5 @@ async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), any
             }).collect(),
     });
 
-    Ok(crates.index_owner(&owner, &owner_crates, owner_ranking_score).await?)
+    crates.index_owner(owner, &owner_crates, owner_ranking_score).await
 }

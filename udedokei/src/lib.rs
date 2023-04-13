@@ -1,4 +1,4 @@
-use serde_derive::*;
+use serde_derive::{Deserialize, Serialize};
 use ahash::HashMap;
 use std::path::Path;
 

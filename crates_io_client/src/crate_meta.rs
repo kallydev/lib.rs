@@ -1,6 +1,6 @@
 use chrono::DateTime;
 use chrono::Utc;
-use serde_derive::*;
+use serde_derive::{Deserialize, Serialize};
 use ahash::HashMap;
 use smartstring::alias::String as SmolStr;
 
@@ -85,7 +85,7 @@ pub struct CrateMetaUser {
 }
 
 impl CrateMetaUser {
-    pub fn github_id(&self) -> Option<u32> {
+    #[must_use] pub fn github_id(&self) -> Option<u32> {
         crate::github_id_from_avatar_url(self.avatar.as_ref()?)
     }
 }

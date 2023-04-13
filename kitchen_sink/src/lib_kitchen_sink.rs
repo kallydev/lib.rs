@@ -105,7 +105,7 @@ use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::catch_unwind;
 use ahash::HashMap;
 use ahash::HashSet;
-use std::convert::TryInto;
+
 use std::env;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -438,7 +438,7 @@ impl KitchenSink {
         let p = std::fs::read_to_string(path)?;
         let mut out = HashMap::<SmolStr, Vec<SmolStr>>::new();
         for line in p.lines() {
-            let mut parts = line.splitn(2, '#').next().unwrap().splitn(2, ':');
+            let mut parts = line.split('#').next().unwrap().splitn(2, ':');
             let crate_name = parts.next().unwrap().trim();
             if crate_name.is_empty() {
                 continue;
@@ -559,7 +559,7 @@ impl KitchenSink {
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
 
-        watch("knock_duplicates", self.knock_duplicates(&mut top, &rend)).await;
+        watch("knock_duplicates", self.knock_duplicates(&mut top, rend)).await;
         top.truncate(top_n);
         top
     }
@@ -828,14 +828,14 @@ impl KitchenSink {
     }
 
     async fn rich_crate_gh(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
-        let host = Repo::GitHub(repo.clone()).try_into().map_err(|_| KitchenSinkErr::CrateNotFound(origin.clone())).context("ghrepo host bad")?;
+        let host = Repo::GitHub(repo.clone());
         let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
         let versions = self.get_repo_versions(origin, &host, &cachebust).await?;
         Ok(RichCrate::new(origin.clone(), format!("github/{}/{package}", repo.owner).into(), versions))
     }
 
     async fn rich_crate_gitlab(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
-        let host = Repo::GitLab(repo.clone()).try_into().map_err(|_| KitchenSinkErr::CrateNotFound(origin.clone())).context("ghrepo host bad")?;
+        let host = Repo::GitLab(repo.clone());
         let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
         let versions = self.get_repo_versions(origin, &host, &cachebust).await?;
         Ok(RichCrate::new(origin.clone(), format!("gitlab/{}/{package}", repo.owner).into(), versions))
@@ -975,7 +975,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn github_stargazers_and_watchers(&self, origin: &Origin) -> CResult<Option<(u32, u32)>> {
         if let Origin::GitHub(r) = origin {
-            let repo = Repo::GitHub(r.repo.clone()).try_into().expect("repohost");
+            let repo = Repo::GitHub(r.repo.clone());
             if let Some(gh) = self.github_repo(&repo).await? {
                 return Ok(Some((gh.stargazers_count, gh.subscribers_count)));
             }
@@ -1663,7 +1663,7 @@ impl KitchenSink {
                                     html_url: u.html_url.clone(),
                                     blog: None,
                                     two_factor_authentication: None,
-                                    user_type: u.user_type.clone(),
+                                    user_type: u.user_type,
                                     created_at: u.created_at.clone(),
                                 }, None, None).map_err(|e| warn!("user {id} index: {e}"));
                             }
@@ -2175,7 +2175,7 @@ impl KitchenSink {
     pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = join_all(krate.category_slugs().iter().map(|slug| async move {
-            let c = timeout("top category", 6, self.top_crates_in_category(&slug, rend)).await?;
+            let c = timeout("top category", 6, self.top_crates_in_category(slug, rend)).await?;
             Ok::<_, CError>((c, slug))
         })).await;
         cats.into_iter().filter_map(|cats| match cats {
@@ -2252,7 +2252,7 @@ impl KitchenSink {
         let Some(github_id) = owner.github_id else { bail!("owner without github ID!? {owner:?}") };
         let Some(login) = owner.github_login() else { bail!("bad login") };
 
-        let (crate_weights, dependency_weights, coauthors_weights) = self.relative_trust_in_coauthors_and_crates(&crates, login, github_id).await?;
+        let (crate_weights, dependency_weights, coauthors_weights) = self.relative_trust_in_coauthors_and_crates(crates, login, github_id).await?;
 
         self.user_db.set_user_crate_relevance(github_id, &crate_weights)?;
         self.user_db.set_user_dependency_trust(github_id, &dependency_weights)?;

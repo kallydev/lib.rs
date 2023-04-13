@@ -142,7 +142,7 @@ impl CratesIoClient {
 }
 
 fn github_id_from_avatar_url(avatar: &str) -> Option<u32> {
-    let suffix = avatar.splitn(2, ".githubusercontent.com/u/").next()?;
+    let suffix = avatar.split(".githubusercontent.com/u/").next()?;
     suffix.split('?').next().unwrap().parse().ok()
 }
 

@@ -48,7 +48,7 @@ lazy_static! {
 }
 
 // drops boilerplate sections
-pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: &'a [(String, String)]) -> Vec<(f32, &'a str)> {
+#[must_use] pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: &'a [(String, String)]) -> Vec<(f32, &'a str)> {
     let mut out = Vec::with_capacity(readme_by_section.len());
 
     let own_name = manifest.package().name();
@@ -114,7 +114,7 @@ pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: 
 }
 
 // returns an array of lowercase phrases
-pub fn extract_text_phrases<'a>(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
+#[must_use] pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
     let mut out = Vec::with_capacity(2 + readme_by_section.len());
 
     if let Some(s) = manifest.package().description() {
@@ -419,24 +419,23 @@ pub fn additional_keywords_for_crate(crate_name: &str, data_dir: &Path) -> io::R
                     }
                 }
                 // trim kv headers or http-like headers
-                let line = line.split_once('=').or_else(|| line.split_once(':')).map(|(_, text)| text)
-                    .unwrap_or(line)
+                let line = line.split_once('=').or_else(|| line.split_once(':')).map_or(line, |(_, text)| text)
                     .trim_start()
                     .trim_matches('"');
 
                 let line_lower = line.to_ascii_lowercase();
-                let first_ok_word = line_lower.split(|c:char| !c.is_ascii_alphanumeric()).filter(|word| {
+                let first_ok_word = line_lower.split(|c:char| !c.is_ascii_alphanumeric()).find(|word| {
                     if STOPWORDS.contains(word) { return false; }
                     // guessed categories are too generic
                     !matches!(word.trim_end_matches('s'), "" | "make" | "let" | "robust" | "better" | "easier" | "help" | "package" | "super" | "development" |
                         "tool" | "library" | "librarie" | "rust" | "software" | "going" | "functionality" | "take" | "powerful" |
                         "programming" | "utilitie" | "utility" | "tbd" | "language" | "system" | "misc" | "application" | "lib" | "provide")
-                }).next();
+                });
                 if let Some(first_ok_word) = first_ok_word {
                     let skip_len = (first_ok_word.as_ptr() as usize) - (line_lower.as_ptr() as usize);
                     Some(line.get(skip_len..).unwrap_or(line).replace("\\n", "\n"))
                 } else {
-                    return None;
+                    None
                 }
             }))
         }

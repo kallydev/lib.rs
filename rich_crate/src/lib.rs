@@ -36,15 +36,15 @@ impl fmt::Debug for Origin {
 impl Origin {
     #[inline]
     #[track_caller]
-    pub fn from_crates_io_name(name: &str) -> Self {
+    #[must_use] pub fn from_crates_io_name(name: &str) -> Self {
         match Self::try_from_crates_io_name(name) {
             Some(n) => n,
-            None => panic!("bad crate name: '{}'", name),
+            None => panic!("bad crate name: '{name}'"),
         }
     }
 
     #[inline]
-    pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
+    #[must_use] pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
         if Self::is_valid_crate_name(name) {
             Some(Origin::CratesIo(name.to_ascii_lowercase().into()))
         } else {
@@ -53,7 +53,7 @@ impl Origin {
     }
 
     #[inline(always)]
-    pub fn is_valid_crate_name(name: &str) -> bool {
+    #[must_use] pub fn is_valid_crate_name(name: &str) -> bool {
         !name.is_empty() && is_alnum(name)
     }
 
@@ -68,7 +68,7 @@ impl Origin {
     }
 
     #[inline]
-    pub fn from_repo(r: &Repo, package: &str) -> Option<Self> {
+    #[must_use] pub fn from_repo(r: &Repo, package: &str) -> Option<Self> {
         match r.host() {
             Repo::GitHub(r) => Some(Self::from_github(r.clone(), package)),
             Repo::GitLab(r) => Some(Self::from_gitlab(r.clone(), package)),
@@ -94,11 +94,11 @@ impl Origin {
                     Self::from_gitlab(SimpleRepo { owner, repo }, package)
                 }
             },
-            _ => panic!("bad str {}", s),
+            _ => panic!("bad str {s}"),
         }
     }
 
-    pub fn to_str(&self) -> String {
+    #[must_use] pub fn to_str(&self) -> String {
         match *self {
             Origin::CratesIo(ref s) => format!("crates.io:{s}"),
             Origin::GitHub(ref r) => format!("github:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
@@ -107,7 +107,7 @@ impl Origin {
     }
 
     #[inline]
-    pub fn short_crate_name(&self) -> &str {
+    #[must_use] pub fn short_crate_name(&self) -> &str {
         match self {
             Origin::CratesIo(s) => s,
             Origin::GitHub(r) |
@@ -116,21 +116,21 @@ impl Origin {
     }
 
     #[inline]
-    pub fn is_crates_io(&self) -> bool {
+    #[must_use] pub fn is_crates_io(&self) -> bool {
         matches!(self, Origin::CratesIo(_))
     }
 
     #[inline]
-    pub fn repo(&self) -> Option<(Repo, SmolStr)> {
+    #[must_use] pub fn repo(&self) -> Option<(Repo, SmolStr)> {
         match self {
             Origin::CratesIo(_) => None,
-            Origin::GitHub(r) => Some((Repo::GitHub(r.repo.clone()).try_into().ok()?, SmolStr::from(&*r.package))),
-            Origin::GitLab(r) => Some((Repo::GitLab(r.repo.clone()).try_into().ok()?, SmolStr::from(&*r.package))),
+            Origin::GitHub(r) => Some((Repo::GitHub(r.repo.clone()), SmolStr::from(&*r.package))),
+            Origin::GitLab(r) => Some((Repo::GitLab(r.repo.clone()), SmolStr::from(&*r.package))),
         }
     }
 
     #[inline]
-    pub fn simple_repo(&self) -> Option<(&SimpleRepo, &str)> {
+    #[must_use] pub fn simple_repo(&self) -> Option<(&SimpleRepo, &str)> {
         match self {
             Origin::CratesIo(_) => None,
             Origin::GitHub(r) |
@@ -139,7 +139,7 @@ impl Origin {
     }
 
     #[inline]
-    pub fn into_repo(self) -> Option<(Repo, SmolStr)> {
+    #[must_use] pub fn into_repo(self) -> Option<(Repo, SmolStr)> {
         match self {
             Origin::CratesIo(_) => None,
             Origin::GitHub(r) => Some((Repo::GitHub(r.repo), r.package)),

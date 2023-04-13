@@ -403,8 +403,8 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
     get_cat("authentication", &mut roots).label = "Auth".into();
     get_cat("visualization", &mut roots).label = "Visualize".into();
     get_cat("accessibility", &mut roots).label = "a11y".into();
-    get_cat("science::robotics", &mut &mut get_cat("science", &mut roots).sub).label = "Robots".into();
-    get_cat("science::geo", &mut &mut get_cat("science", &mut roots).sub).label = "Geo".into();
+    get_cat("science::robotics", &mut get_cat("science", &mut roots).sub).label = "Robots".into();
+    get_cat("science::geo", &mut get_cat("science", &mut roots).sub).label = "Geo".into();
     get_cat("compilers", &mut roots).label = "Lang".into();
     get_cat("os::macos-apis", &mut get_cat("os", &mut roots).sub).label = "Apple".into();
     get_cat("rendering::engine", &mut get_cat("rendering", &mut roots).sub).label = "Engine".into();

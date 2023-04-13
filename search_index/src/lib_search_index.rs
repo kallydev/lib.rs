@@ -145,7 +145,7 @@ impl CrateSearchIndex {
                 move |doc, score| {
                     let mut crate_score = crate_score_reader.get_val(doc);
                     if crate_score > 0.4 { crate_score += 1. }; // if it's decent, relevancy starts to matter more than crate rank
-                    (score as f64 * crate_score) as f32
+                    (f64::from(score) * crate_score) as f32
                 }
         }))?;
         let mut docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
@@ -210,7 +210,7 @@ impl CrateSearchIndex {
                 move |doc, match_score| {
                     let mut crate_score = crate_score_reader.get_val(doc);
                     if crate_score > 0.5 { crate_score += 2. };
-                    (match_score as f64 * crate_score) as f32
+                    (f64::from(match_score) * crate_score) as f32
                 }
         }))?;
 
@@ -277,7 +277,7 @@ impl CrateSearchIndex {
         let fuzzy_keyword = FuzzyTermQuery::new(Term::from_field_text(self.keywords_field, query_text), max_dist, true);
         let mut added = 0;
         for q in [fuzzy_crate_name, fuzzy_keyword] {
-            let mut tmp = self.fetch_docs(&searcher, &q, 5)?;
+            let mut tmp = self.fetch_docs(searcher, &q, 5)?;
             tmp.iter_mut().for_each(|d| d.relevance_score *= 0.75); // reduce relevance, since they're fuzzy
             added += Self::add_extra_docs(docs, tmp);
         }
@@ -309,7 +309,7 @@ impl CrateSearchIndex {
             };
 
             if dist > 0 && dist < 4 && score > 0.1 {
-                dym_scores.push((score / dist as f32, word));
+                dym_scores.push((score / f32::from(dist), word));
             }
         }
         dym_scores.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
@@ -328,8 +328,8 @@ impl CrateSearchIndex {
             .chain([query_text, &query_lower, &query_as_keyword, &query_rev])
             .map(|k| self.normalize_keyword(k))
             .collect();
-        let dividing_keywords = Self::dividing_keywords(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default();
-        dividing_keywords
+        
+        Self::dividing_keywords(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
     }
 
     fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
@@ -464,7 +464,7 @@ impl CrateSearchIndex {
     }
 }
 
-fn move_representative_crates_to_top(dividing_keywords: &Vec<String>, mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
+fn move_representative_crates_to_top(dividing_keywords: &[String], mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
     if docs.len() < 10 {
         return docs;
     }

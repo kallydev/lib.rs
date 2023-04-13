@@ -13,7 +13,7 @@ use std::sync::Arc;
 use log::{debug, info, warn, error};
 
 use serde::de::DeserializeOwned;
-use serde::*;
+use serde::{Deserialize, Serialize};
 
 use std::borrow::Borrow;
 use std::collections::hash_map::Entry;
@@ -379,7 +379,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 #[test]
 fn kvtest() {
     let tmp: TempCache<(String, String)> = TempCache::new("/tmp/rmptest.bin", Duration::from_secs(1234)).unwrap();
-    tmp.set("hello", &("world".to_string(), "etc".to_string())).unwrap();
+    tmp.set("hello", ("world".to_string(), "etc".to_string())).unwrap();
     let res = tmp.get("hello").unwrap().unwrap();
     drop(tmp);
     assert_eq!(res, ("world".to_string(), "etc".to_string()));

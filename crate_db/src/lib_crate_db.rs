@@ -275,7 +275,7 @@ impl CrateDb {
 
         let mut insert_keyword = KeywordInsert::new()?;
 
-        let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p == "");
+        let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p.is_empty());
 
         // GitHub keywords tend to be spammier than cargo.toml keywords, and they are less relevant in monorepos
         let crate_keywords = package.keywords().iter().map(|k| (k.as_str(), 1.))
@@ -1108,7 +1108,7 @@ impl CrateDb {
         let max = readme_keywords.iter()
             // keyword == crate name is always most popular, and kills other ones
             .filter(|k| k.1 != c.origin.short_crate_name())
-            .max_by(|a,b| a.0.total_cmp(&b.0)).map(|&(k, _)| k).unwrap_or(0.).max(0.00001);
+            .max_by(|a,b| a.0.total_cmp(&b.0)).map_or(0., |&(k, _)| k).max(0.00001);
         readme_keywords.retain_mut(|(k, _)| {
             *k = (*k / max).min(1.);
             *k > 0.05

@@ -384,7 +384,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         // give very very new crates a chance to show up
         score.has("Brand new", 5, true);
     } else if latest_release_age > 356*5 {
-        score.score_f("Old crates must have users", 20., ((active_users/10. + cr.downloads_per_month as f64 / 200_000.) - 1.).max(0.));
+        score.score_f("Old crates must have users", 20., ((active_users/10. + f64::from(cr.downloads_per_month) / 200_000.) - 1.).max(0.));
     }
 
     let has_any_traction = active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1200.;
@@ -589,16 +589,16 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     .k_smallest(3)
     // and use half of the second one, since the orgs aren't entirely uncorrelated
     .enumerate()
-    .map(|(i, n)| n.0 as f64 / (1 + i) as f64)
+    .map(|(i, n)| f64::from(n.0) / (1 + i) as f64)
     .sum::<f64>();
 
     // you can't fake time, and staying on crates.io without getting banned is a good sign
     let now = Utc::now();
-    let age_on_crates_io = f.oldest_crate.map(|s| now.signed_duration_since(s).num_days().max(0)).unwrap_or(0);
+    let age_on_crates_io = f.oldest_crate.map_or(0, |s| now.signed_duration_since(s).num_days().max(0));
     let age_score = ((age_on_crates_io as f64 / 365.) - 1.).clamp(0., 10.).powf(1.5);
 
     // old github account. you can't get these IDs anymore!
-    let old_guard_score = 10. * 300_000. / (300_000. + f.github_id as f64);
+    let old_guard_score = 10. * 300_000. / (300_000. + f64::from(f.github_id));
 
     score_from_orgs + age_score + old_guard_score
 }

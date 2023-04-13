@@ -260,7 +260,7 @@ impl UserDb {
             for (name, &trust) in deps {
                 assert!(trust.is_finite());
                 if trust < 0.00001 { continue; }
-                insert.execute((github_id, Origin::from_crates_io_name(&name).to_str(), trust))?;
+                insert.execute((github_id, Origin::from_crates_io_name(name).to_str(), trust))?;
             }
         }
         tx.commit()?;
@@ -320,7 +320,7 @@ impl UserDb {
             // rank2 is also multiplied by the numer of users to bias towards popular accounts (assuming it's easier to trick 1 person into trusting, than a whole crowd)
             // sqrt to dampen the winner-takes-all power curve.
             // the value is unbounded, scaled by a fudge factor to roughly similar range as original rank.
-            let popularity_factor = (user_count.min(10) as f64 / 10.) + (user_count as f64).sqrt() / 20.;
+            let popularity_factor = (f64::from(user_count.min(10)) / 10.) + f64::from(user_count).sqrt() / 20.;
             let rank2 = rank1 + rank1_given * popularity_factor;
             // rank3 is the trust relationship again, two levels removed. full page-rank doesn't make sense here, as trust isn't perfectly transitive.
             // the max is because not all users collaborate, but may still be trusted themselves.

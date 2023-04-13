@@ -1779,7 +1779,7 @@ lazy_static! {
 
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)
-        .filter(|&(ref k, _)| CATEGORIES.from_slug(k).1)
+        .filter(|(k, _)| CATEGORIES.from_slug(k).1)
         .map(|(k, v)| (v, k))
         .collect();
     res.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));

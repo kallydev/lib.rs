@@ -85,11 +85,11 @@ pub struct MinimalUser {
 }
 
 impl MinimalUser {
-    pub fn github_id(&self) -> Option<u32> {
+    #[must_use] pub fn github_id(&self) -> Option<u32> {
         if self.id.is_some() {
             return self.id;
         }
-        let suffix = self.avatar_url.as_ref()?.splitn(2, ".githubusercontent.com/u/").next()?;
+        let suffix = self.avatar_url.as_ref()?.split(".githubusercontent.com/u/").next()?;
         suffix.split('?').next().unwrap().parse().ok()
     }
 }

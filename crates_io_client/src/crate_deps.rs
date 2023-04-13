@@ -1,4 +1,4 @@
-use serde_derive::*;
+use serde_derive::Deserialize;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct CrateDepsFile {

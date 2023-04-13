@@ -122,7 +122,7 @@ impl Categories {
     }
 
 
-    pub fn fixed_category_slugs<'a, 'z>(cats: &'a [String], invalid_lib_rs_categories: &'z mut Vec<String>) -> Vec<Cow<'a, str>> {
+    pub fn fixed_category_slugs<'a>(cats: &'a [String], invalid_lib_rs_categories: &mut Vec<String>) -> Vec<Cow<'a, str>> {
         let mut cats = cats.iter().enumerate()
         .filter_map(|(idx, orig_name)| {
             let s = orig_name.trim().trim_matches(':');
@@ -182,7 +182,7 @@ impl Category {
 
 // deps that are closely related to crates in some category
 #[inline(never)]
-pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
+#[must_use] pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
     match name {
         "futures" | "async-trait" | "tokio" | "actix-web" | "warp" | "rocket_codegen" | "iron" | "rusoto_core" | "rocket" | "router" | "async-std" |
         "constant_time_eq" | "digest" | "subtle" |

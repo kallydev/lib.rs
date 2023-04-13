@@ -1,6 +1,6 @@
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
-use repo_url::*;
+use repo_url::Repo;
 use std::io;
 use std::io::BufRead;
 use std::io::Write;
