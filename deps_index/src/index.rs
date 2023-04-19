@@ -306,8 +306,7 @@ impl Index {
     pub(crate) fn deps_of_ver(&self, ver: &impl IVersion, wants: Features) -> Result<ArcDepSet, DepsErr> {
         let mut key = SmolStr::new();
         key.push_str(ver.name());
-        key.push('-');
-        key.push_str(ver.version());
+        key.push_str(ver.version().split('+').next().unwrap());
         let key = (key, wants);
 
         if let Some(cached) = self.cache.get(&key) {
@@ -326,14 +325,14 @@ impl Index {
                     let dep_descriptor = t.next().unwrap();
                     let subfeatures = t.next();
                     let dep_name = dep_descriptor.trim_start_matches("dep:").trim_end_matches('?');
-                    let enabled = to_enable.entry(unicase::Ascii::new(dep_name))
+                    let enabled = to_enable.entry(dep_name)
                         .or_insert_with(HashSet::default);
                     if let Some(subfeatures) = subfeatures {
                         enabled.insert(subfeatures);
                     }
                 }
             } else {
-                to_enable.entry(unicase::Ascii::new(feat)).or_insert_with(HashSet::default);
+                to_enable.entry(feat).or_insert_with(HashSet::default);
             }
         }
 
@@ -377,7 +376,7 @@ impl Index {
             }
 
 
-            let enable_dep_features = to_enable.get(&unicase::Ascii::new(crate_name));
+            let enable_dep_features = to_enable.get(crate_name);
             if is_optional && enable_dep_features.is_none() {
                 continue;
             }
