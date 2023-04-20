@@ -369,7 +369,25 @@ pub fn render_static_trusted_html(out: &mut impl Write, title: String, html: Str
     Ok(())
 }
 
-#[must_use] pub fn limit_text_len(text: &str, mut len_min: usize, mut len_max: usize) -> Cow<'_, str> {
+#[must_use]
+pub(crate) fn limit_description_len<'c, 'a>(text: &'c str, len_min: usize, len_max: usize, skip_word: &'a str) -> Cow<'c, str> {
+    // skip over intros like "this is a yet another easy-to-use rust library that helps make…"
+    let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',').find(|&word| {
+        let word = word.to_ascii_lowercase();
+        word != skip_word && word != "" && !matches!(word.as_str(), "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
+        "provides" | "implementation" | "rust" | "to" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
+    });
+    let text = if let Some(first_ok_word) = first_ok_word {
+        let skip_len = (first_ok_word.as_ptr() as usize) - (text.as_ptr() as usize);
+        text.get(skip_len..).unwrap_or(text)
+    } else {
+        text
+    };
+    limit_text_len(text, len_min, len_max)
+}
+
+#[must_use]
+pub(crate) fn limit_text_len(text: &str, mut len_min: usize, mut len_max: usize) -> Cow<'_, str> {
     assert!(len_min <= len_max);
     if text.len() <= len_max {
         return text.into();
