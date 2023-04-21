@@ -482,3 +482,7 @@ pub(crate) fn parsed_url_domain(url: &Url) -> Option<&str> {
         Some(host.trim_start_matches("www."))
     }
 }
+
+pub(crate) fn is_it_arm() -> bool {
+    cfg!(target_arch = "aarch64")
+}
