@@ -1202,7 +1202,7 @@ impl KitchenSink {
         let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver)
             .map_err(|e| KitchenSinkErr::DataNotFound(format!("{name}-{ver}: {e}")))).await?;
 
-        let meta = timeout("untar1", 40, spawn_blocking({
+        let meta = timeout("untar1", 70, spawn_blocking({
                 let name = name.to_owned();
                 let ver = ver.to_owned();
                 move || tarball::read_archive(&tarball[..], &name, &ver)

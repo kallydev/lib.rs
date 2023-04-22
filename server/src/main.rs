@@ -1259,7 +1259,7 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
 
 #[tracing::instrument(level = "debug", skip(state))]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> impl Future<Output = Result<Rendered, anyhow::Error>> + 'static {
-    run_timeout("cratepage", 30, async move {
+    run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
