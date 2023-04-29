@@ -17,8 +17,8 @@ use std::io::BufReader;
 use std::io::Write;
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 5; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 6;
+const CONCURRENCY: usize = 7; // builds in parallel
+const MAX_OLD_VERSIONS: usize = 3;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
@@ -38,19 +38,18 @@ RUN rustup set profile minimal
 
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
-const RUST_VERSIONS: [RustcMinorVersion; 12] = [
-    31,
-    35,
-    39,
-    44,
-    49,
-    54,
-    57,
-    62,
-    64,
-    66,
-    67,
-    68,
+const RUST_VERSIONS: [RustcMinorVersion; 11] = [
+    31+1,
+    35+1,
+    39+1,
+    44+1,
+    49+1,
+    54+1,
+    57+1,
+    62+1,
+    64+1,
+    66+1,
+    67+1,
 ];
 
 use crate_db::builddb::*;
@@ -564,11 +563,10 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         .arg("-v").arg(format!("{TEMP_JUNK_DIR}/target:/home/rustyuser/cargo_target"))
         .arg("-v").arg(format!("{}:/home/rustyuser/job_inputs:ro", job_inputs_root.display()))
         .arg("-e").arg("CARGO_INCREMENTAL=0")
-        // .arg("-e").arg("CARGO_UNSTABLE_AVOID_DEV_DEPS=true") // breaks --locked
         .arg("-e").arg("CARGO_UNSTABLE_BINDEPS=true")
-        .arg("-e").arg("CARGO_BUILD_JOBS=2")
-        .arg("-m2500m")
-        .arg("--cpus=2")
+        .arg("-e").arg("CARGO_BUILD_JOBS=3") // Not CONCURRENCY, because multiple builds run at the same time
+        .arg("-m3000m")
+        .arg(format!("--cpus={CONCURRENCY}"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

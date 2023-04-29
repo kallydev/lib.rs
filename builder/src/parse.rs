@@ -598,6 +598,8 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (68, "main_separator_str"),
 (68, "path_buf_deref_mut"),
 (68, "pin_macro"),
+(69, "asfd_rc"),
+(69, "cstr_from_bytes_until_nul"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
