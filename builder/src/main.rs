@@ -23,7 +23,9 @@ const MAX_OLD_VERSIONS: usize = 6;
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
 const DOCKERFILE_PRELUDE: &str = r##"
-FROM rustops/crates-build-env
+FROM ubuntu:jammy
+RUN apt-get update
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
 RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
