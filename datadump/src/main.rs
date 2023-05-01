@@ -685,6 +685,7 @@ struct CrateVersionRow {
     links: Option<String>,
     num: String, // ver
     published_by: Option<u32>,
+    rust_version: Option<String>,
     updated_at: String,
     yanked: char,
 }
