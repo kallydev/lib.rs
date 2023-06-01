@@ -17,7 +17,7 @@ use std::io::BufReader;
 use std::io::Write;
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 7; // builds in parallel
+const CONCURRENCY: usize = 6; // builds in parallel
 const MAX_OLD_VERSIONS: usize = 3;
 
 const DOCKER_NAME: &str = "rustesting2";
@@ -564,8 +564,9 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         .arg("-v").arg(format!("{}:/home/rustyuser/job_inputs:ro", job_inputs_root.display()))
         .arg("-e").arg("CARGO_INCREMENTAL=0")
         .arg("-e").arg("CARGO_UNSTABLE_BINDEPS=true")
-        .arg("-e").arg("CARGO_BUILD_JOBS=3") // Not CONCURRENCY, because multiple builds run at the same time
+        .arg("-e").arg("CARGO_BUILD_JOBS=2") // Not CONCURRENCY, because multiple builds run at the same time
         .arg("-m3000m")
+        .arg("--oom-score-adj=-700")
         .arg(format!("--cpus={CONCURRENCY}"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
