@@ -214,6 +214,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         async move {
             let mut last_reload = Instant::now();
             state.crates.load().prewarm().await;
+            let mut latency_failures = 0;
             loop {
                 if !enabled.load(Ordering::SeqCst) {
                     info!("watchdog task end");
@@ -227,11 +228,21 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 tokio::task::spawn_blocking(|| {}).await.unwrap();
                 let latency = ls_start.elapsed();
                 if latency > Duration::from_millis(500) {
-                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}MB mem used",
+                    latency_failures += 1;
+                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}MB mem used; {latency_failures} failed in a row",
                         latency.as_millis(),
                         state.background_job.available_permits(),
                         state.foreground_job.available_permits(),
                         ALLOCATOR.allocated()/1_000_000);
+                    if latency_failures == 2 {
+                        eprintln!("Flushing due to async latency");
+                        tokio::task::block_in_place(|| state.crates.load().cleanup());
+                    } else if latency_failures > 4 {
+                        eprintln!("Aborting due to async latency");
+                        std::process::abort();
+                    }
+                } else {
+                    latency_failures = 0;
                 }
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
