@@ -248,6 +248,8 @@ pub enum KitchenSinkErr {
     Event(#[from] #[source] Arc<event_log::Error>),
     #[error("RustSec: {}", _0)]
     RustSec(#[from] #[source] Arc<creviews::security::Error>),
+    #[error("No disk space left")]
+    NoDiskSpace,
     #[error("Internal error: {}", _0)]
     Internal(std::sync::Arc<dyn std::error::Error + Send + Sync>),
 }
@@ -345,6 +347,15 @@ impl KitchenSink {
             .filter(Some("html5ever::tokenizer::char_ref"), log::LevelFilter::Error)
             .filter(Some("tantivy"), log::LevelFilter::Error)
             .try_init();
+
+        if let Ok(size) = fs2::available_space(data_path) {
+            let free_mib = size / (1024 * 1024);
+            info!("free disk space: {}MiB", free_mib);
+            if free_mib < 500 {
+                error!("Refusing to start due to lack of free disk space on {}", data_path.display());
+                return Err(KitchenSinkErr::NoDiskSpace.into())
+            }
+        }
 
         let ((crates_io, gh), crev) = tokio::task::spawn_blocking({
             let data_path = data_path.to_owned();

@@ -4,6 +4,7 @@ name = "kitchen_sink"
 version = "0.9.12"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
+rust-version = "1.70"
 
 [lib]
 name = "kitchen_sink"
@@ -28,6 +29,7 @@ render_readme = { path = "../render_readme", version = "0.9" }
 rich_crate = { path = "../rich_crate", version = "0.6" }
 simple_cache = { path = "../simple_cache", version = "0.7.8" }
 repo_url = { path = "../repo_url", version = "0.3.3" }
+fs2 = "0.4.3"
 serde = "1.0.145"
 serde_derive = "1.0.145"
 serde_json = "1.0.85"
