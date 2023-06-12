@@ -5,7 +5,7 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 
 [dependencies]
-crev-lib = "0.23.1"
-crev-data = "0.23.0"
-crev-wot = "0.23.0"
-rustsec = "0.26.5"
+crev-lib = "0.24.0"
+crev-data = "0.24.0"
+crev-wot = "0.24.0"
+rustsec = "0.27.0"
