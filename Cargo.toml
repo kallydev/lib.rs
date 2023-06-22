@@ -1,5 +1,6 @@
 
 [workspace]
+resolver = "2"
 members = [
 "builder",
 "cargo_author",
@@ -42,6 +43,9 @@ opt-level = 2
 debug = 1
 debug-assertions = false
 incremental = false
+
+[profile.release.package."*"]
+debug = false
 
 [patch.crates-io]
 cargo_toml = { path = "cargo_toml" }
