@@ -500,15 +500,15 @@ impl Index {
             matches += 1; // one to denoise unpopular crates; div/0
             matches_max += 1; // one to denoise unpopular crates; div/0
 
-            let real_ratio = f32::from(matches) / f32::from(matches + unmatches);
+            let real_ratio = f64::from(matches) / f64::from(matches + unmatches);
 
             // when major versions are shifting in popularity, matching second-most-popular crate
             // is still not that terrible.
             // This also helps with crates that have very fragmented users and no
             // version is popular.
-            let ratio_of_maxes = f32::from(matches_max) / f32::from(matches_max + unmatches_max);
+            let ratio_of_maxes = f64::from(matches_max) / f64::from(matches_max + unmatches_max);
 
-            (real_ratio + ratio_of_maxes) * 0.5
+            ((real_ratio + ratio_of_maxes) * 0.5) as f32
         });
 
         Ok(Some((matches_latest, pop)))
@@ -527,7 +527,7 @@ impl Index {
         Ok(stats.counts.get(crate_name)
         .and_then(|c| {
             c.versions.get(version)
-            .map(|&ver| f32::from(ver) / stats.total as f32)
+            .map(|&ver| (f64::from(ver) / stats.total as f64) as f32)
         }))
     }
 }

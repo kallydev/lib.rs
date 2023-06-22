@@ -47,7 +47,7 @@ pub struct RevDependencies {
     pub build: RevDepCount,
     pub dev: u16,
     pub direct: DirectDepCount,
-    pub versions: FxHashMap<MiniVer, u16>,
+    pub versions: FxHashMap<MiniVer, u32>,
     pub rev_dep_names_default: CompactStringSet,
     pub rev_dep_names_optional: CompactStringSet,
     pub rev_dep_names_dev: CompactStringSet,
@@ -183,7 +183,7 @@ impl Index {
                     DepTy::Runtime => {
                         if depinf.direct {
                             if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
-                            n.direct.runtime = n.direct.runtime.checked_add(1).expect("overflow");
+                            n.direct.runtime = n.direct.runtime.saturating_add(1);
                         }
                         if depinf.default {
                             n.runtime.def += 1;
@@ -194,7 +194,7 @@ impl Index {
                     DepTy::Build => {
                         if depinf.direct {
                             if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
-                            n.direct.build = n.direct.build.checked_add(1).expect("overflow");
+                            n.direct.build = n.direct.build.saturating_add(1);
                         }
                         if depinf.default {
                             n.build.def += 1;
@@ -205,9 +205,9 @@ impl Index {
                     DepTy::Dev => {
                         if depinf.direct {
                             n.rev_dep_names_dev.push(&parent_name);
-                            n.direct.dev = n.direct.dev.checked_add(1).expect("overflow");
+                            n.direct.dev = n.direct.dev.saturating_add(1);
                         }
-                        n.dev = n.dev.checked_add(1).expect("overflow");
+                        n.dev = n.dev.saturating_add(1);
                     },
                 }
             }

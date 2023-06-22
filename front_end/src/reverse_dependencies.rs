@@ -58,7 +58,7 @@ impl<'a> RevDepInf<'a> {
 
 pub(crate) struct DlRow {
     pub ver: SemVer,
-    pub num: u16,
+    pub num: u32,
     pub num_str: String,
     pub perc: f32,
     pub num_width: f32,
@@ -226,14 +226,14 @@ impl<'a> CratePageRevDeps<'a> {
             curr.dl.num = sum;
         }
 
-        let max = f32::from(ver.iter().map(|v| v.num).max().unwrap_or(1));
-        let dl_max = ver.iter().map(|v| v.dl.num).max().unwrap_or(1) as f32;
+        let max = f64::from(ver.iter().map(|v| v.num).max().unwrap_or(1));
+        let dl_max = ver.iter().map(|v| v.dl.num).max().unwrap_or(1) as f64;
         for i in &mut ver {
-            i.perc = f32::from(i.num) / max * 100.0;
+            i.perc = (f64::from(i.num) / max * 100.0) as f32;
             i.num_str = self.format_number(i.num);
             i.num_width = 4. + 7. * i.num_str.len() as f32; // approx visual width of the number
 
-            i.dl.perc = i.dl.num as f32 / dl_max * 100.0;
+            i.dl.perc = (i.dl.num as f64 / dl_max * 100.0) as f32;
             i.dl.str = self.downloads(i.dl.num);
             i.dl.num_width = 4. + 7. * (i.dl.str.0.len() + i.dl.str.1.len()) as f32; // approx visual width of the number
         }
