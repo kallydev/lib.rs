@@ -1001,10 +1001,12 @@ impl KitchenSink {
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
-        let index = self.index()?;
-        let krate = index.crates_io_crate_by_lowercase_name(name)?;
-        let latest_in_index = krate.most_recent_version().version(); // most recently published version
-        let meta = self.crates_io.crate_meta(name, latest_in_index).map_err(KitchenSinkErr::from).await?;
+        let latest_in_index = {
+            let index = self.index()?;
+            let krate = index.crates_io_crate_by_lowercase_name(name)?;
+            krate.most_recent_version().version().to_string() // most recently published version
+        };
+        let meta = self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from).await?;
         let mut meta = meta.ok_or_else(|| KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name)))?;
         if !meta.versions.iter().any(|v| v.num == latest_in_index) {
             warn!("Crate data missing latest version {}@{}", name, latest_in_index);
@@ -1217,16 +1219,14 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    async fn rich_crate_version_data_from_crates_io(&self, latest: &CratesIndexVersion) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
-        debug!("Building whole crate {}", latest.name());
+    async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
+        debug!("Building whole crate {name}");
 
         let _f = timeout("data-throttle", 28, self.throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await;
 
         let mut warnings = HashSet::new();
 
-        let name = latest.name();
         let name_lower = name.to_ascii_lowercase();
-        let ver = latest.version();
         let origin = Origin::from_crates_io_name(name);
 
         tokio::task::yield_now().await;
@@ -1298,7 +1298,7 @@ impl KitchenSink {
             }
         }
 
-        watch("data-common", self.rich_crate_version_data_common(origin, meta, latest.is_yanked(), warnings)).await
+        watch("data-common", self.rich_crate_version_data_common(origin, meta, is_yanked, warnings)).await
     }
 
     ///// Fixing and faking the data
@@ -1886,7 +1886,8 @@ impl KitchenSink {
         let index = self.index()?;
         match krate.origin() {
             Origin::CratesIo(name) => {
-                index.all_dependencies_flattened(index.crates_io_crate_by_lowercase_name(name).map_err(KitchenSinkErr::Deps)?).map_err(KitchenSinkErr::Deps)
+                let krate = index.crates_io_crate_by_lowercase_name(name).map_err(KitchenSinkErr::Deps)?;
+                index.all_dependencies_flattened(&*krate).map_err(KitchenSinkErr::Deps)
             },
             _ => index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps),
         }
@@ -1899,36 +1900,6 @@ impl KitchenSink {
             },
             _ => Err(KitchenSinkErr::NoVersions),
         }
-    }
-
-    #[inline]
-    fn iter_crates_io_version_matching_requirement_by_lowercase_name<'a>(&self, index: &'a Index, crate_name: &str, req: &str) -> Result<impl Iterator<Item=SemVer> + 'a, KitchenSinkErr> {
-        assert!(crate_name.as_bytes().iter().all(|c| !c.is_ascii_uppercase()));
-
-        let req = VersionReq::parse(req).map_err(|_| KitchenSinkErr::NoVersions)?;
-        Ok(index.crates_io_crate_by_lowercase_name(crate_name).map_err(KitchenSinkErr::Deps)?
-            .versions()
-            .iter()
-            .filter_map(move |v| {
-                let semver = v.version().parse().ok()?;
-                if req.matches(&semver) {
-                    Some(semver)
-                } else {None}
-            }))
-    }
-
-    pub fn newest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, KitchenSinkErr> {
-        let index = self.index()?;
-        let max = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&index, crate_name, req)?
-            .max();
-        max.ok_or(KitchenSinkErr::NoVersions)
-    }
-
-    pub fn lowest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, KitchenSinkErr> {
-        let index = self.index()?;
-        let min = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&index, crate_name, req)?
-            .min();
-        min.ok_or(KitchenSinkErr::NoVersions)
     }
 
     #[inline]
@@ -2639,10 +2610,16 @@ impl KitchenSink {
     async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
         let ((source_data, manifest, warnings), cache_key) = match origin {
             Origin::CratesIo(ref name) => {
-                let index = self.index()?;
-                let cache_key = index.cache_key_for_crate(name)?;
-                let ver = index.crate_highest_version(name, false).context("rich_crate_version2")?;
-                let res = watch("reindexing-cio-data", self.rich_crate_version_data_from_crates_io(ver)).await.context("rich_crate_version_data_from_crates_io")?;
+                let (name, version, is_yanked, cache_key) = {
+                    let index = self.index()?;
+                    let cache_key = index.cache_key_for_crate(name)?;
+                    let ver = index.crate_highest_version(name, false).context("rich_crate_version2")?;
+                    let name = ver.name().to_string();
+                    let version = ver.version().to_string();
+                    let is_yanked = ver.is_yanked();
+                    (name, version, is_yanked, cache_key)
+                };
+                let res = watch("reindexing-cio-data", self.rich_crate_version_data_from_crates_io(&name, &version, is_yanked)).await.context("rich_crate_version_data_from_crates_io")?;
                 (res, cache_key)
             },
             Origin::GitHub { .. } | Origin::GitLab { .. } => {
@@ -3415,9 +3392,8 @@ impl KitchenSink {
                     _ => None,
                 }
             })
-            .map(|c| c.version())
-            .max()
-            .map(|c| c.to_string())
+            .max_by(|a,b| a.version().cmp(b.version())) // ugh, that's not great
+            .map(|c| c.version().to_string())
             .unwrap_or_else(|| {
                 let fortnights = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 24 * 14);
                 format!("f{fortnights}")
@@ -4620,8 +4596,8 @@ fn fetch_uppercase_name_and_tarball() {
         let _ = k.rich_crate_async(&Origin::from_crates_io_name("inflector")).await.unwrap();
 
         let index = k.index().unwrap();
-        let testk = index.crates_io_crate_by_lowercase_name("dssim-core").unwrap();
-        let meta = k.crate_files_summary_from_crates_io_tarball("dssim-core", testk.versions()[8].version()).await.unwrap();
+        let testk = index.crates_io_crate_by_lowercase_name("dssim-core").unwrap().versions()[8].version().to_string();
+        let meta = k.crate_files_summary_from_crates_io_tarball("dssim-core", &testk).await.unwrap();
         assert_eq!(meta.path_in_repo.as_deref(), Some("dssim-core"), "{meta:#?}");
         assert_eq!(meta.vcs_info_git_sha1.as_ref().unwrap(), b"\xba\x0a\x40\xd1\x3b\x1d\x11\xb0\x19\xf6\xb6\x6a\x77\x2e\xbd\xa7\xd0\xf9\x45\x0c");
     })).unwrap();
@@ -4794,3 +4770,16 @@ fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
     "science::neuroscience")
 }
 
+
+#[test]
+#[allow(unused)]
+fn send_futures() {
+    fn is_send<T: Send>(_: T) {}
+
+    fn bust_send(k: &KitchenSink, r: &Repo) {
+        is_send(k.cachebust_string_for_repo(r));
+    }
+    fn fetch_send(k: &KitchenSink, r: &Origin) {
+        is_send(k.fetch_rich_crate_version_data(r));
+    }
+}

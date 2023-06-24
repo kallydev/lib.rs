@@ -85,7 +85,7 @@ impl AllVersions {
             Err(e) => return Err(e),
         };
 
-
+        let index = kitchen_sink.index()?;
         let mut combined_meta: Vec<_> = ver.into_iter().filter_map(|version_meta| {
             let num = version_meta.version();
             let sem: SemVer = num.parse().ok()?;
@@ -101,7 +101,7 @@ impl AllVersions {
 
                 let dep_name = req.crate_name().to_ascii_lowercase();
                 let ver_req = req.requirement();
-                let actual_version = match kitchen_sink.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
+                let actual_version = match index.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
                     Ok(semver) => semver,
                     Err(e) => {
                         log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name, ver_req, e);
@@ -109,7 +109,7 @@ impl AllVersions {
                     },
                 };
 
-                let display_version = match kitchen_sink.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
+                let display_version = match index.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
                     Ok(semver) => if !semver_major_differs(&semver, &actual_version) {
                         semver
                     } else {

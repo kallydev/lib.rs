@@ -32,4 +32,7 @@ pub enum DepsErr {
     GitIndexFile(PathBuf, String),
     #[error("Git crate {0:?} can't be indexed, because it's not on the list")]
     GitCrateNotAllowed(Origin),
+
+    #[error("No versions found that match given semver requirement")]
+    NoVersionsMatched,
 }

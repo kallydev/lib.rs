@@ -1,3 +1,5 @@
+use parking_lot::MappedRwLockReadGuard;
+use parking_lot::RwLockReadGuard;
 use dashmap::DashMap;
 use old_semver::SemVerError;
 use rayon::prelude::*;
@@ -6,7 +8,7 @@ pub use crates_index::Version;
 use crate::deps_stats::DepsStats;
 use crate::DepsErr;
 use crate::git_crates_index::GitIndex;
-use crates_index::Crate;
+pub use crates_index::Crate;
 use crates_index::Dependency;
 use double_checked_cell_async::DoubleCheckedCell;
 use log::{debug, warn, info, error};
@@ -143,7 +145,7 @@ impl RefUnwindSafe for Index {}
 impl UnwindSafe for Index {}
 
 pub struct Index {
-    indexed_crates: HashMap<SmolStr, Crate>,
+    indexed_crates: RwLock<HashMap<SmolStr, Crate>>,
     pub crates_index_path: PathBuf,
     git_index: GitIndex,
 
@@ -183,7 +185,7 @@ impl Index {
             cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: RwLock::new(StringInterner::new()),
             deps_stats: DoubleCheckedCell::new(),
-            indexed_crates,
+            indexed_crates: indexed_crates.into(),
             crates_index_path,
         })
     }
@@ -201,12 +203,12 @@ impl Index {
     ///
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
-    pub fn crates_io_crates(&self) -> &HashMap<SmolStr, Crate> {
-        &self.indexed_crates
+    pub fn crates_io_crates(&self) -> RwLockReadGuard<HashMap<SmolStr, Crate>> {
+        self.indexed_crates.read()
     }
 
     pub fn number_of_crates_io_crates(&self) -> usize {
-        self.indexed_crates.len()
+        self.indexed_crates.read().len()
     }
 
     pub fn crate_exists(&self, origin: &Origin) -> bool {
@@ -219,11 +221,11 @@ impl Index {
     /// All crates available in the crates.io index and our index
     ///
     pub fn all_crates(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.git_index.crates().cloned().chain(self.indexed_crates.keys().map(|n| Origin::from_crates_io_name(n)))
+        self.git_index.crates().cloned().chain(self.indexed_crates.read().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>().into_iter()
     }
 
     pub fn number_of_all_crates(&self) -> usize {
-        self.git_index.len() + self.indexed_crates.len()
+        self.git_index.len() + self.indexed_crates.read().len()
     }
 
     #[tracing::instrument(skip_all)]
@@ -239,10 +241,11 @@ impl Index {
     }
 
     #[inline]
-    pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<&Crate, DepsErr> {
+    pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<MappedRwLockReadGuard<Crate>, DepsErr> {
         debug_assert_eq!(name, name.to_ascii_lowercase());
-        self.indexed_crates.get(name)
-        .ok_or_else(|| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
+        let indexed_crates = self.indexed_crates.read();
+        RwLockReadGuard::try_map(indexed_crates, |k| k.get(name))
+            .map_err(|_| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
     }
 
     /// Changes when crates-io metadata changes (something is published or yanked)
@@ -259,9 +262,10 @@ impl Index {
         Ok(hasher.finish())
     }
 
-    pub fn crate_highest_version(&self, name: &str, stable_only: bool) -> Result<&Version, DepsErr> {
+    pub fn crate_highest_version(&self, name: &str, stable_only: bool) -> Result<MappedRwLockReadGuard<Version>, DepsErr> {
         debug_assert_eq!(name, name.to_ascii_lowercase());
-        Ok(Self::highest_crates_io_version(self.crates_io_crate_by_lowercase_name(name)?, stable_only))
+        let krate = self.crates_io_crate_by_lowercase_name(name)?;
+        Ok(MappedRwLockReadGuard::map(krate, |krate| Self::highest_crates_io_version(krate, stable_only)))
     }
 
     fn highest_crates_io_version(krate: &Crate, stable_only: bool) -> &Version {
@@ -357,6 +361,7 @@ impl Index {
                 &mut iter2
             },
         };
+        let indexed_crates = self.indexed_crates.read();
         for (crate_name, kind, target_specific, is_optional, requirement, has_default_features, features) in deps {
             // people forget to include winapi conditionally
             let is_target_specific = target_specific || crate_name == "winapi";
@@ -390,10 +395,10 @@ impl Index {
             let tmp;
             let crate_name: &str = if crate_name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-' || c == b'_') { crate_name } else { tmp = crate_name.to_ascii_lowercase(); &tmp };
             debug_assert_eq!(crate_name, crate_name.to_ascii_lowercase());
-            let krate = match self.crates_io_crate_by_lowercase_name(crate_name) {
-                Ok(k) => k,
-                Err(e) => {
-                    info!("{}@{} depends on missing crate {} (@{}): {}", ver.name(), ver.version(), crate_name, req, e);
+            let krate = match indexed_crates.get(crate_name) {
+                Some(k) => k,
+                None => {
+                    info!("{}@{} depends on missing crate {} (@{})", ver.name(), ver.version(), crate_name, req);
                     continue;
                 },
             };
@@ -478,9 +483,9 @@ impl Index {
             ver.version().parse().ok().map_or(false, |ver| req.matches(&ver))
         }
 
-        let matches_latest = matches(Self::highest_crates_io_version(krate, true), requirement) ||
+        let matches_latest = matches(Self::highest_crates_io_version(&krate, true), requirement) ||
             // or match latest unstable
-            matches(Self::highest_crates_io_version(krate, false), requirement);
+            matches(Self::highest_crates_io_version(&krate, false), requirement);
 
         let pop = stats.counts.get(crate_name)
         .map_or(0., |stats| {
@@ -530,6 +535,37 @@ impl Index {
             .map(|&ver| (f64::from(ver) / stats.total as f64) as f32)
         }))
     }
+
+    #[inline]
+    fn iter_crates_io_version_matching_requirement_by_lowercase_name<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl Iterator<Item=SemVer> + 'a, DepsErr> {
+
+        let req = VersionReq::parse(req).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
+        Ok(krate
+            .versions()
+            .iter()
+            .filter_map(move |v| {
+                let semver = v.version().parse().ok()?;
+                if req.matches(&semver) {
+                    Some(semver)
+                } else {None}
+            }))
+    }
+
+    pub fn newest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, DepsErr> {
+        let krate = self.crates_io_crate_by_lowercase_name(crate_name)?;
+
+        let max = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&krate, req)?
+            .max();
+        max.ok_or(DepsErr::NoVersionsMatched)
+    }
+
+    pub fn lowest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, DepsErr> {
+        let krate = self.crates_io_crate_by_lowercase_name(crate_name)?;
+        let min = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&krate, req)?
+            .min();
+        min.ok_or(DepsErr::NoVersionsMatched)
+    }
+
 }
 
 use std::fmt;

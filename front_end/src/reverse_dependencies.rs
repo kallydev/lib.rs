@@ -1,3 +1,4 @@
+use crate::SmolStr;
 use crate::Page;
 use kitchen_sink::CResult;
 use kitchen_sink::DependencyKind;
@@ -18,7 +19,7 @@ use tokio::time::timeout_at;
 
 pub struct CratePageRevDeps<'a> {
     pub ver: &'a RichCrateVersion,
-    pub deps: Vec<RevDepInf<'a>>,
+    pub deps: Vec<RevDepInf>,
     pub stats: Option<&'a RevDependencies>,
     pub has_download_columns: bool,
     downloads_by_ver: Vec<(SemVer, u32)>,
@@ -33,10 +34,10 @@ pub(crate) struct DownloadsBar {
     pub num_width: f32,
 }
 
-pub struct RevDepInf<'a> {
+pub struct RevDepInf {
     pub origin: Origin,
     pub downloads: u32,
-    pub depender: &'a kitchen_sink::Version,
+    pub depender_name: SmolStr,
     pub is_optional: bool,
     pub matches_latest: bool,
     pub kind: DependencyKind,
@@ -44,7 +45,7 @@ pub struct RevDepInf<'a> {
     pub rev_dep_count: u32,
 }
 
-impl<'a> RevDepInf<'a> {
+impl RevDepInf {
     fn sort_value(&self) -> u64 {
         let mut d = u64::from(1 + self.downloads) + 256 * u64::from(1 + self.rev_dep_count);
         if self.is_optional {
@@ -117,7 +118,8 @@ impl<'a> CratePageRevDeps<'a> {
 
                     RevDepInf {
                         origin,
-                        depender, downloads, is_optional, req, kind,
+                        depender_name: depender.name().into(),
+                        downloads, is_optional, req, kind,
                         matches_latest,
                         rev_dep_count: 0,
                     }
@@ -130,11 +132,11 @@ impl<'a> CratePageRevDeps<'a> {
         deps.sort_unstable_by(|a, b| {
             b.sort_value().max(100).cmp(&a.sort_value().max(100))
             .then_with(|| {
-                a.depender.name().cmp(b.depender.name())
+                a.depender_name.cmp(&b.depender_name)
             })
         });
         for d in &mut deps {
-            d.rev_dep_count = all_deps_stats.counts.get(d.depender.name()).map_or(0, |s| s.counters.direct.all());
+            d.rev_dep_count = all_deps_stats.counts.get(&d.depender_name).map_or(0, |s| s.counters.direct.all());
         }
         deps.truncate(1000);
         let has_download_columns = deps.iter().any(|d| d.rev_dep_count > 0 || d.downloads > 100);
