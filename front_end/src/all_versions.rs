@@ -102,7 +102,7 @@ impl AllVersions {
                 let dep_name = req.crate_name().to_ascii_lowercase();
                 let ver_req = req.requirement();
                 let actual_version = match kitchen_sink.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
-                    Ok((semver, _)) => semver,
+                    Ok(semver) => semver,
                     Err(e) => {
                         log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name, ver_req, e);
                         continue;
@@ -110,7 +110,7 @@ impl AllVersions {
                 };
 
                 let display_version = match kitchen_sink.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
-                    Ok((semver, _)) => if !semver_major_differs(&semver, &actual_version) {
+                    Ok(semver) => if !semver_major_differs(&semver, &actual_version) {
                         semver
                     } else {
                         actual_version.clone()

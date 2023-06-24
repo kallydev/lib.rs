@@ -15,7 +15,7 @@ pub struct DepsStats {
     pub counts: FxHashMap<SmolStr, RevDependencies>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default)]
 pub struct RevDepCount {
     pub def: u32,
     pub opt: u32,
@@ -27,7 +27,7 @@ impl RevDepCount {
     }
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Copy, Clone, Default)]
 pub struct DirectDepCount {
     pub runtime: u16,
     pub build: u16,
@@ -40,13 +40,18 @@ impl DirectDepCount {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct RevDependencies {
+#[derive(Debug, Copy, Clone, Default)]
+pub struct RevDependenciesCounters {
     /// Default, optional
     pub runtime: RevDepCount,
     pub build: RevDepCount,
     pub dev: u16,
     pub direct: DirectDepCount,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct RevDependencies {
+    pub counters: RevDependenciesCounters,
     pub versions: FxHashMap<MiniVer, u32>,
     pub rev_dep_names_default: CompactStringSet,
     pub rev_dep_names_optional: CompactStringSet,
@@ -183,31 +188,31 @@ impl Index {
                     DepTy::Runtime => {
                         if depinf.direct {
                             if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
-                            n.direct.runtime = n.direct.runtime.saturating_add(1);
+                            n.counters.direct.runtime = n.counters.direct.runtime.saturating_add(1);
                         }
                         if depinf.default {
-                            n.runtime.def += 1;
+                            n.counters.runtime.def += 1;
                         } else {
-                            n.runtime.opt += 1;
+                            n.counters.runtime.opt += 1;
                         }
                     },
                     DepTy::Build => {
                         if depinf.direct {
                             if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
-                            n.direct.build = n.direct.build.saturating_add(1);
+                            n.counters.direct.build = n.counters.direct.build.saturating_add(1);
                         }
                         if depinf.default {
-                            n.build.def += 1;
+                            n.counters.build.def += 1;
                         } else {
-                            n.build.opt += 1;
+                            n.counters.build.opt += 1;
                         }
                     },
                     DepTy::Dev => {
                         if depinf.direct {
                             n.rev_dep_names_dev.push(&parent_name);
-                            n.direct.dev = n.direct.dev.saturating_add(1);
+                            n.counters.direct.dev = n.counters.direct.dev.saturating_add(1);
                         }
-                        n.dev = n.dev.saturating_add(1);
+                        n.counters.dev = n.counters.dev.saturating_add(1);
                     },
                 }
             }

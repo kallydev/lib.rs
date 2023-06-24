@@ -58,22 +58,22 @@
 
       @if let Some(stats) = p.stats {
         <p>
-          @if stats.runtime.all() > 0 {
-            <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.runtime.all())</b> crate@if stats.runtime.all() != 1 {s}@if stats.runtime.opt > 0 { (of which @p.format_number(stats.runtime.opt) optionally)}.
+          @if stats.counters.runtime.all() > 0 {
+            <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.counters.runtime.all())</b> crate@if stats.counters.runtime.all() != 1 {s}@if stats.counters.runtime.opt > 0 { (of which @p.format_number(stats.counters.runtime.opt) optionally)}.
 
-            @if (stats.runtime.all()*8) > (u32::from(stats.direct.runtime)*9+1) {
-              It is a <em>direct</em> run-time dependency in @p.format_number(stats.direct.runtime) crate@if stats.direct.runtime != 1 {s}.
+            @if (stats.counters.runtime.all()*8) > (u32::from(stats.counters.direct.runtime)*9+1) {
+              It is a <em>direct</em> run-time dependency in @p.format_number(stats.counters.direct.runtime) crate@if stats.counters.direct.runtime != 1 {s}.
             }
           }
 
-          @if stats.build.all() > 0 {
-            It's used at build time in <b>@p.format_number(stats.build.all())</b> crate@if stats.build.all() != 1 {s}@if stats.build.all() > u32::from(stats.direct.build) {
-              (@if stats.build.opt > 0 {of which @p.format_number(stats.build.opt) optionally, }@p.format_number(stats.direct.build) directly)}.
+          @if stats.counters.build.all() > 0 {
+            It's used at build time in <b>@p.format_number(stats.counters.build.all())</b> crate@if stats.counters.build.all() != 1 {s}@if stats.counters.build.all() > u32::from(stats.counters.direct.build) {
+              (@if stats.counters.build.opt > 0 {of which @p.format_number(stats.counters.build.opt) optionally, }@p.format_number(stats.counters.direct.build) directly)}.
           }
 
-          @if stats.dev > 0 {
-            It's used only as a dev dependency in @p.format_number(stats.dev) crate@if stats.dev != 1 {s}@if stats.dev > stats.direct.dev && stats.direct.dev > 0 {
-            (of which @p.format_number(stats.direct.dev) directly)}.
+          @if stats.counters.dev > 0 {
+            It's used only as a dev dependency in @p.format_number(stats.counters.dev) crate@if stats.counters.dev != 1 {s}@if stats.counters.dev > stats.counters.direct.dev && stats.counters.direct.dev > 0 {
+            (of which @p.format_number(stats.counters.direct.dev) directly)}.
           }
         </p>
 

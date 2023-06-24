@@ -253,7 +253,7 @@ impl Reindexer {
             crates.has_docs_rs(k.origin(), k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_reasons(all),
-            run_timeout("depstats", 20, crates.crates_io_dependents_stats_of(k.origin())),
+            run_timeout("depstats", 20, crates.crates_io_full_dependents_stats_of(k.origin())),
             crates.is_sub_component(k),
         );
         let ablocklist_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
@@ -366,16 +366,16 @@ impl Reindexer {
 
         let mut has_many_direct_rev_deps = false;
         if let Some(deps) = deps_stats {
-            let direct_rev_deps = deps.direct.all();
+            let direct_rev_deps = deps.counters.direct.all();
             if direct_rev_deps > 50 {
                 has_many_direct_rev_deps = true;
             }
-            let indirect_reverse_optional_deps = (deps.runtime.def + deps.runtime.opt)
-                .max(u32::from(deps.dev))
-                .max(deps.build.def + deps.build.opt);
+            let indirect_reverse_optional_deps = (deps.counters.runtime.def + deps.counters.runtime.opt)
+                .max(u32::from(deps.counters.dev))
+                .max(deps.counters.build.def + deps.counters.build.opt);
 
             temp_inp.number_of_direct_reverse_deps = direct_rev_deps;
-            temp_inp.number_of_indirect_reverse_deps = deps.runtime.def.max(deps.build.def);
+            temp_inp.number_of_indirect_reverse_deps = deps.counters.runtime.def.max(deps.counters.build.def);
             temp_inp.number_of_indirect_reverse_optional_deps = indirect_reverse_optional_deps;
             let tmp = futures::future::join_all(
                 deps.rev_dep_names_default.iter().map(|n| (n, false)).chain(

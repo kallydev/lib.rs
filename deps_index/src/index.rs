@@ -175,7 +175,7 @@ impl Index {
             })
             .collect();
         info!("Scanned crates index in {}…", start.elapsed().as_millis() as u32);
-        if indexed_crates.len() < 90_000 {
+        if indexed_crates.len() < 110_000 {
             return Err(DepsErr::IndexBroken);
         }
         Ok(Self {

@@ -134,7 +134,7 @@ impl<'a> CratePageRevDeps<'a> {
             })
         });
         for d in &mut deps {
-            d.rev_dep_count = all_deps_stats.counts.get(d.depender.name()).map_or(0, |s| s.direct.all());
+            d.rev_dep_count = all_deps_stats.counts.get(d.depender.name()).map_or(0, |s| s.counters.direct.all());
         }
         deps.truncate(1000);
         let has_download_columns = deps.iter().any(|d| d.rev_dep_count > 0 || d.downloads > 100);

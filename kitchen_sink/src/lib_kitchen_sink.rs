@@ -541,10 +541,10 @@ impl KitchenSink {
                             *score = 0.;
                         } else {
                             // it should be trending users, not just download hits
-                            if s.direct.all() > 10 {
+                            if s.counters.direct.all() > 10 {
                                 *score *= 1.1;
                             }
-                            if s.direct.all() > 100 {
+                            if s.counters.direct.all() > 100 {
                                 *score *= 1.1;
                             }
                         }
@@ -774,7 +774,9 @@ impl KitchenSink {
     pub async fn crates_to_reindex(&self) -> CResult<Vec<RichCrate>> {
         let min_timestamp = self.crate_db.latest_crate_update_timestamp().await?.unwrap_or(0);
         tokio::task::yield_now().await;
-        let stream = futures::stream::iter(self.index()?.crates_io_crates().keys())
+        let index = self.index()?;
+        let crates_io_crates = index.crates_io_crates();
+        let stream = futures::stream::iter(crates_io_crates.keys())
             .map(move |name| async move {
                 self.rich_crate_async(&Origin::from_crates_io_name(name)).await.map_err(|e| error!("to reindex {}: {}", name, e)).ok()
             })
@@ -999,7 +1001,8 @@ impl KitchenSink {
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
-        let krate = self.index()?.crates_io_crate_by_lowercase_name(name)?;
+        let index = self.index()?;
+        let krate = index.crates_io_crate_by_lowercase_name(name)?;
         let latest_in_index = krate.most_recent_version().version(); // most recently published version
         let meta = self.crates_io.crate_meta(name, latest_in_index).map_err(KitchenSinkErr::from).await?;
         let mut meta = meta.ok_or_else(|| KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name)))?;
@@ -1899,34 +1902,33 @@ impl KitchenSink {
     }
 
     #[inline]
-    fn iter_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<impl Iterator<Item=(SemVer, &CratesIndexVersion)> + '_, KitchenSinkErr> {
+    fn iter_crates_io_version_matching_requirement_by_lowercase_name<'a>(&self, index: &'a Index, crate_name: &str, req: &str) -> Result<impl Iterator<Item=SemVer> + 'a, KitchenSinkErr> {
         assert!(crate_name.as_bytes().iter().all(|c| !c.is_ascii_uppercase()));
 
         let req = VersionReq::parse(req).map_err(|_| KitchenSinkErr::NoVersions)?;
-
-        Ok(self.index()?.crates_io_crate_by_lowercase_name(crate_name).map_err(KitchenSinkErr::Deps)?
+        Ok(index.crates_io_crate_by_lowercase_name(crate_name).map_err(KitchenSinkErr::Deps)?
             .versions()
             .iter()
             .filter_map(move |v| {
                 let semver = v.version().parse().ok()?;
                 if req.matches(&semver) {
-                    Some((semver, v))
+                    Some(semver)
                 } else {None}
             }))
     }
 
-    pub fn newest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<(SemVer, CratesIndexVersion), KitchenSinkErr> {
-        self.iter_crates_io_version_matching_requirement_by_lowercase_name(crate_name, req)?
-            .max_by(|(a, _), (b, _)| a.cmp(b))
-            .map(|(s, v)| (s, v.clone()))
-            .ok_or(KitchenSinkErr::NoVersions)
+    pub fn newest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, KitchenSinkErr> {
+        let index = self.index()?;
+        let max = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&index, crate_name, req)?
+            .max();
+        max.ok_or(KitchenSinkErr::NoVersions)
     }
 
-    pub fn lowest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<(SemVer, CratesIndexVersion), KitchenSinkErr> {
-        self.iter_crates_io_version_matching_requirement_by_lowercase_name(crate_name, req)?
-            .min_by(|(a, _), (b, _)| a.cmp(b))
-            .map(|(s, v)| (s, v.clone()))
-            .ok_or(KitchenSinkErr::NoVersions)
+    pub fn lowest_crates_io_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, KitchenSinkErr> {
+        let index = self.index()?;
+        let min = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&index, crate_name, req)?
+            .min();
+        min.ok_or(KitchenSinkErr::NoVersions)
     }
 
     #[inline]
@@ -1964,14 +1966,15 @@ impl KitchenSink {
 
     #[inline(never)]
     pub async fn crates_io_all_rev_deps_counts(&self) -> Result<StatsHistogram, KitchenSinkErr> {
-        let stats = self.index()?.deps_stats().await.map_err(KitchenSinkErr::Deps)?;
+        let index = self.index()?;
+        let stats = index.deps_stats().await.map_err(KitchenSinkErr::Deps)?;
         let mut tmp = HashMap::new();
         for (o, r) in &stats.counts {
-            let cnt = r.runtime.all() + r.build.all() + u32::from(r.dev);
+            let cnt = r.counters.runtime.all() + r.counters.build.all() + u32::from(r.counters.dev);
             let t = tmp.entry(cnt).or_insert((0, Vec::new()));
             t.0 += 1;
             if t.1.len() < 50 {
-                t.1.push((r.direct.all(), o.to_string()));
+                t.1.push((r.counters.direct.all(), o.to_string()));
             }
         }
 
@@ -1983,9 +1986,24 @@ impl KitchenSink {
 
     #[inline]
     #[tracing::instrument(level="debug",skip(self))]
-    pub async fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Result<Option<&RevDependencies>, KitchenSinkErr> {
+    pub async fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Result<Option<RevDependenciesCounters>, KitchenSinkErr> {
         match origin {
-            Origin::CratesIo(crate_name) => Ok(self.index()?.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name)),
+            Origin::CratesIo(crate_name) => {
+                let index = self.index()?;
+                Ok(index.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name).map(|c| c.counters))
+            },
+            _ => Ok(None),
+        }
+    }
+
+    #[inline]
+    #[tracing::instrument(level="debug",skip(self))]
+    pub async fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Result<Option<RevDependencies>, KitchenSinkErr> {
+        match origin {
+            Origin::CratesIo(crate_name) => {
+                let index = self.index()?;
+                Ok(index.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name).cloned())
+            },
             _ => Ok(None),
         }
     }
@@ -2484,7 +2502,8 @@ impl KitchenSink {
 
         // direct deps are used as extra keywords for similarity matching,
         // but we're taking only niche deps to group similar niche crates together
-        let raw_deps_stats = timeout("raw-r-deps", 25, self.index()?.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
+        let index = self.index()?;
+        let raw_deps_stats = timeout("raw-r-deps", 25, index.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
         let mut weighed_deps = Vec::<(&str, f32)>::new();
         let all_deps = manifest.direct_dependencies();
         let all_deps = [(all_deps.0, 1.0), (all_deps.2, 0.33)];
@@ -2492,9 +2511,9 @@ impl KitchenSink {
         for (deps, overall_weight) in &all_deps {
             for dep in deps {
                 if let Some(rev) = raw_deps_stats.counts.get(&*dep.package) {
-                    let right_popularity = rev.direct.all() > 2 && rev.direct.all() < 200 && rev.runtime.def < 500 && rev.runtime.opt < 800;
+                    let right_popularity = rev.counters.direct.all() > 2 && rev.counters.direct.all() < 200 && rev.counters.runtime.def < 500 && rev.counters.runtime.opt < 800;
                     if categories::dep_interesting_for_index(&dep.package).unwrap_or(right_popularity) {
-                        let weight = overall_weight / (1 + rev.direct.all()) as f32;
+                        let weight = overall_weight / (1 + rev.counters.direct.all()) as f32;
                         weighed_deps.push((&dep.package, weight));
                     }
                 }
@@ -4600,8 +4619,8 @@ fn fetch_uppercase_name_and_tarball() {
         let _ = k.rich_crate_async(&Origin::from_crates_io_name("Inflector")).await.unwrap();
         let _ = k.rich_crate_async(&Origin::from_crates_io_name("inflector")).await.unwrap();
 
-
-        let testk = k.index().unwrap().crates_io_crate_by_lowercase_name("dssim-core").unwrap();
+        let index = k.index().unwrap();
+        let testk = index.crates_io_crate_by_lowercase_name("dssim-core").unwrap();
         let meta = k.crate_files_summary_from_crates_io_tarball("dssim-core", testk.versions()[8].version()).await.unwrap();
         assert_eq!(meta.path_in_repo.as_deref(), Some("dssim-core"), "{meta:#?}");
         assert_eq!(meta.vcs_info_git_sha1.as_ref().unwrap(), b"\xba\x0a\x40\xd1\x3b\x1d\x11\xb0\x19\xf6\xb6\x6a\x77\x2e\xbd\xa7\xd0\xf9\x45\x0c");
@@ -4614,7 +4633,7 @@ async fn index_test() {
     let stats = idx.deps_stats().await.unwrap();
     assert!(stats.total > 13800);
     let lode = stats.counts.get("lodepng").unwrap();
-    assert!(lode.runtime.def >= 14 && lode.runtime.def < 50, "{lode:?}");
+    assert!(lode.counters.runtime.def >= 14 && lode.counters.runtime.def < 50, "{lode:?}");
 }
 
 fn is_alnum(q: &str) -> bool {

@@ -70,7 +70,7 @@ pub struct CratePage<'a> {
     is_build_or_dev: (bool, bool),
     api_reference_url: Option<String>,
     former_glory: f64,
-    dependents_stats: Option<&'a RevDependencies>,
+    dependents_stats: Option<RevDependencies>,
     related_crates: Vec<Origin>,
     ns_crates: Vec<ArcRichCrateVersion>,
     keywords_populated: Vec<(String, bool)>,
@@ -153,7 +153,7 @@ impl<'a> CratePage<'a> {
         let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
             async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
             async {
-                Ok(kitchen_sink.crates_io_dependents_stats_of(origin).await?)
+                Ok(kitchen_sink.crates_io_full_dependents_stats_of(origin).await?)
             },
             kitchen_sink.traction_stats(origin),
             kitchen_sink.top_keyword(all),
@@ -281,10 +281,10 @@ impl<'a> CratePage<'a> {
     }
 
     pub fn dependents_stats(&self) -> Option<DepsStatsResult> {
-        let d = self.dependents_stats?;
+        let d = self.dependents_stats.as_ref()?;
         let d = DepsStatsResult {
-            deps: d.runtime.def + d.runtime.opt + d.build.def + d.build.opt + u32::from(d.dev),
-            direct: d.direct.all(),
+            deps: d.counters.runtime.def + d.counters.runtime.opt + d.counters.build.def + d.counters.build.opt + u32::from(d.counters.dev),
+            direct: d.counters.direct.all(),
             name: d.rev_dep_names_default.iter().chain(d.rev_dep_names_optional.iter()).chain(d.rev_dep_names_dev.iter()).next(),
             former_glory: self.former_glory,
         };
