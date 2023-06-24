@@ -200,7 +200,8 @@ pub async fn render_crate_reverse_dependencies<W: Write>(out: &mut W, ver: &Rich
         return Err(KitchenSinkErr::Stopped.into());
     }
     let urler = Urler::new(None);
-    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, renderer).await?;
+    let index = kitchen_sink.index()?;
+    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index, renderer).await?;
     templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }

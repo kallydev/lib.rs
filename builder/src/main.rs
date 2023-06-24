@@ -206,7 +206,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut do_all = false;
     filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
 
-    let crates_io_crates = crates.index()?.crates_io_crates();
+    let index = crates.index()?;
+    let crates_io_crates = index.crates_io_crates();
     let mut map_iter;
     let mut recent_iter;
     let rend = RendCtx::new();

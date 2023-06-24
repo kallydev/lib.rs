@@ -2,6 +2,7 @@ use crate::Page;
 use kitchen_sink::CResult;
 use kitchen_sink::DependencyKind;
 use kitchen_sink::DependerChangesMonthly;
+use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RevDependencies;
@@ -84,8 +85,7 @@ pub struct ChangesEntry {
 }
 
 impl<'a> CratePageRevDeps<'a> {
-    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
-        let index = kitchen_sink.index()?;
+    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
         let all_deps_stats = index.deps_stats().await?;
         let own_name = &ver.short_name().to_ascii_lowercase();
         let latest_stable_semver = &index.crate_highest_version(own_name, true)?.version().parse()?;
