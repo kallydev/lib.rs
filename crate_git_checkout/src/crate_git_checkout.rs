@@ -28,6 +28,8 @@ pub enum Error {
     Toml(#[from] #[source] cargo_toml::Error),
     #[error("Aborted")]
     Aborted,
+    #[error("No disk space")]
+    NoDiskSpace,
 }
 
 const HECK_NO: &[&str] = &[
@@ -88,7 +90,14 @@ fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<
     Ok(HistoryIter::new(commit.peel_to_commit()?))
 }
 
-pub fn checkout(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, git2::Error> {
+pub fn checkout(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, Error> {
+    if let Ok(size) = fs2::available_space(base_path) {
+        let free_mib = size / (1024 * 1024);
+        if free_mib < 1000 {
+            error!("Refusing to git clone due to lack of free disk space {free_mib}MB on {}", base_path.display());
+            return Err(Error::NoDiskSpace)
+        }
+    }
     let repo = get_repo(repo, base_path, shallow)?;
     Ok(repo)
 }
