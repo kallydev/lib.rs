@@ -139,7 +139,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_cache_dir().join("images.db")).await?);
     let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
 
-    let index = CrateSearchIndex::new(&data_dir)?;
+    let index = CrateSearchIndex::new(&data_dir, false)?;
 
     let state = web::Data::new(ServerState {
         markup,

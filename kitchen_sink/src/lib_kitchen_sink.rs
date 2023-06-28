@@ -348,7 +348,7 @@ impl KitchenSink {
             .filter(Some("tantivy"), log::LevelFilter::Error)
             .try_init();
 
-        if let Ok(size) = fs2::available_space(data_path) {
+        if let Ok(size) = fs4::available_space(data_path) {
             let free_mib = size / (1024 * 1024);
             info!("free disk space: {}MiB", free_mib);
             if free_mib < 500 {

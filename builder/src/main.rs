@@ -71,7 +71,7 @@ struct ToCheck {
 }
 
 fn out_of_disk_space() -> bool {
-    match fs2::available_space(TEMP_JUNK_DIR) {
+    match fs4::available_space(TEMP_JUNK_DIR) {
         Ok(size) => {
             info!("free disk space: {}MB", size / 1_000_000);
             size < 5_000_000_000 // cargo easily chews gigabytes of disk space per build

@@ -15,4 +15,4 @@ chrono = { version = "0.4.22", default-features = false }
 cargo_toml = "0.15"
 render_readme = { path = "../render_readme" }
 semver = "1.0.14"
-itertools = "0.10.5"
+itertools = "0.11.0"

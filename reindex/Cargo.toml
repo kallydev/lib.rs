@@ -29,7 +29,7 @@ log = "0.4.14"
 anyhow = "1.0.41"
 console-subscriber = "0.1.1"
 ahash = "0.8.0"
-itertools = "0.10"
+itertools = "0.11"
 
 [dev-dependencies]
 ahash = "0.8.0"

@@ -69,11 +69,11 @@ pub struct Indexer {
 }
 
 impl CrateSearchIndex {
-    pub fn new(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
+    pub fn new(data_dir: impl AsRef<Path>, writer: bool) -> tantivy::Result<Self> {
         let data_dir = data_dir.as_ref();
         let synonyms = Synonyms::new(data_dir)?;
 
-        let index_dir = data_dir.join("tantivy19b");
+        let index_dir = data_dir.join(if writer {"tantivy20"} else {"tantivy19b"});
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
@@ -139,11 +139,10 @@ impl CrateSearchIndex {
     }
 
     fn fetch_docs(&self, searcher: &tantivy::Searcher, query: &dyn Query, limit: usize) -> Result<Vec<CrateFound>, TantivyError> {
-        let crate_score_field = self.crate_score;
         let top_docs = searcher.search(query, &TopDocs::with_limit(limit).tweak_score(move |segment_reader: &SegmentReader| {
-            let crate_score_reader = segment_reader.fast_fields().f64(crate_score_field).unwrap();
+            let crate_score_reader = segment_reader.fast_fields().f64("crate_score").unwrap();
                 move |doc, score| {
-                    let mut crate_score = crate_score_reader.get_val(doc);
+                    let mut crate_score = crate_score_reader.values.get_val(doc);
                     if crate_score > 0.4 { crate_score += 1. }; // if it's decent, relevancy starts to matter more than crate rank
                     (f64::from(score) * crate_score) as f32
                 }
@@ -204,11 +203,10 @@ impl CrateSearchIndex {
                 (self.readme_field, the_doc.get_all(self.readme_field).cloned().collect())
             ]);
              // .with_document(*doc_addr);
-        let crate_score_field = self.crate_score;
         let similar_docs = searcher.search(&query, &TopDocs::with_limit(10).tweak_score(move |segment_reader: &SegmentReader| {
-            let crate_score_reader = segment_reader.fast_fields().f64(crate_score_field).unwrap();
+            let crate_score_reader = segment_reader.fast_fields().f64("crate_score").unwrap();
                 move |doc, match_score| {
-                    let mut crate_score = crate_score_reader.get_val(doc);
+                    let mut crate_score = crate_score_reader.values.get_val(doc);
                     if crate_score > 0.5 { crate_score += 2. };
                     (f64::from(match_score) * crate_score) as f32
                 }
