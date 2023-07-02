@@ -69,11 +69,11 @@ pub struct Indexer {
 }
 
 impl CrateSearchIndex {
-    pub fn new(data_dir: impl AsRef<Path>, writer: bool) -> tantivy::Result<Self> {
+    pub fn new(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
         let data_dir = data_dir.as_ref();
         let synonyms = Synonyms::new(data_dir)?;
 
-        let index_dir = data_dir.join(if writer {"tantivy20"} else {"tantivy19b"});
+        let index_dir = data_dir.join("tantivy20");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }

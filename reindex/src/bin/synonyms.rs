@@ -18,7 +18,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
 
     if true {
-        let index = CrateSearchIndex::new(KitchenSink::data_path()?, false)?;
+        let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
         // other(all_kw, &synon, &index);
         for k1 in all_kw.keys() {
             let res = index.search(k1, 100, true)?;
