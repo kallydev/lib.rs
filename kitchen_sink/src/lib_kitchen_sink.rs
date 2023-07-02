@@ -4382,7 +4382,9 @@ fn crate_name_namespace_prefix(crate_name: &str) -> &str {
 
 impl Drop for KitchenSink {
     fn drop(&mut self) {
-        self.cleanup();
+        if tokio::runtime::Handle::try_current().map_or(false, |h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
+            self.cleanup();
+        }
         let n = GLOBAL_INSTANCES.fetch_sub(1, AcqRel);
         info!("ks shutdown {n}");
     }
