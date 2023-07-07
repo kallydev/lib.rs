@@ -91,7 +91,7 @@ impl SimpleFetchCache {
 impl SimpleCache {
     pub fn new(db_path: impl AsRef<Path>, compress: bool) -> Result<Self, Error> {
         Ok(Self {
-            url: format!("file:{}?cache=shared", db_path.as_ref().display()),
+            url: db_path.as_ref().to_str().unwrap().to_string(),
             conn: ThreadLocal::new(),
             cache_only: false,
             compress,
