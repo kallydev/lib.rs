@@ -619,6 +619,9 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (71, "fmt_arguments_to_string_specialization"),
 (71, "nonzero_negation_ops"),
 (71, "signed_nonzero_neg"),
+(72, "mpsc_sender_sync"),
+(72, "string_leak"),
+(72, "str_tryfrom_osstr_impl"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
