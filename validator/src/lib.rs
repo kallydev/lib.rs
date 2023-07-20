@@ -228,5 +228,5 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
 
 fn is_breaking_semver(name: &str) -> bool {
     // it is ironic that the new semver maintainer passionately hates semver feature rules.
-    matches!(name, "serde" | "serde_derive" | "serde_json" | "cc" | "fltk" | "anyhow" | "thiserror" | "cxx" | "cxx-build" | "serde_test" | "syn" | "trybuild")
+    matches!(name, "serde" | "serde_derive" | "serde_json" | "cc" | "anyhow" | "thiserror" | "cxx" | "cxx-build" | "serde_test" | "syn" | "trybuild")
 }
