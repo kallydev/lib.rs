@@ -1,17 +1,17 @@
 ## What is lib.rs?
 
-Lib.rs is a catalog of programs and libraries written in the [Rust programming language](https://www.rust-lang.org). It has $TOTAL_CRATE_NUM packages, including $CRATE_NUM (minus spam) crates from the [crates.io](https://crates.io) registry, and a few notable projects published only on GitHub or GitLab.
+Lib.rs is a catalog of programs and libraries written in the [Rust programming language](https://www.rust-lang.org). It has $TOTAL_CRATE_NUM packages, including $CRATE_NUM (minus spam) crates from the [crates.io](https://crates.io) registry, and a few notable projects published only on GitHub or GitLab. The site is unofficial, and not affiliated with the Rust Foundation.
 
 ## Why use lib.rs?
 
  * lib.rs is _fast_. There's no JavaScript anywhere.
- * It has an advanced ranking algorithm which promotes stable, regularly updated, popular crates, and hides spam and abandoned crates.
- * It has more complete and accurate crate information than crates.io:
+ * It has search with an advanced ranking algorithm which promotes stable, regularly updated, popular crates, and hides spam and abandoned crates.
+ * It combines multiple data sources to fix missing or low-quality metadata:
    * Finds missing READMEs and pulls in documentation from `src/lib.rs`
    * Automatically categorizes crates and adds missing keywords, to improve browsing by categories and keywords.
    * Accurately shows which dependencies are out of date or deprecated.
    * Highlights which crates require nightly compiler or use non-Rust code.
-   * Detailed reverse dependencies page, including version fragmentation.
+   * Has a detailed reverse dependencies page, including version fragmentation and popularity over time.
    * Shows size of each crate with its dependencies.
    * Integrates with RustSec advisory database and cargo-crev reviews.
    * Automatically finds and credits co-authors based on git history.
@@ -21,13 +21,18 @@ Lib.rs is a catalog of programs and libraries written in the [Rust programming l
 
 ## Ranking algorithm
 
-Sorting of crates by their download numbers tends to favor old crates and incumbents, and makes it difficult for new, high-quality crates to gain users.
+Sorting crates just by their download numbers has some downsites:
 
-The algorithm has been designed based on research for [RFC 1824](https://github.com/rust-lang/rfcs/blob/master/text/1824-crates.io-default-ranking.md), feedback from Rust users, as well as inspired by Open Hub analysis, SourceRank, CocoaPods' QualityIndex, and npm search.
+ * it tends to favor old crates and incumbents, and makes it more difficult for new, high-quality crates to gain users.
+ * crates.io download counter has no throttling nor anti-spam measures, so the metric can be easily inflated (not only maliciously, but by uncached CI builds too).
+ * internal and obscure crates that happen to be a dependency of a popular crate ride on its popularity, despite not being interesting themselves.
+
+To fix these issues, lib.rs uses algorithm that uses a combination of many quality signals. The algorithm has been designed based on research for [RFC 1824](https://github.com/rust-lang/rfcs/blob/master/text/1824-crates.io-default-ranking.md), feedback from Rust users, as well as inspired by Open Hub analysis, SourceRank, CocoaPods' QualityIndex, and npm search.
 
 Crates are sorted by their overall quality score, which is a weighed combination of:
 
- * The crate's popularity measured by number of downloads, direct and indirect reverse dependencies. The numbers are filtered to reduce noise and corrected for biases that affect application crates and dependencies of dependencies.
+ * The crate's popularity measured by number of downloads, but only as a small fraction of the score, and with some filtering of noise and obviously spammed crates,
+ * Number of direct and indirect reverse dependencies. The numbers are corrected for biases that affect application crates and dependencies of dependencies.
  * The crate's usage trend — is it gaining or losing users.
  * Availability of the crate's documentation, examples, and length and quality of the README.
  * Stability estimated from release history, number of breaking versions, patch versions, and use of nightly features.
@@ -36,6 +41,7 @@ Crates are sorted by their overall quality score, which is a weighed combination
  * Number of authors and contributors.
  * Weight of the crate's unique dependencies (taking into account that some crates are very common and shared between projects).
  * Whether the crate is actively maintained or at least stable and done, based on release frequency, age, maintenance status, use of deprecated/outdated dependencies, non-0.x releases, etc.
+ * Reputation of maintainers of the crate, calculated page-rank-like based on co-owning relationships.
 
 The score is combined with relevance of crate's keywords to a given category or search query.
 
