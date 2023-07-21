@@ -1,15 +1,15 @@
 [submodule "cargo_author"]
 	path = cargo_author
-	url = https://gitlab.com/crates.rs/cargo_author.git
+	url = https://gitlab.com/lib.rs/cargo_author.git
 [submodule "cargo_toml"]
 	path = cargo_toml
-	url = https://gitlab.com/crates.rs/cargo_toml.git
+	url = https://gitlab.com/lib.rs/cargo_toml.git
 [submodule "style"]
 	path = style
-	url = https://gitlab.com/crates.rs/style.git
+	url = https://gitlab.com/lib.rs/style.git
 [submodule "render_readme"]
 	path = render_readme
-	url = https://gitlab.com/crates.rs/render_readme.git
+	url = https://gitlab.com/lib.rs/render_readme.git
 [submodule "data/index"]
 	path = data/index
 	url = https://github.com/rust-lang/crates.io-index.git

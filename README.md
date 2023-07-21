@@ -6,13 +6,13 @@ Crates [published](https://doc.rust-lang.org/cargo/reference/publishing.html) to
 
 ## Building
 
- 0. [Install Rust](https://www.rust-lang.org/install.html), [Node.js](https://nodejs.org/download/) (Node is used for [Sass styles](https://gitlab.com/crates.rs/style)), and [Docutils](http://docutils.sourceforge.net/) (for `.rst` readmes).
+ 0. [Install Rust](https://www.rust-lang.org/install.html), [Node.js](https://nodejs.org/download/) (Node is used for [Sass styles](https://gitlab.com/lib.rs/style)), and [Docutils](http://docutils.sourceforge.net/) (for `.rst` readmes).
     * Rust 1.48 or later
 
  1. Clone this repository **recursively**, so that all subprojects are included:
 
     ```sh
-    git clone --recursive https://gitlab.com/crates.rs/crates.rs
+    git clone --recursive https://gitlab.com/lib.rs/main
     cd crates.rs
     ```
 
@@ -20,22 +20,22 @@ Crates [published](https://doc.rust-lang.org/cargo/reference/publishing.html) to
 
 ## Contributing
 
-The site is open source. It aims to be friendly and will enforce [Code of Conduct](CODE_OF_CONDUCT.md) to Rust's high standards. Rust beginners are welcome. Contributions beyond just code, such as UX and design, are appreciated.
+It aims to be friendly and will enforce [Code of Conduct](CODE_OF_CONDUCT.md) to Rust's high standards. Rust beginners are welcome. Contributions beyond just code, such as UX and design, are appreciated.
 
 If you'd like to help improve it:
 
- * [See the list of open issues](https://gitlab.com/groups/crates.rs/-/issues) or [file an issue/bug report/question](https://gitlab.com/crates.rs/crates.rs/issues/new).
+ * [See the list of open issues](https://gitlab.com/groups/lib.rs/-/issues) or [file an issue/bug report/question](https://gitlab.com/lib.rs/main/issues/new).
 
  * If you'd like to discuss the site or brainstorm solutions with a wider audience, [Rust user forum](http://users.rust-lang.org/) is a good place. You can [DM kornel](https://users.rust-lang.org/u/kornel), too.
 
 ### Where to find the code?
 
- * If you want to change look'n'feel (CSS): [see the `style` subproject](https://gitlab.com/crates.rs/style).
- * If you want to change HTML of the templates: [see the `front_end` dir](https://gitlab.com/crates.rs/crates.rs/tree/HEAD/front_end).
+ * If you want to change look'n'feel (CSS): [see the `style` subproject](https://gitlab.com/lib.rs/style).
+ * If you want to change HTML of the templates: [see the `front_end` dir](https://gitlab.com/lib.rs/main/tree/HEAD/front_end).
  * If you want to show new kind of data on the pages:
-     1. Fetch/compute that data in [one of the subprojects](https://gitlab.com/crates.rs) most relevant for that type of data (e.g. there's a subproject for [interacting with GitHub API](https://gitlab.com/crates.rs/crates.rs/tree/HEAD/github_info) if you want to get information from there).
-     2. Expose that data source [in the `kitchen_sink` dir](https://gitlab.com/crates.rs/crates.rs/tree/HEAD/kitchen_sink) which connects all data sources together.
-     3. Put that data in the page helper objects (e.g. `CratePage`) [in the `front_end` dir](https://gitlab.com/crates.rs/crates.rs/tree/HEAD/front_end).
+     1. Fetch/compute that data in [one of the subprojects](https://gitlab.com/crates.rs) most relevant for that type of data (e.g. there's a subproject for [interacting with GitHub API](https://gitlab.com/lib.rs/main/tree/HEAD/github_info) if you want to get information from there).
+     2. Expose that data source [in the `kitchen_sink` dir](https://gitlab.com/lib.rs/main/tree/HEAD/kitchen_sink) which connects all data sources together.
+     3. Put that data in the page helper objects (e.g. `CratePage`) [in the `front_end` dir](https://gitlab.com/lib.rs/main/tree/HEAD/front_end).
      4. Use the data in HTML templates.
 
 ## Building step-by-step
@@ -45,7 +45,7 @@ If you'd like to help improve it:
  2. Extract the data files in `.xz` format using [7zip](https://www.7-zip.org/download.html), [The Unarchiver (Mac)](https://theunarchiver.com/) or `unxz data/*.xz`.
     * Put them all (`crate_data.db`, `cratesio.rmpz`, etc.) in the `data/` subdirectory of crates.rs checkout.
 
- 3. Generate front-end [styles](https://gitlab.com/crates.rs/style):
+ 3. Generate front-end [styles](https://gitlab.com/lib.rs/style):
 
     ```sh
     cd style

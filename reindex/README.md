@@ -29,4 +29,4 @@ export CRATES_DATA_DIR=/home/exampl/crates.rs/
 - `CratesDataDirEnvVarMissing` error: `CRATES_DATA_DIR` was not set.
 - Makes lost of network requests and takes hours to run: the data files weren't downloaded completely, or `CRATES_DATA_DIR` points to a wrong directory.
 - SQL error that `cache` table is missing: the data files weren't downloaded completely, or `CRATES_DATA_DIR` points to a wrong directory.
-- error: no bin target named …: you must `cd` to the `reindex` subproject directory. If you don't have this directory, you may have forgotten the `--recursive` flag when cloning the [crates.rs repository](https://gitlab.com/crates.rs/crates.rs).
+- error: no bin target named …: you must `cd` to the `reindex` subproject directory. If you don't have this directory, you may have forgotten the `--recursive` flag when cloning the [crates.rs repository](https://gitlab.com/lib.rs/main).

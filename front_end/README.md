@@ -4,11 +4,11 @@ This is a static site generator and [ructe](https://lib.rs/crates/ructe) templat
 
 ## Usage
 
-See [installation instructions for the crates.rs project](https://gitlab.com/crates.rs/crates.rs).
+See [installation instructions for the crates.rs project](https://gitlab.com/lib.rs/main).
 
 ## Changing CSS
 
-Styles are in a [separate project](https://gitlab.com/crates.rs/style) and need to be built before you compile this project.
+Styles are in a [separate project](https://gitlab.com/lib.rs/style) and need to be built before you compile this project.
 
 ## Adding templates
 
