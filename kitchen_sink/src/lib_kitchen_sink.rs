@@ -981,7 +981,7 @@ impl KitchenSink {
         }
 
         // arbitrary multiplier. TODO: it's not fair for apps vs libraries
-        Ok(self.github_stargazers_and_watchers(origin).await?.map(|(stars, watch)| stars.saturating_sub(1) as usize * 50 + watch.saturating_sub(1) as usize * 150))
+        Ok(self.github_stargazers_and_watchers(origin).await?.map(|(stars, watch)| stars.saturating_sub(1) as usize * 40 + watch.saturating_sub(1) as usize * 125))
     }
 
     /// Only for GitHub origins, not for crates-io crates
@@ -4029,8 +4029,8 @@ impl KitchenSink {
             .map(|m| m[0].users_total + m[1].users_total).max().unwrap_or(0) / 2;
         let current_active_users = current_active.users_total;
         let current_active_crates = current_active.running_total();
-        // laplace smooth unpopular crates
-        let min_relevant_users = 10;
+        // laplace smooth unpopular crates. if peak num of users was always small, assume it's noisy, and don't penalize (fltk issue).
+        let min_relevant_users = 10 + 30u16.saturating_sub(peak_active_users);
         let mut former_glory = 1f64.min(f64::from(current_active_users + min_relevant_users + 1) / f64::from(peak_active_users + min_relevant_users));
 
         former_glory = former_glory * indirect_to_direct_ratio + (1. - indirect_to_direct_ratio);
@@ -4047,14 +4047,14 @@ impl KitchenSink {
             let prev = prev[0].users_total + prev[1].users_total;
             let curr = curr[0].users_total + curr[1].users_total;
 
-            growth = f64::from(curr + 15) / f64::from(prev + 15);
+            growth = f64::from(curr + 25) / f64::from(prev + 25);
             if current_active_users == 0 {
                 growth = growth.min(1.); // having a blip last month isn't growth
             }
 
             // if it's clearly declining, accelerate its demise
             if prev > curr + 2 {
-                powf += 0.5;
+                powf += 0.25;
             }
         }
         // if the crate has lots of other crates using them, but they're all the same user, that looks spammy and isn't real traction
@@ -4066,6 +4066,7 @@ impl KitchenSink {
             external_usage,
             growth,
             active_users: current_active_users,
+            peak_active_users,
         })
     }
 

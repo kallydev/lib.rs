@@ -91,4 +91,7 @@ pub struct TractionStats {
     pub growth: f64,
 
     pub active_users: u16,
+
+    /// FYI only (debug)
+    pub peak_active_users: u16,
 }
