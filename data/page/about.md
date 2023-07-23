@@ -1,6 +1,6 @@
 ## What is lib.rs?
 
-Lib.rs is a catalog of programs and libraries written in the [Rust programming language](https://www.rust-lang.org). It has $TOTAL_CRATE_NUM packages, including $CRATE_NUM (minus spam) crates from the [crates.io](https://crates.io) registry, and a few notable projects published only on GitHub or GitLab. The site is unofficial, and not affiliated with the Rust Foundation.
+Lib.rs is a catalog of programs and libraries written in the [Rust programming language](https://www.rust-lang.org). It has $TOTAL_CRATE_NUM packages, including almost all of $CRATE_NUM crates from the [crates.io](https://crates.io) registry (with exceptions like spam, name squatting, etc.), plus a few notable projects published only on GitHub or GitLab. The site is unofficial, and not affiliated with the Rust Foundation.
 
 ## Why use lib.rs?
 
@@ -42,10 +42,9 @@ Crates are sorted by their overall quality score, which is a weighed combination
  * Weight of the crate's unique dependencies (taking into account that some crates are very common and shared between projects).
  * Whether the crate is actively maintained or at least stable and done, based on release frequency, age, maintenance status, use of deprecated/outdated dependencies, non-0.x releases, etc.
  * Reputation of maintainers of the crate, calculated page-rank-like based on co-owning relationships.
+ * Plus special-case factors and blocklists for undesirable or junk crates.
 
-The score is combined with relevance of crate's keywords to a given category or search query.
-
-Overall, this algorithm is very good at discovering quality crates. If you find any cases where this algorithm gives wrong results, [please report them](https://forms.gle/SFntxLhGJB7xzFy19).
+The score is combined with relevance of crate's keywords to a given category or a search query. Overall, this algorithm has proven to be very good at [discovering quality crates](https://lib.rs/std). However, there are always edge cases. If you find poor results, [please report them](https://forms.gle/SFntxLhGJB7xzFy19).
 
 ## Dependency freshness
 
@@ -55,11 +54,20 @@ Crate pages highlight out-of-date dependency versions:
 
 * If there's no version number, the crate uses the latest, most popular version of the dependency.
 * If there's a version number in black, the crate uses the latest version of the dependency, which is newer than the most popular version of the dependency.
-* If there's a version number in orange, the crate uses slightly out-of-date version of the dependency.
-* If there's a version number in bold dark red, the crate uses outdated or deprecated version of the dependency.
+* If there's a version number in orange, the crate uses a slightly out-of-date version of the dependency.
+* If there's a version number in bold dark red, the crate uses an outdated or deprecated version of the dependency.
 
 
 ## Policies
 
-lib.rs follows crates-io's policies and Rust's [Code of Conduct](https://www.rust-lang.org/policies/code-of-conduct).
+lib.rs is not a package registry itself, only a view into crates published elsewhere. Majority of the crates come from crates-io, and therefore are subject to their policies. All crates are subject to Rust's [Code of Conduct](https://www.rust-lang.org/policies/code-of-conduct).
 
+While lib.rs shows almost all crates from crates-io, it reserves the right to omit/hide crates it deems inapproriate or were subject of a takedown request. The site disapproves of cryptocurrencies, and such crates may be downranked or hidden. Presence of crates on lib.rs is not an endorsement (they're allowed by default).
+
+### Name squatting
+
+lib.rs disapproves of name squatting, and will downrank or hide squatted crates, and ban accounts that primarily exist to squat names. Squatting is hard to define, but here are some exceptions:
+
+* It's okay to reserve crate names with a prefix (`foo-something`) if you own the crate that is the prefix (`foo`).
+* It's okay to reserve crate names of projects or trademarks that you have already established elsewhere (e.g. register `glados` if you're the Aperture Labs).
+* It's okay to reserve a few crates that you genuinely plan to release soon. When you do, please use `0.0.0-reserved` version and include a way to contact you that will work long-term.
