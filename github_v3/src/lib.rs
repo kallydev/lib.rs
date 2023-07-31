@@ -1,4 +1,6 @@
 pub use futures::StreamExt;
+use reqwest::header::ACCEPT;
+use reqwest::header::AUTHORIZATION;
 pub use reqwest::header::HeaderMap;
 pub use reqwest::header::HeaderValue;
 pub use reqwest::StatusCode;
@@ -15,6 +17,7 @@ use std::time::{Duration, SystemTime};
 pub struct Response {
     res: reqwest::Response,
     client: Arc<ClientInner>,
+    config: ConfigInner,
 }
 
 impl Response {
@@ -27,6 +30,7 @@ impl Response {
     pub fn array<T: DeserializeOwned + std::marker::Unpin + 'static>(self) -> impl Stream<Item = Result<T, GHError>> {
         let mut res = self.res;
         let client = self.client;
+        let config = self.config;
 
         // Pin is required for easy iteration, otherwise the caller would have to pin it
         Box::pin(async_stream::try_stream! {
@@ -39,7 +43,7 @@ impl Response {
                     yield item;
                 }
                 match next_link {
-                    Some(url) => res = client.raw_get(&url).await?,
+                    Some(url) => res = client.raw_get(&url, &config).await?,
                     None => break,
                 }
             }
@@ -62,6 +66,7 @@ impl Response {
 /// Make a new request by constructing the request URL bit by bit
 pub struct Builder {
     client: Arc<ClientInner>,
+    config: ConfigInner,
     url: String,
     query_string_started: bool,
 }
@@ -113,9 +118,10 @@ impl Builder {
 
     /// Make the request
     pub async fn send(self) -> Result<Response, GHError> {
-        let res = self.client.raw_get(&self.url).await?;
+        let res = self.client.raw_get(&self.url, &self.config).await?;
         Ok(Response {
             client: self.client,
+            config: self.config,
             res
         })
     }
@@ -127,12 +133,19 @@ struct ClientInner {
     wait_ms: AtomicU64,
 }
 
+#[derive(Clone)]
+struct ConfigInner {
+    authorization_header: Option<HeaderValue>,
+}
+
 impl UnwindSafe for Client {}
 impl RefUnwindSafe for Client {}
 
 /// API Client. Start here.
+#[derive(Clone)]
 pub struct Client {
     inner: Arc<ClientInner>,
+    config: ConfigInner,
 }
 
 impl Client {
@@ -144,12 +157,13 @@ impl Client {
     /// Takes API token for authenticated requests (make the token in GitHub settings)
     #[must_use] pub fn new(token: Option<&str>) -> Self {
         let mut default_headers = HeaderMap::with_capacity(2);
-        default_headers.insert("Accept", HeaderValue::from_static("application/vnd.github.v3+json"));
-        if let Some(token) = token {
-            default_headers.insert("Authorization", HeaderValue::from_str(&format!("token {token}")).unwrap());
-        }
+        default_headers.insert(ACCEPT, HeaderValue::from_static("application/vnd.github.v3+json"));
+        default_headers.insert("X-GitHub-Api-Version", HeaderValue::from_static("2022-11-28"));
 
         Self {
+            config: ConfigInner {
+                authorization_header: token.and_then(|token| HeaderValue::from_str(&format!("token {token}")).ok())
+            },
             inner: Arc::new(ClientInner {
                 client: reqwest::Client::builder()
                     .user_agent(concat!("rust-github-v3/{}", env!("CARGO_PKG_VERSION")))
@@ -163,12 +177,24 @@ impl Client {
         }
     }
 
+    /// Takes raw header value (e.g. "Bearer …")
+    #[must_use]
+    pub fn with_authorization(&self, header: Option<&str>) -> Self {
+        Self {
+            config: ConfigInner {
+                authorization_header: header.and_then(|header| HeaderValue::from_str(header).ok())
+            },
+            inner: self.inner.clone(),
+        }
+    }
+
     /// Make a new request to the API.
     #[must_use] pub fn get(&self) -> Builder {
         let mut url = String::with_capacity(100);
         url.push_str("https://api.github.com");
         Builder {
             client: self.inner.clone(),
+            config: self.config.clone(),
             url,
             query_string_started: false,
         }
@@ -177,7 +203,7 @@ impl Client {
 
 impl ClientInner {
     // Get a single response
-    async fn raw_get(&self, url: &str) -> Result<reqwest::Response, GHError> {
+    async fn raw_get(&self, url: &str, config: &ConfigInner) -> Result<reqwest::Response, GHError> {
         debug_assert!(url.starts_with("https://api.github.com/"));
 
         let mut retries = 5u8;
@@ -189,7 +215,12 @@ impl ClientInner {
                 tokio::time::sleep(Duration::from_millis(wait_ms)).await;
             }
 
-            let res = self.client.get(url).send().await?;
+            let mut req = self.client.get(url);
+            if let Some(auth) = &config.authorization_header {
+                req = req.header(AUTHORIZATION, auth);
+            }
+
+            let res = req.send().await?;
 
             let headers = res.headers();
             let status = res.status();
