@@ -12,9 +12,7 @@ pub struct DocsRsClient {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BuildStatus {
-    build_status: bool, //true,
-    build_time: String, //"2018-03-26T08:57:46+02:00",
-    rustc_version: String,
+    doc_status: bool, //true,
 }
 
 impl DocsRsClient {
@@ -26,16 +24,16 @@ impl DocsRsClient {
 
     pub async fn builds(&self, crate_name: &str, version: &str) -> Result<bool, Error> {
         let res = self.build_status(crate_name, version).await?;
-        Ok(res.map_or(false, |s| s.iter().any(|st| st.build_status)))
+        Ok(res.map_or(false, |s| s.iter().any(|st| st.doc_status)))
     }
 
     pub async fn build_status(&self, crate_name: &str, version: &str) -> Result<Option<Vec<BuildStatus>>, Error> {
-        let key = format!("{crate_name}-{version}");
+        let key = format!("{crate_name}/{version}");
         // Don't cache 404s, since builds can appear later
         if let Some(Some(cached)) = self.cache.get(key.as_str())? {
             return Ok(Some(cached));
         }
-        let url = format!("https://docs.rs/crate/{crate_name}/{version}/builds.json");
+        let url = format!("https://docs.rs/crate/{crate_name}/{version}/status.json");
         Ok(self.cache.get_json(&key, url, |t| t).await?.and_then(|f| f))
     }
 }
