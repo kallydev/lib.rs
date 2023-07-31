@@ -212,7 +212,8 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         let timestamp = timestamp.clone();
         let enabled = enabled.clone();
         async move {
-            let mut last_reload = Instant::now();
+            let mut last_full_reload = Instant::now();
+            let mut last_quick_update = Instant::now();
             state.crates.load().prewarm().await;
             let mut latency_failures = 0;
             loop {
@@ -246,27 +247,32 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 }
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
-                let should_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
+                let should_do_full_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
                     info!("HUP!");
                     true
-                } else if last_reload.elapsed() > Duration::from_secs(45 * 60) {
-                    info!("Reloading state on a timer");
+                } else if last_full_reload.elapsed() > Duration::from_secs(3 * 3600) {
+                    info!("Reloading state on a timer (3h)");
                     true
                 } else {
                     false
                 };
-                if should_reload {
+                if should_do_full_reload {
                     match KitchenSink::new(&data_dir, &github_token).await {
                         Ok(k) => {
                             let mem_before = ALLOCATOR.allocated() as isize;
                             info!("Reloading state");
-                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 30, Ordering::SeqCst);
-                            tokio::task::block_in_place(|| state.crates.load().cleanup());
+                            // reload will take some time, this pauses watchdog for a bit
+                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 45, Ordering::SeqCst);
+
+                            tokio::task::block_in_place(|| {
+                                let old_crates = state.crates.load();
+                                old_crates.update_repositories(); // runs git update now, so that next instance will load fresh repos
+                                old_crates.cleanup();
+                            });
                             let k = Arc::new(k);
                             let preload = SpawnAbortOnDrop(state.rt.spawn({
                                 let k = k.clone();
                                 async move {
-                                    tokio::task::block_in_place(|| k.update());
                                     k.prewarm().await;
                                 }
                             }));
@@ -274,7 +280,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 error!("Reload failed: {e}");
                                 std::process::exit(5);
                             }
-                            last_reload = Instant::now();
+                            last_full_reload = Instant::now();
                             let old = state.crates.swap(k);
                             info!("Swapped state; old has {} ref", Arc::strong_count(&old));
                             drop(old);
@@ -282,11 +288,16 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                             info!("Reloaded state; added {}KB mem", mem_after - mem_before);
                         },
                         Err(e) => {
-                            error!("Refresh failed: {}", e);
+                            error!("Refresh failed: {e}");
                             std::process::exit(1);
                         },
                     }
-                } else if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
+                } else if last_quick_update.elapsed() > Duration::from_secs(15 * 60) {
+                    state.crates.load().update_crate_index();
+                    last_quick_update = Instant::now();
+                }
+
+                if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
                     tokio::task::block_in_place(|| state.crates.load().cleanup());
                     if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {

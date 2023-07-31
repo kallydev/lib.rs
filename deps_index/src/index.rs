@@ -157,10 +157,25 @@ pub struct Index {
 impl Index {
     pub fn new(data_dir: &Path) -> Result<Self, DepsErr> {
         let crates_index_path = data_dir.join("index");
+        let indexed_crates = Self::scan_crates_index(&crates_index_path, false)?;
+        Ok(Self {
+            git_index: GitIndex::new(data_dir)?,
+            cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
+            inter: RwLock::new(StringInterner::new()),
+            deps_stats: DoubleCheckedCell::new(),
+            indexed_crates: indexed_crates.into(),
+            crates_index_path,
+        })
+    }
+
+    fn scan_crates_index(crates_index_path: &Path, update: bool) -> Result<HashMap<SmolStr, Crate>, DepsErr> {
         debug!("Scanning crates index at {}…", crates_index_path.display());
         let start = Instant::now();
-        let crates_io_index = crates_index::Index::with_path(&crates_index_path, "https://github.com/rust-lang/crates.io-index")
-        .map_err(|e| DepsErr::Crates(e.to_string()))?;
+        let mut crates_io_index = crates_index::Index::with_path(crates_index_path, "https://github.com/rust-lang/crates.io-index")
+            .map_err(|e| DepsErr::Crates(e.to_string()))?;
+        if update {
+            crates_io_index.update().map_err(|e| DepsErr::Crates(e.to_string()))?;
+        }
         let indexed_crates: HashMap<_,_> = crates_io_index.crates_parallel()
             .filter_map(|c| {
                 debug_assert!(c.is_ok());
@@ -180,23 +195,15 @@ impl Index {
         if indexed_crates.len() < 110_000 {
             return Err(DepsErr::IndexBroken);
         }
-        Ok(Self {
-            git_index: GitIndex::new(data_dir)?,
-            cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
-            inter: RwLock::new(StringInterner::new()),
-            deps_stats: DoubleCheckedCell::new(),
-            indexed_crates: indexed_crates.into(),
-            crates_index_path,
-        })
+        Ok(indexed_crates)
     }
 
-    pub fn update(&self) {
-        let path = self.crates_index_path.clone();
-        info!("Updating crates index");
-        let _ = crates_index::Index::with_path(path, "https://github.com/rust-lang/crates.io-index")
-            .and_then(|mut idx| idx.update())
-            .map_err(|e| error!("crates index update error: {}", e));
-        info!("Done updating crates index");
+    pub fn update_crate_index(&self) -> Result<(), DepsErr> {
+        let new_index = Self::scan_crates_index(&self.crates_index_path, true)?;
+        let mut locked_index = self.indexed_crates.try_write_for(Duration::from_secs(60))
+            .expect("can't replace crates index copy due to a weirdly long-lived lock");
+        *locked_index = new_index;
+        Ok(())
     }
 
     /// Crates available in the crates.io index
@@ -463,8 +470,9 @@ impl Index {
     }
 
     pub fn clear_cache(&self) {
+        let mut interner = self.inter.write();
         self.cache.clear();
-        *self.inter.write() = StringInterner::new();
+        *interner = StringInterner::new();
     }
 
     /// For crate being outdated. Returns (is_latest, popularity)

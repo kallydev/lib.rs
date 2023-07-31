@@ -1935,17 +1935,24 @@ impl KitchenSink {
         self.loaded_rich_crate_version_cache.write().remove(origin);
     }
 
+    /// Not including crates main index
     #[tracing::instrument(level="debug",skip_all)]
-    pub fn update(&self) {
-        let crev = self.crev.clone();
-        let rustsec = self.rustsec.clone();
-        rayon::spawn(move || {
+    pub fn update_repositories(&self) {
+        let crev = Arc::clone(&self.crev);
+        let rustsec = Arc::clone(&self.rustsec);
+        rayon::join(move || {
             if let Some(rustsec) = rustsec.lock().unwrap().as_mut() {
-                let _ = rustsec.update().map_err(|e| error!("crev update: {e}"));
+                let _ = rustsec.update().map_err(|e| error!("rustsec update: {e}"));
             }
+        }, move || {
             let _ = crev.update().map_err(|e| error!("crev update: {e}"));
         });
-        self.index().unwrap().update();
+    }
+
+    #[tracing::instrument(level="debug",skip_all)]
+    pub fn update_crate_index(&self) {
+        let _ = self.index().unwrap().update_crate_index().map_err(|e| error!("index update: {e}"));
+        self.loaded_rich_crate_version_cache.write().clear();
     }
 
     #[inline(never)]
@@ -4320,7 +4327,7 @@ impl KitchenSink {
 
         let path = self.data_path.join(format!("rustaceans/data/{login}.json"));
         let json = std::fs::read(path).ok()?;
-        serde_json::from_slice(&json).ok()
+        serde_json::from_slice(&json).map_err(|e| error!("bad rustacean json for {login} {e}")).ok()
     }
 
     pub async fn github_social(&self, login: &str) -> Option<Vec<SocialAccount>> {
