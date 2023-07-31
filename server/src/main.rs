@@ -6,6 +6,7 @@ use actix_web::http::StatusCode;
 use actix_web::HttpResponse;
 use actix_web::middleware;
 use actix_web::{web, App, HttpRequest, HttpServer};
+use actix_web::guard::fn_guard;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use anyhow::{anyhow, Context};
@@ -349,9 +350,22 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             .wrap(middleware::Compress::default())
             .wrap(middleware::DefaultHeaders::new().add(("x-powered-by", HeaderValue::from_static(concat!("actix-web lib.rs/", env!("CARGO_PKG_VERSION"))))))
             .wrap(middleware::Logger::default())
+            .route("/{any:.*}", web::route()
+                .guard(actix_web::guard::Header("host", "libs.rs"))
+                .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.'))) // css and png
+                .to(handle_libs_redir))
+            .route("/{any:.*}", web::route()
+                .guard(actix_web::guard::Header("referer", "https://libs.rs"))
+                .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.')))
+                .to(handle_libs_redir))
+            .route("/{any:.*}", web::route()
+                .guard(actix_web::guard::Header("referer", "http://libs.rs"))
+                .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.')))
+                .to(handle_libs_redir))
             .route("/", web::get().to(handle_home))
             .route("/search", web::get().to(handle_search))
             .route("/game-engines", web::get().to(handle_game_redirect))
+            .route("//", web::get().to(handle_search)) // odd dir listing?
             .route("/index", web::get().to(handle_search)) // old crates.rs/index url
             .route("/categories/{rest:.*}", web::get().to(handle_redirect))
             .route("/new", web::get().to(handle_new_trending))
@@ -448,6 +462,22 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .insert_header(("Cache-Control", "public, max-age=7200, stale-while-revalidate=604800, stale-if-error=86400"))
         .no_chunking(page.len() as u64)
         .body(page)))
+}
+
+async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let mut page = Vec::with_capacity(5000);
+    front_end::render_static_trusted_html(&mut page, "Wrong domain".into(), r##"
+        <h1>The domain is <b>lib.rs</b>, singular</h1>
+        <p>You've navigated to lib<mark>s</mark>.rs, but the site uses <b>lib.rs</b> domain (3-letter name, like src/lib.rs).</p>
+        <p>Please update your links/bookmarks/muscle memory, because the longer alias domain may stop working.</p>
+    "##.into())?;
+
+    Ok(HttpResponse::Ok()
+        .content_type("text/html;charset=UTF-8")
+        .insert_header(("Cache-Control", "public, max-age=604800"))
+        .insert_header(("Refresh", format!("60;url=https://lib.rs{}", req.path())))
+        .no_chunking(page.len() as u64)
+        .body(page))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
