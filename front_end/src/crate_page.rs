@@ -150,7 +150,7 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers) = futures::try_join!(
+        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews) = futures::try_join!(
             async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
             async {
                 Ok(kitchen_sink.crates_io_full_dependents_stats_of(origin).await?)
@@ -162,6 +162,7 @@ impl<'a> CratePage<'a> {
                 Ok(kitchen_sink.downloads_per_month(origin).await?)
             },
             kitchen_sink.github_stargazers_and_watchers(origin),
+            kitchen_sink.vets_for_crate(origin),
         )?;
 
         if ver.category_slugs().iter().any(|s| &**s == "development-tools::build-utils") {
@@ -179,7 +180,7 @@ impl<'a> CratePage<'a> {
         } else {
             None
         };
-        let has_reviews = !kitchen_sink.reviews_for_crate(origin).is_empty();
+        let has_reviews = !vet_reviews.is_empty() || !kitchen_sink.reviews_for_crate(origin).is_empty();
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),

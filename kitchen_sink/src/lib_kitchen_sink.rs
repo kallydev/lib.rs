@@ -51,6 +51,7 @@ pub use crates_io_client::OwnerKind;
 pub use creviews::Level;
 pub use creviews::Rating;
 pub use creviews::Review;
+pub use creviews::vet;
 pub use creviews::security::Advisory;
 pub use creviews::security::Severity;
 pub use github_info::Org;
@@ -92,7 +93,7 @@ use parking_lot::RwLock;
 use rayon::prelude::*;
 use repo_url::Repo;
 use repo_url::SimpleRepo;
-use rich_crate::Author;
+pub use rich_crate::Author;
 pub use rich_crate::CrateVersion;
 use rich_crate::CrateVersionSourceData;
 use rich_crate::Readme;
@@ -300,6 +301,7 @@ pub struct KitchenSink {
     throttle: tokio::sync::Semaphore,
     auto_indexing_throttle: tokio::sync::Semaphore,
     crev: Arc<Creviews>,
+    vet: DoubleCheckedCell<creviews::vet::AuditSources>,
     rustsec: Arc<Mutex<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<BuildDb>,
@@ -378,6 +380,7 @@ impl KitchenSink {
 
         tokio::task::block_in_place(move || Ok(Self {
             crev: Arc::new(crev.context("crev")?),
+            vet: DoubleCheckedCell::new(),
             rustsec: Arc::new(Mutex::new(None)),
             crates_io: crates_io.context("crates_io")?,
             index: OnceCell::new(),

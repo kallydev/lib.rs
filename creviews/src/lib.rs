@@ -1,11 +1,17 @@
+use crev_lib::ProofStore;
+use crev_data::Id;
+use crev_data::proof::ContentExt;
 use crev_data::proof::content::CommonOps;
 pub use crev_data::proof::Date;
 pub use crev_data::Level;
 pub use crev_data::Rating;
 pub use crev_data::Version;
 use crev_lib::{Error, Local};
+use log::{debug, warn, error};
 
 pub mod security;
+
+pub mod vet;
 
 pub struct Creviews {
     crev_local: Local,
@@ -13,12 +19,33 @@ pub struct Creviews {
 
 impl Creviews {
     pub fn new() -> Result<Self, Error> {
-        let local = Local::auto_create_or_open()?;
+        let local = Local::auto_create_or_open()
+            .map_err(|e| { error!("crev fail {e}"); e})?;
+        debug!("crev opened at u={} p={}", local.user_dir_path().display(), local.user_proofs_path().display());
         Ok(Self { crev_local: local })
     }
 
+    pub fn setup(&self) -> Result<(), Error> {
+        if self.crev_local.get_current_userid().is_err() {
+            warn!("no identity in crev, making new");
+            let locked_id = self.crev_local.generate_id(None, false, || Ok(String::new()))?;
+            let unlocked = locked_id.to_unlocked("")?;
+            let draft = self.crev_local.build_trust_proof(&unlocked.id, vec![
+                Id::crevid_from_str("u29pQAWxKpw1aLrmramSI9CiN8MQflnsFwo_b3leURY")?,
+                Id::crevid_from_str("Cp62JH-iG2VWsrPVHauh-zKH-S1lv9WJmPd_m7KFjUI")?,
+                Id::crevid_from_str("vfFGLngrNij8Mtla7J0RfdSmQqM4meJFZ128_04L780")?,
+            ], crev_data::TrustLevel::High, vec![])?;
+            debug!("crev adding root trust {draft:?}");
+            self.crev_local.insert(&draft.sign_by(&unlocked)?)?;
+            self.update()?;
+        }
+        Ok(())
+    }
+
     pub fn update(&self) -> Result<(), Error> {
+        debug!("fetching all creviews");
         self.crev_local.fetch_all()
+            .map_err(|e| {error!("crev {e}"); e})
     }
 
     pub fn reviews_for_crate(&self, crate_name: &str) -> Result<Vec<Review>, Error> {

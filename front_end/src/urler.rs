@@ -77,7 +77,7 @@ impl Urler {
     pub fn reviews(&self, origin: &Origin) -> String {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}/crev", Encoded::str(lowercase_name))
+                format!("/crates/{}/audit", Encoded::str(lowercase_name))
             },
             _ => unreachable!(),
         }

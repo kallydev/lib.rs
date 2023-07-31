@@ -1,3 +1,4 @@
+@use crate::iter::IdentifyLast;
 @use crate::templates::base_html;
 @use crate::crev::ReviewsPage;
 @use crate::crev::Rating;
@@ -18,23 +19,25 @@
     <nav><ul>
         <li class=active>Reviews</li>
         <li><a href="@url.crate_by_origin(&c.cargo_crev_origin)">cargo-crev</a></li>
+        <li><a href="@url.crate_by_origin(&c.cargo_vet_origin)">cargo-vet</a></li>
     </ul></nav>
     </div>
   </header>
   <main>
     <div class="inner-col">
-        @if c.reviews.is_empty() {
+        @if c.crev_reviews.is_empty() && c.vet_reviews.is_empty() {
             <p class="error">This crate has no reviews yet. To add a review, <a href="@url.install(&c.cargo_crev_origin)">set up your <code>cargo-crev</code></a>.</p>
-        } else {
-            <p>@if c.reviews.len() > 1 {These reviews are} else {This review is} from <a href="@url.crate_by_origin(&c.cargo_crev_origin)">Crev, a distributed system for code reviews</a>. To add your review, <a href="@url.install(&c.cargo_crev_origin)">set up <code>cargo-crev</code></a>.</p>
+        }
+        @if !c.crev_reviews.is_empty() {
+            <p>@if c.crev_reviews.len() > 1 {These reviews are} else {This review is} from <a href="@url.crate_by_origin(&c.cargo_crev_origin)">Crev, a distributed system for code reviews</a>. To add your review, <a href="@url.install(&c.cargo_crev_origin)">set up <code>cargo-crev</code></a>.</p>
         }
         <div class="reviews">
-        @for (fold, latest_warn, r) in &c.reviews {
+        @for (fold, latest_warn, r) in &c.crev_reviews {
             @if *latest_warn {
-                <p>The current version of @c.ver.capitalized_name() is @c.ver.version().</p>
+                <p>The current version of @c.ver.capitalized_name() is <span class=version>@c.ver.version()</span>.</p>
             }
             <article class="@c.version_compare(&r.version).0 @if r.comment_markdown.trim_start().is_empty() && r.issues.is_empty() {no-text}">
-                <div class="h">
+                <div class=h>
                     <p class=for><span class=version>@r.version <span>@c.version_compare(&r.version).1</span></span>
                         <span class=rating>Rating: <span class="@c.rating_class(r.rating)">@c.rating_label(r.rating)
                             @if r.unmaintained { + Unmaintained }
@@ -84,6 +87,68 @@
                     @if *fold {</details>}
                 }
             </article>
+        }
+
+        @if !c.vet_reviews.is_empty() {
+            @if !c.crev_reviews.is_empty() {
+                <hr>
+            }
+
+            <p>@if c.vet_reviews.len() > 1 {These reviews are} else {This review is} from <a href="@url.crate_by_origin(&c.cargo_vet_origin)">cargo-vet</a>. To add your review, <a href="@url.install(&c.cargo_vet_origin)">set up <code>cargo-vet</code></a> and submit your URL to its registry.</p>
+        }
+
+        @for r in &c.vet_reviews { @if let Some((klass, verlabel)) = c.version_compare_opt(r.semver.as_ref()) {
+            @if r.latest_warn {
+                <p>The current version of @c.ver.capitalized_name() is <span class=version>@c.ver.version()</span>.</p>
+            }
+
+            <article class="@klass @if r.r.notes().is_none() {no-text}">
+                <div class=h>
+                    <p class=for>
+                        <span class=version>@if let Some(vi) = r.r.violation() { Affects @vi } else { @r.r.version().unwrap_or("*") }
+                            @if let Some((fr, _)) = r.r.delta() {
+                                — diff review from @fr only
+                            }
+                        <span>@verlabel</span></span>
+                        <span class=rating><span class="@c.rating_class_vet(&r.r)">
+                            @for (last, c) in r.r.criteria().iter().identify_last() {
+                                <a href="#criterion-@(r.r.src.name)-@c" class=crit>@c</a>@if !last {,}
+                            }
+                        </span></span>
+                    </p>
+                    <p class=by>
+                        From @if let Some((u, repo)) = r.r.src.github_repo() { <a rel="nofollow ugc noopener" href="@url.crates_io_user_by_github_login(u)" title="@r.r.src.name">@u</a>/<a rel="nofollow ugc noopener" href="@r.r.src.url">@repo</a>} else { <a rel="nofollow ugc noopener" href="@r.r.src.view_url()" title="@r.r.src.name">@r.r.src.host()</a>}@if let Some(ag) = &r.r.aggregated_from_host() { copy of <a rel="nofollow ugc noopener" href="@r.r.aggregated_from().unwrap_or_default()">@ag</a>}.
+                        @if r.r.notes().is_none() { @r.r.audit_type_label() without comment by } else { By }
+                        @for (last, (a_url, a_name)) in r.authors.iter().identify_last() {
+                            @if let Some(a_url) = a_url {
+                                <a rel="nofollow ugc noopener" href="@a_url">@a_name</a>} else {
+                                @a_name}@if !last {,}}@if let Some(s) = r.r.start() { on @s}.
+                    </p>
+                </div>
+                @if let Some(notes) = r.r.notes() {
+                    @if r.fold {<details><summary>Show review…</summary>}
+                    <div class="comment">
+                        @c.render_comment(notes)
+                    </div>
+                    @if r.fold {</details>}
+                }
+            </article>
+        }}
+        @if !c.vet_legend.is_empty() {
+            <dl class=legend>
+            @for l in &c.vet_legend {
+                <dt id="criterion-@(l.src.name)-@l.criterion_name" title="from @if let Some(ag) = l.aggregated_from_host {@ag via }@l.src.name">@l.criterion_name
+                    @if !l.implies.is_empty() {
+                        <span>(implies @for i in &l.implies { <a href="#criterion-@(l.src.name)-@i" class=crit>@i</a>})</span>
+                    }
+                </dt>
+                <dd>@if l.fold {<details><summary>Implied by other criteria</summary>}
+                    <p>@c.render_comment(&l.desc)</p>
+                    @if l.fold {</details>}
+                </dd>
+            }
+            </dl>
+            <p><small>cargo-vet does not verify reviewers' identity. You have to fully trust the source the audits are from.</small></p>
         }
         </div>
 

@@ -9,3 +9,17 @@ crev-lib = "0.24.0"
 crev-data = "0.24.0"
 crev-wot = "0.24.0"
 rustsec = "0.27.0"
+log = "0.4.19"
+reqwest = "0.11.18"
+toml = "0.7.6"
+serde = { version = "1.0.178", features = ["derive"] }
+quick-error = "2.0.1"
+ahash = { version = "0.8.3", features = ["serde"] }
+futures = "0.3.28"
+semver = { version = "1.0.18", features = ["serde"] }
+env_logger = { version = "0.10.0", default-features = false }
+unicase = "2.6.0"
+base64 = "0.13.1"
+
+[dev-dependencies]
+tokio = { version = "1.2.0", features = ["macros", "rt-multi-thread"] }

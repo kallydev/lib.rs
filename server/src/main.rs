@@ -351,7 +351,8 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             .route("/crates/{crate}/source", web::get().to(handle_crate_source_redirect))
             .route("/crates/{crate}/rev", web::get().to(handle_crate_reverse_dependencies))
             .route("/crates/{crate}/reverse_dependencies", web::get().to(handle_crate_reverse_dependencies_redir))
-            .route("/crates/{crate}/crev", web::get().to(handle_crate_reviews))
+            .route("/crates/{crate}/crev", web::get().to(handle_crate_reviews_redirect))
+            .route("/crates/{crate}/audit", web::get().to(handle_crate_reviews))
             .route("/~{author}", web::get().to(handle_author))
             .route("/~{author}/dash", web::get().to(handle_maintainer_dashboard_html))
             .route("/~{author}/dash.xml", web::get().to(handle_maintainer_dashboard_xml))
@@ -1039,6 +1040,11 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
         None => return render_404_page(state, crate_name, "crate").await,
     };
     Ok(serve_page(render_crate_reverse_dependencies(state.clone(), origin).await?))
+}
+
+async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
+    let c = req.match_info().query("crate");
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}/audit", Encoded(c)))).body(())
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
