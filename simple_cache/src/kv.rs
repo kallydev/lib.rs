@@ -94,7 +94,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     #[inline]
     pub fn set(&self, key: impl Into<K>, value: impl Borrow<T>) -> Result<(), Error> {
-        self.set_(key.into(), value.borrow())
+        self.set_many([(key.into(), value)])
     }
 
     #[track_caller]
@@ -174,11 +174,9 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     #[track_caller]
-    pub fn set_(&self, key: K, value: &T) -> Result<(), Error> {
+    fn set_one(w: &mut Inner<K>, key: K, value: &T) -> Result<(), Error> {
         let compr = Self::serialize(value)?;
-        debug_assert!(Self::unbr(&compr).is_ok()); // sanity check
-
-        let mut w = self.lock_for_write()?;
+        debug_assert!(Self::unbr(&compr).is_ok());
         match w.data.as_mut().unwrap().entry(key) {
                 Entry::Vacant(e) => { e.insert(RawEntry {
                     compressed: compr.into_boxed_slice(),
@@ -196,6 +194,21 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             },
         }
         w.writes += 1;
+        Ok(())
+    }
+
+    #[track_caller]
+    pub fn set_many(&self, many: impl IntoIterator<Item=(K, impl Borrow<T>)>) -> Result<(), Error> {
+        let mut w = self.lock_for_write()?;
+
+        for (key, value) in many {
+            Self::set_one(&mut w, key, value.borrow())?;
+        }
+
+        self.save_if_needed(w)
+    }
+
+    fn save_if_needed(&self, mut w: RwLockWriteGuard<'_, Inner<K>>) -> Result<(), Error> {
         if w.writes >= w.next_autosave {
             w.writes = 0;
             w.next_autosave *= 2;

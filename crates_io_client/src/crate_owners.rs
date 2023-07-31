@@ -48,6 +48,9 @@ pub struct CrateOwner {
     // rust-bus
     #[serde(default)]
     pub not_a_person: bool,
+
+    #[serde(default, rename = "id")]
+    pub crates_io_id: Option<u32>,
 }
 
 impl CrateOwner {

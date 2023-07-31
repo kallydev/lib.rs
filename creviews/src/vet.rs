@@ -386,7 +386,7 @@ impl AuditSources {
         out
     }
 
-    fn cleaned(mut self) -> Self {
+    fn cleaned(mut self, resolve_crates_io_id: &(dyn Fn(i64) -> String + Send + Sync)) -> Self {
         // let mut all_seen = HashSet::default();
 
         for s in &mut self.all {
@@ -402,7 +402,7 @@ impl AuditSources {
                 for t in &mut *t {
                     if let StrOrNum::Num(id) = t.user_id {
                         // TODO: use db dump to map
-                        t.user_id = StrOrNum::Str(format!("crates-io user id {id}"));
+                        t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                     }
                 }
             }
@@ -410,7 +410,7 @@ impl AuditSources {
                 for t in &mut *t {
                     if let StrOrNum::Num(id) = t.user_id {
                         // TODO: use db dump to map
-                        t.user_id = StrOrNum::Str(format!("crates-io user id {id}"));
+                        t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                     }
                 }
             }
@@ -550,7 +550,7 @@ impl Vetter {
     }
 
     #[inline]
-    pub async fn fetch_all(&self) -> Result<AuditSources, Error> {
+    pub async fn fetch_all(&self, resolve_crates_io_id: &(dyn Fn(i64) -> String + Send + Sync)) -> Result<AuditSources, Error> {
         let all = self.fetch_registry_from_url("https://raw.githubusercontent.com/bholley/cargo-vet/main/registry.toml").await?;
         // let mut googlesource = self.fetch_registry(Registry {
         //     registry: [
@@ -561,17 +561,16 @@ impl Vetter {
         // all.append(&mut googlesource);
         Ok(AuditSources {
             all,
-        }.cleaned())
+        }.cleaned(resolve_crates_io_id))
     }
 }
 
 #[cfg(test)]
-#[ignore]
 #[tokio::test(flavor = "multi_thread")]
 async fn vetload() {
     let _ = env_logger::try_init();
     use std::error::Error;
-
-    let all = Vetter::new().fetch_all().await.map_err(|e| {eprintln!("{}", e.source().unwrap()); e}).unwrap();
-    panic!("vetty {all:#?}");
+    fn is_send<T: Send>(v: T) -> T {v}
+    let v = is_send(Vetter::new().fetch_all(&|_| String::new())).await.map_err(|e| {eprintln!("{}", e.source().unwrap()); e}).unwrap();
+    assert!(v.all.len() > 1);
 }

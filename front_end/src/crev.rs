@@ -173,15 +173,14 @@ impl<'a> ReviewsPage<'a> {
             let authors = r.who().iter().map(|a| {
                 let a = Author::new(a);
                 let maybe_name = a.name.or_else(|| a.email.as_ref().and_then(|e| e.split_once('@')).map(|x| x.0.to_string()));
-                if let Some(e) = &a.email {
-                    if let Ok(Some(u)) = k.user_by_email(e) {
-                        let name = u.name.map(|n| n.to_string()).or(maybe_name).unwrap_or_else(|| u.login.to_string());
-                        return (Some(if owners.contains(u.login.as_str()) {
-                            url.crates_io_user_by_github_login(&u.login)
-                        } else {
-                            format!("https://github.com/{}", u.login)
-                        }), name)
-                    }
+                let gh_lookup = a.email.as_ref().and_then(|e| k.user_by_email(e).ok()).flatten();
+                if let Some(u) = gh_lookup {
+                    let name = u.name.map(|n| n.to_string()).or(maybe_name).unwrap_or_else(|| u.login.to_string());
+                    return (Some(if owners.contains(u.login.as_str()) {
+                        url.crates_io_user_by_github_login(&u.login)
+                    } else {
+                        format!("https://github.com/{}", u.login)
+                    }), name)
                 }
                 (a.url, maybe_name.unwrap_or_else(|| "anonymous".into()))
             }).collect();

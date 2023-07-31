@@ -536,6 +536,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             last_seen_at: None,
                             contributor_only: false,
                             not_a_person: false,
+                            crates_io_id: Some(o.owner_id),
                         }
                     },
                     1 => {
@@ -558,6 +559,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             last_seen_at: None,
                             contributor_only: false,
                             not_a_person: false,
+                            crates_io_id: None, // team, not user
                         }
                     },
                     _ => unreachable!("bad owner type"),

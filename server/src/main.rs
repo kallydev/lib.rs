@@ -1064,7 +1064,10 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             let ver = crates.rich_crate_version_async(&origin).await?;
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let reviews = crates.reviews_for_crate(ver.origin());
-            front_end::render_crate_reviews(&mut page, &reviews, &ver, &crates, &state.markup).await?;
+            let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
+                error!("cargo vet fail: {e} {:?}", e.source())
+            }).unwrap_or_default();
+            front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
             Ok::<_, anyhow::Error>(Rendered {page, cache_time: 24 * 3600, refresh: false, last_modified: None})

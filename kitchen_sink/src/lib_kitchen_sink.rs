@@ -296,6 +296,7 @@ pub struct KitchenSink {
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
     crates_io_owners_cache: TempCache<Vec<CrateOwner>>,
+    crates_io_ids_to_github_mapping: TempCache<u32, u32>,
     depender_changes: TempCache<Vec<DependerChanges>>,
     stats_histograms: TempCache<StatsHistogram>,
     throttle: tokio::sync::Semaphore,
@@ -400,6 +401,7 @@ impl KitchenSink {
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv")).context("abl")?,
             crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).context("tmp1")?,
+            crates_io_ids_to_github_mapping: TempCache::new(data_path.join("cio-ids.tmp"), Duration::ZERO).context("tmp1")?,
             depender_changes: TempCache::new(data_path.join("deps-changes3.tmp"), Duration::ZERO).context("tmp2")?,
             stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).context("tmp3")?,
             is_deprecated_crate: TempCache::new(data_path.join("deprecated2.tmp"), Duration::ZERO).context("tmpdp")?,
@@ -1982,7 +1984,27 @@ impl KitchenSink {
         }
     }
 
-    /// Crev reviews
+    /// cargo-vet reviews
+    pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
+        match origin {
+            Origin::CratesIo(name) => {
+                let all = self.vet.get_or_try_init(async move {
+                    let v = creviews::vet::Vetter::new();
+                    v.fetch_all(&|id| {
+                        if let Ok(Some(gh_id)) = self.crates_io_ids_to_github_mapping.get(&(id as u32)) {
+                            if let Ok(login) = self.user_db.login_by_github_id(gh_id.into()) {
+                                return format!("\"{login}\" (https://github.com/{login})");
+                            }
+                        }
+                        format!("crates-io user id {id}")
+                    }).await
+                }).await?;
+                Ok(all.for_crate(name))
+            },
+            _ => Ok(vec![]),
+        }
+    }
+
     pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<creviews::Review> {
         match origin {
             Origin::CratesIo(name) => self.crev.reviews_for_crate(name).unwrap_or_default(),
@@ -2418,7 +2440,7 @@ impl KitchenSink {
             };
             for (day, dls, overwrite) in date_dls.iter() {
                 let curr_year = day.year() as u16;
-                let mut curr_year_data = match year_data.entry(curr_year) {
+                let curr_year_data = match year_data.entry(curr_year) {
                     Vacant(e) => {
                         e.insert((false, self.yearly.get_crate_year(crates_io_name, curr_year)?.unwrap_or_default()))
                     },
@@ -3763,6 +3785,7 @@ impl KitchenSink {
                     // but we can't be sure about past ones
                     contributor_only: idx > 0,
                     not_a_person: false,
+                    crates_io_id: Some(a.user.id as u32),
                 });
             }
         }
@@ -3814,6 +3837,7 @@ impl KitchenSink {
                     last_seen_at: None,
                     contributor_only: false,
                     not_a_person: false,
+                    crates_io_id: None,
                 }
             ],
         };
@@ -4106,11 +4130,21 @@ impl KitchenSink {
             if stopped() {return Err(KitchenSinkErr::Stopped.into());}
             self.user_db.index_users(&users, None)?;
 
-            for (origin, owners) in all_owners {
-                if let Origin::CratesIo(name) = origin {
-                    self.crates_io_owners_cache.set(&*name, owners)?;
+            self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
+                if let (Some(cio_id), Some(gh_id)) = (o.crates_io_id, o.github_id) {
+                    Some((cio_id, gh_id))
+                } else {
+                    None
                 }
-            }
+            }))?;
+
+            self.crates_io_owners_cache.set_many(all_owners.into_iter().filter_map(|(origin, owners)| {
+                if let Origin::CratesIo(name) = origin {
+                    Some((String::from(name).into(), owners))
+                } else {
+                    None
+                }
+            }))?;
             Ok(())
         })
     }
