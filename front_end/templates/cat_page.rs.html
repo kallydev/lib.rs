@@ -10,7 +10,7 @@
 @(p: &CatPage, url: &Urler)
 
 @:base_html(&p.page(), {
-    <header id="category">
+    <header id="category" class="cat-@p.cat.slug">
         <div class="inner-col">
             <div class="breadcrumbs" typeof="BreadcrumbList">
             <h1 role="banner">
@@ -50,6 +50,11 @@
             </div>
 
             <nav><ul>
+              @if p.main_page_nav {
+                <li><a href="/">Categories</a></li>
+                <li><a href="/new">New and trending</a></li>
+                <li><a href="/stats">Stats</a></li>
+              }
               <li class=active>@if p.crates.len() != p.count {
                     @p.crates.len() of @p.count crates
                 } else {
@@ -60,7 +65,7 @@
         </div>
     </header>
 
-    <main>
+    <main class="cat-@p.cat.slug">
         @if p.has_subcategories_and_siblings() {
           <nav id="category-subcategories" role="navigation">
             <div class="inner-col">
@@ -79,7 +84,7 @@
           <hr>
         }
 
-        <div id="category-crates" class="cat-@p.cat.slug">
+        <div id="category-crates">
           <div class="inner-col">
             <ul class="crates-list">
                 @for (c, downloads) in &p.crates {

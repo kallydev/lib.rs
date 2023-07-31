@@ -75,7 +75,7 @@ pub struct Page {
 
 impl Page {
     #[must_use] pub fn site_twitter_handle(&self) -> &str {
-        "@CratesRS"
+        "@kornelski"
     }
 
     #[must_use] pub fn critical_css(&self) -> templates::Html<&'static str> {
@@ -127,7 +127,7 @@ pub async fn render_sitemap(sitemap: &mut impl Write, crates: &KitchenSink) -> R
 
     sitemap.write_all(br#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">"#)?;
 
-    for (origin, rank, lastmod) in all_crates {
+    for (origin, _rank, lastmod) in all_crates {
         write!(
             sitemap,
             r#"

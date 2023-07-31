@@ -25,6 +25,7 @@ pub struct CatPage<'a> {
     pub related: Vec<String>,
     pub markup: &'a Renderer,
     pub count: usize,
+    pub main_page_nav: bool,
 }
 
 impl<'a> CatPage<'a> {
@@ -77,6 +78,7 @@ impl<'a> CatPage<'a> {
         crates.truncate(round_len);
 
         Ok(Self {
+            main_page_nav: cat.slug == "std",
             crates,
             count: count?.0 as usize,
             keywords: keywords?,
