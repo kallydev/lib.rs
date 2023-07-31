@@ -372,6 +372,14 @@ impl KitchenSink {
             }
         }).await?;
 
+        let crev = Arc::new(crev.context("crev")?);
+        std::thread::spawn({
+            let crev = crev.clone();
+            move || {
+                let _ = crev.setup().map_err(|e| error!("crev setup failed: {e}"));
+            }
+        });
+
         let synonyms = categories::Synonyms::new(data_path)?;
 
         let prev = GLOBAL_INSTANCES.fetch_add(1, AcqRel);
@@ -380,7 +388,7 @@ impl KitchenSink {
         }
 
         tokio::task::block_in_place(move || Ok(Self {
-            crev: Arc::new(crev.context("crev")?),
+            crev,
             vet: DoubleCheckedCell::new(),
             rustsec: Arc::new(Mutex::new(None)),
             crates_io: crates_io.context("crates_io")?,
