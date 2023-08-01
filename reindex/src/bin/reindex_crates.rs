@@ -60,7 +60,7 @@ fn main() {
     let (tx, mut rx) = mpsc::channel::<(Arc<_>, _, _)>(64);
 
     let r2 = r.clone();
-    std::thread::spawn(move || loop {
+    let async_cleanup_thread = std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(1000));
         if stopped() {
             eprintln!("Flushing caches");
@@ -110,6 +110,9 @@ fn main() {
         if stopped() {return;}
         index_thread.await.unwrap().unwrap();
     })).unwrap();
+
+    stop();
+    let _ = async_cleanup_thread.join();
 }
 
 async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<(Arc<RichCrateVersion>, usize, f64)>, repos: bool, search_only: bool, reindexing_all_crates: bool) {
