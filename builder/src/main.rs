@@ -389,7 +389,9 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: Vec<Crat
         let dest = Path::new(TEMP_JUNK_DIR).join("registry/cache/github.com-1ecc6299db9ec823").join(format!("{}-{}.crate", c.crate_name, c.version));
         if !dest.exists() {
             let src = Path::new("/var/lib/crates-server/tarballs").join(format!("{}/{}.crate", c.crate_name, c.version));
-            let _ = std::fs::hard_link(&src, &dest).map_err(|e| warn!("tarball {} -> {}: {}", src.display(), dest.display(), e));
+            let _ = std::fs::hard_link(&src, &dest)
+                .or_else(|_| std::fs::copy(&src, &dest).map(drop))
+                .map_err(|e| warn!("tarball {} -> {}: {}", src.display(), dest.display(), e));
         }
     }
 
