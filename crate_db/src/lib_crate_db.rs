@@ -3,7 +3,7 @@ use ahash::HashSet;
 use categories::normalize_keyword;
 use categories::Synonyms;
 use chrono::prelude::*;
-use log::{debug, info, warn, error};
+use log::{trace, debug, info, warn, error};
 use once_cell::sync::OnceCell;
 use rich_crate::CrateOwner;
 use rich_crate::CrateVersionSourceData;
@@ -378,12 +378,12 @@ impl CrateDb {
     fn extract_crate_categories(&self, conn: &Connection, c: &CrateVersionData<'_>, keywords: &HashSet<&str>, is_important_ish: bool) -> FResult<Vec<CategoryCandidate>> {
         let had_explicit_categories = !c.category_slugs.is_empty();
         let candidates = if had_explicit_categories {
-            let cat_w = 10.0 / (9.0 + c.category_slugs.len() as f64);
+            let cat_w = 10.0 / (8.0 + c.category_slugs.len() as f64);
             c.category_slugs
                 .iter()
                 .enumerate()
                 .map(|(i, slug)| {
-                    let w = 100. / (5 + i) as f64 * cat_w;
+                    let w = 100. / (3 + i) as f64 * cat_w;
                     ((&**slug).into(), w)
                 })
                 .collect()
@@ -395,11 +395,13 @@ impl CrateDb {
             }
             candidates
         };
-        let threshold = if had_explicit_categories {0.01} else if is_important_ish {0.1} else {0.25};
-        let limit = if had_explicit_categories {2} else {5};
+        let threshold = if had_explicit_categories {0.001} else if is_important_ish {0.1} else {0.25};
+        let limit = if had_explicit_categories {3} else {6};
+
+        trace!("{:?} has (explicit={had_explicit_categories}) from {} keywords; candidates {candidates:?}", c.origin, keywords.len());
         let categories = categories::adjusted_relevance(candidates, keywords, threshold, limit);
 
-        debug!("categories = {categories:?}");
+        debug!("{:?} picked categories {categories:?} (thr={threshold} lim={limit})", c.origin);
 
         let max_weight = categories.iter().map(|&(w, _)| w)
             .max_by(|a, b| a.total_cmp(b))

@@ -1,7 +1,9 @@
+use log::{trace, debug};
 use crate::CATEGORIES;
 use ahash::HashMap;
 use ahash::HashSet;
 use std::collections::BTreeMap;
+use std::collections::hash_map::Entry;
 
 /// If one is present, adjust score of a category
 ///
@@ -704,9 +706,11 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["idl", "asmjs", "webasm"]), &[("gui", 0.5, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::Any(&["javascript", "typescript"]), &[("gui", 0.9, 0.), ("caching", 0.9, 0.), ("command-line-utilities", 0.8, 0.), ("multimedia", 0.7, 0.), ("visualization", 0.8, 0.), ("cryptography::cryptocurrencies", 0.6, 0.)]),
 
-        (Cond::Any(&["concurrency", "spinlock", "semaphore", "parallel", "multithreaded", "barrier", "thread-local", "parallelism"]),
-            &[("concurrency", 1.35, 0.1), ("command-line-utilities", 0.8, 0.), ("games", 0.5, 0.), ("memory-management", 0.8, 0.), ("caching", 0.8, 0.), ("os", 0.8, 0.), ("parsing", 0.9, 0.), ("simulation", 0.8, 0.)]),
-        (Cond::Any(&["parallelizm", "coroutines", "threads", "threadpool", "fork-join", "parallelization", "actor", "openmp"]),
+        (Cond::Any(&["concurrency", "parallelism", "parallelizm"]),
+            &[("concurrency", 1.35, 0.1), ("command-line-utilities", 0.8, 0.), ("games", 0.5, 0.), ("memory-management", 0.8, 0.), ("os", 0.8, 0.), ("parsing", 0.9, 0.), ("simulation", 0.8, 0.)]),
+        (Cond::Any(&["spinlock", "semaphore", "parallel", "multithreaded", "barrier", "thread-local"]),
+            &[("concurrency", 1.2, 0.1), ("command-line-utilities", 0.8, 0.), ("games", 0.5, 0.), ("memory-management", 0.8, 0.), ("caching", 0.9, 0.), ("os", 0.8, 0.), ("parsing", 0.9, 0.), ("simulation", 0.8, 0.)]),
+        (Cond::Any(&["coroutines", "threads", "threadpool", "fork-join", "parallelization", "actor", "openmp"]),
             &[("concurrency", 1.35, 0.1), ("command-line-utilities", 0.8, 0.), ("games", 0.5, 0.), ("memory-management", 0.8, 0.), ("caching", 0.8, 0.), ("os", 0.8, 0.), ("parsing", 0.9, 0.), ("simulation", 0.8, 0.)]),
         (Cond::Any(&["atomic"]), &[("concurrency", 1.15, 0.15), ("data-structures", 0.9, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::Any(&["thread-safe"]), &[("concurrency", 1.15, 0.15), ("data-structures", 1.1, 0.), ("asynchronous", 1.1, 0.), ("algorithms", 0.75, 0.)]),
@@ -1408,9 +1412,12 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["buffer", "buffered", "ringbuffer", "clone-on-write"]), &[("algorithms", 1.25, 0.2), ("memory-management", 1.25, 0.), ("caching", 1.2, 0.), ("network-programming", 0.25, 0.)]),
         (Cond::NotAny(&["intern", "interning", "write-once", "lru", "proxy", "memoize", "memoization", "memcached", "cache", "caching", "memory-cache", "cached"]),
             &[("caching", 0.6, 0.)]),
-        (Cond::Any(&["memcached", "cache", "eviction", "caching", "memory-cache", "in-memory-caching"]),
+        (Cond::Any(&["concurrent-cache", "fast-concurrent-cache", "caching"]),
             &[("caching", 1.3, 0.2), ("memory-management", 1.1, 0.), ("data-structures", 0.7, 0.), ("date-and-time", 0.7, 0.),
              ("embedded", 0.9, 0.), ("cryptography", 0.6, 0.), ("encoding", 0.8, 0.), ("algorithms", 0.7, 0.)]),
+        (Cond::Any(&["memcached", "cache", "eviction", "memory-cache", "in-memory-caching"]),
+            &[("caching", 1.3, 0.2), ("memory-management", 1.1, 0.), ("data-structures", 0.7, 0.), ("date-and-time", 0.7, 0.),
+             ("embedded", 0.9, 0.), ("cryptography", 0.6, 0.), ("encoding", 0.8, 0.), ("concurrency", 0.8, 0.), ("algorithms", 0.7, 0.)]),
         (Cond::Any(&["lru"]),
             &[("caching", 1.3, 0.2), ("memory-management", 1.1, 0.), ("date-and-time", 0.7, 0.), ("embedded", 0.9, 0.)]),
         (Cond::All(&["memory", "cache"]), &[("caching", 1.2, 0.1), ("memory-management", 1.1, 0.), ("os::windows-apis", 0.7, 0.)]),
@@ -1681,26 +1688,41 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         let matched_times = match cond {
             Cond::All(reqs) => {
                 assert!(reqs.len() < 5);
-                if reqs.iter().all(|&k| keywords.contains(k)) {1} else {0}
+                if reqs.iter().all(|&k| keywords.contains(k)) {1} else {continue;}
             },
             Cond::NotAny(reqs) => {
-                if !reqs.iter().any(|&k| keywords.contains(k)) {1} else {0}
+                if !reqs.iter().any(|&k| keywords.contains(k)) {1} else {continue;}
             },
             Cond::Any(reqs) => {
-                reqs.iter().filter(|&&k| keywords.contains(k)).count()
+                let n = reqs.iter().filter(|&&k| keywords.contains(k)).count();
+                if n == 0 {
+                    continue;
+                }
+                n
             },
         };
-        if matched_times > 0 {
-            let match_relevance = (matched_times as f64).sqrt();
-            for &(slug, mul, add) in actions.iter() {
-                debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);
-                debug_assert!(mul >= 1.0 || add < 0.0000001, "{}", slug);
-                let score = candidates.entry(slug.into()).or_insert(0.);
-                *score *= mul.powf(match_relevance);
+        trace!("matched rule {}:{} *{matched_times}",
+            match cond { Cond::All(_) => "all", Cond::NotAny(_) => "not", Cond::Any(_) => "any" },
+            match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|k| keywords.contains(k)).collect::<Vec<_>>().join(","), Cond::NotAny(r) => r.join("~") });
+
+        let match_relevance = (matched_times as f64).sqrt();
+        for &(slug, mul, add) in actions.iter() {
+            debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);
+            debug_assert!(mul >= 1.0 || add < 0.0000001, "{}", slug);
+            let entry = candidates.entry(slug.into());
+            if mul <= 1. && add == 0. && matches!(entry, Entry::Vacant(_)) {
+                continue;
+            }
+            let score = entry.or_insert(0.);
+            if *score > 0. || add > 0. { trace!(" | {slug} = {score}*{mul}+{add}"); }
+            *score *= mul.powf(match_relevance);
+            if add > 0. || mul > 1. {
                 *score += add * match_relevance + 0.000001;
             }
         }
     }
+    candidates.retain(|_, v| *v > 0.0001);
+    debug!("keywords {} => candidates {candidates:?}", keywords.iter().copied().collect::<Vec<_>>().join(","));
 
     if candidates.is_empty() {
         return Vec::new();

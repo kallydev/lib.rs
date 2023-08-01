@@ -40,13 +40,13 @@ use std::hash::Hash;
 use udedokei::LanguageExt;
 use udedokei::{Language, Lines, Stats};
 
-pub struct CrateLicense {
+pub(crate) struct CrateLicense {
     pub origin: Origin,
     pub license: Box<str>,
     pub optional: bool,
 }
 
-pub struct CrateSizes {
+pub(crate) struct CrateSizes {
     pub tarball: u64,
     pub uncompressed: u64,
     pub minimal: DepsSize,
@@ -61,17 +61,17 @@ pub(crate) struct Link<'a> {
 
 /// Data sources used in `crate_page.rs.html`
 pub struct CratePage<'a> {
-    pub all: &'a RichCrate,
-    pub ver: &'a RichCrateVersion,
-    pub kitchen_sink: &'a KitchenSink,
-    pub markup: &'a Renderer,
-    pub top_keyword: Option<(u32, String)>,
-    pub crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
+    pub(crate) all: &'a RichCrate,
+    pub(crate) ver: &'a RichCrateVersion,
+    pub(crate) kitchen_sink: &'a KitchenSink,
+    pub(crate) markup: &'a Renderer,
+    pub(crate) top_keyword: Option<(u32, String)>,
+    pub(crate) crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
     /// own, deps (tarball, uncompressed source); last one is sloc
-    pub sizes: Option<CrateSizes>,
-    pub lang_stats: Option<(usize, Stats)>,
-    pub viral_license: Option<CrateLicense>,
-    pub is_obsolete: bool,
+    pub(crate) sizes: Option<CrateSizes>,
+    pub(crate) lang_stats: Option<(usize, Stats)>,
+    pub(crate) viral_license: Option<CrateLicense>,
+    pub(crate) is_obsolete: bool,
     top_category: Option<(u32, &'static Category)>,
     is_build_or_dev: (bool, bool),
     api_reference_url: Option<String>,
@@ -85,7 +85,7 @@ pub struct CratePage<'a> {
     pub(crate) has_reviews: bool,
     pub(crate) banned: Vec<&'a ABlockReason>,
     pub(crate) hidden_by_author: Vec<&'a ABlockReason>,
-    pub security_advisory_url: Option<String>,
+    pub(crate) security_advisory_url: Option<String>,
     has_verified_repository_link: bool,
     downloads_per_month_cached: Option<usize>,
     github_stargazers_and_watchers: Option<(u32, u32)>,
@@ -237,7 +237,7 @@ impl<'a> CratePage<'a> {
         Ok(page)
     }
 
-    pub fn page(&self, url: &Urler) -> Page {
+    pub(crate) fn page(&self, url: &Urler) -> Page {
         let keywords = self.ver.keywords().join(", ");
         Page {
             title: self.page_title(),
@@ -254,7 +254,7 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn page_title(&self) -> String {
+    pub(crate) fn page_title(&self) -> String {
         let slugs = self.ver.category_slugs();
         let (is_build, is_dev) = self.is_build_or_dev;
         let kind = if self.ver.has_bin() {
@@ -291,11 +291,11 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn is_build_or_dev(&self) -> (bool, bool) {
+    pub(crate) fn is_build_or_dev(&self) -> (bool, bool) {
         self.is_build_or_dev
     }
 
-    pub fn dependents_stats(&self) -> Option<DepsStatsResult> {
+    pub(crate) fn dependents_stats(&self) -> Option<DepsStatsResult> {
         let d = self.dependents_stats.as_ref()?;
         let d = DepsStatsResult {
             deps: d.counters.runtime.def + d.counters.runtime.opt + d.counters.build.def + d.counters.build.opt + u32::from(d.counters.dev),
@@ -310,7 +310,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// If true, there are many other crates with this keyword. Populated first.
-    pub fn keywords_populated(&self) -> Option<&[(String, bool)]> {
+    pub(crate) fn keywords_populated(&self) -> Option<&[(String, bool)]> {
         if !self.keywords_populated.is_empty() {
             Some(&self.keywords_populated)
         } else {
@@ -318,15 +318,15 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn parent_crate(&self) -> Option<&RichCrateVersion> {
+    pub(crate) fn parent_crate(&self) -> Option<&RichCrateVersion> {
         self.parent_crate.as_deref()
     }
 
-    pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
+    pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         crate::render_maybe_markdown_str(s, self.markup, true, Some(self.ver.short_name()))
     }
 
-    pub fn render_lib_intro(&self) -> Option<templates::Html<String>> {
+    pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
         self.ver.lib_file_markdown().map(|markup| {
             let docs_url = self.ver.docs_rs_url();
             let base = docs_url.as_ref().map(|u| (u.as_str(), u.as_str()));
@@ -338,16 +338,16 @@ impl<'a> CratePage<'a> {
         })
     }
 
-    pub fn is_readme_short_or_irrelevant(&self) -> bool {
+    pub(crate) fn is_readme_short_or_irrelevant(&self) -> bool {
         log::debug!("missing readme? {}", self.ver.readme_was_missing());
         self.ver.readme_was_missing() || self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup))
     }
 
-    pub fn has_no_readme_or_lib(&self) -> bool {
+    pub(crate) fn has_no_readme_or_lib(&self) -> bool {
         self.ver.readme().is_none() && self.ver.lib_file_markdown().is_none()
     }
 
-    pub fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
+    pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
         let urls = match (readme.base_url.as_ref(), readme.base_image_url.as_ref()) {
             (Some(l), Some(i)) => Some((l.as_str(), i.as_str())),
             (Some(l), None) => Some((l.as_str(), l.as_str())),
@@ -360,11 +360,11 @@ impl<'a> CratePage<'a> {
         templates::Html(html)
     }
 
-    pub fn rel_nofollow(&self) -> templates::Html<&'static str> {
+    pub(crate) fn rel_nofollow(&self) -> templates::Html<&'static str> {
         templates::Html(if self.nofollow {"rel=\"nofollow ugc\""} else {""})
     }
 
-    pub fn nofollow_markup(&self) -> Links {
+    pub(crate) fn nofollow_markup(&self) -> Links {
         // TODO: take multiple factors into account, like # of contributors, author reputation, dependents
         if self.nofollow {
             Links::Ugc
@@ -381,11 +381,11 @@ impl<'a> CratePage<'a> {
         Contributors { authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team }
     }
 
-    pub fn format_number(&self, num: impl Display) -> String {
+    pub(crate) fn format_number(&self, num: impl Display) -> String {
         Numeric::english().format_int(num)
     }
 
-    pub fn format_knumber(&self, num: usize) -> (String, &'static str) {
+    pub(crate) fn format_knumber(&self, num: usize) -> (String, &'static str) {
         let (num, unit) = match num {
             0..=899 => (num, ""),
             0..=8000 => return (format!("{}", ((num + 250) / 500) as f64 * 0.5), "K"), // 3.5K
@@ -396,7 +396,7 @@ impl<'a> CratePage<'a> {
         (Numeric::english().format_int(num), unit)
     }
 
-    pub fn format_kbytes(&self, bytes: u64) -> String {
+    pub(crate) fn format_kbytes(&self, bytes: u64) -> String {
         let (num, unit) = match bytes {
             0..=100_000 => ((bytes + 999) / 1000, "KB"),
             0..=800_000 => ((bytes + 3999) / 5000 * 5, "KB"),
@@ -424,7 +424,7 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn format_kbytes_range(&self, a: u64, b: u64) -> String {
+    pub(crate) fn format_kbytes_range(&self, a: u64, b: u64) -> String {
         let min_bytes = a.min(b);
         let max_bytes = a.max(b);
 
@@ -446,7 +446,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// Display number 0..1 as percent
-    pub fn format_fraction(&self, num: f64) -> String {
+    pub(crate) fn format_fraction(&self, num: f64) -> String {
         if num < 1.9 {
             format!("{num:0.1}%")
         } else {
@@ -454,15 +454,11 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn format(date: &DateTime<Utc>) -> String {
+    pub(crate) fn format(date: &DateTime<Utc>) -> String {
         date.format("%b %e, %Y").to_string()
     }
 
-    pub fn format_month(date: &DateTime<Utc>) -> String {
-        date.format("%b %Y").to_string()
-    }
-
-    pub fn non_dep_features(&self) -> Option<Vec<String>> {
+    pub(crate) fn non_dep_features(&self) -> Option<Vec<String>> {
         let f = self.ver.features();
         let tmp: Vec<_> = f.iter().filter_map(|(k,v)| {
             if k.starts_with('_') {
@@ -483,7 +479,7 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn direct_dependencies(&self) -> Option<(&[RichDep], &[RichDep], &[RichDep])> {
+    pub(crate) fn direct_dependencies(&self) -> Option<(&[RichDep], &[RichDep], &[RichDep])> {
         Some((
             &self.direct_dependencies.0,
             &self.direct_dependencies.1,
@@ -491,7 +487,7 @@ impl<'a> CratePage<'a> {
         ))
     }
 
-    pub fn up_to_date_class(&self, richdep: &RichDep) -> &str {
+    pub(crate) fn up_to_date_class(&self, richdep: &RichDep) -> &str {
         if richdep.dep.req() == "*" || !richdep.dep.is_crates_io() {
             return "common";
         }
@@ -521,7 +517,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// The rule is - last displayed digit may change (except 0.x)
-    pub fn pretty_print_req(&self, reqstr: &str) -> String {
+    pub(crate) fn pretty_print_req(&self, reqstr: &str) -> String {
         if let Ok(req) = semver::VersionReq::parse(reqstr) {
             if req.comparators.len() == 1 {
                 let pred = &req.comparators[0];
@@ -543,11 +539,11 @@ impl<'a> CratePage<'a> {
         reqstr.to_string()
     }
 
-    pub fn is_version_new(&self, ver: &Version<'_>, nth: usize) -> bool {
+    pub(crate) fn is_version_new(&self, ver: &Version<'_>, nth: usize) -> bool {
         nth == 0 /*latest*/ && ver.created_at > Utc::now() - Duration::weeks(1)
     }
 
-    pub fn has_runtime_deps(&self) -> bool {
+    pub(crate) fn has_runtime_deps(&self) -> bool {
         self.ver.links().is_some() || self.ver.has_runtime_deps()
     }
 
@@ -630,7 +626,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// String describing how often breaking changes are made
-    pub fn version_stats_summary(&self) -> Option<(String, Option<String>)> {
+    pub(crate) fn version_stats_summary(&self) -> Option<(String, Option<String>)> {
         self.version_stats().map(|v| v.summary())
     }
 
@@ -680,17 +676,17 @@ impl<'a> CratePage<'a> {
     }
 
     /// Most relevant category for the crate and rank in that category
-    pub fn top_category(&self) -> Option<(u32, &'static Category)> {
+    pub(crate) fn top_category(&self) -> Option<(u32, &'static Category)> {
         self.top_category
     }
 
     /// docs.rs link, if available
-    pub fn api_reference_url(&self) -> Option<&str> {
+    pub(crate) fn api_reference_url(&self) -> Option<&str> {
         self.api_reference_url.as_deref()
     }
 
     /// `(url, label)`
-    pub fn homepage_link(&self) -> Option<Link> {
+    pub(crate) fn homepage_link(&self) -> Option<Link> {
         self.ver.homepage().map(|url| {
             let label = url_domain(url)
                 .map(|host| {
@@ -712,7 +708,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(url, label)`
-    pub fn documentation_link(&self) -> Option<Link> {
+    pub(crate) fn documentation_link(&self) -> Option<Link> {
         self.ver.documentation().map(|url| {
             let host = url_domain(url);
             let host = host.as_deref();
@@ -726,7 +722,7 @@ impl<'a> CratePage<'a> {
         })
     }
 
-    pub fn author_link<'ca>(&self, urler: &Urler, author: &'ca CrateAuthor) -> Option<Link<'ca>> {
+    pub(crate) fn author_link<'ca>(&self, urler: &Urler, author: &'ca CrateAuthor) -> Option<Link<'ca>> {
         let url = urler.author(author)?;
         let rel = if author.trust.unwrap_or(0.) > 60. || url.starts_with("/") { templates::Html("") } else { self.rel_nofollow() };
         Some(Link {
@@ -737,7 +733,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(normal, direct to sha1)`
-    pub fn repository_links(&self, urler: &Urler) -> Vec<(Link, Option<Link>)> {
+    pub(crate) fn repository_links(&self, urler: &Urler) -> Vec<(Link, Option<Link>)> {
         let mut repo_links = Vec::with_capacity(2);
 
         if !self.has_verified_repository_link && self.ver.origin().is_crates_io() {
@@ -786,13 +782,13 @@ impl<'a> CratePage<'a> {
     }
 
     /// Most relevant keyword for this crate and rank in listing for that keyword
-    pub fn top_keyword(&self) -> Option<(u32, String)> {
+    pub(crate) fn top_keyword(&self) -> Option<(u32, String)> {
         self.top_keyword.clone()
     }
 
     /// Categories and subcategories, but deduplicated
     /// so that they look neater in breadcrumbs
-    pub fn category_slugs_unique(&self) -> Vec<Vec<&Category>> {
+    pub(crate) fn category_slugs_unique(&self) -> Vec<Vec<&Category>> {
         let mut seen = HashSet::new();
         self.ver
             .category_slugs()
@@ -813,11 +809,11 @@ impl<'a> CratePage<'a> {
             .collect()
     }
 
-    pub fn date_created(&self) -> Option<DateTime<Utc>> {
+    pub(crate) fn date_created(&self) -> Option<DateTime<Utc>> {
         self.most_recent_version().map(|v| v.created_at)
     }
 
-    pub fn date_created_string(&self) -> Option<String> {
+    pub(crate) fn date_created_string(&self) -> Option<String> {
         self.date_created().map(|v| v.format("%Y-%m-%d").to_string())
     }
 
@@ -825,7 +821,7 @@ impl<'a> CratePage<'a> {
         self.all_versions().max_by(|a, b| a.created_at.cmp(&b.created_at))
     }
 
-    pub fn all_versions(&self) -> impl Iterator<Item = Version<'a>> {
+    pub(crate) fn all_versions(&self) -> impl Iterator<Item = Version<'a>> {
         self.all.versions().iter().filter_map(|v| Some(Version {
             yanked: v.yanked,
             num: &v.num,
@@ -834,29 +830,24 @@ impl<'a> CratePage<'a> {
         }))
     }
 
-    pub fn published_date(&self) -> DateTime<Utc> {
-        let min_iso_date = self.all.versions().iter().map(|v| &v.created_at).min().expect("any version in the crate");
-        *min_iso_date
-    }
-
     /// Data for weekly breakdown of recent downloads
-    pub fn download_graph(&self, width: usize, height: usize) -> Option<DownloadsGraph> {
+    pub(crate) fn download_graph(&self, width: usize, height: usize) -> Option<DownloadsGraph> {
         Some(DownloadsGraph::new(self.kitchen_sink.weekly_downloads(self.all, 16).ok()?, self.ver.has_bin(), width, height))
     }
 
-    pub fn downloads_per_month(&self) -> Option<usize> {
+    pub(crate) fn downloads_per_month(&self) -> Option<usize> {
         self.downloads_per_month_cached
     }
 
-    pub fn github_stargazers_and_watchers(&self) -> Option<(u32, u32)> {
+    pub(crate) fn github_stargazers_and_watchers(&self) -> Option<(u32, u32)> {
         self.github_stargazers_and_watchers
     }
 
-    pub fn related_crates(&self) -> Option<&[Origin]> {
+    pub(crate) fn related_crates(&self) -> Option<&[Origin]> {
         if self.related_crates.is_empty() { None } else { Some(&self.related_crates) }
     }
 
-    pub fn same_namespace_crates(&self) -> Option<&[ArcRichCrateVersion]> {
+    pub(crate) fn same_namespace_crates(&self) -> Option<&[ArcRichCrateVersion]> {
         if self.ns_crates.is_empty() { None } else { Some(&self.ns_crates) }
     }
 
@@ -871,7 +862,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// data for piechart
-    pub fn langs_chart(&self, stats: &Stats, width_px: u32) -> Option<LanguageStats> {
+    pub(crate) fn langs_chart(&self, stats: &Stats, width_px: u32) -> Option<LanguageStats> {
         let mut res: Vec<_> = stats.langs.iter().filter(|(lang, lines)| lines.code > 0 && lang.is_code()).map(|(a, b)| (*a, *b)).collect();
         if !res.is_empty() {
             res.sort_unstable_by_key(|(_, lines)| lines.code);
@@ -901,7 +892,7 @@ impl<'a> CratePage<'a> {
         }
     }
 
-    pub fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
+    pub(crate) fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
         fn coords(val: u32, total: u32, radius: f64) -> (f64, f64) {
             ((2. * PI * f64::from(val) / f64::from(total)).sin() * radius + radius, (PI + 2. * PI * f64::from(val) / f64::from(total)).cos() * radius + radius)
         }
@@ -1069,7 +1060,7 @@ fn plural(n: u32) -> &'static str {
 
 impl ReleaseCounts {
     /// Judge how often the crate makes breaking or stable releases
-    pub fn summary(&self) -> (String, Option<String>) {
+    pub(crate) fn summary(&self) -> (String, Option<String>) {
         // show (n this year|n last year)
         let (n, label, n2, label2, majorinfo) = if self.stable > 0 {
             let breaking = self.major_recent > 2 && self.major * 2 >= self.stable;
