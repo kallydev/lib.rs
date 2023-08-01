@@ -88,6 +88,11 @@ pub struct CrateTemporalInputs<'a> {
     // pub owner_pageranks: Vec<f32>,
     // pub reverse_deps_rankings: Vec<f32>,
     pub traction_stats: Option<TractionStats>,
+
+    pub has_vet_reviews: bool,
+    /// trusting authors
+    pub has_vet_trust: bool,
+    pub has_crev_reviews: bool,
 }
 
 pub struct Env {
@@ -448,6 +453,12 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     if !is_app_only || cr.has_docs_rs {
         score.has("docs.rs", 1, cr.has_docs_rs);
     }
+
+    // important enough and manageable enough to be reviewed
+    score.n("Vetted", 4, if cr.has_vet_reviews {2} else {0}
+        + if cr.has_crev_reviews {1} else {0}
+        + if cr.has_vet_trust {1} else {0});
+
     score
 }
 

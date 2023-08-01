@@ -1516,12 +1516,6 @@ impl KitchenSink {
         }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
     }
 
-    pub fn is_unmaintained(&self, origin: &Origin, version: &SemVer) -> Result<bool, KitchenSinkErr> {
-        let advisories = self.advisories_for_crate(&origin)?;
-        let crev_reviews = self.reviews_for_crate(origin);
-        self.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, version)
-    }
-
     pub fn is_unmaintained_in_advisories(&self, origin: &Origin, advisories: &[Advisory], crev_reviews: &[Review], version: &SemVer) -> Result<bool, KitchenSinkErr> {
         let rustsec_flag = advisories.iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(version))
@@ -2023,8 +2017,6 @@ impl KitchenSink {
 
     /// cargo-vet reviews
     pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
-        return Ok(vec![]); // temp off
-
         match origin {
             Origin::CratesIo(name) => {
                 let all = self.vet.get_or_try_init(async move {

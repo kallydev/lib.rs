@@ -46,6 +46,7 @@ pub enum StrOrVec {
 }
 
 impl AsRef<[String]> for StrOrVec {
+    #[inline]
     fn as_ref(&self) -> &[String] {
         match self {
             Self::Str(s) => std::slice::from_ref(s),
@@ -56,6 +57,7 @@ impl AsRef<[String]> for StrOrVec {
 
 
 impl From<StrOrVec> for Vec<String> {
+    #[inline]
     fn from(s: StrOrVec) -> Vec<String> {
         match s {
             StrOrVec::Str(s) => vec![s],
@@ -104,12 +106,12 @@ pub struct Audit {
 
 impl Audit {
     // make key with all semantically important fields except criteria
-    pub fn review_identity_key(&self) -> String {
-        // FIXME: numeric user id is not used here
+    pub fn review_key_without_criteria(&self, crate_name: &str) -> String {
         let mut w = self.who.iter().flat_map(|s| s.as_ref().iter().map(|s| s.as_str())).collect::<Vec<_>>();
         w.sort_unstable();
         let mut k = w.join("|");
-        k.reserve(100);
+        k.reserve(100 + crate_name.len());
+        k.push_str(crate_name);
         k.push('+');
         k.push_str(self.notes.as_deref().unwrap_or_default());
         k.push(';');
@@ -322,6 +324,10 @@ impl<'a> Review<'a> {
         } else { None }
     }
 
+    pub fn is_wildcard_trust(&self) -> bool {
+        matches!(self.audit, AuditKind::WildcardAudit(_) | AuditKind::Trusted(_))
+    }
+
     pub fn audit_type_label(&self) -> &str {
         match self.audit {
             AuditKind::Audit(a) => if a.violation.is_some() { "Rejected" } else { "Audited" },
@@ -387,10 +393,12 @@ impl AuditSources {
     }
 
     fn cleaned(mut self, resolve_crates_io_id: &(dyn Fn(i64) -> String + Send + Sync)) -> Self {
-        // let mut all_seen = HashSet::default();
-
         for s in &mut self.all {
+            // these are built-in ones and repos are not allowed to override them
+            s.audits.criteria.retain(|k, _| k != "safe-to-deploy" && k != "safe-to-run");
+
             for c in &mut s.audits.criteria.values_mut() {
+                // our UI only supports text
                 if let (Some(url), None) = (&c.description_url, &c.description) {
                     if url.starts_with("https://") {
                         c.description = Some(format!("[See URL]({url})"));
@@ -398,25 +406,50 @@ impl AuditSources {
                 }
             }
 
-            for t in &mut s.audits.trusted.values_mut() {
-                for t in &mut *t {
-                    if let StrOrNum::Num(id) = t.user_id {
-                        // TODO: use db dump to map
-                        t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
-                    }
+            // Using a private crates-io ID is such a bad idea…
+            for t in s.audits.trusted.values_mut().flat_map(|t| t) {
+                if let StrOrNum::Num(id) = t.user_id {
+                    t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                 }
             }
-            for t in &mut s.audits.wildcard_audits.values_mut() {
-                for t in &mut *t {
-                    if let StrOrNum::Num(id) = t.user_id {
-                        // TODO: use db dump to map
-                        t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
-                    }
+            for t in &mut s.audits.wildcard_audits.values_mut().flat_map(|t| t) {
+                if let StrOrNum::Num(id) = t.user_id {
+                    t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                 }
             }
 
+            for (CrateName(crate_name), audits) in &mut s.audits.audits.iter_mut() {
+                let mut tmp = HashMap::<String, &mut Audit>::default();
+                tmp.reserve(audits.len());
 
-            for audits in &mut s.audits.audits.values_mut() {
+                // for some reason there are nearly-dupe reviews that add only one criterion at a time
+                for a in &mut *audits {
+                    // merge criteria
+                    match tmp.entry(a.review_key_without_criteria(&crate_name)) {
+                        Entry::Occupied(mut dupe) => {
+                            let dupe = dupe.get_mut().criteria.as_mut();
+                            let new_criteria = a.criteria.as_mut();
+                            // this is quadratic, so don't allow DoS
+                            if dupe.len() + new_criteria.len() > 20 { continue; }
+                            for c in new_criteria.drain(..) {
+                                if !dupe.contains(&c) {
+                                    dupe.push(c);
+                                }
+                            }
+                        },
+                        Entry::Vacant(e) => {
+                            e.insert(a);
+                        },
+                    }
+                }
+
+                // drain() in dedupe emptied these
+                audits.retain(|a| {
+                    !a.criteria.as_ref().is_empty()
+                });
+
+                // TODO: this should be tracking continuity for each criterion separately,
+                // but safe-to-deploy is generally the best case, so this as a minimum required should be safe enough.
                 let mut has_full_reviews_up_to = audits.iter()
                     .filter(|a| a.delta.is_none() && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy"))
                     .filter_map(|a| Some(SemVer::parse(a.version.as_deref()?).ok()?))
@@ -434,14 +467,14 @@ impl AuditSources {
                         };
                         if t_semver < f_semver {
                             std::mem::swap(&mut t_semver, &mut f_semver);
-                            debug!("Fixed flipped delta in {a:?}");
+                            debug!("Fixed flipped delta in {t}->{f} {crate_name}@{}", s.name);
                             a.delta = Some(format!("{t} -> {f}"));
                         }
 
                         // if a delta review has a full review as a base, pretend it's a full review too
                         if let Some(max) = &has_full_reviews_up_to {
                             if f_semver.pre.is_empty() && t_semver.pre.is_empty() && f_semver <= *max && t_semver > *max && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy") {
-                                debug!("found base for {f_semver} -> {t_semver} in {max}");
+                                debug!("found base for {f_semver} -> {t_semver} in {max} in {crate_name}@{}", s.name);
                                 a.version = Some(t_semver.to_string());
                                 a.delta = None;
                                 has_full_reviews_up_to = Some(t_semver);
@@ -449,41 +482,6 @@ impl AuditSources {
                         }
                     }
                     true
-                });
-
-                let mut tmp = HashMap::<String, &mut Audit>::default();
-                tmp.reserve(audits.len());
-
-                for a in &mut *audits {
-                    // merge criteria
-                    match tmp.entry(a.review_identity_key()) {
-                        Entry::Occupied(mut dupe) => {
-                            let dupe = dupe.get_mut().criteria.as_mut();
-                            let has = HashSet::from_iter(dupe.iter().cloned());
-                            dupe.extend(a.criteria.as_mut().drain(..).filter(|c| !has.contains(c)));
-                        },
-                        Entry::Vacant(e) => {
-                            e.insert(a);
-                        },
-                    }
-                }
-
-                // global dedupe
-                // for (mut k, audit) in tmp {
-                //     if !audit.criteria.as_ref().is_empty() {
-                //         for c in audit.criteria.as_ref() {
-                //             k.push_str(c);
-                //         }
-                //         if !all_seen.insert(k) {
-                //             debug!("removed dupe audit {audit:?}");
-                //             audit.criteria = StrOrVec::Vec(vec![]); // this will delete it in the next step
-                //         }
-                //     }
-                // }
-
-                // drain()
-                audits.retain(|a| {
-                    !a.criteria.as_ref().is_empty()
                 });
             }
         }

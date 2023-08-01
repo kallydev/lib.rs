@@ -249,24 +249,31 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
 impl Reindexer {
     async fn crate_overall_score(&self, all: &RichCrate, k: &RichCrateVersion, renderer: &Renderer) -> Result<(usize, f64), anyhow::Error> {
         let crates = &self.crates;
+        let origin = all.origin();
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_reasons, deps_stats, is_sub_component) = futures::join!(
-            run_timeout("ts", 10, crates.traction_stats(all.origin())),
-            run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(all.origin())),
-            crates.has_docs_rs(k.origin(), k.short_name(), k.version()),
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_reasons, deps_stats, is_sub_component, vet_reviews) = futures::join!(
+            run_timeout("ts", 10, crates.traction_stats(origin)),
+            run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(origin)),
+            crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_reasons(all),
-            run_timeout("depstats", 20, crates.crates_io_full_dependents_stats_of(k.origin())),
+            run_timeout("depstats", 20, crates.crates_io_full_dependents_stats_of(origin)),
             crates.is_sub_component(k),
+            crates.vets_for_crate(origin),
         );
+        let crev_reviews = crates.reviews_for_crate(origin);
         let ablocklist_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
         let ablocklist_hidden = !blocklist_reasons.1.is_empty() && blocklist_reasons.1.iter().all(|b| matches!(b, ABlockReason::Hidden {..}));
         let traction_stats = traction_stats?;
         let deps_stats = deps_stats?;
+        let vet_reviews = vet_reviews?;
+        let has_vet_reviews = vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
+        let has_vet_trust = vet_reviews.iter().any(|r| r.is_wildcard_trust());
         let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
-
+        let advisories = crates.advisories_for_crate(origin)?;
         let semver: SemVer = k.version().parse()?;
-        let is_unmaintained = crates.is_unmaintained(k.origin(), &semver)?;
+        let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver)?;
+        let has_crev_reviews = !crev_reviews.is_empty();
 
         let (contrib_info, owners, is_repo_archived) = futures::try_join!(
             run_timeout("contr", 20, crates.all_contributors(k)),
@@ -361,6 +368,9 @@ impl Reindexer {
             number_of_indirect_reverse_optional_deps: 0,
             dependency_freshness,
             is_in_debian,
+            has_vet_reviews,
+            has_crev_reviews,
+            has_vet_trust,
         };
 
         let mut has_many_direct_rev_deps = false;
