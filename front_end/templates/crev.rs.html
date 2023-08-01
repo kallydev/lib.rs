@@ -20,11 +20,35 @@
         <li class=active>Reviews</li>
         <li><a href="@url.crate_by_origin(&c.cargo_crev_origin)">cargo-crev</a></li>
         <li><a href="@url.crate_by_origin(&c.cargo_vet_origin)">cargo-vet</a></li>
+        <li><a href="@url.crate_by_origin(&c.cargo_audit_origin)">cargo-audit</a></li>
     </ul></nav>
     </div>
   </header>
   <main>
     <div class="inner-col">
+        @if !c.advisories.is_empty() {
+            <div class="reviews">
+                @for a in &c.advisories {
+                    <article>
+                        <div class=h><a href='@a.id().url().as_deref().unwrap_or("https://rustsec.org/")'>@a.id().as_str()
+                        @if let Some(inf) = &a.metadata.informational {
+                            (@inf.as_str())
+                        }
+                        </a> on @a.date().as_str(): @c.render_title(a.title())</div>
+                        <div class=comment>
+                            @c.render_comment(&a.description())
+
+                            @for r in &a.metadata.references {
+                                <p><a href="@r" rel="ugc">@r</a></p>
+                            }
+                            @for a in &a.metadata.aliases {
+                                @if let Some(url) = a.url() { <p><a href="@url" rel="ugc">@a.as_str()</a></p> }
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        }
         @if c.crev_reviews.is_empty() && c.vet_reviews.is_empty() {
             <p class="error">This crate has no reviews yet. To add a review, <a href="@url.install(&c.cargo_crev_origin)">set up your <code>cargo-crev</code></a>.</p>
         }
@@ -148,9 +172,10 @@
                 </dd>
             }
             </dl>
+        }
+        @if !c.vet_reviews.is_empty() {
             <p><small>cargo-vet does not verify reviewers' identity. You have to fully trust the source the audits are from.</small></p>
         }
-        <p><small>cargo-vet does not verify reviewers' identity. You have to fully trust the source the audits are from.</small></p>
         </div>
 
         @if let Some(tarball_url) = c.crate_tarball_download_url.as_deref() {

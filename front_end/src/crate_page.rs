@@ -82,7 +82,7 @@ pub struct CratePage<'a> {
     keywords_populated: Vec<(String, bool)>,
     parent_crate: Option<ArcRichCrateVersion>,
     pub(crate) top_versions: Vec<VersionGroup<'a>>,
-    pub(crate) has_reviews: bool,
+    pub(crate) show_audit_link: bool,
     pub(crate) banned: Vec<&'a ABlockReason>,
     pub(crate) hidden_by_author: Vec<&'a ABlockReason>,
     pub(crate) security_advisory_url: Option<String>,
@@ -151,10 +151,11 @@ impl<'a> CratePage<'a> {
         let advisories = kitchen_sink.advisories_for_crate(origin)?;
         let semver: SemVer = ver.version().parse()?;
         let is_unmaintained = kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
-        let advisory = advisories.iter()
-            .filter(|a| !a.withdrawn() && a.severity().is_some() && a.versions.is_vulnerable(&semver))
+        let advisory = advisories.into_iter()
+            .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
             .max_by_key(|a| a.severity().unwrap_or(Severity::None));
-        let security_advisory_url = advisory.and_then(|a| a.id().url());
+        let has_advisories = advisory.is_some();
+        let security_advisory_url = advisory.filter(|a| a.severity().is_some()).and_then(|a| a.id().url());
 
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
@@ -190,7 +191,7 @@ impl<'a> CratePage<'a> {
             None
         };
 
-        let has_reviews = security_advisory_url.is_some() || !vet_reviews.is_empty() || !crev_reviews.is_empty();
+        let has_reviews = !vet_reviews.is_empty() || !crev_reviews.is_empty();
 
         // trust >20 is about top 2000 authors
         let min_trust = if has_verified_repository_link || has_reviews { 16. } else { 23. };
@@ -224,7 +225,7 @@ impl<'a> CratePage<'a> {
             ns_crates,
             keywords_populated,
             parent_crate,
-            has_reviews,
+            show_audit_link: has_reviews || has_advisories,
             banned, hidden_by_author,
             top_versions: Vec::new(),
             has_verified_repository_link,

@@ -1,3 +1,4 @@
+use kitchen_sink::Advisory;
 pub use kitchen_sink::Rating;
 use ahash::HashMap;
 use ahash::HashSet;
@@ -19,6 +20,7 @@ use render_readme::Markup;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::borrow::Cow;
+use std::cmp::Reverse;
 
 pub(crate) struct VetReviewEx<'a> {
     pub authors: Vec<(Option<String>, String)>,
@@ -32,6 +34,7 @@ pub(crate) struct VetReviewEx<'a> {
 pub struct ReviewsPage<'a> {
     pub(crate) ver: &'a RichCrateVersion,
     pub(crate) markup: &'a Renderer,
+    pub(crate) advisories: Vec<Advisory>,
     /// hide text, show non-latest warning, review
     pub(crate) crev_reviews: Vec<(bool, bool, &'a Review)>,
     pub(crate) vet_reviews: Vec<VetReviewEx<'a>>,
@@ -39,6 +42,7 @@ pub struct ReviewsPage<'a> {
     pub(crate) version: SemVer,
     pub(crate) cargo_crev_origin: Origin,
     pub(crate) cargo_vet_origin: Origin,
+    pub(crate) cargo_audit_origin: Origin,
     pub(crate) crate_tarball_download_url: Option<String>,
 }
 
@@ -107,6 +111,7 @@ impl<'a> ReviewsPage<'a> {
         let version: SemVer = ver.version().parse().expect("semver");
         let cargo_crev_origin = Origin::from_crates_io_name("cargo-crev");
         let cargo_vet_origin = Origin::from_crates_io_name("cargo-vet");
+        let cargo_audit_origin = Origin::from_crates_io_name("cargo-audit");
         let mut author_seen = HashSet::with_capacity(crev_reviews.len());
         let mut crev_reviews: Vec<_> = crev_reviews.iter().map(|r| {
             (!author_seen.insert(&r.author_url), false, r)
@@ -213,7 +218,13 @@ impl<'a> ReviewsPage<'a> {
             }
         });
 
+        let mut advisories = k.advisories_for_crate(ver.origin()).unwrap_or_default().into_iter()
+            .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&version))
+            .collect::<Vec<_>>();
+        advisories.sort_unstable_by_key(|a| Reverse(a.severity()));
+
         Self {
+            advisories,
             vet_legend: legend.finish(&vet_reviews),
             crev_reviews,
             vet_reviews,
@@ -222,6 +233,7 @@ impl<'a> ReviewsPage<'a> {
             markup,
             cargo_crev_origin,
             cargo_vet_origin,
+            cargo_audit_origin,
             crate_tarball_download_url: k.crate_tarball_download_url(ver),
         }
     }
@@ -343,6 +355,10 @@ impl<'a> ReviewsPage<'a> {
         } else {
             format!("Untrusted source ({})", review.author_id).into()
         }
+    }
+
+    pub fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {
+        crate::render_maybe_markdown_str(title_markdown_ish, &self.markup, false, None)
     }
 
     pub fn render_comment(&self, markdown: &str) -> templates::Html<String> {

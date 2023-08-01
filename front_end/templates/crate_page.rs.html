@@ -134,11 +134,11 @@
     }
     <nav><ul>
       @if !c.ver.is_yanked() {
-        @if c.has_reviews {
+        @if c.show_audit_link {
           <li><a href="@url.reviews(c.ver.origin())" class="button">Audit</a></li>
         }
         @if c.banned.is_empty() {
-          <li><a href="@url.install(c.ver.origin())" class="button">@if c.has_reviews {Installation} else {Install}</a></li>
+          <li><a href="@url.install(c.ver.origin())" class="button">Install</a></li>
           @if let Some(doc) = c.api_reference_url() {
             <li><a href="@doc">API reference</a></li>
           }
