@@ -1,13 +1,10 @@
-
-
-#[macro_use] extern crate serde_derive;
-#[macro_use] extern crate lazy_static;
-#[macro_use] extern crate quick_error;
-
 use ahash::HashSet;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use toml::value::{Table, Value};
+use once_cell::sync::Lazy;
+use quick_error::quick_error;
+use serde::Deserialize;
 
 mod tuning;
 pub use crate::tuning::*;
@@ -55,9 +52,7 @@ quick_error! {
     }
 }
 
-lazy_static! {
-    pub static ref CATEGORIES: Categories = Categories::new().expect("built-in categories");
-}
+pub static CATEGORIES: Lazy<Categories> = Lazy::new(|| Categories::new().expect("built-in categories"));
 
 impl Categories {
     fn new() -> CResult<Self> {
@@ -205,11 +200,9 @@ impl Category {
         "skeptic" | "crc" | "hmac" | "sha1" | "serde_macros" | "serde_codegen" | "derive_builder" |
         "derive_more" | "ron" | "fxhash" | "simple-logger" | "chan" | "stderrlog" => Some(false),
         _ => {
-            lazy_static! {
-                static ref DEP_KEYS: HashSet<&'static str> = tuning::KEYWORD_CATEGORIES.iter().flat_map(|(c, _)| match c {
+            static DEP_KEYS: Lazy<HashSet<&str>> = Lazy::new(|| tuning::KEYWORD_CATEGORIES.iter().flat_map(|(c, _)| match c {
                     Cond::Any(c) | Cond::All(c) | Cond::NotAny(c) => c.iter().filter_map(|c| c.strip_prefix("dep:")),
-                }).collect();
-            };
+                }).collect());
             if DEP_KEYS.contains(name) { Some(true) } else { None }
         },
     }

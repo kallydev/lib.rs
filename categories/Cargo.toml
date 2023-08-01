@@ -1,21 +1,21 @@
 [package]
 edition = "2021"
 name = "categories"
-version = "0.1.9"
+version = "0.1.10"
 authors = ["Kornel <kornel@geekhood.net>"]
 license = "MIT OR Apache-2.0"
-description = "List of categories from crates.io"
+description = "List of categories for lib.rs (close but not the same as crates.io)"
 
 [lib]
 name = "categories"
 path = "src/categories.rs"
 
 [dependencies]
-serde = "1.0.145"
+serde = { version = "1.0.145", features = ["derive"] }
 toml = "0.7.1"
-serde_derive = "1.0.145"
-lazy_static = "1.4.0"
 quick-error = "2.0.1"
 heck = "0.4.0"
 smartstring = "1.0.1"
 ahash = "0.8.0"
+log = "0.4.19"
+once_cell = "1.18.0"

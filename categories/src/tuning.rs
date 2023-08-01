@@ -3,12 +3,11 @@ use ahash::HashMap;
 use ahash::HashSet;
 use std::collections::BTreeMap;
 
-lazy_static! {
-    /// If one is present, adjust score of a category
-    ///
-    /// `keyword: [(slug, multiply, add)]`
-    pub(crate) static ref KEYWORD_CATEGORIES: Vec<(Cond, &'static [(&'static str, f64, f64)])> = [
-        (Cond::Any(&["no-std", "no_std"]), &[("no-std", 1.4, 0.15), ("command-line-utilities", 0.5, 0.), ("cryptography::cryptocurrencies", 0.9, 0.)][..]),
+/// If one is present, adjust score of a category
+///
+/// `keyword: [(slug, multiply, add)]`
+pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
+        (Cond::Any(&["no-std", "no_std"]), &[("no-std", 1.4, 0.15), ("command-line-utilities", 0.5, 0.), ("cryptography::cryptocurrencies", 0.9, 0.)]),
         // derived from features
         (Cond::Any(&["feature:no_std", "feature:no-std", "heapless", "no-alloc"]), &[("no-std", 1.2, 0.05)]),
         (Cond::Any(&["feature:std"]), &[("no-std", 1., 0.)]),
@@ -1672,8 +1671,7 @@ lazy_static! {
             ("asynchronous", 0.8, 0.), ("parsing", 0.6, 0.), ("web-programming::websocket", 0.7, 0.)]),
 
         (Cond::Any(&["cybersecurity"]), &[("parsing", 0.1, 0.)]),
-    ].to_vec();
-}
+];
 
 /// Based on the set of keywords, adjust relevance of given categories
 ///
