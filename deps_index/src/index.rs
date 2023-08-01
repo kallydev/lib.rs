@@ -11,7 +11,7 @@ use crate::git_crates_index::GitIndex;
 pub use crates_index::Crate;
 use crates_index::Dependency;
 use double_checked_cell_async::DoubleCheckedCell;
-use log::{debug, warn, info, error};
+use log::{debug, warn, info};
 use parking_lot::RwLock;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
@@ -28,7 +28,7 @@ use std::time::Instant;
 use string_interner::StringInterner;
 use string_interner::symbol::SymbolU32 as Sym;
 use ahash::{HashMap, HashSet};
-use feat_extractor::is_deprecated_requirement;
+use feat_extractor::{is_deprecated_requirement, is_bad_dependency};
 use triomphe::Arc;
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default)]
@@ -476,7 +476,7 @@ impl Index {
     }
 
     /// For crate being outdated. Returns (is_latest, popularity)
-    /// 0 = not used *or deprecated*
+    /// 0 = not used/deprecated/undesirable
     /// 1 = everyone uses it
     #[tracing::instrument(skip(self, requirement))]
     pub async fn version_popularity(&self, crate_name: &str, requirement: &VersionReq) -> Result<Option<(bool, f32)>, DepsErr> {
@@ -494,6 +494,10 @@ impl Index {
         let matches_latest = matches(Self::highest_crates_io_version(&krate, true), requirement) ||
             // or match latest unstable
             matches(Self::highest_crates_io_version(&krate, false), requirement);
+
+        if is_bad_dependency(crate_name, requirement) {
+            return Ok(Some((matches_latest, 0.)));
+        }
 
         let pop = stats.counts.get(crate_name)
         .map_or(0., |stats| {

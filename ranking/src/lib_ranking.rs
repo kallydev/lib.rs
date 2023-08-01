@@ -461,6 +461,8 @@ pub struct OverallScoreInputs {
     pub is_internal: bool,
     pub is_autopublished: bool,
     pub is_deprecated: bool,
+    /// From external sources
+    pub is_unmaintained: bool,
     pub is_crates_io_published: bool,
     pub is_yanked: bool,
     pub is_squatspam: bool,
@@ -511,6 +513,8 @@ pub struct OverallScoreInputs {
 
     if f.is_deprecated {
         score *= 0.2;
+    } else if f.is_unmaintained {
+        score *= 0.4;
     }
 
     // Cryptocurrencies use technology to obscure that they are modern versions of pump and dump scams,

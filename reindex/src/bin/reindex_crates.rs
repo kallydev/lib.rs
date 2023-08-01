@@ -265,12 +265,8 @@ impl Reindexer {
         let deps_stats = deps_stats?;
         let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
 
-        let advisories = crates.advisories_for_crate(k.origin())?;
         let semver: SemVer = k.version().parse()?;
-        let is_unmaintained = advisories.iter()
-            .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
-            .filter_map(|a| a.metadata.informational.as_ref())
-            .any(|info| info.is_unmaintained());
+        let is_unmaintained = crates.is_unmaintained(k.origin(), &semver)?;
 
         let (contrib_info, owners, is_repo_archived) = futures::try_join!(
             run_timeout("contr", 20, crates.all_contributors(k)),
@@ -413,6 +409,7 @@ impl Reindexer {
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_hidden,
             traction_stats,
+            is_unmaintained,
         };
 
         debug!("score {base_score:?} {temp_score:?} {overall:?}");

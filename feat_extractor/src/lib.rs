@@ -201,7 +201,7 @@ fn chop3words(s: &str) -> &str {
     if let Some(orig_desc) = k.description() {
         let orig_desc = orig_desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
         let desc = orig_desc.to_ascii_lowercase();
-        return orig_desc.starts_with("WIP") || orig_desc.ends_with("WIP") ||
+        return
             orig_desc.starts_with("Please use `gix-") ||
             desc.starts_with("unmaintained ") ||
             desc.starts_with("unmaintained! ") ||
@@ -221,7 +221,6 @@ fn chop3words(s: &str) -> &str {
             desc.contains("this is a dummy package") ||
             desc.starts_with("an empty crate") ||
             desc.starts_with("discontinued") ||
-            desc.starts_with("wip. ") ||
             desc.starts_with("very early wip") ||
             desc.starts_with("renamed to ") ||
             desc.starts_with("crate renamed to ") ||
@@ -237,6 +236,19 @@ fn chop3words(s: &str) -> &str {
         }
     }
     is_squatspam(k)
+}
+
+#[must_use]
+pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
+    match name {
+        // fundamentally unsound
+        "str-concat" => true,
+        "traitobject" | "unsafe-any" => true, // vulnerable
+        "typemap" => true, // 2015
+        "bitcoin" => true, // this will lower ranking of crates using it (please stop using PoW)
+        "rustfmt" | "clippy" => true, // rustup
+        _ => false,
+    }
 }
 
 #[must_use] pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
@@ -258,22 +270,16 @@ fn chop3words(s: &str) -> &str {
         "tokio-executor" | "tokio-reactor" | "tokio-signal" | "tokio-core" | "futures-cpupool" |
         "tokio-compat" | "tokio-async-await" | "tokio-serde-json" | "tokio-udp" | "tokio-service" |
         "tokio-threadpool" | "tokio-tcp" | "tokio-current-thread" => true,
-        // fundamentally unsound
-        "str-concat" => true,
         // uses old winapi
         "user32-sys" | "shell32-sys" | "advapi32-sys" | "gdi32-sys" | "ole32-sys" | "ws2_32-sys" | "kernel32-sys" | "userenv-sys" => true,
         // uses the newest windows api, still deprecated :)
         "winrt" => true,
         // renamed
         "hdrsample" => true,
-        "traitobject" | "unsafe-any" => true, // vulnerable
-        "typemap" => true, // 2015
         // in stdlib
         "insideout" | "file" | "ref_slice" => true,
-        "rustfmt" | "clippy" => true, // rustup
         "serde_derive_internals" | "serde_codegen_internals" | "serde_macros" | "serde_codegen" => true,
         "twoway" => true,
-        // "bitcoin" => true, // planet-cooking PoW is deprecated
         _ => false,
     }
 }

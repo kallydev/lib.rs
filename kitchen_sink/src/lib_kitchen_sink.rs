@@ -1118,9 +1118,6 @@ impl KitchenSink {
         };
 
         self.refresh_crate_data(&mut data);
-        if data.manifest.badges.maintenance.status == MaintenanceStatus::Deprecated {
-            self.mark_deprecated(origin, "badge");
-        }
 
         let krate = Arc::new(RichCrateVersion::new(origin.clone(), data.manifest, data.derived));
         if !allow_stale {
@@ -1425,17 +1422,6 @@ impl KitchenSink {
 
         catch_unwind(move || {
             let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-        if meta.manifest.badges.maintenance.status != MaintenanceStatus::Deprecated {
-            let semver: SemVer = package.version().parse()?;
-            let advisories = self.advisories_for_crate(&origin)?;
-            let is_unmaintained = advisories.iter()
-                .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
-                .filter_map(|a| a.metadata.informational.as_ref())
-                .any(|a| a.is_unmaintained());
-            if is_unmaintained {
-                meta.manifest.badges.maintenance.status = MaintenanceStatus::AsIs;
-            }
-        }
 
         let capitalized_name = if package.name != package.name.to_ascii_lowercase() {
             // if the crate name isn't all-lowercase, then keep it as-is
@@ -1526,6 +1512,30 @@ impl KitchenSink {
         Ok((src, meta.manifest, warnings))
 
         }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
+    }
+
+    pub fn is_unmaintained(&self, origin: &Origin, version: &SemVer) -> Result<bool, KitchenSinkErr> {
+        let advisories = self.advisories_for_crate(&origin)?;
+        let crev_reviews = self.reviews_for_crate(origin);
+        self.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, version)
+    }
+
+    pub fn is_unmaintained_in_advisories(&self, origin: &Origin, advisories: &[Advisory], crev_reviews: &[Review], version: &SemVer) -> Result<bool, KitchenSinkErr> {
+        let rustsec_flag = advisories.iter()
+            .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(version))
+            .filter_map(|a| a.metadata.informational.as_ref())
+            .any(|a| a.is_unmaintained());
+        if rustsec_flag {
+            debug!("rustsec says {origin:?} is unmaintained");
+            return Ok(rustsec_flag);
+        }
+
+        let crev_flag = crev_reviews.iter()
+            .filter(|r| r.version == *version).any(|r| r.unmaintained);
+        if crev_flag {
+            debug!("crev says {origin:?} is unmaintained");
+        }
+        Ok(crev_flag)
     }
 
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
@@ -2011,6 +2021,8 @@ impl KitchenSink {
 
     /// cargo-vet reviews
     pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
+        return Ok(vec![]); // temp off
+
         match origin {
             Origin::CratesIo(name) => {
                 let all = self.vet.get_or_try_init(async move {

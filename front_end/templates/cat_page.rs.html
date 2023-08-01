@@ -101,7 +101,7 @@
                             @if *downloads >= 100 {
                               <span class=downloads title="@downloads recent downloads">@if let Some((num,unit)) = Some(format_downloads(*downloads)) {@num<b>@unit</b>}</span>
                             }
-                            @:labels_html(c, (false, false))
+                            @:labels_html(c, (false, false), false)
                             @for k in c.keywords() {
                                 <span class=k><span>#</span>@k</span>
                             }

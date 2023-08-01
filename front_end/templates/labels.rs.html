@@ -1,17 +1,21 @@
 @use rich_crate::RichCrateVersion;
 @use rich_crate::MaintenanceStatus;
 
-@(ver: &RichCrateVersion, build_or_dev: (bool, bool))
+@(ver: &RichCrateVersion, build_or_dev: (bool, bool), unmaintained: bool)
 
 <span class="labels">
   @if ver.is_yanked() {
     <span title="this version has been deleted" class="yanked">yanked</span>
   } else {
-    @if ver.maintenance() == MaintenanceStatus::Deprecated {
-      <span title="unmaintained" class="yanked">deprecated</span>
-    }
-    @if ver.maintenance() == MaintenanceStatus::AsIs {
-      <span title="unmaintained" class="yanked">archived</span>
+    @if unmaintained {
+      <span class="yanked">unmaintained</span>
+    } else {
+      @if ver.maintenance() == MaintenanceStatus::Deprecated {
+        <span class="yanked">deprecated</span>
+      }
+      @if ver.maintenance() == MaintenanceStatus::AsIs {
+        <span title="as-is" class="yanked">archived</span>
+      }
     }
     @if ver.is_nightly() {
       <span title="uses unstable features" class="nightly">nightly</span>

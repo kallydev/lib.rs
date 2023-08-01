@@ -92,6 +92,7 @@ pub struct CratePage<'a> {
     direct_dependencies: (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>),
     up_to_date_class_cache: HashMap<String, &'static str>,
     nofollow: bool,
+    pub(crate) is_unmaintained: bool,
 }
 
 /// Helper used to find most "interesting" versions
@@ -146,10 +147,12 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.has_verified_repository_link(ver),
         );
+        let crev_reviews = kitchen_sink.reviews_for_crate(origin);
         let advisories = kitchen_sink.advisories_for_crate(origin)?;
         let semver: SemVer = ver.version().parse()?;
+        let is_unmaintained = kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
         let advisory = advisories.iter()
-            .filter(|a| a.versions.is_vulnerable(&semver) && !a.withdrawn() && a.severity().is_some())
+            .filter(|a| !a.withdrawn() && a.severity().is_some() && a.versions.is_vulnerable(&semver))
             .max_by_key(|a| a.severity().unwrap_or(Severity::None));
         let security_advisory_url = advisory.and_then(|a| a.id().url());
 
@@ -186,7 +189,8 @@ impl<'a> CratePage<'a> {
         } else {
             None
         };
-        let has_reviews = !vet_reviews.is_empty() || !kitchen_sink.reviews_for_crate(origin).is_empty();
+
+        let has_reviews = security_advisory_url.is_some() || !vet_reviews.is_empty() || !crev_reviews.is_empty();
 
         // trust >20 is about top 2000 authors
         let min_trust = if has_verified_repository_link || has_reviews { 16. } else { 23. };
@@ -225,6 +229,7 @@ impl<'a> CratePage<'a> {
             top_versions: Vec::new(),
             has_verified_repository_link,
             nofollow,
+            is_unmaintained,
         };
         page.top_versions = page.make_top_versions();
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?).await?;
