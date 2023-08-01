@@ -3563,6 +3563,7 @@ impl KitchenSink {
                 github: None,
                 owner: false,
                 not_a_person: false,
+                trust: None,
             };
             if let Some(ref email) = author.email {
                 if let Ok(Some(github)) = self.user_by_email(email) {
@@ -3574,7 +3575,7 @@ impl KitchenSink {
             }
             if let Some(ref url) = author.url {
                 if let Some(rest) = url.to_ascii_lowercase().strip_prefix("https://github.com/") {
-                    let login = rest.split('/').next().expect("can't happen");
+                    let login = rest.split(|c: char| c == '/' || c == ':').next().expect("can't happen"); // ':' because user_by_github_login panics on it
                     if let Ok(Some(gh)) = self.user_by_github_login(login).await {
                         let id = gh.id;
                         ca.github = Some(gh);
@@ -3612,7 +3613,10 @@ impl KitchenSink {
             }
         }
 
-        for owner in owners {
+        let owner_trust = self.crate_owners_trust(&owners).unwrap_or_default()
+            .into_iter().map(|t| Some(t)).chain(std::iter::repeat(None)); // zip needs this
+
+        for (owner, trust) in owners.into_iter().zip(owner_trust) {
             if let Ok(user) = self.owners_github(&owner).await {
                 match authors.entry(user.id) {
                     Occupied(mut e) => {
@@ -3634,6 +3638,7 @@ impl KitchenSink {
                         if gh.name.is_none() && !owner.name().is_empty() {
                             gh.name = Some(owner.name().into());
                         }
+                        e.trust = trust;
                     },
                     Vacant(e) => {
                         e.insert(CrateAuthor {
@@ -3649,6 +3654,7 @@ impl KitchenSink {
                             nth_author: None,
                             owner: !owner.contributor_only,
                             not_a_person: owner.not_a_person,
+                            trust,
                         });
                     },
                 }
@@ -3677,6 +3683,7 @@ impl KitchenSink {
                         github: Some(github),
                         owner: false,
                         not_a_person: false,
+                        trust: None,
                     });
                 },
             }
@@ -3807,6 +3814,7 @@ impl KitchenSink {
         current_owners_by_login.into_values().collect()
     }
 
+    /// 0-inf; 100 = pretty trusted; 10 = not nobody; 2 = median
     pub fn crate_owners_trust(&self, owners: &[CrateOwner]) -> CResult<Vec<f64>> {
         Ok(self.user_db.trust_for_owners(owners)?)
     }
@@ -4519,26 +4527,35 @@ pub struct CrateAuthor {
     pub github: Option<User>,
 
     pub not_a_person: bool,
+
+    /// From kitchen_sink.crate_owners_trust();
+    pub trust: Option<f64>,
 }
 
 impl<'a> CrateAuthor {
     #[must_use] pub fn trusted_name(&self) -> &str {
+        let chosen_name = self.name();
+        if self.trust.unwrap_or(0.) > 60. {
+            return chosen_name;
+        }
         if let Some(gh) = &self.github {
-            if let Some(created_at) = gh.created_at.as_deref() {
-                if let Ok(created) = DateTime::parse_from_rfc3339(created_at) {
-                    let created = created.with_timezone(&Utc).date_naive();
-                    let today = Utc::now().date_naive();
-                    if today.signed_duration_since(created).num_days() > 365*2 {
-                        return self.name();
-                    }
+            // allow users to capitalize their name as they wish
+            if gh.login.eq_ignore_ascii_case(chosen_name) {
+                return chosen_name;
+            }
+
+            if let Some(created) = gh.created_at.as_deref().and_then(|d| DateTime::parse_from_rfc3339(d).ok()) {
+                let created = created.with_timezone(&Utc).date_naive();
+                let today = Utc::now().date_naive();
+                if today.signed_duration_since(created).num_days() > 365*2 {
+                    return chosen_name;
                 }
             }
+
             debug!("{} account is too new to display name {}", gh.login, self.name());
-            &gh.login
-        } else {
-            // in practice we don't show non-GH authors any more
-            self.name()
+            return &gh.login;
         }
+        chosen_name
     }
 
     #[must_use] pub fn name(&self) -> &str {
