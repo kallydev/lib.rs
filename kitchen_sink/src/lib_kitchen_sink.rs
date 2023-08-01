@@ -182,6 +182,8 @@ pub enum Warning {
     Reserved,
     #[error("License is not an SPDX expression")]
     LicenseSpdxSyntax,
+    #[error("Reported security advisory: {}", _0)]
+    Advisory(Box<str>, Box<str>),
     /// last arg is severity 1-n
     #[error("It's been {} days since the last {}release", _0, if *_1 {"stable "} else {"pre"})]
     StaleRelease(u32, bool, u8)

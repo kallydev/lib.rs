@@ -395,6 +395,9 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some("If it's a newly released crate, it's possible we haven't finished indexing the repository yet.");
                     (1, "Could not find the crate in the repository".into(), format!("Make sure the main branch of {repo_url} contains the Cargo.toml for the crate. If you have forked the crate, change the repository property in Cargo.toml to your fork's URL.").into(), None)
                 },
+                Warning::Advisory(id, title) => {
+                    (3, format!("Reported security advisory {id}").into(), title.into_string().into(), Some(("All crate audits".into(), urler.reviews(&origin).into())))
+                },
                 Warning::LicenseSpdxSyntax => {
                     (1, format!("License {} is not in SPDX syntax", k.license().unwrap_or("")).into(), "Use \"OR\" instead of \"/\".".into(), Some(("SPDX license list".into(), "https://spdx.org/licenses/".into())))
                 }

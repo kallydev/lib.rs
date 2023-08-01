@@ -77,6 +77,12 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
 
     if k.maintenance() != MaintenanceStatus::AsIs && k.maintenance() != MaintenanceStatus::Deprecated {
+        if let Some((version, _)) = &latest_stable {
+            warnings.extend(c.advisories_for_crate(k.origin())?.iter()
+                .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(version))
+                .map(|a| Warning::Advisory(a.id().as_str().into(), a.title().into())));
+        }
+
         if let Some((_, reldate)) = &latest_stable {
             let days_since = now.signed_duration_since(*reldate).num_days() as u32;
             let stale_after = (5*466).min(if k.is_nightly() { 6*31 } else { 36*31 } * if latest_unstable.is_some() { 2 } else { 1 } * maintenance_status_factor(k.maintenance())/3);

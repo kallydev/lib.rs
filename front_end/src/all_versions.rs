@@ -137,7 +137,7 @@ impl AllVersions {
         let mut prev_semver = None::<SemVer>;
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
             let advisory = advisories.iter()
-                .filter(|a| a.versions.is_vulnerable(&version) && !a.withdrawn() && a.severity().is_some())
+                .filter(|a| !a.withdrawn() && a.severity().is_some() && a.versions.is_vulnerable(&version))
                 .max_by_key(|a| a.severity().unwrap_or(Severity::None));
             let security_advisory_url = advisory.and_then(|a| a.id().url());
 
