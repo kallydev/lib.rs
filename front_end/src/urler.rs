@@ -8,7 +8,6 @@ use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use std::borrow::Cow;
 use urlencoding::Encoded;
-use crate::templates;
 
 /// One thing responsible for link URL scheme on the site.
 /// Should be used for every internal `<a href>`.

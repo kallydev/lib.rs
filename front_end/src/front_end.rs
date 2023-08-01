@@ -48,6 +48,7 @@ use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
 use smartstring::alias::String as SmolStr;
+use std::io::BufWriter;
 use std::borrow::Cow;
 use std::io::Write;
 use url::Url;
@@ -97,7 +98,7 @@ impl Page {
 }
 
 /// See `cat_page.rs.html`
-pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = cat_page::CatPage::new(cat, crates, renderer, rend).await?;
     templates::cat_page_html(out, &page, &urler)?;
@@ -105,7 +106,7 @@ pub async fn render_category(out: &mut impl Write, cat: &Category, crates: &Kitc
 }
 
 /// See `homepage.rs.html`
-pub async fn render_homepage(out: &mut impl Write, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_homepage(out: &mut Vec<u8>, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
     let all = home.all_categories(rend).await;
@@ -114,7 +115,7 @@ pub async fn render_homepage(out: &mut impl Write, crates: &KitchenSink, rend: &
 }
 
 /// See `atom.rs.html`
-pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_feed(out: &mut Vec<u8>, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
     let recents = home.recently_updated_crates(rend).await?;
@@ -122,7 +123,7 @@ pub async fn render_feed(out: &mut impl Write, crates: &KitchenSink, rend: &Rend
     Ok(())
 }
 
-pub async fn render_sitemap(sitemap: &mut impl Write, crates: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_sitemap<W: Write>(sitemap: &mut BufWriter<W>, crates: &KitchenSink) -> Result<(), anyhow::Error> {
     let all_crates = crates.sitemap_crates().await?;
     let urler = Urler::new(None);
 
@@ -143,7 +144,7 @@ pub async fn render_sitemap(sitemap: &mut impl Write, crates: &KitchenSink) -> R
 }
 
 /// See `author.rs.html`
-pub async fn render_author_page<W: Write>(out: &mut W, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -156,7 +157,7 @@ pub async fn render_author_page<W: Write>(out: &mut W, rows: Vec<CrateOwnerRow>,
 
 /// See `maintainer_dashboard.rs.html`
 /// See `maintainer_dashboard_atom.rs.html`
-pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -172,7 +173,7 @@ pub async fn render_maintainer_dashboard<W: Write>(out: &mut W, atom_feed: bool,
 }
 
 /// See `crate_page.rs.html`
-pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
+pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -188,7 +189,7 @@ pub async fn render_crate_page<W: Write>(out: &mut W, all: &RichCrate, ver: &Ric
 }
 
 /// See `reverse_dependencies.rs.html`
-pub async fn render_crate_reverse_dependencies<W: Write>(out: &mut W, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -200,7 +201,7 @@ pub async fn render_crate_reverse_dependencies<W: Write>(out: &mut W, ver: &Rich
 }
 
 /// See `install.rs.html`
-pub async fn render_install_page(out: &mut impl Write, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -211,7 +212,7 @@ pub async fn render_install_page(out: &mut impl Write, ver: &RichCrateVersion, k
 }
 
 /// See `all_versions.rs.html`
-pub async fn render_all_versions_page(out: &mut impl Write, all: RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_all_versions_page(out: &mut Vec<u8>, all: RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -222,7 +223,7 @@ pub async fn render_all_versions_page(out: &mut impl Write, all: RichCrate, ver:
 }
 
 /// See `crev.rs.html`
-pub async fn render_crate_reviews(out: &mut impl Write, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -232,7 +233,7 @@ pub async fn render_crate_reviews(out: &mut impl Write, crev_reviews: &[Review],
     Ok(())
 }
 
-pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (top, upd) = futures::join!(kitchen_sink.trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(70, rend)));
     let upd = upd?;
 
@@ -277,7 +278,7 @@ pub async fn render_trending_crates(out: &mut impl Write, kitchen_sink: &Kitchen
     Ok(())
 }
 
-pub async fn render_debug_page(out: &mut impl Write, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
+pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
 
     let t = kitchen_sink.traction_stats(origin).await?;
     let r = kitchen_sink.crate_ranking_for_builder(origin).await?;
@@ -322,12 +323,12 @@ pub async fn render_compat_page(out: &mut impl Write, all: RichCrate, kitchen_si
     Ok(())
 }
 
-pub fn render_error(out: &mut impl Write, err: &anyhow::Error) {
+pub fn render_error(out: &mut Vec<u8>, err: &anyhow::Error) {
     templates::error_page_html(out, err).expect("error rendering error page");
 }
 
 /// See `crate_page.rs.html`
-pub fn render_static_page(out: &mut impl Write, title: String, page: &Markup, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, renderer: &Renderer) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
@@ -348,7 +349,7 @@ pub fn render_static_page(out: &mut impl Write, title: String, page: &Markup, re
 }
 
 /// See `crate_page.rs.html`
-pub fn render_static_trusted_html(out: &mut impl Write, title: String, html: String) -> Result<(), anyhow::Error> {
+pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }

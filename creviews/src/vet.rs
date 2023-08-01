@@ -1,7 +1,6 @@
 use unicase::UniCase;
 use futures::future::join_all;
 use ahash::HashMap;
-use ahash::HashSet;
 use std::{time::Duration, collections::hash_map::Entry};
 use quick_error::quick_error;
 use semver::VersionReq;

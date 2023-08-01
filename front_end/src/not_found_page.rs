@@ -2,7 +2,6 @@ use crate::templates;
 use crate::Page;
 use crate::Urler;
 use render_readme::Renderer;
-use std::io::Write;
 
 pub struct NotFoundPage<'a> {
     markup: &'a Renderer,
@@ -64,7 +63,7 @@ impl NotFoundPage<'_> {
     }
 }
 
-pub fn render_404_page(out: &mut impl Write, query: &str, item_name: &str, results: &[search_index::CrateFound], markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_404_page(out: &mut Vec<u8>, query: &str, item_name: &str, results: &[search_index::CrateFound], markup: &Renderer) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = NotFoundPage::new(query, item_name, results, markup);
     templates::not_found_html(out, &page, &urler)?;

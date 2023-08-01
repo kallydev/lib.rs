@@ -5,7 +5,6 @@ use crate::Urler;
 use render_readme::Renderer;
 use search_index::SearchResults;
 use ahash::HashMap;
-use std::io::Write;
 
 pub enum SearchKind<'a> {
     Query(&'a str),
@@ -199,14 +198,14 @@ fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &
     (good_results, bad_results)
 }
 
-pub fn render_serp_page(out: &mut impl Write, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_serp_page(out: &mut Vec<u8>, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = SearchPage::new(query, results, markup);
     templates::serp_html(out, &page, &urler)?;
     Ok(())
 }
 
-pub fn render_keyword_page(out: &mut impl Write, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_keyword_page(out: &mut Vec<u8>, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = SearchPage::new_keyword(keyword, results, markup);
     templates::serp_html(out, &page, &urler)?;
