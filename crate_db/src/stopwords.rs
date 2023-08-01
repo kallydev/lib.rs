@@ -31,7 +31,9 @@ lazy_static! {
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
     "file was generated", "easy to use", "general-purpose", "fundamental",
-    "zlib-license",
+    "zlib-license", "full-featured", "pure-rust", "equivalent", "nearly",
+    "expected", "flavored", "between", "beautiful", "www", "active-development",
+    "several", "simple-to-use",
     ].iter().copied().collect();
 
     /// If one is present, ignore the others
@@ -66,6 +68,8 @@ lazy_static! {
         ("portable", Some(&["windows", "winsdk", "macos", "mac", "osx", "linux", "unix", "gnu"])),
         ("winapi", Some(&["target", "windows", "gnu", "x86", "i686", "64", "pc"])),
         ("windows", Some(&["gnu"])),
+        ("time", Some(&["compound", "astronomy"])),
+        ("date-and-time", Some(&["compound", "astronomy"])),
         ("compile-time", Some(&["time"])),
         ("compression", Some(&["cli"])),
         ("decompression", Some(&["cli"])),
@@ -93,7 +97,9 @@ lazy_static! {
         ("machine-learning", Some(&["math", "statistics"])),
         ("neural-networks", Some(&["math", "statistics", "network"])),
         ("neural", Some(&["network"])),
+        ("math", Some(&["embedded"])),
         ("fantasy", Some(&["console"])),
+        ("bgp", Some(&["bmp"])),
         ("learning", Some(&["network"])),
         ("safe", Some(&["network"])),
         ("database", Some(&["embedded", "cli"])),
@@ -101,16 +107,17 @@ lazy_static! {
         ("thread", Some(&["storage"])),
         ("exchange", Some(&["twitch", "animation"])),
         ("animation", Some(&["kraken"])),
-        ("bitcoin", Some(&["json", "jsonrpc", "rpc", "http", "rgb", "day", "database", "key-value", "network", "wasm", "secp256k1", "client", "cli", "rpc", "websocket"])),
-        ("solana", Some(&["http", "day", "database", "key-value", "network", "wasm", "secp256k1", "performance", "client", "cli", "cryptographic", "gfx", "sdk"])),
-        ("exonum", Some(&["http", "day", "database", "key-value", "network", "wasm", "client"])),
-        ("blockchain", Some(&["json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket"])),
-        ("cryptocurrencies", Some(&["json", "jsonrpc", "database", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket"])),
-        ("cryptocurrency", Some(&["json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
-        ("web3", Some(&["json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
-        ("lnp-bp", Some(&["database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
-        ("smart-contracts", Some(&["database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
-        ("ethereum", Some(&["http", "day", "rgb", "nosql", "eth", "log", "generic", "network", "wasm", "key-value", "orm", "client", "database", "secp256k1", "node", "websocket", "parity"])),
+        ("bitcoin", Some(&["dex", "json", "jsonrpc", "rpc", "http", "rgb", "day", "database", "key-value", "network", "wasm", "secp256k1", "client", "cli", "rpc", "websocket"])),
+        ("solana", Some(&["dex", "http", "day", "database", "key-value", "network", "wasm", "secp256k1", "performance", "client", "cli", "cryptographic", "gfx", "sdk"])),
+        ("exonum", Some(&["dex", "http", "day", "database", "key-value", "network", "wasm", "client"])),
+        ("blockchain", Some(&["dex", "json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket"])),
+        ("cryptocurrencies", Some(&["dex", "json", "jsonrpc", "database", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket"])),
+        ("cryptocurrency", Some(&["dex", "json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
+        ("web3", Some(&["dex", "json", "jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
+        ("lnp-bp", Some(&["dex", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
+        ("smart-contracts", Some(&["dex", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "twitch"])),
+        ("ethereum", Some(&["dex", "http", "day", "rgb", "nosql", "eth", "log", "generic", "network", "wasm", "key-value", "orm", "client", "database", "secp256k1", "node", "websocket", "parity"])),
+        ("on-chain", None),
         ("iter", Some(&["math"])),
         ("ethernet", Some(&["eth"])),
         ("macro", Some(&["no-std", "no_std", "feature:no_std"])),
@@ -121,6 +128,8 @@ lazy_static! {
         ("c64", Some(&["terminal", "core"])),
         ("emulator", Some(&["6502", "core", "gpu", "color", "timer"])),
         ("garbage", Some(&["tracing"])),
+        ("ray-tracing", Some(&["tracing"])),
+        ("polygon-io", Some(&["polygon"])),
         ("terminal", Some(&["math", "emulator"])),
         ("terminal-emulator", Some(&["math", "emulator"])),
         ("editor", Some(&["terminal"])),
@@ -137,6 +146,7 @@ lazy_static! {
         ("email", Some(&["validator", "validation", "cli"])),
         ("e-mail", Some(&["validator", "validation", "cli"])),
         ("template", Some(&["derive"])),
+        ("tor", Some(&["circuit"])),
         ("dsl", Some(&["template"])),
         ("syn", Some(&["nom"])),
         ("cargo", Some(&["plugin"])),
@@ -203,6 +213,7 @@ lazy_static! {
         ("holochain", None),
         ("placeholder", None), // spam
         ("reserved", None), // spam
+        ("reserved-name", None), // spam
         ("name-squatting", None), // spam
         ("parked", None), // spam
         ("squatting", None), // spam

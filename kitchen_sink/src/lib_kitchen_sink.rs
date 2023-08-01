@@ -1355,7 +1355,7 @@ impl KitchenSink {
             topics.retain(|t| match t.as_str() {
                 "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
                 "built-with-rust" | "blazingly-fast" | "zlib-license" | "mit-license" => false,
-                _ => true,
+                _ => !t.contains("hacktober"),
             });
             if !topics.is_empty() {
                 github_keywords = Some(topics);

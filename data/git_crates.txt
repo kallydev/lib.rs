@@ -178,7 +178,7 @@ github:huggingface/tokenizers/tokenizers-python
 github:iamsix/oxidenes/oxidenes
 github:icepuma/rust-action/rust-action
 github:imazen/imageflow/imageflow_core
-github:imazen/imageflow/imageflow_server
+github:imazen/imageflow/imageflow
 github:imjacobclark/herd/herd
 github:indygreg/pyoxidizer/tugger-apple-codesign
 github:influxdata/influxdb_iox/influxdb2_client

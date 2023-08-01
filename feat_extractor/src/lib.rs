@@ -51,7 +51,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
     "file was generated", "easy to use", "blazingly fast", "built with rust",
-    "visitor", "visit",
+    "visitor", "visit", "pure-rust",
     ].into_iter().collect());
 
 // drops boilerplate sections
@@ -416,6 +416,7 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
     desc.contains("this crate is a placeholder") ||
         desc.contains("reserving this crate") ||
         desc.contains("reserving this crate") ||
+        desc.contains("crate is a placeholder for the future") ||
         desc.contains("only to reserve the name") ||
         desc.contains("this crate has been retired") ||
         desc.contains(" if you want this crate name") ||

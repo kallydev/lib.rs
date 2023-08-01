@@ -79,3 +79,8 @@ impl Synonyms {
     }
     k.to_kebab_case()
 }
+
+#[test]
+fn loads_data_file() {
+    Synonyms::new("../data/".as_ref()).unwrap();
+}

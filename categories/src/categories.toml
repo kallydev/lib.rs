@@ -576,7 +576,7 @@ short-description = """
 Record, output, or process audio.
 """
 obvious-keywords = ["audio", "sound", "media"]
-preference = 1.2
+preference = 1.15
 
 [multimedia.categories.video]
 name = "Video"
@@ -742,7 +742,7 @@ system's rendering capabilities.\
 short-description = """
 Direct access to the hardware's or the operating system's rendering capabilities."""
 obvious-keywords = ["graphics", "api", "rendering"]
-preference = 1.15
+preference = 1.1
 
 [rendering.categories.data-formats]
 name = "Data formats"

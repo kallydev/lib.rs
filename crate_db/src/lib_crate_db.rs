@@ -206,7 +206,7 @@ impl CrateDb {
 
             let prev_c = prev_categories.query_map([&crate_id], |row| row.get(0))?.collect::<Result<Vec<Box<str>>,_>>()?;
             clear_categories.execute([crate_id]).map_err(|e| Error::Db(e, "clear cat"))?;
-            insert_keyword.pre_commit(tx, crate_id)?;
+            insert_keyword.before_save(tx, crate_id)?;
 
             // guessing categories if needed
             let categories = {
@@ -260,7 +260,8 @@ impl CrateDb {
                 .filter(|&k| !k.is_empty() && k != c.origin.short_crate_name())
                 .map(|k| normalize_keyword(k)).collect();
             if keywords.len() < 2 {
-                keywords = Self::keywords_by_tf_idf_tx(tx, c.origin, &self.tag_synonyms)?;
+                let weighed_keywords = Self::keywords_by_tf_idf_tx(tx, &keyword_ids)?;
+                keywords = Self::sorted_keywords(weighed_keywords, c.origin.short_crate_name(), &self.tag_synonyms);
             }
 
             mark_updated.execute((crate_id, next_timestamp))?;
@@ -878,11 +879,13 @@ impl CrateDb {
             "#)?;
         let mut res: Vec<(u32, String)> = query.query_map([&origin.to_str()], |row| {
             let weight: f64 = row.get_unwrap(0);
-            let name = row.get_unwrap(1);
+            let name = SmolStr::from(row.get_ref_unwrap(1));
             Ok(((weight * 8192.) as u32, name)) // easier to sort integers
         })?.collect::<std::result::Result<_,_>>()?;
+        Ok(res)
+    }
 
-        let crate_name = origin.short_crate_name();
+    fn sorted_keywords(keywords: Vec<(u32, String)>, crate_name: &str, synonyms: &Synonyms) -> Vec<String> {
         res.iter_mut().for_each(move |(weight, name)| {
             // keywords overlapping category name are common, and not very informative - the crate most likely will be in the category anyway
             // checks only top-level names, since subcategory slugs contain :: that won't be in any keyword (and I can't be bothered to make a kebab-case normalized set)
@@ -1239,15 +1242,15 @@ impl<'a> KeywordInsert<'a> {
     }
 
     /// Clears old keywords from the db
-    pub fn pre_commit(&mut self, conn: &Connection, crate_id: u32) -> FResult<()> {
+    pub fn before_save(&mut self, conn: &Connection, crate_id: u32) -> FResult<()> {
         let mut clear_keywords = conn.prepare_cached("DELETE FROM crate_keywords WHERE crate_id = ?1")?;
         clear_keywords.execute([&crate_id])?;
         self.ready = true;
         Ok(())
     }
 
-    /// Call `pre_commit` first
     pub fn commit(mut self, conn: &Connection, crate_id: u32, overall_weight: f64) -> FResult<()> {
+    /// Call `before_save` first
         assert!(self.ready);
 
         let mut select_id = conn.prepare_cached("SELECT id, visible FROM keywords WHERE keyword = ?1")
