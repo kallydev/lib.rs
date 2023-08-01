@@ -43,6 +43,14 @@ impl RichCrate {
         &self.versions
     }
 
+    #[must_use] pub fn most_recent_version(&self) -> &str {
+        self.versions.iter()
+            .filter(|v| !v.yanked)
+            .max_by_key(|v| &v.created_at)
+            .map(|v| v.num.as_str())
+            .unwrap_or("")
+    }
+
     #[must_use] pub fn most_recent_release(&self) -> DateTime<Utc> {
         *self.versions.iter().map(|v| &v.created_at).max().unwrap()
     }

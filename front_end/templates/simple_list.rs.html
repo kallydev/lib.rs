@@ -8,7 +8,7 @@
 @use kitchen_sink::RichCrate;
 @use render_readme::Renderer;
 
-@(crates: &[(ArcRichCrateVersion, RichCrate)], url: &Urler, markup: &Renderer, with_ver_and_date: bool)
+@(crates: &[(ArcRichCrateVersion, RichCrate)], url: &Urler, markup: &Renderer, most_recently_published_list: bool)
 
 @for (k, all) in crates {
     <li>
@@ -20,8 +20,8 @@
                 }
             </div>
             <div class=meta>
-                @if with_ver_and_date {
-                    <span class="version"><span>@if let Origin::GitHub{..} = k.origin() {GitHub } else {v}</span>@k.version()</span>
+                @if most_recently_published_list {
+                    <span class="version"><span>@if let Origin::GitHub{..} = k.origin() {GitHub } else {v}</span>@all.most_recent_version()</span>
                     @:labels_html(k, (false, false))
                     @if let Some(at) = all.versions().iter().map(|v| &v.created_at).max() {
                         <span class=pubdate>@HumanTime::from(*at)</span>
