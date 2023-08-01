@@ -8,7 +8,7 @@ edition = "2021"
 crev-lib = "0.24.0"
 crev-data = "0.24.0"
 crev-wot = "0.24.0"
-rustsec = "0.27.0"
+rustsec = { version = "0.27.0", package = "rustsec-with-git2-v16" }
 log = "0.4.19"
 reqwest = "0.11.18"
 toml = "0.7.6"

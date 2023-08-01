@@ -5,7 +5,7 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 
 [dependencies]
-crates-index = "0.19.4"
+crates-index = "1"
 rich_crate = { path = "../rich_crate", version = "0.6" }
 repo_url = { path = "../repo_url", version = "0.3.0" }
 feat_extractor = { path = "../feat_extractor" }

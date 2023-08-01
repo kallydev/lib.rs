@@ -7,7 +7,7 @@ edition = "2021"
 [dependencies]
 csv = "1.1.6"
 tar = "0.4.38"
-libflate = "1.2.0"
+libflate = "2.0.0"
 serde = { version = "1.0.145", features = ["derive"] }
 chrono = { version = "0.4.22", default-features = false, features = ["serde"] }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }

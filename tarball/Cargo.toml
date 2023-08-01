@@ -9,7 +9,7 @@ anyhow = "1.0.65"
 cargo_toml = "0.15"
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.4.7" }
 hex = { version = "0.4.3", features = ["serde"] }
-libflate = "1.2.0"
+libflate = "2.0.0"
 log = "0.4.17"
 render_readme = { path = "../render_readme" }
 serde = { version = "1.0.145", features = ["derive"] }
