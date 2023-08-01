@@ -461,6 +461,7 @@ impl KitchenSink {
     fn load_category_and_spam_overrides(path: &Path) -> CResult<HashMap<SmolStr, Vec<SmolStr>>> {
         let p = std::fs::read_to_string(path)?;
         let mut out = HashMap::<SmolStr, Vec<SmolStr>>::new();
+        let mut had_dupes = false;
         for line in p.lines() {
             let mut parts = line.split('#').next().unwrap().splitn(2, ':');
             let crate_name = parts.next().unwrap().trim();
@@ -475,13 +476,22 @@ impl KitchenSink {
             categories.iter().for_each(|k| debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'"));
             match out.entry(crate_name.into()) {
                 Occupied(mut e) => {
-                    debug!("category_overrides dupe for {line}");
+                    had_dupes = true;
                     e.get_mut().append(&mut categories);
                 },
                 Vacant(e) => {
                     e.insert(categories);
                 },
             }
+        }
+        if had_dupes && cfg!(debug_assertions) {
+            let mut s = String::new();
+            for (k, v) in &mut out {
+                v.dedup();
+                s.push_str(k); s.push_str(": ");
+                s.push_str(&v.join(", ")); s.push('\n');
+            }
+            std::fs::write(path, s.as_bytes()).unwrap();
         }
         Ok(out)
     }
