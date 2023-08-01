@@ -6,7 +6,9 @@ use rich_crate::Origin;
 use rich_crate::Repo;
 use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
+use std::borrow::Cow;
 use urlencoding::Encoded;
+use crate::templates;
 
 /// One thing responsible for link URL scheme on the site.
 /// Should be used for every internal `<a href>`.
@@ -164,18 +166,18 @@ impl Urler {
     /// Crate author's URL
     ///
     /// This will probably change to a listing page rather than arbitrary personal URL
-    pub fn author(&self, author: &CrateAuthor) -> Option<String> {
-        if let Some(ref gh) = author.github {
+    pub fn author<'a>(&self, author: &'a CrateAuthor) -> Option<Cow<'a, str>> {
+        if let Some(gh) = &author.github {
             Some(match (gh.user_type, author.owner) {
-                (UserType::User, true) => self.crates_io_user_by_github_login(&gh.login),
-                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)),
+                (UserType::User, true) => self.crates_io_user_by_github_login(&gh.login).into(),
+                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)).into(),
             })
-        } else if let Some(ref info) = author.info {
-            if let Some(ref em) = info.email {
-                Some(format!("mailto:{em}")) // add name? encode?
-            } else if let Some(ref url) = info.url {
+        } else if let Some(info) = &author.info {
+            if let Some(em) = &info.email {
+                Some(format!("mailto:{em}").into()) // add name? encode?
+            } else if let Some(url) = &info.url {
                 if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
-                    Some(url.clone())
+                    Some(url.into())
                 } else {
                     println!("bad info url: {author:?}");
                     None

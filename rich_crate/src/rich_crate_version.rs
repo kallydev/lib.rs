@@ -22,6 +22,12 @@ pub struct RichCrateVersion {
     manifest: Manifest,
 }
 
+pub struct RichCrateRepoInfo<'a> {
+    pub repo: &'a Repo,
+    pub exact_url: Option<String>,
+    pub project_url: String,
+}
+
 /// Data for a specific version of a crate.
 ///
 /// Crates.rs uses this only for the latest version of a crate.
@@ -148,13 +154,21 @@ impl RichCrateVersion {
         self.repo.as_ref()
     }
 
-    #[must_use] pub fn repository_http_url(&self) -> Option<(&Repo, String)> {
+    #[must_use]
+    pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
-            // URLs with sha1 are ugly, so use them only if necessary (there's subdir that needs to be there)
-            // and use them only if we know the sha1 is valid.
-            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| relpath != "" && !self.derived.canonical_http_url_sha1_broken);
-            (repo, repo.canonical_http_url_sha1(relpath, sha1))
+            // URLs with sha1 are ugly, so use them only if we know the sha1 is valid.
+            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
+            let project_url = repo.canonical_http_url("", None);
+            let exact_url = if !relpath.is_empty() || sha1.is_some() {
+                Some(repo.canonical_http_url_sha1(relpath, sha1)).filter(|u| u != &project_url)
+            } else { None };
+            RichCrateRepoInfo {
+                repo,
+                exact_url,
+                project_url,
+            }
         })
     }
 

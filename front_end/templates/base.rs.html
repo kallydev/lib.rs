@@ -6,31 +6,32 @@
 <html lang=en prefix="og:http://ogp.me/ns#">
     <meta charset="utf-8">
     <meta name=viewport content="width=device-width,initial-scale=1,shrink-to-fit=no">
+    <meta name=color-scheme value="light dark">
     <title>@props.title // Lib.rs</title>
     <meta name="twitter:title" content="@props.title">
 
-    <link crossorigin=anonymous rel=preload as=style href="/index.css">
     <link crossorigin=anonymous rel=preload as=font href="/fira/va9B4kDNxMZdWfMOD5VnLK3eRhf6Xl7Glw.woff2">
     <link crossorigin=anonymous rel=preload as=font href="/fira/va9B4kDNxMZdWfMOD5VnPKreRhf6Xl7Glw.woff2">
     <link crossorigin=anonymous rel=preload as=font href="/fira/va9E4kDNxMZdWfMOD5Vvl4jLazX3dA.woff2">
+    <link crossorigin=anonymous rel=preconnect href="//img.gs">
     @if props.noindex {
       <meta name="robots" content="noindex, follow">
     }
 
     <style>@props.critical_css()</style>
     @if let Some(l) = props.local_css_data() {<style>@l</style>}
-    <link crossorigin=anonymous rel=stylesheet href="/index.css">
-    <link crossorigin=anonymous rel=preconnect href="//img.gs">
-    <meta name=color-scheme value="light dark">
+    <link crossorigin=anonymous rel=preload as=style href="/index.css?237">
+    <link crossorigin=anonymous rel=stylesheet href="/index.css?237">
+
     <link crossorigin=anonymous rel=icon href="/favicon.png" type=image/png sizes=32x32 media="(prefers-color-scheme: light)">
     <link crossorigin=anonymous rel=icon href="/favicon-dark.png" type=image/png sizes=32x32 media="(prefers-color-scheme: dark)">
     <link crossorigin=anonymous rel=icon href="/crates-logo.png" type=image/png sizes=256x256>
     <link crossorigin=anonymous rel=icon href="/favicon.png" type=image/png sizes=32x32>
     <link crossorigin=anonymous rel=apple-touch-icon href="/crates-logo.png" type=image/png sizes=256x256>
     <link crossorigin=anonymous rel=mask-icon href="/logo.svg">
-    <meta name=theme-color content="#aaaaaa">
     <meta name="og:image:url" content="https://lib.rs/crates-logo.png">
     <meta name="twitter:image" content="https://lib.rs/crates-logo.png">
+    <meta name=theme-color content="#aaaaaa">
 
     @if let Some(ref url) = props.canonical {
       <meta property="og:url" content="@url">

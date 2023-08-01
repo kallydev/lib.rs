@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -32,7 +33,6 @@ use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use semver::Version as SemVer;
-use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fmt::Display;
@@ -51,6 +51,12 @@ pub struct CrateSizes {
     pub uncompressed: u64,
     pub minimal: DepsSize,
     pub typical: DepsSize,
+}
+
+pub(crate) struct Link<'a> {
+    pub url: Cow<'a, str>,
+    pub label: Cow<'a, str>,
+    pub rel: templates::Html<&'static str>,
 }
 
 /// Data sources used in `crate_page.rs.html`
@@ -352,6 +358,10 @@ impl<'a> CratePage<'a> {
             warn!("{} readme: {:?}", self.ver.short_name(), warnings);
         }
         templates::Html(html)
+    }
+
+    pub fn rel_nofollow(&self) -> templates::Html<&'static str> {
+        templates::Html(if self.nofollow {"rel=\"nofollow ugc\""} else {""})
     }
 
     pub fn nofollow_markup(&self) -> Links {
@@ -680,51 +690,97 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(url, label)`
-    pub fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
+    pub fn homepage_link(&self) -> Option<Link> {
         self.ver.homepage().map(|url| {
             let label = url_domain(url)
                 .map(|host| {
                     let docs_on_same_host = self.ver.documentation().and_then(url_domain).map_or(false, |doc_host| doc_host == host);
 
                     if docs_on_same_host {
-                        Cow::Borrowed("Home") // there will be verbose label on docs link, so repeating it would be noisy
+                        "Home".into() // there will be verbose label on docs link, so repeating it would be noisy
                     } else {
                         format!("Home ({host})").into()
                     }
                 })
                 .unwrap_or_else(|| "Homepage".into());
-            (url, label)
+            Link {
+                url: url.to_string().into(),
+                label,
+                rel: self.rel_nofollow(),
+            }
         })
     }
 
     /// `(url, label)`
-    pub fn documentation_link(&self) -> Option<(&str, Cow<'_, str>)> {
+    pub fn documentation_link(&self) -> Option<Link> {
         self.ver.documentation().map(|url| {
-            let label = url_domain(url).map_or_else(|| "Documentation".into(), |host| if host == "docs.rs" { "API Reference".into() } else { Cow::Owned(format!("Documentation ({host})")) });
-            (url, label)
+            let host = url_domain(url);
+            let host = host.as_deref();
+            let is_docs_rs = host.map_or(false, |host| host == "docs.rs");
+            let label = if is_docs_rs { "API Reference".into() } else if let Some(host) = host { format!("Documentation ({host})").into() } else { "Documentation".into() };
+            Link {
+                url: url.into(),
+                label,
+                rel: if is_docs_rs { templates::Html("") } else { self.rel_nofollow() },
+            }
         })
     }
 
-    /// `(url, label)`
-    pub fn repository_links(&self, urler: &Urler) -> Vec<(String, String)> {
-        let mut repo_links = Vec::new();
-        if let Some((repo, url)) = self.ver.repository_http_url() {
-            let label_prefix = repo.site_link_label();
-            let label = match repo.host() {
-                Repo::GitHub(ref host) | Repo::GitLab(ref host) | Repo::BitBucket(ref host) => {
-                    if self.has_verified_repository_link {
-                        format!("{label_prefix} ({})", host.owner)
-                    } else {
-                        repo_links.push((urler.docs_rs_source(self.ver.short_name(), self.ver.version()), "Source".into()));
-                        "Repository link".to_owned()
-                    }
-                },
-                Repo::Other(url) => parsed_url_domain(url).map_or_else(|| label_prefix.to_string(), |host| format!("{label_prefix} ({host})")),
+    pub fn author_link<'ca>(&self, urler: &Urler, author: &'ca CrateAuthor) -> Option<Link<'ca>> {
+        let url = urler.author(author)?;
+        let rel = if author.trust.unwrap_or(0.) > 60. || url.starts_with("/") { templates::Html("") } else { self.rel_nofollow() };
+        Some(Link {
+            url: url.into(),
+            label: author.trusted_name().into(),
+            rel,
+        })
+    }
+
+    /// `(normal, direct to sha1)`
+    pub fn repository_links(&self, urler: &Urler) -> Vec<(Link, Option<Link>)> {
+        let mut repo_links = Vec::with_capacity(2);
+
+        if !self.has_verified_repository_link && self.ver.origin().is_crates_io() {
+            repo_links.push((Link {
+                url: urler.docs_rs_source(self.ver.short_name(), self.ver.version()).into(),
+                label: "Source".into(),
+                rel: templates::Html(""),
+            }, None));
+        }
+
+        if let Some(r) = self.ver.repository_http_url() {
+            let (label, owner_label) = if self.has_verified_repository_link {
+                let label_prefix = r.repo.site_link_label(r.exact_url.is_some());
+                match r.repo.host() {
+                    Repo::GitHub(ref host) | Repo::GitLab(ref host) | Repo::BitBucket(ref host) => {
+                        (label_prefix, Some(host.owner.as_str()))
+                    },
+                    Repo::Other(url) => (label_prefix, parsed_url_domain(url)),
+                }
+            } else {
+                ("Repository link", None)
             };
-            repo_links.push((url, label))
-        } else if self.ver.origin().is_crates_io() {
-            // crates without a repo get docs.rs' HTTP crate file viewer link
-            repo_links.push((format!("https://docs.rs/crate/{}/{}/source/", self.ver.short_name(), self.ver.version()), "Source".into()));
+
+            debug_assert!(owner_label.map_or(true, |o| !o.is_empty()));
+
+            let repo_link = if let Some(exact_url) = r.exact_url {
+                (Link {
+                    url: r.project_url.into(),
+                    label: label.into(),
+                    rel: self.rel_nofollow(),
+                }, Some(Link {
+                    url: exact_url.into(),
+                    label: owner_label.unwrap_or("/…/").into(),
+                    rel: self.rel_nofollow(),
+                }))
+            } else {
+                (Link {
+                    url: r.project_url.into(),
+                    label: if let Some(owner_label) = owner_label { format!("{label} ({owner_label})").into() } else { label.into() },
+                    rel: self.rel_nofollow(),
+                }, None)
+            };
+            repo_links.push(repo_link);
         }
         repo_links
     }

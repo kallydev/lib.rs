@@ -151,12 +151,12 @@ impl Repo {
     }
 
     /// Name of the hosting service
-    #[must_use] pub fn site_link_label(&self) -> &'static str {
+    #[must_use] pub fn site_link_label(&self, add_repo_suffix: bool) -> &'static str {
         match self {
-            Self::GitHub(..) => "GitHub",
-            Self::GitLab(..) => "GitLab",
-            Self::BitBucket(..) => "BitBucket",
-            Self::Other(_) => "Source Code",
+            Self::GitHub(..) => if add_repo_suffix {"GitHub repo"} else {"GitHub"},
+            Self::GitLab(..) => if add_repo_suffix {"GitLab repo"} else {"GitLab"},
+            Self::BitBucket(..) => if add_repo_suffix {"BitBucket repo"} else {"BitBucket"},
+            Self::Other(_) => "Repository",
         }
     }
 
@@ -223,7 +223,7 @@ impl Repo {
         self.canonical_http_url(base_dir_in_repo, commit_hash.map(hex::encode).as_deref())
     }
 
-    /// URL for browsing the repository via web browser
+    /// URL for browsing the repository via web browser, exact source unless basedir == "" and rev == None
     #[must_use]
     pub fn canonical_http_url(&self, base_dir_in_repo: &str, treeish_revision: Option<&str>) -> String {
         assert!(!base_dir_in_repo.starts_with('/'));

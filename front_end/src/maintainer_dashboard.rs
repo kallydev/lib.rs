@@ -391,7 +391,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::NotFoundInRepo => {
                     let repo = k.repository_http_url();
-                    let repo_url = repo.as_ref().map_or("???", |(_, url)| &**url);
+                    let repo_url = repo.as_ref().map_or("???", |r| &r.project_url);
                     extended_desc = Some("If it's a newly released crate, it's possible we haven't finished indexing the repository yet.");
                     (1, "Could not find the crate in the repository".into(), format!("Make sure the main branch of {repo_url} contains the Cargo.toml for the crate. If you have forked the crate, change the repository property in Cargo.toml to your fork's URL.").into(), None)
                 },
