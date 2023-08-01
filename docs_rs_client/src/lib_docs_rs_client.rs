@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 pub struct DocsRsClient {
-    cache: TempCacheJson<Option<Vec<BuildStatus>>>,
+    cache: TempCacheJson<Option<BuildStatus>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -24,11 +24,11 @@ impl DocsRsClient {
 
     pub async fn builds(&self, crate_name: &str, version: &str) -> Result<bool, Error> {
         let res = self.build_status(crate_name, version).await?;
-        Ok(res.map_or(false, |s| s.iter().any(|st| st.doc_status)))
+        Ok(res.map_or(false, |s| s.doc_status))
     }
 
-    pub async fn build_status(&self, crate_name: &str, version: &str) -> Result<Option<Vec<BuildStatus>>, Error> {
-        let key = format!("{crate_name}/{version}");
+    pub async fn build_status(&self, crate_name: &str, version: &str) -> Result<Option<BuildStatus>, Error> {
+        let key = format!("{crate_name}@{version}");
         // Don't cache 404s, since builds can appear later
         if let Some(Some(cached)) = self.cache.get(key.as_str())? {
             return Ok(Some(cached));
@@ -40,7 +40,7 @@ impl DocsRsClient {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn test_docsrsclient() {
-    let client = DocsRsClient::new("../data/docsrs.db").expect("new");
+    let client = DocsRsClient::new("../data/docsrs2.db").expect("new");
 
     assert!(client.builds("libc", "0.2.40").await.expect("libc"));
     client.build_status("libc", "0.2.40").await.expect("libc");
