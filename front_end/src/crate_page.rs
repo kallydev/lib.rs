@@ -75,7 +75,6 @@ pub struct CratePage<'a> {
     ns_crates: Vec<ArcRichCrateVersion>,
     keywords_populated: Vec<(String, bool)>,
     parent_crate: Option<ArcRichCrateVersion>,
-    downloads_per_month_or_equivalent: Option<usize>,
     pub(crate) top_versions: Vec<VersionGroup<'a>>,
     pub(crate) has_reviews: bool,
     pub(crate) banned: Vec<&'a ABlockReason>,
@@ -86,6 +85,7 @@ pub struct CratePage<'a> {
     github_stargazers_and_watchers: Option<(u32, u32)>,
     direct_dependencies: (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>),
     up_to_date_class_cache: HashMap<String, &'static str>,
+    nofollow: bool,
 }
 
 /// Helper used to find most "interesting" versions
@@ -181,6 +181,14 @@ impl<'a> CratePage<'a> {
             None
         };
         let has_reviews = !vet_reviews.is_empty() || !kitchen_sink.reviews_for_crate(origin).is_empty();
+
+        // trust >20 is about top 2000 authors
+        let min_trust = if has_verified_repository_link || has_reviews { 16. } else { 23. };
+        let any_owner_is_trusted = crate_owners_and_contributors.0.iter().chain(&crate_owners_and_contributors.1).filter_map(|c| c.trust).any(move |t| t > min_trust);
+        // dl >1500 is top 15000 crates
+        let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
+        let nofollow = looks_barely_used && !any_owner_is_trusted;
+
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),
@@ -206,11 +214,11 @@ impl<'a> CratePage<'a> {
             ns_crates,
             keywords_populated,
             parent_crate,
-            downloads_per_month_or_equivalent,
             has_reviews,
             banned, hidden_by_author,
             top_versions: Vec::new(),
             has_verified_repository_link,
+            nofollow,
         };
         page.top_versions = page.make_top_versions();
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?).await?;
@@ -316,7 +324,7 @@ impl<'a> CratePage<'a> {
         self.ver.lib_file_markdown().map(|markup| {
             let docs_url = self.ver.docs_rs_url();
             let base = docs_url.as_ref().map(|u| (u.as_str(), u.as_str()));
-            let (html, warnings) = self.markup.page(&markup, base, self.nofollow(), Some(self.ver.short_name()));
+            let (html, warnings) = self.markup.page(&markup, base, self.nofollow_markup(), Some(self.ver.short_name()));
             if !warnings.is_empty() {
                 warn!("{} lib: {:?}", self.ver.short_name(), warnings);
             }
@@ -339,16 +347,16 @@ impl<'a> CratePage<'a> {
             (Some(l), None) => Some((l.as_str(), l.as_str())),
             _ => None,
         };
-        let (html, warnings) = self.markup.page(&readme.markup, urls, self.nofollow(), Some(self.ver.short_name()));
+        let (html, warnings) = self.markup.page(&readme.markup, urls, self.nofollow_markup(), Some(self.ver.short_name()));
         if !warnings.is_empty() {
             warn!("{} readme: {:?}", self.ver.short_name(), warnings);
         }
         templates::Html(html)
     }
 
-    pub fn nofollow(&self) -> Links {
+    pub fn nofollow_markup(&self) -> Links {
         // TODO: take multiple factors into account, like # of contributors, author reputation, dependents
-        if self.downloads_per_month_or_equivalent.unwrap_or(0) < 100 {
+        if self.nofollow {
             Links::Ugc
         } else {
             Links::FollowUgc
@@ -801,9 +809,9 @@ impl<'a> CratePage<'a> {
         // but limit should be relative to the current crate, so that minor crates
         // get related suggestions too
 
-        let dl = downloads_per_month_or_equivalent.unwrap_or(100);
-        let min_recent_downloads = (dl as u32 / 2).max(200);
-        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {}", e)).ok().unwrap_or_default()
+        let dl = downloads_per_month_or_equivalent.unwrap_or(150);
+        let min_recent_downloads = (dl as u32 / 2).max(150);
+        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {e}")).ok().unwrap_or_default()
     }
 
     /// data for piechart
