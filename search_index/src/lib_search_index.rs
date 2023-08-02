@@ -552,13 +552,24 @@ fn take_f64(val: Option<&Value>) -> f64 {
     }
 }
 
+pub struct IndexerData<'a> {
+    pub origin: &'a Origin,
+    pub crate_name: &'a str,
+    pub version: &'a str,
+    pub description: &'a str,
+    pub keywords: &'a [&'a str],
+    pub readme: Option<&'a str>,
+    pub monthly_downloads: u64,
+    pub score: f64,
+}
+
 impl Indexer {
     pub fn new(index: CrateSearchIndex) -> tantivy::Result<Self> {
         Ok(Self { writer: index.tantivy_index.writer(250_000_000)?, index })
     }
 
     /// score is float 0..=1 range
-    pub fn add(&mut self, origin: &Origin, crate_name: &str, version: &str, description: &str, keywords: &[&str], readme: Option<&str>, monthly_downloads: u64, score: f64) -> Result<(), TantivyError> {
+    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, score}: IndexerData) -> Result<(), TantivyError> {
         let origin = origin.to_str();
         // delete old doc if any
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);

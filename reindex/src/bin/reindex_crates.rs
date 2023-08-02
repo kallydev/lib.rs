@@ -1,15 +1,16 @@
+use ahash::HashSet;
 use ahash::HashSetExt;
-use kitchen_sink::ABlockReason;
-use kitchen_sink::CrateOwners;
-use kitchen_sink::SemVer;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
 use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
 use futures::Future;
 use futures::stream::StreamExt;
+use kitchen_sink::ABlockReason;
 use kitchen_sink::ArcRichCrateVersion;
+use kitchen_sink::CrateOwners;
 use kitchen_sink::RichCrate;
+use kitchen_sink::SemVer;
 use kitchen_sink::VersionPopularity;
 use kitchen_sink::{self, stop, stopped, KitchenSink, Origin, RichCrateVersion};
 use log::debug;
@@ -20,9 +21,9 @@ use ranking::CrateVersionInputs;
 use ranking::OverallScoreInputs;
 use render_readme::Links;
 use render_readme::Renderer;
+use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
-use ahash::HashSet;
 use std::convert::TryInto;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -242,7 +243,16 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         anyhow::bail!("aborted");
     }
 
-    indexer.add(k.origin(), k.short_name(), version, k.description().unwrap_or(""), &keywords, Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()), downloads_per_month as u64, score)?;
+    indexer.add(IndexerData {
+        origin: k.origin(),
+        crate_name: k.short_name(),
+        version,
+        description: k.description().unwrap_or(""),
+        keywords: &keywords,
+        readme: Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()),
+        monthly_downloads: downloads_per_month as u64,
+        score,
+    })?;
     Ok(())
 }
 
