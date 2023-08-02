@@ -2041,6 +2041,7 @@ impl KitchenSink {
         }
     }
 
+    #[tracing::instrument(level="debug",skip(self))]
     pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<creviews::Review> {
         match origin {
             Origin::CratesIo(name) => self.crev.reviews_for_crate(name).unwrap_or_default(),
@@ -4430,6 +4431,7 @@ impl KitchenSink {
         let _ = self.url_check_cache.save();
         let _ = self.readme_check_cache.save();
         let _ = self.yearly.save();
+        self.crev.cleanup();
         self.crate_rustc_compat_cache.write().clear();
         self.crates_io.cleanup();
         self.loaded_rich_crate_version_cache.write().clear();

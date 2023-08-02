@@ -1,13 +1,18 @@
-use crev_lib::ProofStore;
-use crev_data::Id;
-use crev_data::proof::ContentExt;
-use crev_data::proof::content::CommonOps;
-pub use crev_data::proof::Date;
 pub use crev_data::Level;
+pub use crev_data::proof::Date;
 pub use crev_data::Rating;
 pub use crev_data::Version;
+use crev_data::Id;
+use crev_data::proof::content::CommonOps;
+use crev_data::proof::ContentExt;
+use crev_lib::ProofStore;
 use crev_lib::{Error, Local};
+use crev_wot::ProofDB;
 use log::{debug, warn, error};
+use parking_lot::MappedRwLockReadGuard;
+use parking_lot::RwLock;
+use parking_lot::RwLockReadGuard;
+use std::time::Duration;
 
 pub mod security;
 
@@ -15,6 +20,8 @@ pub mod vet;
 
 pub struct Creviews {
     crev_local: Local,
+    /// DB load is expensive
+    proof_db: RwLock<Option<ProofDB>>,
 }
 
 impl Creviews {
@@ -22,7 +29,7 @@ impl Creviews {
         let local = Local::auto_create_or_open()
             .map_err(|e| { error!("crev fail {e}"); e})?;
         debug!("crev opened at u={} p={}", local.user_dir_path().display(), local.user_proofs_path().display());
-        Ok(Self { crev_local: local })
+        Ok(Self { crev_local: local, proof_db: Default::default() })
     }
 
     pub fn setup(&self) -> Result<(), Error> {
@@ -42,14 +49,41 @@ impl Creviews {
         Ok(())
     }
 
+    pub fn cleanup(&self) {
+        *self.proof_db.try_write_for(Duration::from_secs(30)).unwrap() = None;
+    }
+
     pub fn update(&self) -> Result<(), Error> {
         debug!("fetching all creviews");
         self.crev_local.fetch_all()
-            .map_err(|e| {error!("crev {e}"); e})
+            .map_err(|e| {error!("crev {e}"); e})?;
+        self.cleanup();
+        Ok(())
+    }
+
+    fn get_loaded_db(&self) -> Option<MappedRwLockReadGuard<ProofDB>> {
+        let locked_db = self.proof_db.read();
+        RwLockReadGuard::try_map(locked_db, |db: &Option<ProofDB>| db.as_ref()).ok()
+    }
+
+    fn get_db(&self) -> Result<MappedRwLockReadGuard<ProofDB>, Error> {
+        if let Some(db) = self.get_loaded_db() {
+            return Ok(db);
+        }
+
+        loop {
+            let db = self.crev_local.load_db()?;
+            *self.proof_db.write() = Some(db);
+            if let Some(db) = self.get_loaded_db() {
+                debug!("crev db loaded, has unique_package_review_proof_count={}", db.unique_package_review_proof_count());
+                return Ok(db);
+            }
+            error!("race condition loading proof db"); // cleanup could be called anytime
+        }
     }
 
     pub fn reviews_for_crate(&self, crate_name: &str) -> Result<Vec<Review>, Error> {
-        let db = self.crev_local.load_db()?;
+        let db = self.get_db()?;
 
         let mut reviews: Vec<_> = db.get_pkg_reviews_for_name("https://crates.io", crate_name).map(|r| {
             let (thoroughness, understanding, rating) = r
