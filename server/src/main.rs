@@ -19,6 +19,7 @@ use crate::writer::writer;
 use either::Either;
 use futures::future::Future;
 use futures::future::FutureExt;
+use kitchen_sink::ABlockReason;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
@@ -636,7 +637,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page, cache_time, refresh: false, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time, refresh: false, last_modified: None})
             })
         })
         .await?,
@@ -665,7 +666,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered { page, cache_time, refresh: false, last_modified: Some(Utc::now())})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time, refresh: false, last_modified: Some(Utc::now())})
             })
         })
         .await?,
@@ -849,7 +850,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         front_end::render_install_page(&mut page, &ver, &crates, &state.markup).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page, cache_time: 24 * 3600, refresh: false, last_modified: None})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
     }).await?;
     Ok(serve_page(rendered))
 }
@@ -892,7 +893,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 front_end::render_author_page(&mut page, rows, &aut, &crates, &state.markup).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -979,7 +980,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             if rend.is_incomplete() {
                 cache_time = 1;
             }
-            Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
         })
     })
     .await?;
@@ -1111,7 +1112,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
-            Ok::<_, anyhow::Error>(Rendered {page, cache_time: 24 * 3600, refresh: false, last_modified: None})
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
         })
         .await?,
     ))
@@ -1133,7 +1134,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1156,7 +1157,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page, refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1245,7 +1246,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
                 background_refresh(state.clone(), cache_file, generate);
             }
             return Ok(Rendered {
-                page: page_cached,
+                page: Page::Html(page_cached),
                 cache_time: if !is_fresh { cache_time_remaining / 4 } else { cache_time_remaining }.max(2) as u32,
                 refresh: !is_acceptable,
                 last_modified,
@@ -1265,12 +1266,14 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         }})).await??;
 
     let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
-    rendered.page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
-    rendered.page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
-    if let Err(e) = std::fs::write(&cache_file, &rendered.page) {
-        error!("warning: Failed writing to {}: {}", cache_file.display(), e);
+    if let Page::Html(ref mut page) = rendered.page {
+        page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
+        page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
+        if let Err(e) = std::fs::write(&cache_file, &page) {
+            error!("warning: Failed writing to {}: {}", cache_file.display(), e);
+        }
+        page.truncate(page.len() - 8);
     }
-    rendered.page.truncate(rendered.page.len() - 8);
 
     Ok(rendered)
 }
@@ -1285,7 +1288,7 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match generate.await {
-                    Ok(Rendered { mut page, last_modified, .. }) => {
+                    Ok(Rendered { page: Page::Html(mut page), last_modified, .. }) => {
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
                         let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
                         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
@@ -1295,6 +1298,10 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
                             error!("warning: Failed writing to {}: {}", cache_file.display(), e);
                         }
                     }
+                    Ok(Rendered { page: _, .. }) => {
+                        info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
+                        let _ = std::fs::remove_file(&cache_file);
+                    },
                     Err(e) => {
                         error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
                     }
@@ -1312,6 +1319,14 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
     run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
+
+        let (all_owners, reasons) = crates.crate_blocklist_reasons(&all).await;
+        let (banned, hidden_by_author): (Vec<_>, Vec<_>) = all_owners.then(|| reasons.into_iter().partition(|r| matches!(r, ABlockReason::Banned(_)))).unwrap_or_default();
+        // if there's no message to print, do not collect $200, go to crates.io
+        if banned.is_empty() && !hidden_by_author.is_empty() && hidden_by_author.iter().all(|h| matches!(h, ABlockReason::Hidden(msg, _) if msg.is_empty())) {
+            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+        }
+
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
         let similar = state.index.similar_crates(&origin).map_err(|e| error!("similar: {e}")).unwrap_or_default();
@@ -1329,7 +1344,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
                 cache_time *= 2;
             }
         }
-        Ok::<_, anyhow::Error>(Rendered {page, refresh: false, last_modified, cache_time})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, last_modified, cache_time})
     })
 }
 
@@ -1344,7 +1359,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         front_end::render_all_versions_page(&mut page, all, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page, cache_time: 24*3600, refresh: false, last_modified})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
     }).await
 }
 
@@ -1357,7 +1372,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates, &state.markup).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page, cache_time: 24*3600, refresh: false, last_modified: None})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified: None})
     }).await
 }
 
@@ -1408,8 +1423,21 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[derive(Debug)]
+enum Page {
+    Html(Vec<u8>),
+    Redirect(String),
+}
+
+impl Page {
+    pub fn into_response(self) -> HttpResponse {
+        let Self::Redirect(url) = self else { panic!() };
+        HttpResponse::TemporaryRedirect().insert_header(("Location", url)).finish()
+    }
+}
+
+#[derive(Debug)]
 struct Rendered {
-    page: Vec<u8>,
+    page: Page,
     // s
     cache_time: u32,
     refresh: bool,
@@ -1417,6 +1445,10 @@ struct Rendered {
 }
 
 fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
+    let Page::Html(page) = page else {
+        return page.into_response();
+    };
+
     let err_max = (cache_time * 10).max(3600 * 24 * 2);
 
     let last_modified_secs = last_modified.map_or(0, |l| Utc::now().signed_duration_since(l).num_seconds().max(0) as u32);
@@ -1450,6 +1482,10 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
 }
 
 fn serve_feed(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
+    let Page::Html(page) = page else {
+        return page.into_response();
+    };
+
     // last-modified is ambiguous, because it's modification of the content, not the whole state
     let mut hasher = blake3::Hasher::new();
     hasher.update(if refresh { b"1" } else { b"0" });
@@ -1502,7 +1538,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                     let mut page = Vec::with_capacity(32000);
                     front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
                     minify_html(&mut page);
-                    Ok::<_, anyhow::Error>(Either::Right(Rendered {page, cache_time: 600, refresh: false, last_modified: None}))
+                    Ok::<_, anyhow::Error>(Either::Right(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None}))
                 }
             }).await??;
             Ok(match found {
