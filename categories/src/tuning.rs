@@ -1683,7 +1683,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// Based on the set of keywords, adjust relevance of given categories
 ///
 /// Returns (weight, slug)
-#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, max_num_categories: usize) -> Vec<(f64, Box<str>)> {
+#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, Box<str>)> {
     for (cond, actions) in KEYWORD_CATEGORIES.iter() {
         let matched_times = match cond {
             Cond::All(reqs) => {
@@ -1880,7 +1880,10 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         .max_by(|a, b| a.total_cmp(b))
         .unwrap_or(0.);
 
-    let min_category_match_threshold = min_category_match_threshold.max(max_score * 0.951);
+    // if guessing categories, pick more than one only if they're close to a tie
+    // if it had multiple categories, basically just sort them
+    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.1 } else { 0.9 });
+    let max_num_categories = if had_explicit_categories {4} else {3};
 
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)

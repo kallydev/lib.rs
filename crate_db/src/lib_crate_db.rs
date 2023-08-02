@@ -397,12 +397,11 @@ impl CrateDb {
             candidates
         };
         let threshold = if had_explicit_categories {0.001} else if is_important_ish {0.1} else {0.25};
-        let limit = if had_explicit_categories {3} else {6};
 
-        trace!("{:?} has (explicit={had_explicit_categories}) from {} keywords; candidates {candidates:?}", c.origin, keywords.len());
-        let categories = categories::adjusted_relevance(candidates, keywords, threshold, limit);
+        trace!("{:?} categories (had={had_explicit_categories}) from {} keywords; candidates {candidates:?}", c.origin, keywords.len());
+        let categories = categories::adjusted_relevance(candidates, keywords, threshold, had_explicit_categories);
 
-        debug!("{:?} picked categories {categories:?} (thr={threshold} lim={limit})", c.origin);
+        debug!("{:?} picked categories {categories:?} (thr={threshold} had={had_explicit_categories})", c.origin);
 
         let max_weight = categories.iter().map(|&(w, _)| w)
             .max_by(|a, b| a.total_cmp(b))
