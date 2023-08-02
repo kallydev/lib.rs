@@ -38,6 +38,8 @@ pub struct CrateSearchIndex {
     keywords_field: Field,
     description_field: Field,
     readme_field: Field,
+    source_names_field: Field,
+    source_doctext_field: Field,
     /// raw number
     monthly_downloads: Field,
     /// semver string
@@ -73,7 +75,7 @@ impl CrateSearchIndex {
         let data_dir = data_dir.as_ref();
         let synonyms = Synonyms::new(data_dir)?;
 
-        let index_dir = data_dir.join("tantivy20");
+        let index_dir = data_dir.join("tantivy20id");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
@@ -88,6 +90,8 @@ impl CrateSearchIndex {
             keywords_field: schema.get_field("keywords").expect("schema"),
             description_field: schema.get_field("description").expect("schema"),
             readme_field: schema.get_field("readme").expect("schema"),
+            source_names_field: schema.get_field("idents").expect("schema"),
+            source_doctext_field: schema.get_field("doccomments").expect("schema"),
             monthly_downloads: schema.get_field("monthly_downloads").expect("schema"),
             crate_version: schema.get_field("crate_version").expect("schema"),
             crate_score: schema.get_field("crate_score").expect("schema"),
@@ -106,7 +110,9 @@ impl CrateSearchIndex {
         let description_field = schema_builder.add_text_field("description", TEXT | STORED);
         let text_field_indexing = TextFieldIndexing::default().set_tokenizer("en_stem").set_index_option(IndexRecordOption::WithFreqs);
         let text_options = TextOptions::default().set_indexing_options(text_field_indexing);
-        let readme_field = schema_builder.add_text_field("readme", text_options);
+        let readme_field = schema_builder.add_text_field("readme", text_options.clone());
+        let source_doctext_field = schema_builder.add_text_field("doccomments", text_options);
+        let source_names_field = schema_builder.add_text_field("idents", TEXT);
         let crate_version = schema_builder.add_text_field("crate_version", STORED);
         let monthly_downloads = schema_builder.add_u64_field("monthly_downloads", STORED);
         let crate_score = schema_builder.add_f64_field("crate_score", STORED | FAST);
@@ -114,7 +120,11 @@ impl CrateSearchIndex {
         let schema = schema_builder.build();
         let tantivy_index = Index::create_in_dir(index_dir, schema)?;
 
-        Ok(Self { origin_pkey, crate_name_field, keywords_field, description_field, readme_field, monthly_downloads, crate_version, crate_score, tantivy_index, synonyms })
+        Ok(Self {
+            origin_pkey, crate_name_field, keywords_field, description_field,
+            readme_field, source_names_field, source_doctext_field,
+            monthly_downloads, crate_version, crate_score, tantivy_index, synonyms,
+        })
     }
 
     #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
@@ -123,12 +133,14 @@ impl CrateSearchIndex {
 
     fn parse_query(&self, query_text: &str) -> Result<Box<dyn Query>, QueryParserError> {
         let mut query_parser = QueryParser::for_index(&self.tantivy_index, vec![
-            self.crate_name_field, self.keywords_field, self.description_field, self.readme_field,
+            self.crate_name_field, self.keywords_field, self.description_field, self.readme_field, self.source_names_field, self.source_doctext_field,
         ]);
         query_parser.set_conjunction_by_default();
         query_parser.set_field_boost(self.crate_name_field, 2.0);
         query_parser.set_field_boost(self.keywords_field, 1.5);
         query_parser.set_field_boost(self.readme_field, 0.5);
+        query_parser.set_field_boost(self.source_names_field, 0.3);
+        query_parser.set_field_boost(self.source_doctext_field, 0.1);
         query_parser.parse_query(query_text)
             .or_else(|_| {
                 let mangled_query: String = query_text.chars().map(|ch| {
@@ -560,6 +572,7 @@ pub struct IndexerData<'a> {
     pub keywords: &'a [&'a str],
     pub readme: Option<&'a str>,
     pub monthly_downloads: u64,
+    pub source_code_texts: Option<(String, String)>,
     pub score: f64,
 }
 
@@ -569,7 +582,7 @@ impl Indexer {
     }
 
     /// score is float 0..=1 range
-    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, score}: IndexerData) -> Result<(), TantivyError> {
+    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, source_code_texts, score}: IndexerData) -> Result<(), TantivyError> {
         let origin = origin.to_str();
         // delete old doc if any
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);
@@ -588,6 +601,10 @@ impl Indexer {
             doc.add_text(self.index.description_field, description);
             if let Some(readme) = readme {
                 doc.add_text(self.index.readme_field, readme);
+            }
+            if let Some((names, doctext)) = source_code_texts {
+                doc.add_text(self.index.source_names_field, names);
+                doc.add_text(self.index.source_doctext_field, doctext);
             }
             doc.add_text(self.index.crate_version, version);
             doc.add_u64(self.index.monthly_downloads, monthly_downloads);

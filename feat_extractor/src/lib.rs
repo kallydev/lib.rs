@@ -1,7 +1,8 @@
+use once_cell::sync::Lazy;
+use heck::ToSnakeCase;
 use ahash::HashMap;
 use ahash::HashSet;
 use itertools::Itertools;
-use lazy_static::lazy_static;
 use log::debug;
 use once_cell::sync::OnceCell;
 use rich_crate::MaintenanceStatus;
@@ -9,15 +10,21 @@ use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
+use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 
 pub mod wlita;
 
-lazy_static! {
-    /// ignore these as keywords
-    pub(crate) static ref STOPWORDS: HashSet<&'static str> = [
+/// ignore these as keywords
+pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
+    "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
+    "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
+    "max", "map", "tests", "build", "panic", "id",
+    ].into_iter().collect());
+
+pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs",
     "accidentally", "additional", "adds", "against", "all", "allow", "allows",
     "already", "also", "alternative", "always", "an", "and", "any", "appropriate",
@@ -44,8 +51,8 @@ lazy_static! {
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
     "file was generated", "easy to use", "blazingly fast", "built with rust",
-    ].into_iter().collect();
-}
+    "visitor", "visit",
+    ].into_iter().collect());
 
 // drops boilerplate sections
 #[must_use] pub fn filter_sections_by_relevance<'a>(manifest: &Manifest, readme_by_section: &'a [(String, String)]) -> Vec<(f32, &'a str)> {
@@ -127,7 +134,7 @@ lazy_static! {
 
     out.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
     let mut len = 0;
-    out.retain_mut(|(v, par)| if (len > 300 && *v < 0.5) || len > 1000 {
+    out.retain_mut(|(v, par)| if (len > 1500 && *v < 0.4) || len > 3000 {
             false
         } else {
             len += par.len();
@@ -149,6 +156,53 @@ lazy_static! {
     })
     .collect()
 }
+
+/// (names, docstrings)
+#[must_use] pub fn extract_text_from_source_code(modules: &[udedokei::ModuleScrape]) -> (String, String) {
+    let mut names = HashMap::default();
+    let mut texts = String::new();
+
+    for m in modules {
+        for item in &m.items {
+            let name = item.name.to_snake_case();
+            let name = ["get_", "set_", "is_", "as_", "test_", "async_", "to_", "try_", "into_", "from_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
+            let name = ["_ref", "_mut", "_async", "_str", "_iter", "_test", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
+
+            for word in name.split('_').filter(|w| !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w)) {
+                *names.entry(word.to_string()).or_insert(0) += 1u32;
+            }
+
+            if let Some(doc) = &item.doc {
+                texts.push_str(doc);
+                texts.push('\n');
+            }
+        }
+        *names.entry(m.file_stem.clone()).or_insert(0) += 1;
+    }
+
+    let mut names = names.into_iter().collect::<Vec<_>>();
+    names.sort_unstable_by_key(|&(_, v)| Reverse(v));
+    names.truncate(200);
+    let names = Itertools::intersperse(names.iter().map(|(k, _)| k.as_str()), " ").collect();
+
+    (names, texts)
+}
+
+// #[derive(Debug, Clone)]
+// pub struct Item {
+//     pub name: String,
+//     pub doc: Option<String>,
+//     pub public: bool,
+//     pub kind: ItemKind,
+// }
+
+// #[derive(Debug, Clone)]
+// pub struct ModuleScrape {
+//     pub file_stem: String,
+//     pub items: Vec<Item>,
+// }
+
+// }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, String)> {
     debug!("guessing auto_keywords from phrases: {ranked_phrases:?}");
@@ -177,9 +231,9 @@ lazy_static! {
 fn chop3words(s: &str) -> &str {
     let mut words = 0;
     for (pos, ch) in s.char_indices() {
-        if ch == ' ' {
+        if ch == ' ' || ch == '-' {
             words += 1;
-            if words >= 3 {
+            if words >= 2 {
                 return &s[0..pos];
             }
         }

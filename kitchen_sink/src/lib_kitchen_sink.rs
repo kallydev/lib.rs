@@ -294,6 +294,7 @@ pub struct KitchenSink {
     canonical_http_of_crate_at_version_cache: TempCache<String>,
     pub crate_db: CrateDb,
     derived_storage: SimpleCache,
+    pub text_from_source_code_cache: SimpleCache,
     user_db: user_db::UserDb,
     gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<FxHashMap<Origin, ArcRichCrateVersion>>,
@@ -406,6 +407,7 @@ impl KitchenSink {
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, synonyms).context("db")?,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
+            text_from_source_code_cache: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
             gh: gh.context("gh")?,
             loaded_rich_crate_version_cache: RwLock::new(FxHashMap::default()),
@@ -1484,6 +1486,8 @@ impl KitchenSink {
             }
         });
 
+        let text_from_source_code = feat_extractor::extract_text_from_source_code(&meta.modules);
+
         // lib file takes majority of space in cache, so remove it if it won't be used
         if !readme_was_missing && !readme_is_short {
             meta.lib_file = None;
@@ -1498,7 +1502,6 @@ impl KitchenSink {
         let src = CrateVersionSourceData {
             capitalized_name,
             language_stats: meta.language_stats,
-            modules: meta.modules,
             crate_compressed_size,
             // sometimes uncompressed sources without junk are smaller than tarball with junk
             crate_decompressed_size: (meta.decompressed_size as u32).max(crate_compressed_size),
@@ -1515,6 +1518,7 @@ impl KitchenSink {
             vcs_info_git_sha1: meta.vcs_info_git_sha1,
             readme_was_missing,
             canonical_http_url_sha1_broken,
+            text_from_source_code,
         };
         Ok((src, meta.manifest, warnings))
 
@@ -2606,10 +2610,12 @@ impl KitchenSink {
         }).unwrap_or_default();
         readme_text.append(&mut lib_text);
 
-        let other_text = feat_extractor::additional_keywords_for_crate(&package.name, self.main_cache_dir())?;
         let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
+        debug!("text_from_source_code = {:#?}", source_data.text_from_source_code);
+        readme_sections.push((0.4, &source_data.text_from_source_code.0));
+        let other_text = feat_extractor::additional_keywords_for_crate(&package.name, self.main_cache_dir())?;
         if !other_text.is_empty() {
-            readme_sections.push((0.5, &other_text));
+            readme_sections.push((0.25, &other_text));
         }
         let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
@@ -2660,7 +2666,10 @@ impl KitchenSink {
             },
             warnings,
         };
-        self.derived_storage.set_serialize((&origin.to_str(), ""), &cached)?;
+        let key = origin.to_str();
+        let key = (key.as_str(), "");
+        self.derived_storage.set_serialize(key, &cached)?;
+        self.text_from_source_code_cache.set_serialize(key, &source_data.text_from_source_code)?;
 
         if !maintenance_only_reindexing {
             self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;

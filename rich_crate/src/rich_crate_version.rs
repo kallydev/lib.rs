@@ -553,7 +553,6 @@ pub struct CrateVersionSourceData {
     pub github_keywords: Option<Vec<String>>,
     pub github_description: Option<String>,
     pub language_stats: udedokei::Stats,
-    pub modules: Vec<udedokei::ModuleScrape>,
     pub crate_compressed_size: u32,
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,
@@ -569,6 +568,8 @@ pub struct CrateVersionSourceData {
     pub is_yanked: bool,
     pub readme_was_missing: bool,
     pub canonical_http_url_sha1_broken: bool,
+    /// names (idents) and doctext
+    pub text_from_source_code: (String, String),
 }
 
 fn extract_doc_comments(code: &str) -> String {
