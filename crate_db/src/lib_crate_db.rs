@@ -1230,12 +1230,17 @@ impl KeywordInsert {
             }
         }
 
-        for (word, (weight, visible)) in self.keywords {
-            insert_name.execute((&word, if visible { 1i32 } else { 0i32 }))?;
-            let (keyword_id, old_vis): (u32, u32) = select_id.query_row([word], |r| Ok((r.get_unwrap(0), r.get_unwrap(1))))?;
-            if visible && old_vis == 0 {
-                make_visible.execute([&keyword_id])?;
-            }
+        for (word, &(weight, visible)) in &self.keywords {
+            let word = word.as_str();
+            let keyword_id = if let Ok((keyword_id, old_vis)) = select_id.query_row([word], |r| Ok((r.get_unwrap::<_, u32>(0), r.get_unwrap::<_, u32>(1)))) {
+                if visible && old_vis == 0 {
+                    make_visible.execute([&keyword_id])?;
+                }
+                keyword_id
+            } else {
+                insert_name.execute((word, if visible { 1i32 } else { 0i32 }))?;
+                select_id.query_row([word], |r| Ok(r.get_unwrap(0)))?
+            };
             let weight = weight * overall_weight;
             insert_value.execute((keyword_id, crate_id, weight, if visible { 1i32 } else { 0i32 }))?;
         }
