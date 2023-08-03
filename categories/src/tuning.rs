@@ -2,6 +2,7 @@ use log::{trace, debug};
 use crate::CATEGORIES;
 use ahash::HashMap;
 use ahash::HashSet;
+use ahash::HashSetExt;
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
 
@@ -1728,13 +1729,28 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         return Vec::new();
     }
 
+    either_or_category(&mut candidates, "text-processing", "algorithms");
+    either_or_category(&mut candidates, "algorithms", "rust-patterns");
+    either_or_category(&mut candidates, "algorithms", "cryptography");
+    either_or_category(&mut candidates, "science::math", "algorithms");
+    either_or_category(&mut candidates, "caching", "data-structures");
+    either_or_category(&mut candidates, "algorithms", "data-structures");
+    either_or_category(&mut candidates, "parser-implementations", "parsing");
+
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "algorithms");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "wasm");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "finance");
+    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "cryptography");
+    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "database");
+    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "development-tools::procedural-macro-helpers");
     if_this_then_not_that(&mut candidates, "encoding", "parsing");
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "rust-patterns");
+    if_this_then_not_that(&mut candidates, "science", "development-tools::debugging");
+    if_this_then_not_that(&mut candidates, "science", "development-tools::profiling");
+    if_this_then_not_that(&mut candidates, "science::bio", "development-tools::debugging");
+    if_this_then_not_that(&mut candidates, "science::bio", "development-tools");
     if_this_then_not_that(&mut candidates, "parsing", "web-programming");
     if_this_then_not_that(&mut candidates, "concurrency", "development-tools");
     if_this_then_not_that(&mut candidates, "asynchronous", "development-tools");
@@ -1744,17 +1760,13 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "games", "science::geo");
     if_this_then_not_that(&mut candidates, "games", "parsing");
     if_this_then_not_that(&mut candidates, "game-development", "science::geo");
-    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "database");
-    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "development-tools::procedural-macro-helpers");
 
     relate_subcategory_candidates(&mut candidates, &CATEGORIES.root, 0.);
 
     either_or_category(&mut candidates, "internationalization", "text-processing");
     either_or_category(&mut candidates, "science::geo", "multimedia::images");
     either_or_category(&mut candidates, "science::geo", "rendering::graphics-api");
-    either_or_category(&mut candidates, "algorithms", "data-structures");
     either_or_category(&mut candidates, "finance", "science::math");
-    either_or_category(&mut candidates, "algorithms", "rust-patterns");
     either_or_category(&mut candidates, "development-tools::cargo-plugins", "development-tools::build-utils");
     either_or_category(&mut candidates, "command-line-utilities", "development-tools::cargo-plugins");
     either_or_category(&mut candidates, "command-line-utilities", "command-line-interface");
@@ -1770,13 +1782,10 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "no-std", "rust-patterns");
     either_or_category(&mut candidates, "os::macos-apis", "os::unix-apis");
     either_or_category(&mut candidates, "parser-implementations", "encoding");
-    either_or_category(&mut candidates, "parser-implementations", "parsing");
     either_or_category(&mut candidates, "science", "simulation");
-    either_or_category(&mut candidates, "science::math", "algorithms");
     either_or_category(&mut candidates, "science::robotics", "embedded");
     either_or_category(&mut candidates, "science::robotics", "hardware-support");
     either_or_category(&mut candidates, "development-tools", "compilers");
-    either_or_category(&mut candidates, "text-processing", "algorithms");
     either_or_category(&mut candidates, "text-processing", "template-engine");
     either_or_category(&mut candidates, "text-processing", "internationalization");
     either_or_category(&mut candidates, "text-processing", "text-editors");
@@ -1809,11 +1818,13 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "embedded", "no-std");
     if_this_then_not_that(&mut candidates, "internationalization", "data-structures");
     if_this_then_not_that(&mut candidates, "email", "parsing");
+    if_this_then_not_that(&mut candidates, "email", "network-programming");
     if_this_then_not_that(&mut candidates, "hardware-support", "rust-patterns");
     if_this_then_not_that(&mut candidates, "hardware-support", "science::geo");
     if_this_then_not_that(&mut candidates, "parser-implementations", "web-programming::http-server");
     if_this_then_not_that(&mut candidates, "parsing", "web-programming::http-server");
     if_this_then_not_that(&mut candidates, "embedded", "wasm");
+    if_this_then_not_that(&mut candidates, "gui", "wasm");
     if_this_then_not_that(&mut candidates, "embedded", "finance");
     if_this_then_not_that(&mut candidates, "os", "filesystem");
     if_this_then_not_that(&mut candidates, "os", "science::geo");
@@ -1882,15 +1893,32 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
     // if guessing categories, pick more than one only if they're close to a tie
     // if it had multiple categories, basically just sort them
-    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.1 } else { 0.9 });
-    let max_num_categories = if had_explicit_categories {4} else {3};
+    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.1 } else { 0.911 });
+
+    let mut already_has = HashSet::<&str>::with_capacity(candidates.len());
 
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)
-        .filter(|(k, _)| CATEGORIES.from_slug(k).1)
+        .filter(|(k, _)| {
+            // avoid having "cat::subcat" and "cat" together
+            if already_has.contains(&**k) {
+                return false;
+            }
+            let (slugs, matched) = CATEGORIES.from_slug(k);
+            debug_assert!(matched);
+            if !matched { return false; }
+            if slugs.len() > 1 {
+                already_has.extend(slugs[..slugs.len() - 1].iter().map(|c| c.slug.as_str()));
+            }
+            true
+        })
         .map(|(k, v)| (v, k))
         .collect();
     res.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+
+    // don't want cryptocurrencies to spill to other places
+    let max_num_categories = if res.get(0).map_or(false, |(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
+        else if had_explicit_categories {4} else {3};
     res.truncate(max_num_categories);
     res
 }
@@ -1923,7 +1951,7 @@ fn relate_subcategory_candidates(candidates: &mut HashMap<Box<str>, f64>, catego
 fn if_this_then_not_that(candidates: &mut HashMap<Box<str>, f64>, if_this: &str, not_that: &str) {
     if let Some(has) = candidates.get(if_this).copied() {
         if let Some(shouldnt) = candidates.get_mut(not_that) {
-            *shouldnt -= has.min(*shouldnt / 3.);
+            *shouldnt -= has.min(*shouldnt * 0.5);
         }
     }
 }
