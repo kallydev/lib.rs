@@ -264,13 +264,19 @@ impl Collector {
         Ok(())
     }
 
-    fn finish(self) -> Result<CrateFilesSummary, UnarchiverError> {
+    fn finish(mut self) -> Result<CrateFilesSummary, UnarchiverError> {
         let mut manifest = match self.manifest {
             Some(m) => m,
             None => return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
         };
 
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
+
+        // Something ends up reading symlinks as "../README.md" text!
+        if self.markup.as_ref().map_or(false, |(_, markup)| match markup { Markup::Markdown(m) | Markup::Rst(m) | Markup::AsciiDoc(m) | Markup::Html(m) => { m.starts_with("../")} }) {
+            debug!("Found broken symlink readme in {}", manifest.package().name());
+            self.markup = None;
+        }
 
         let (language_stats, modules) = self.stats.finish();
         Ok(CrateFilesSummary {

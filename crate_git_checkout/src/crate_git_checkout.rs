@@ -128,10 +128,7 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
     for i in tree.iter() {
-        let name = match i.name() {
-            Some(n) => n,
-            _ => continue,
-        };
+        let Some(name) = i.name() else { continue };
         match i.kind() {
             Some(ObjectType::Tree) => {
                 let sub = repo.find_tree(i.id()).map_err(Error::from)?;
@@ -144,6 +141,11 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
                 path.truncate(pre_len);
             },
             Some(ObjectType::Blob) => {
+                // symlink?
+                if (i.filemode() & 0o0120000) == 0o0120000 {
+                    debug!("ignoring symlink at {path} of {} {:o} {:o}", repo.path().display(), i.filemode(), i.filemode_raw());
+                    continue;
+                }
                 cb(path, tree, name, repo.find_blob(i.id()).map_err(Error::from)?)?;
             },
             _ => {},
@@ -475,6 +477,8 @@ fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
 
 #[test]
 fn git_fs() {
+    let _ = env_logger::try_init();
+
     let repo = Repository::open("../.git").expect("own git repo");
     let (m, w) = find_manifests(&repo, &AtomicU32::new(0)).expect("has manifests");
     assert_eq!(0, w.len());
