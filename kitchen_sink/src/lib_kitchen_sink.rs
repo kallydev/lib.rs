@@ -279,6 +279,11 @@ pub type StatsHistogram = HashMap<u32, (u32, Vec<String>)>;
 
 static GLOBAL_INSTANCES: AtomicU32 = AtomicU32::new(0);
 
+pub struct CachedCategory {
+    origins: Arc<Vec<Origin>>,
+    expires: std::time::Instant,
+}
+
 /// This is a collection of various data sources. It mostly acts as a starting point and a factory for other objects.
 pub struct KitchenSink {
     index: OnceCell<Index>,
@@ -293,7 +298,7 @@ pub struct KitchenSink {
     gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<FxHashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
-    top_crates_cached: Mutex<FxHashMap<String, Arc<DoubleCheckedCell<Arc<Vec<Origin>>>>>>,
+    top_crates_cached: Mutex<FxHashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
@@ -4213,10 +4218,19 @@ impl KitchenSink {
                 let crates: Vec<_> = crates.into_iter()
                     .map(|(o, _)| o).take(wanted_num as usize)
                     .collect();
-                Ok::<_, anyhow::Error>(Arc::new(crates))
+                Ok::<_, anyhow::Error>(CachedCategory {
+                    origins: Arc::new(crates),
+                    expires: std::time::Instant::now() + Duration::from_secs(if rend.is_incomplete() { 30 } else { 30 * 60 }),
+                })
             }).await
         }).await?;
-        Ok(Arc::clone(res))
+
+        if res.expires < std::time::Instant::now() {
+            let mut cache = self.top_crates_cached.lock().unwrap();
+            cache.remove(slug);
+        }
+
+        Ok(Arc::clone(&res.origins))
     }
 
     /// To make categories more varied, lower score of crates by same authors, with same keywords
@@ -4419,6 +4433,8 @@ impl KitchenSink {
         self.crate_rustc_compat_cache.write().clear();
         self.crates_io.cleanup();
         self.loaded_rich_crate_version_cache.write().clear();
+        let _ = self.rustsec.lock().map(|mut r| *r = None);
+        let _ = self.top_crates_cached.lock().map(|mut c| c.clear());
         if let Some(idx) = self.index.get() {
             idx.clear_cache();
         }
