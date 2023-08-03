@@ -56,7 +56,7 @@ impl Synonyms {
 #[must_use] pub fn normalize_keyword(k: &str) -> String {
     // heck messes up CJK
     if !k.is_ascii() {
-        return k.to_lowercase();
+        return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
     let mut k = k;
@@ -67,7 +67,7 @@ impl Synonyms {
     // i-os and java-script look bad
     let tmp;
     if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") || k.ends_with("Script") {
-        tmp = k.to_lowercase();
+        tmp = k.to_ascii_lowercase();
         k = &tmp;
     }
     k.to_kebab_case()
