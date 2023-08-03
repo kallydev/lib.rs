@@ -263,19 +263,19 @@ impl CrateDb {
             mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
             Ok(DbDerived {
-                categories: categories.iter().map(|cc| cc.slug.clone()).collect::<Vec<_>>(),
+                categories: categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>(),
                 keywords,
             })
         }).await
     }
 
-    async fn gather_crate_keywords(&self, c: &CrateVersionData<'_>) -> Result<KeywordInsert, Error> {
+    async fn gather_crate_keywords<'a>(&self, c: &CrateVersionData<'a>) -> Result<KeywordInsert<'a>, Error> {
         let all_keywords = self.all_explicit_keywords().await?;
 
         let manifest = c.manifest;
         let package = manifest.package.as_ref().expect("package");
 
-        let mut insert_keyword = KeywordInsert::new()?;
+        let mut insert_keyword = KeywordInsert::new(&c.source_data.text_from_source_code.0)?;
 
         let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p.is_empty());
 
@@ -297,12 +297,17 @@ impl CrateDb {
             }
             insert_keyword.add(k, w, true);
         }
-        let name_trimmed = package.name.trim_start_matches("rust-").trim_end_matches("-core")
-            .trim_end_matches("-internal").trim_end_matches("-shared").trim_end_matches("-rs");
-        for (i, k) in name_trimmed.split(|c: char| !c.is_alphanumeric()).enumerate() {
+
+        let name_trimmed = package.name.trim_start_matches("rust").trim_end_matches("rust")
+            .trim_end_matches("-core").trim_end_matches("4rs");
+        for (i, k) in name_trimmed.split(|c: char| !c.is_alphanumeric()).filter(|k| k.len() > 2).enumerate() {
+            if k == "internal" || k == "rs" || k == "impl" || k == "shared" {
+                continue;
+            }
             let w: f64 = 100. / (8 + i * 2) as f64;
             insert_keyword.add(k, w, false);
         }
+
         if let Some(l) = manifest.links() {
             insert_keyword.add(l.trim_start_matches("lib"), 0.54, false);
         }
@@ -1136,15 +1141,17 @@ pub enum RepoChange {
     Replaced { crate_name: String, replacement: String, weight: f64 },
 }
 
-pub struct KeywordInsert {
+pub struct KeywordInsert<'a> {
     /// k => (weight, explicit)
     keywords: HashMap<String, (f64, bool)>,
+    code_keywords: HashSet<&'a str>,
     ready: bool,
 }
 
-impl KeywordInsert {
-    pub fn new() -> FResult<Self> {
+impl<'a> KeywordInsert<'a> {
+    pub fn new(source_code_idents: &'a str) -> FResult<Self> {
         Ok(Self {
+            code_keywords: source_code_idents.split_ascii_whitespace().collect(),
             keywords: HashMap::default(),
             ready: false,
         })
@@ -1162,7 +1169,9 @@ impl KeywordInsert {
         if word == "rust" || word == "rs" {
             return;
         }
-        if STOPWORDS.contains(word.as_str()) {
+        if self.code_keywords.contains(word.as_str()) {
+            weight *= 2.
+        } else if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
         }
         if word.len() > 50 { // too long
