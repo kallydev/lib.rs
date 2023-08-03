@@ -1327,6 +1327,10 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
             return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
         }
 
+        if ver.is_hidden() || ver.is_spam() {
+            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+        }
+
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
         let similar = state.index.similar_crates(&origin).map_err(|e| error!("similar: {e}")).unwrap_or_default();

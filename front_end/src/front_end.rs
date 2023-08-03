@@ -177,10 +177,6 @@ pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCra
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
-    if ver.is_hidden() || ver.is_spam() {
-        rend.set_incomplete();
-        return Ok(None); // FIXME: make it a redirect? status 410?
-    }
 
     let urler = Urler::new(Some(ver.origin().clone()));
     let c = CratePage::new(all, ver, kitchen_sink, similar, renderer, rend).await.context("Can't load data for crate page")?;
