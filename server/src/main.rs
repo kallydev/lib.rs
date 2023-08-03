@@ -16,7 +16,6 @@ use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
 use crate::writer::writer;
-use either::Either;
 use futures::future::Future;
 use futures::future::FutureExt;
 use kitchen_sink::ABlockAction;
@@ -1524,34 +1523,33 @@ fn is_alnum_dot(q: &str) -> bool {
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
     let qs = qstring::QString::from(qs.as_str());
-    match qs.get("q").unwrap_or("") {
-        q if !q.trim_start().is_empty() => {
-            let state: &AServerState = req.app_data().expect("appdata");
-            let query = q.to_owned();
-            let found = tokio::task::spawn_blocking({
-                let state = state.clone();
-                move || {
-                    let mut results = state.index.search(&query, 150, true)?;
-                    let crates = state.crates.load();
-                    results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
-
-                    if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.4 {
-                        return Ok(Either::Left(results.crates.remove(0).crate_name));
-                    }
-
-                    let mut page = Vec::with_capacity(32000);
-                    front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
-                    minify_html(&mut page);
-                    Ok::<_, anyhow::Error>(Either::Right(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None}))
-                }
-            }).await??;
-            Ok(match found {
-                Either::Left(only_one) => HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(only_one)))).finish(),
-                Either::Right(page) => serve_page(page),
-            })
-        },
-        _ => Ok(HttpResponse::PermanentRedirect().insert_header(("Location", "/")).finish()),
+    let q = qs.get("q").unwrap_or("").trim_start();
+    if q.is_empty() {
+        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", "/")).finish());
     }
+
+    let state: &AServerState = req.app_data().expect("appdata");
+    let query = q.to_owned();
+    Ok(serve_page(tokio::task::spawn_blocking({
+        let state = state.clone();
+        move || {
+            let mut results = state.index.search(&query, 150, true)?;
+            let crates = state.crates.load();
+            results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
+
+            if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.4 {
+                return Ok(Rendered {
+                    page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
+                    cache_time: 0, refresh: false, last_modified: None
+                });
+            }
+
+            let mut page = Vec::with_capacity(32000);
+            front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
+            minify_html(&mut page);
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None})
+        }
+    }).await??))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
