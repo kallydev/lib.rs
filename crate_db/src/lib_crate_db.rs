@@ -17,6 +17,7 @@ use rich_crate::RichCrate;
 use rusqlite::*;
 pub use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
@@ -255,7 +256,7 @@ impl CrateDb {
             let package = c.manifest.package.as_ref().expect("package");
             let mut keywords: Vec<_> = package.keywords().iter().filter(|k| !k.is_empty()).map(|k| normalize_keyword(k)).collect();
             if keywords.is_empty() {
-                keywords = Self::keywords_tx(tx, c.origin)?;
+                keywords = Self::keywords_by_tf_idf_tx(tx, c.origin)?;
             }
 
             mark_updated.execute((crate_id, next_timestamp))?;
@@ -830,18 +831,10 @@ impl CrateDb {
         }).await
     }
 
-    /// Find keywords that may be most relevant to the crate
-    #[inline]
-    pub async fn keywords(&self, origin: &Origin) -> FResult<Vec<String>> {
-        let origin = origin.clone();
-        self.with_read("keywords", move |conn| {
-            Self::keywords_tx(conn, &origin)
-        }).await
-    }
-
-    pub fn keywords_tx(conn: &Connection, origin: &Origin) -> FResult<Vec<String>> {
+    pub fn keywords_by_tf_idf_tx(conn: &Connection, origin: &Origin) -> FResult<Vec<String>> {
         let mut query = conn.prepare_cached(r#"
-            select avg(ck.weight) * srck.weight, k.keyword
+            -- avg is sum/count for tf-idf
+            select (avg(ck.weight) * max(srck.weight)) as relevance, k.keyword
             -- find the crate to categorize
             from crates
             -- find its keywords
@@ -851,26 +844,40 @@ impl CrateDb {
             -- and divided by count(*) for tf-idf for relevance
             join crate_keywords ck on ck.keyword_id = srck.keyword_id
             join keywords k on k.id = ck.keyword_id
-            -- ignore keywords equal categories
-            left join categories c on c.slug = k.keyword
+            -- ideally it should ignore keywords equal categories, but that's expensive
+            -- left join categories c on c.slug = k.keyword
+            -- and c.slug is null
             where crates.origin = ?1
             and k.visible
-            and c.slug is null
             group by ck.keyword_id
             order by 1 desc
-            limit 10
+            limit 15
             "#)?;
-        let res: Vec<(f64, String)> = query.query_map([&origin.to_str()], |row| Ok((row.get_unwrap(0), row.get_unwrap(1))))?
-            .collect::<std::result::Result<_,_>>()?;
-        let min_score = res.get(0).map_or(0., |(rel,_)|rel/20.);
+        let mut res: Vec<(u32, String)> = query.query_map([&origin.to_str()], |row| {
+            let weight: f64 = row.get_unwrap(0);
+            let name = row.get_unwrap(1);
+            Ok(((weight * 8192.) as u32, name)) // easier to sort integers
+        })?.collect::<std::result::Result<_,_>>()?;
+
         let crate_name = origin.short_crate_name();
-        Ok(res.into_iter().filter_map(move |(rel,k)|{
-            if rel >= min_score && k != crate_name {
+        res.iter_mut().for_each(move |(weight, name)| {
+            // keywords overlapping category name are common, and not very informative - the crate most likely will be in the category anyway
+            // checks only top-level names, since subcategory slugs contain :: that won't be in any keyword (and I can't be bothered to make a kebab-case normalized set)
+            if name == crate_name || categories::CATEGORIES.root.contains_key(name) {
+                *weight /= 4;
+            }
+        });
+        res.sort_unstable_by_key(|v| Reverse(v.0));
+        let best_weight = res.get(0).map(|&(v,_)| v).unwrap_or(0);
+
+        let min_weight = best_weight / 16;
+        Ok(res.into_iter().filter_map(move |(weight, k)|{
+            if weight >= min_weight {
                 Some(k)
             } else {
                 None
             }
-        }).collect())
+        }).take(10).collect())
     }
 
     /// Find most relevant/popular keywords in the category
