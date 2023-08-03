@@ -14,7 +14,7 @@ use crate::templates;
 use crate::url_domain;
 use crate::urler::Urler;
 use futures::stream::StreamExt;
-use kitchen_sink::ABlockReason;
+use kitchen_sink::ABlockAction;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateAuthor;
 use kitchen_sink::CResult;
@@ -83,8 +83,8 @@ pub struct CratePage<'a> {
     parent_crate: Option<ArcRichCrateVersion>,
     pub(crate) top_versions: Vec<VersionGroup<'a>>,
     pub(crate) show_audit_link: bool,
-    pub(crate) banned: Vec<&'a ABlockReason>,
-    pub(crate) hidden_by_author: Vec<&'a ABlockReason>,
+    pub(crate) banned: bool,
+    pub(crate) blocklist_actions: Vec<ABlockAction<'a>>,
     pub(crate) security_advisory_url: Option<String>,
     has_verified_repository_link: bool,
     downloads_per_month_cached: Option<usize>,
@@ -181,9 +181,8 @@ impl<'a> CratePage<'a> {
 
         let deps = kitchen_sink.all_dependencies_flattened(ver);
         let has_docs_rs = kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()).await;
-        let (all_owners, reasons) = kitchen_sink.crate_blocklist_reasons(all).await;
-        // with multiple owners it's unclear who is the main owner in charge of the crate
-        let (banned, hidden_by_author) = all_owners.then(|| reasons.into_iter().partition(|r| matches!(r, ABlockReason::Banned(_)))).unwrap_or_default();
+        let blocklist_actions = kitchen_sink.crate_blocklist_actions(all).await;
+        let banned = blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban(_)));
 
         let api_reference_url = if has_docs_rs {
             Some(format!("https://docs.rs/{}", ver.short_name()))
@@ -226,7 +225,8 @@ impl<'a> CratePage<'a> {
             keywords_populated,
             parent_crate,
             show_audit_link: has_reviews || has_advisories,
-            banned, hidden_by_author,
+            blocklist_actions,
+            banned,
             top_versions: Vec::new(),
             has_verified_repository_link,
             nofollow,
@@ -254,7 +254,7 @@ impl<'a> CratePage<'a> {
             item_description: self.ver.description().map(|d| d.to_string()),
             alternate: url.crates_io_crate(self.ver.origin()),
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
-            noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || !self.banned.is_empty() || !self.hidden_by_author.is_empty(),
+            noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || !self.blocklist_actions.is_empty(),
             search_meta: false,
             ..Default::default()
         }

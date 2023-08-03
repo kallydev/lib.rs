@@ -478,7 +478,8 @@ pub struct OverallScoreInputs {
     pub is_yanked: bool,
     pub is_squatspam: bool,
     pub is_vaporware_or_ponzi_scheme: bool,
-    pub ablocklist_hidden: bool,
+    pub ablocklist_deadend: bool,
+    pub ablocklist_redirect: bool,
     pub traction_stats: Option<TractionStats>,
 }
 
@@ -548,8 +549,10 @@ pub struct OverallScoreInputs {
     // hidden crates show a "sorry the princes is in another castle" pages, which are
     // not useful for lib.rs users. This is a balance between hiding useless pages,
     // and not surprising users with crates entirely missing.
-    if f.ablocklist_hidden {
+    if f.ablocklist_deadend {
         score *= 0.7;
+    } else if f.ablocklist_redirect {
+        score *= 0.9;
     }
 
     score

@@ -19,7 +19,7 @@ use crate::writer::writer;
 use either::Either;
 use futures::future::Future;
 use futures::future::FutureExt;
-use kitchen_sink::ABlockReason;
+use kitchen_sink::ABlockAction;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
@@ -1320,11 +1320,11 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         let crates = state.crates.load();
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
 
-        let (all_owners, reasons) = crates.crate_blocklist_reasons(&all).await;
-        let (banned, hidden_by_author): (Vec<_>, Vec<_>) = all_owners.then(|| reasons.into_iter().partition(|r| matches!(r, ABlockReason::Banned(_)))).unwrap_or_default();
-        // if there's no message to print, do not collect $200, go to crates.io
-        if banned.is_empty() && !hidden_by_author.is_empty() && hidden_by_author.iter().all(|h| matches!(h, ABlockReason::Hidden(msg, _) if msg.is_empty())) {
-            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+        for action in crates.crate_blocklist_actions(&all).await {
+            // if there's no message to print, do not collect $200, go to crates.io
+            if let ABlockAction::Redirect = action {
+                return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+            }
         }
 
         if ver.is_hidden() || ver.is_spam() {

@@ -1,3 +1,4 @@
+use crate::CrateOwner;
 use ahash::HashMap;
 use smartstring::alias::String as SmolStr;
 use std::path::Path;
@@ -10,6 +11,13 @@ pub enum ABlockReason {
     /// Their crates are OK, but they don't want to be on the site.
     /// reason, url
     Hidden(Box<str>, Option<SmolStr>),
+}
+
+#[derive(Debug, Copy, Clone)]
+pub enum ABlockAction<'a> {
+    Ban(&'a str),
+    Redirect,
+    Block(&'a str, Option<&'a str>),
 }
 
 pub struct ABlockList {
@@ -25,8 +33,47 @@ impl ABlockList {
         })
     }
 
+    #[must_use]
+    pub fn actions_for_owners<'a>(&'a self, owners: &[CrateOwner]) -> Vec<ABlockAction<'a>> {
+        let mut all = true;
+        let (bans, hides): (Vec<_>, Vec<_>) = owners.iter()
+            .filter_map(|owner| {
+                if !all {
+                    return None;
+                }
+                let r = self.get(&owner.crates_io_login);
+                if r.is_none() {
+                    all = false;
+                }
+                r
+            })
+            .map(|a| match a {
+                ABlockReason::Banned(s) => ABlockAction::Ban(&s),
+                ABlockReason::Hidden(s, l) if !s.is_empty() => ABlockAction::Block(&s, l.as_deref()),
+                ABlockReason::Hidden(..) => ABlockAction::Redirect,
+            })
+            .partition(|a| matches!(a, ABlockAction::Ban(_)));
+
+        // some crates are co-owned by both legit and banned owners,
+        // so banning by "any" would interfere with legit users' usage,
+        if !all {
+            return vec![];
+        }
+        if !bans.is_empty() {
+            bans
+        } else {
+            hides
+        }
+    }
+
     #[must_use] pub fn get(&self, username: &str) -> Option<&ABlockReason> {
-        self.by_lc_github_login.get(username.to_ascii_lowercase().as_str())
+        let u;
+        let mut username = username;
+        if !username.bytes().all(|b| b.is_ascii_lowercase()) {
+            u = username.to_ascii_lowercase();
+            username = &u;
+        }
+        self.by_lc_github_login.get(username)
     }
 
     fn parse_list(list: &str) -> io::Result<HashMap<SmolStr, ABlockReason>> {

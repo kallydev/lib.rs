@@ -510,26 +510,11 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn crate_blocklist_reasons(&self, k: &RichCrate) -> (bool, Vec<&ABlockReason>) {
-        let owners = match self.crate_owners(k.origin(), CrateOwners::All).await {
-            Ok(o) => o,
-            Err(e) => {
-                warn!("can't check owners of {:?}: {e}", k.origin());
-                vec![]
-            },
-        };
-        let mut all = true;
-        let out = owners.into_iter()
-            // some crates are co-owned by both legit and banned owners,
-            // so banning by "any" would interfere with legit users' usage,
-            .filter_map(|owner| {
-                let r = self.crates_io_login_on_blocklist(&owner.crates_io_login);
-                if r.is_none() {
-                    all = false;
-                }
-                r
-            }).collect();
-        (all, out)
+    pub async fn crate_blocklist_actions<'a>(&'a self, k: &RichCrate) -> Vec<ABlockAction<'a>> {
+        let owners = self.crate_owners(k.origin(), CrateOwners::All).await.map_err(|e| {
+            warn!("can't check owners of {:?}: {e}", k.origin());
+        }).unwrap_or_default();
+        self.ablocklist.actions_for_owners(&owners)
     }
 
     /// Don't make requests to crates.io

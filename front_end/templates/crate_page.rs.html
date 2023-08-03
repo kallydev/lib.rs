@@ -13,13 +13,13 @@
 @use rich_crate::MaintenanceStatus;
 @use std::ops::Div;
 @use udedokei::LanguageExt;
-@use kitchen_sink::ABlockReason;
+@use kitchen_sink::ABlockAction;
 
 @(url: &Urler, c: &CratePage)
 
 @:base_html(&c.page(url), {
   <div typeof="SoftwareApplication" @if c.is_obsolete {class="obsolete-crate"}>
-  <header id="package" @if c.ver.is_yanked() || c.ver.is_spam() || !c.banned.is_empty() {class="yanked"}
+  <header id="package" @if c.ver.is_yanked() || c.ver.is_spam() || c.banned {class="yanked"}
     else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
     <div class="breadcrumbs" typeof="BreadcrumbList">
@@ -86,14 +86,14 @@
       </span>
 
     </h2>
-    @if c.banned.is_empty() && c.hidden_by_author.is_empty() {
+    @if c.blocklist_actions.is_empty() {
       @if let Some(desc) = c.ver.description() {
         @if !c.has_no_readme_or_lib() {
           <p class=desc>@c.render_maybe_markdown_str(desc)</p>
         }
       }
     }
-    @if c.hidden_by_author.is_empty() {
+    @if c.blocklist_actions.is_empty() {
     <p class=byline>
       @if let Some(Contributors {authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team}) = Some(c.all_contributors()) {
         @if c.ver.is_yanked() {
@@ -137,14 +137,14 @@
         @if c.show_audit_link {
           <li><a href="@url.reviews(c.ver.origin())" class="button">Audit</a></li>
         }
-        @if c.banned.is_empty() {
+        @if !c.banned {
           <li><a href="@url.install(c.ver.origin())" class="button">Install</a></li>
           @if let Some(doc) = c.api_reference_url() {
             <li><a href="@doc">API reference</a></li>
           }
         }
       }
-      @if c.banned.is_empty() {
+      @if !c.banned {
         @for (l, detail) in c.repository_links(url) {
           <li>@if detail.is_some() {<span>}<a href="@l.url" @l.rel @if c.ver.homepage().is_none() {property="url"}>@limit_text_len(&l.label, 10, 40)</a>
             @if let Some(l) = detail { (<a @l.rel href="@l.url">@limit_text_len(&l.label, 10, 40)</a>)</span> }
@@ -162,7 +162,7 @@
   </header>
   <main>
     <div class="inner-col">
-      @if c.banned.is_empty() && c.hidden_by_author.is_empty() {
+      @if c.blocklist_actions.is_empty() {
       <section id="readme-deps">
         <div>
           <section class="about-crate">
@@ -436,12 +436,12 @@
       </section>
       } else {
         <aside>
-        @for r in c.banned.iter().chain(&c.hidden_by_author) {
-          @if let ABlockReason::Banned(reason) = r {
+        @for r in &c.blocklist_actions {
+          @if let ABlockAction::Ban(reason) = r {
             <h3>⛔️ This crate has been removed ⛔️</h3>
             <p>Owner of this crate is banned from lib.rs: <i>@reason</i></p>
           }
-          @if let ABlockReason::Hidden(reason, rurl) = r {
+          @if let ABlockAction::Block(reason, rurl) = r {
             <h3>This page has been removed</h3>
             <blockquote>@reason@if let Some(rurl) = rurl {<a rel="noindex nofollow" href="@rurl">*</a>}</blockquote>
             @if let Some(url) = url.crates_io_crate(c.ver.origin()) {

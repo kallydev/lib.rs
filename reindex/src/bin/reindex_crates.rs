@@ -6,7 +6,7 @@ use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
 use futures::Future;
 use futures::stream::StreamExt;
-use kitchen_sink::ABlockReason;
+use kitchen_sink::ABlockAction;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::RichCrate;
@@ -267,19 +267,20 @@ impl Reindexer {
         let crates = &self.crates;
         let origin = all.origin();
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_reasons, deps_stats, is_sub_component, vet_reviews) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_actions, deps_stats, is_sub_component, vet_reviews) = futures::join!(
             run_timeout("ts", 10, crates.traction_stats(origin)),
             run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(origin)),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
-            crates.crate_blocklist_reasons(all),
+            crates.crate_blocklist_actions(all),
             run_timeout("depstats", 20, crates.crates_io_full_dependents_stats_of(origin)),
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
         );
         let crev_reviews = crates.reviews_for_crate(origin);
-        let ablocklist_banned = blocklist_reasons.1.iter().any(|b| matches!(b, ABlockReason::Banned {..}));
-        let ablocklist_hidden = !blocklist_reasons.1.is_empty() && blocklist_reasons.1.iter().all(|b| matches!(b, ABlockReason::Hidden {..}));
+        let ablocklist_banned = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Ban(..)));
+        let ablocklist_hidden = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Block(..)));
+        let ablocklist_redirect = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Redirect));
         let traction_stats = traction_stats?;
         let deps_stats = deps_stats?;
         let vet_reviews = vet_reviews?;
@@ -433,7 +434,8 @@ impl Reindexer {
             is_squatspam: is_squatspam(k) || ablocklist_banned,
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
-            ablocklist_hidden,
+            ablocklist_deadend: ablocklist_hidden || ablocklist_banned,
+            ablocklist_redirect,
             traction_stats,
             is_unmaintained,
         };
