@@ -2629,6 +2629,8 @@ impl KitchenSink {
             repository: repository.as_ref(),
             deps_stats: &weighed_deps,
             is_build, is_dev,
+            // there's a better function for this, but it uses already-processed crate
+            is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()),
             manifest: &manifest,
             source_data: &source_data,
             extracted_auto_keywords: &extracted_auto_keywords,

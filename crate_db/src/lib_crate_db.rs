@@ -63,6 +63,7 @@ pub struct CrateVersionData<'a> {
     pub deps_stats: &'a [(&'a str, f32)],
     pub is_build: bool,
     pub is_dev: bool,
+    pub is_spam_or_hidden: bool,
     pub authors: &'a [rich_crate::Author],
     pub category_slugs: &'a [Cow<'a, str>],
     pub bad_categories: &'a [String],
@@ -251,7 +252,7 @@ impl CrateDb {
 
             // yanked crates may contain garbage, or needlessly come up in similar crates
             // so knock all keywords' importance if it's yanked
-            insert_keyword.commit(tx, crate_id, if c.source_data.is_yanked {0.1} else {1.})?;
+            insert_keyword.commit(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
 
             let package = c.manifest.package.as_ref().expect("package");
             let mut keywords: Vec<_> = package.keywords().iter().filter(|k| !k.is_empty()).map(|k| normalize_keyword(k)).collect();
@@ -1315,6 +1316,7 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         deps_stats: &[],
         is_build: false,
         is_dev: false,
+        is_spam_or_hidden: false,
         authors: &[],
         category_slugs: &["science".into()],
         bad_categories: &["face".into(), "book".into()],

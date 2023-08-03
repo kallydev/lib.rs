@@ -342,21 +342,29 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     k.description().map_or(false, |d| d.starts_with("Automatically published ")) || k.short_name().starts_with("rustc-ap-")
 }
 
-#[must_use] pub fn is_squatspam(k: &RichCrateVersion) -> bool {
-    if k.is_spam() {
+#[must_use] pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> bool {
+    if version.contains("reserved") || version.contains("placeholder") {
         return true;
     }
-    if k.version().contains("reserved") || k.version().contains("placeholder") {
+    if let Some(desc) = description {
+        if is_reserved_boilerplate_text(desc) {
+            return true;
+        }
+    }
+    false
+}
+
+#[must_use] pub fn is_squatspam(k: &RichCrateVersion) -> bool {
+    if k.is_spam() {
         return true;
     }
     if k.authors().len() == 1 && k.authors()[0].name.as_deref() == Some("...") {
         return true; // spam by mahkoh
     }
-    if let Some(desc) = k.description() {
-        if is_reserved_boilerplate_text(desc) {
-            return true;
-        }
-    } else if let Some(readme) = k.readme() {
+    if is_squatspam_partial(k.version(), k.description()) {
+        return true;
+    }
+    if let Some(readme) = k.readme() {
         match &readme.markup {
             Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
                 return true;
