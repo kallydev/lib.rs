@@ -11,6 +11,7 @@ use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::RichCrate;
 use kitchen_sink::SemVer;
+use kitchen_sink::SpawnAbortOnDrop;
 use kitchen_sink::VersionPopularity;
 use kitchen_sink::{self, stop, stopped, KitchenSink, Origin, RichCrateVersion};
 use log::debug;
@@ -73,7 +74,7 @@ fn main() {
         }
     });
 
-    let index_thread = rt.spawn({
+    let index_thread = SpawnAbortOnDrop(rt.spawn({
         async move {
             let renderer = Arc::new(Renderer::new(None));
             let mut n = 0usize;
@@ -95,7 +96,7 @@ fn main() {
             let _ = indexer.bye()?;
             Ok::<_, anyhow::Error>(())
         }
-    });
+    }));
 
     rt.block_on(r.crates.prewarm());
 
@@ -109,11 +110,11 @@ fn main() {
         Box::new(rt.block_on(r.crates.crates_to_reindex()).unwrap().into_iter().map(|c| c.origin().clone()))
     };
 
-    rt.block_on(rt.spawn(async move {
+    rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
         main_indexing_loop(r, c, tx, repos, search_only, everything).await;
         if stopped() {return;}
         index_thread.await.unwrap().unwrap();
-    })).unwrap();
+    }))).unwrap();
 
     stop();
     let _ = async_cleanup_thread.join();
