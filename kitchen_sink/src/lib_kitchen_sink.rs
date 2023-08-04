@@ -1585,10 +1585,10 @@ impl KitchenSink {
                 *cat = "internationalization".to_string();
                 extra_keywords.push("localization".into());
             }
-            if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost" || k == "serde") ||
+            if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost") ||
                     keywords.iter().any(|k| match k.to_ascii_lowercase().as_ref() {
                         "asn1" | "tls" | "idl" | "crawler" | "xml" | "nom" | "json" | "logs" | "elf" | "uri" | "html" | "protocol" | "semver" | "ecma" |
-                        "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" => true,
+                        "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" | "markdown" | "tsv" | "llvm" | "bioinformatics" => true,
                         _ => false,
                     })) {
                 *cat = "parser-implementations".into();

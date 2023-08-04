@@ -1,5 +1,6 @@
 use ahash::HashMap;
 use ahash::HashSet;
+use ahash::HashSetExt;
 use categories::normalize_keyword;
 use categories::Synonyms;
 use chrono::prelude::*;
@@ -194,7 +195,7 @@ impl CrateDb {
             insert_crate.execute((&origin, 0i32, 0i32))?;
             let (crate_id, downloads): (u32, u32) = get_crate_id.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1))))
                 .map_err(|e| Error::Db(e, "crate id"))?;
-            let is_important_ish = downloads > 2000;
+            let is_important_ish = downloads > 1500 && !c.is_spam_or_hidden;
 
             if let Some(repo) = c.repository {
                 let url = repo.canonical_git_url();
@@ -255,9 +256,11 @@ impl CrateDb {
             insert_keyword.commit(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
 
             let package = c.manifest.package.as_ref().expect("package");
-            let mut keywords: Vec<_> = package.keywords().iter().filter(|k| !k.is_empty()).map(|k| normalize_keyword(k)).collect();
-            if keywords.is_empty() {
-                keywords = Self::keywords_by_tf_idf_tx(tx, c.origin)?;
+            let mut keywords: Vec<_> = package.keywords().iter()
+                .filter(|&k| !k.is_empty() && k != c.origin.short_crate_name())
+                .map(|k| normalize_keyword(k)).collect();
+            if keywords.len() < 2 {
+                keywords = Self::keywords_by_tf_idf_tx(tx, c.origin, &self.tag_synonyms)?;
             }
 
             mark_updated.execute((crate_id, next_timestamp))?;
@@ -836,7 +839,7 @@ impl CrateDb {
         }).await
     }
 
-    pub fn keywords_by_tf_idf_tx(conn: &Connection, origin: &Origin) -> FResult<Vec<String>> {
+    pub fn keywords_by_tf_idf_tx(conn: &Connection, origin: &Origin, synonyms: &Synonyms) -> FResult<Vec<String>> {
         let mut query = conn.prepare_cached(r#"
             -- avg is sum/count for tf-idf
             select (avg(ck.weight) * max(srck.weight)) as relevance, k.keyword
@@ -874,6 +877,14 @@ impl CrateDb {
         });
         res.sort_unstable_by_key(|v| Reverse(v.0));
         let best_weight = res.get(0).map(|&(v,_)| v).unwrap_or(0);
+
+        // When keywords repeat due to synonyms ("foo", "foos", "the-foo"),
+        // push the synonyms to the end, so that the first few keywords are more diverse.
+        let mut seen = HashSet::with_capacity(res.len());
+        let (mut res, mut redundant): (Vec<_>, _) = res.into_iter().partition(|(_, k)| {
+            seen.insert(synonyms.normalize(k).to_owned())
+        });
+        res.append(&mut redundant);
 
         let min_weight = best_weight / 16;
         Ok(res.into_iter().filter_map(move |(weight, k)|{
@@ -1170,7 +1181,7 @@ impl<'a> KeywordInsert<'a> {
             return;
         }
         if self.code_keywords.contains(word.as_str()) {
-            weight *= 2.
+            weight *= 1.5;
         } else if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
         }
@@ -1315,7 +1326,7 @@ fn try_indexing() {
     let manifest = cargo_toml::Manifest::from_str(r#"[package]
 name="crates-indexing-unit-test-hi"
 version="1.2.3"
-keywords = ["test-CRATE"]
+keywords = ["test-CRATE", "t2"]
 categories = ["1", "two", "GAMES", "science", "::science::math::"]
 "#).unwrap();
     let new_derived = db.index_latest(CrateVersionData {
@@ -1328,7 +1339,7 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         is_spam_or_hidden: false,
         authors: &[],
         category_slugs: &["science".into()],
-        bad_categories: &["face".into(), "book".into()],
+        bad_categories: &["quz".into(), "book".into(), "quux".into()],
         repository: None,
         cache_key: 1,
         extracted_auto_keywords: &[],
@@ -1337,7 +1348,7 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
     assert_eq!(1, db.crates_with_keyword("test-crate").await.unwrap());
     assert_eq!(new_derived.categories.len(), 1); // uses slugs, not manifest
     assert_eq!(&*new_derived.categories[0], "science");
-    assert_eq!(new_derived.keywords.len(), 1); // only keywords from manifest
+    assert_eq!(new_derived.keywords.len(), 2); // only keywords from manifest
     });
     rt.block_on(f).unwrap();
 }

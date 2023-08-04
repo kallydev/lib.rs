@@ -78,7 +78,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         if section.starts_with("minimum supported rust") || section.starts_with("minimum rust version") {
             continue;
         }
-        if matches!(section, "license" | "contact" | "todo" | "get help" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
+        if matches!(section, "license" | "contact" | "todo" | "get help" | "code formatting" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
             "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" |
              "version compatibility" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;

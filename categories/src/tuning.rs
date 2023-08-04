@@ -1685,6 +1685,13 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 ///
 /// Returns (weight, slug)
 #[must_use] pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, Box<str>)> {
+    // everyone gets this wrong…
+    if let Some(val) = candidates.get("parsing").copied() {
+        if !candidates.contains_key("parser-implementations") && !keywords.contains("parser-generator") && !keywords.contains("parser-combinator") {
+            candidates.insert("parser-implementations".into(), val*0.9);
+        }
+    }
+
     for (cond, actions) in KEYWORD_CATEGORIES.iter() {
         let matched_times = match cond {
             Cond::All(reqs) => {
@@ -1748,6 +1755,12 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "rust-patterns");
     if_this_then_not_that(&mut candidates, "science", "development-tools::debugging");
+    if_this_then_not_that(&mut candidates, "science", "parsing");
+    if_this_then_not_that(&mut candidates, "rendering", "parsing");
+    if_this_then_not_that(&mut candidates, "date-and-time", "rendering");
+    if_this_then_not_that(&mut candidates, "date-and-time", "rendering::engine");
+    if_this_then_not_that(&mut candidates, "rendering", "data-structures");
+    if_this_then_not_that(&mut candidates, "cryptography", "parsing");
     if_this_then_not_that(&mut candidates, "science", "development-tools::profiling");
     if_this_then_not_that(&mut candidates, "science::bio", "development-tools::debugging");
     if_this_then_not_that(&mut candidates, "science::bio", "development-tools");
@@ -1760,12 +1773,14 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "games", "science::geo");
     if_this_then_not_that(&mut candidates, "games", "parsing");
     if_this_then_not_that(&mut candidates, "game-development", "science::geo");
+    if_this_then_not_that(&mut candidates, "gui", "rendering::engine");
 
     relate_subcategory_candidates(&mut candidates, &CATEGORIES.root, 0.);
 
     either_or_category(&mut candidates, "internationalization", "text-processing");
     either_or_category(&mut candidates, "science::geo", "multimedia::images");
     either_or_category(&mut candidates, "science::geo", "rendering::graphics-api");
+    either_or_category(&mut candidates, "science::math", "multimedia::audio");
     either_or_category(&mut candidates, "finance", "science::math");
     either_or_category(&mut candidates, "development-tools::cargo-plugins", "development-tools::build-utils");
     either_or_category(&mut candidates, "command-line-utilities", "development-tools::cargo-plugins");
@@ -1773,6 +1788,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "command-line-utilities", "finance");
     either_or_category(&mut candidates, "database", "database-implementations");
     either_or_category(&mut candidates, "development-tools", "wasm");
+    either_or_category(&mut candidates, "development-tools", "parsing");
     either_or_category(&mut candidates, "development-tools::procedural-macro-helpers", "rust-patterns");
     either_or_category(&mut candidates, "embedded", "hardware-support");
     either_or_category(&mut candidates, "embedded", "no-std");
@@ -1790,6 +1806,9 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "text-processing", "internationalization");
     either_or_category(&mut candidates, "text-processing", "text-editors");
     either_or_category(&mut candidates, "text-processing", "value-formatting");
+    either_or_category(&mut candidates, "text-processing", "parser-implementations");
+    either_or_category(&mut candidates, "text-processing", "parsing");
+    either_or_category(&mut candidates, "text-editors", "parsing");
     either_or_category(&mut candidates, "simulation", "emulators");
     either_or_category(&mut candidates, "embedded", "science::robotics");
     either_or_category(&mut candidates, "hardware-support", "science::robotics");
@@ -1798,8 +1817,12 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "science::robotics", "algorithms");
     either_or_category(&mut candidates, "caching", "memory-management");
     either_or_category(&mut candidates, "config", "development-tools");
-    either_or_category(&mut candidates, "rendering::engine", "game-development");
     either_or_category(&mut candidates, "internationalization", "value-formatting");
+    either_or_category(&mut candidates, "encoding", "value-formatting");
+    either_or_category(&mut candidates, "rendering::graphics-api", "rendering::data-formats");
+    either_or_category(&mut candidates, "rendering::graphics-api", "rendering::engine");
+    either_or_category(&mut candidates, "rendering::engine", "game-development");
+    either_or_category(&mut candidates, "encoding", "parser-implementations");
     either_or_category(&mut candidates, "concurrency", "asynchronous");
     either_or_category(&mut candidates, "filesystem", "os");
     either_or_category(&mut candidates, "filesystem", "os::unix-apis");
@@ -1811,9 +1834,11 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "algorithms", "no-std");
     if_this_then_not_that(&mut candidates, "data-structures", "no-std");
     if_this_then_not_that(&mut candidates, "gui", "no-std");
+    if_this_then_not_that(&mut candidates, "gui", "parsing");
     if_this_then_not_that(&mut candidates, "value-formatting", "no-std");
     if_this_then_not_that(&mut candidates, "internationalization", "no-std");
     if_this_then_not_that(&mut candidates, "encoding", "no-std");
+    if_this_then_not_that(&mut candidates, "rendering::engine", "parsing");
     if_this_then_not_that(&mut candidates, "hardware-support", "no-std");
     if_this_then_not_that(&mut candidates, "embedded", "no-std");
     if_this_then_not_that(&mut candidates, "internationalization", "data-structures");
@@ -1826,10 +1851,14 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "embedded", "wasm");
     if_this_then_not_that(&mut candidates, "gui", "wasm");
     if_this_then_not_that(&mut candidates, "embedded", "finance");
+    if_this_then_not_that(&mut candidates, "embedded", "parsing");
     if_this_then_not_that(&mut candidates, "os", "filesystem");
     if_this_then_not_that(&mut candidates, "os", "science::geo");
     if_this_then_not_that(&mut candidates, "network-programming", "algorithms");
     if_this_then_not_that(&mut candidates, "network-programming", "data-structures");
+    if_this_then_not_that(&mut candidates, "network-programming", "parsing");
+    if_this_then_not_that(&mut candidates, "web-programming", "parsing");
+    if_this_then_not_that(&mut candidates, "multimedia", "parsing");
     if_this_then_not_that(&mut candidates, "web-programming", "algorithms");
     if_this_then_not_that(&mut candidates, "databases", "algorithms");
     if_this_then_not_that(&mut candidates, "databases", "compilers");
@@ -1838,6 +1867,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "compilers", "algorithms");
     if_this_then_not_that(&mut candidates, "concurrency", "data-structures");
     if_this_then_not_that(&mut candidates, "memory-management", "data-structures");
+    if_this_then_not_that(&mut candidates, "memory-management", "parsing");
     if_this_then_not_that(&mut candidates, "web-programming", "data-structures");
     if_this_then_not_that(&mut candidates, "science::ml", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools", "command-line-utilities");
@@ -1846,6 +1876,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools::testing", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools::testing", "algorithms");
+    if_this_then_not_that(&mut candidates, "development-tools::testing", "parsing");
     if_this_then_not_that(&mut candidates, "development-tools::profiling", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "development-tools::cargo-plugins", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "database-implementations", "command-line-utilities");
@@ -1857,6 +1888,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "network-programming", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "os", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "os", "compilers");
+    if_this_then_not_that(&mut candidates, "os", "parsing");
     if_this_then_not_that(&mut candidates, "multimedia", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "parsing", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "compilers", "parsing");
@@ -1866,21 +1898,31 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "parser-implementations", "compilers");
     if_this_then_not_that(&mut candidates, "game-development", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "game-development", "compilers");
+    if_this_then_not_that(&mut candidates, "game-development", "parsing");
     if_this_then_not_that(&mut candidates, "encoding", "compilers");
+    if_this_then_not_that(&mut candidates, "encoding", "parsing");
     if_this_then_not_that(&mut candidates, "simulation", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "config", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "rust-patterns", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "multimedia::video", "command-line-utilities");
+    if_this_then_not_that(&mut candidates, "multimedia::video", "parsing");
     if_this_then_not_that(&mut candidates, "multimedia::images", "command-line-utilities");
+    if_this_then_not_that(&mut candidates, "multimedia::images", "multimedia");
     if_this_then_not_that(&mut candidates, "command-line-interface", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "rendering::graphics-api", "accessibility");
     if_this_then_not_that(&mut candidates, "rust-patterns", "accessibility");
     if_this_then_not_that(&mut candidates, "web-programming::websocket", "accessibility");
     if_this_then_not_that(&mut candidates, "command-line-utilities", "accessibility");
+    if_this_then_not_that(&mut candidates, "command-line-utilities", "parsing");
+    if_this_then_not_that(&mut candidates, "parser-implementations", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "web-programming::http-client", "accessibility");
     if_this_then_not_that(&mut candidates, "web-programming::http-client", "compilers");
+    if_this_then_not_that(&mut candidates, "web-programming::http-client", "parsing");
     if_this_then_not_that(&mut candidates, "config", "compilers");
+    if_this_then_not_that(&mut candidates, "config", "parsing");
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "accessibility");
+    either_or_category(&mut candidates, "parsing", "parser-implementations");
+    if_this_then_not_that(&mut candidates, "parsing", "parser-implementations");
 
     // slightly nudge towards specific, leaf categories over root generic ones
     for (slug, w) in &mut candidates {
@@ -1893,7 +1935,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
     // if guessing categories, pick more than one only if they're close to a tie
     // if it had multiple categories, basically just sort them
-    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.1 } else { 0.911 });
+    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.3 } else { 0.911 });
 
     let mut already_has = HashSet::<&str>::with_capacity(candidates.len());
 
