@@ -20,6 +20,9 @@
           </h4>
         </div>
         <div class=meta>
+          @if !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated && k.category_slugs().iter().any(|s| &**s == "cryptography::cryptocurrencies") {
+            <span title="please don't support cryptocurrencies">‼️</span>
+          }
           @if *dl > 1000 && !k.is_yanked() {
             <span class=downloads title="@dl recent downloads">@if let Some((num,unit)) = Some(format_downloads(*dl)) {@num<b>@unit</b>}</span>
           }
