@@ -1,9 +1,12 @@
+use ahash::HashMapExt;
 use ahash::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::io;
 use std::fs;
 use heck::ToKebabCase;
 use smartstring::alias::String as SmolStr;
+use log::debug;
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -11,19 +14,23 @@ pub struct Synonyms {
 
 impl Synonyms {
     pub fn new(data_dir: &Path) -> io::Result<Self> {
-        let mapping = fs::read_to_string(data_dir.join("tag-synonyms.csv"))?;
-        Ok(Self {
-            mapping: mapping.lines()
-                .filter(|l| !l.starts_with('#'))
-                .map(|l| {
-                    let mut cols = l.splitn(3, ',');
-                    let find = cols.next().expect(l);
-                    let replace = cols.next().expect(l);
-                    let score: u8 = cols.next().unwrap().parse().expect(l);
-                    (SmolStr::from(find), (SmolStr::from(replace), score))
-                })
-                .collect()
-        })
+        let lines = fs::read_to_string(data_dir.join("tag-synonyms.csv"))?;
+        let mut mapping = HashMap::<SmolStr, (SmolStr, u8)>::with_capacity(2500);
+        for l in lines.lines().filter(|l| !l.starts_with('#')) {
+            let fail = move || io::Error::new(io::ErrorKind::InvalidData, l);
+            let mut cols = l.splitn(3, ',');
+            let find = SmolStr::from(cols.next().ok_or_else(fail)?);
+            let replace = SmolStr::from(cols.next().ok_or_else(fail)?);
+            let score: u8 = cols.next().and_then(|p| p.parse().ok()).ok_or_else(fail)?;
+            match mapping.entry(find) {
+                Entry::Occupied(mut e) => if e.get().1 < score {
+                    debug!("duplicate synonym {l} and {}", e.get().0);
+                    e.insert((replace, score));
+                },
+                Entry::Vacant(e) => { e.insert((replace, score)); }
+            }
+        }
+        Ok(Self { mapping })
     }
 
     #[inline]
