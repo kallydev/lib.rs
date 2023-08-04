@@ -4337,14 +4337,20 @@ impl KitchenSink {
     }
 
     /// True if there are multiple crates with that keyword. Populated first.
+    /// This is for crate page display only.
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn keywords_populated(&self, krate: &RichCrateVersion) -> Vec<(String, bool)> {
+        let category_slugs: HashSet<_> = krate.category_slugs().iter()
+            .flat_map(|s| s.rsplit("::").next()).collect();
+
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
-        .map(|k| async move {
-            let populated = self.crate_db.crates_with_keyword(&k.to_lowercase()).await.unwrap() >= 3;
-            (k.clone(), populated)
-        })).await;
-        keywords.sort_unstable_by_key(|&(_, v)| !v); // populated first; relies on stable sort
+            // displaying keywords that are same as categories is redundant
+            .filter(|k| !category_slugs.contains(k.as_str()))
+            .map(|k| async move {
+                let populated = self.crate_db.crates_with_keyword(&k.to_lowercase()).await.unwrap() >= 3;
+                (k.clone(), populated)
+            })).await;
+        keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort
         keywords
     }
 
