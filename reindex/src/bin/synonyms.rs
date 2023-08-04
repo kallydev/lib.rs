@@ -17,7 +17,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let all_kw = crates.crate_db.all_explicit_keywords().await?;
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
 
-    if true {
+    if false {
         let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
         // other(all_kw, &synon, &index);
         for k1 in all_kw.keys() {
@@ -114,14 +114,22 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
     let mut most_popular: HashMap<&str, &str> = HashMap::new();
     for (k, _) in all_kw {
         let singular = k.strip_suffix('s').unwrap_or(k);
-        most_popular.entry(singular)
-            .and_modify(|prev| { if synon.get(k).is_none() { println!("{k},{prev},5"); } })
-            .or_insert_with(|| k); // relies on sort order to pick most common
+        let print = |k, prev, n| {
+            let prev = synon.normalize(prev);
+            if k != prev && synon.get(k).is_none() { println!("{k},{prev},{n}"); }
+        };
+        if singular.len() > 2 {
+            most_popular.entry(singular)
+                .and_modify(|prev| print(k, prev, 5))
+                .or_insert_with(|| k); // relies on sort order to pick most common
+        }
 
         if let Some(singular) = k.strip_suffix("es") {
-            most_popular.entry(singular)
-                .and_modify(|prev| { if synon.get(k).is_none() { println!("{k},{prev},5"); } })
-                .or_insert_with(|| k);
+            if singular.len() > 2 {
+                most_popular.entry(singular)
+                    .and_modify(|prev| print(k, prev, 4))
+                    .or_insert_with(|| k);
+            }
         }
     }
 }
