@@ -298,7 +298,7 @@ pub struct KitchenSink {
     derived_storage: SimpleCache,
     pub text_from_source_code_cache: SimpleCache,
     user_db: user_db::UserDb,
-    gh: github_info::GitHub,
+    pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<FxHashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
     top_crates_cached: Mutex<FxHashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
@@ -1286,6 +1286,19 @@ impl KitchenSink {
             } else if package.homepage().map_or(false, Repo::looks_like_repo_url) {
                 let home = package.homepage.take().and_then(Option::from);
                 package.set_repository(home);
+            }
+        }
+
+        // See if we've indexed the repo and know where the crate is
+        if package.repository().is_none() {
+            let owners = self.crate_owners(&origin, CrateOwners::Strict).await?;
+            for login in owners.iter().filter_map(|o| o.github_login()) {
+                if let Some(repo) = self.crate_db.github_repos_with_crate(login, name).await?.get(0) {
+                    let url = repo.canonical_git_url();
+                    info!("found repo {url} for crate {name}");
+                    package.set_repository(Some(url));
+                    break;
+                }
             }
         }
 
