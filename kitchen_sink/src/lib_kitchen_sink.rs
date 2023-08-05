@@ -10,6 +10,7 @@ mod yearly;
 use itertools::Itertools;
 use anyhow::Context;
 use anyhow::bail;
+use parking_lot::RwLockWriteGuard;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
@@ -311,7 +312,7 @@ pub struct KitchenSink {
     auto_indexing_throttle: tokio::sync::Semaphore,
     crev: Arc<Creviews>,
     vet: DoubleCheckedCell<creviews::vet::AuditSources>,
-    rustsec: Arc<Mutex<Option<creviews::security::RustSec>>>,
+    rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<BuildDb>,
     data_path: PathBuf,
@@ -398,7 +399,7 @@ impl KitchenSink {
         tokio::task::block_in_place(move || Ok(Self {
             crev,
             vet: DoubleCheckedCell::new(),
-            rustsec: Arc::new(Mutex::new(None)),
+            rustsec: Default::default(),
             crates_io: crates_io.context("crates_io")?,
             index: OnceCell::new(),
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
@@ -1951,7 +1952,7 @@ impl KitchenSink {
         let crev = Arc::clone(&self.crev);
         let rustsec = Arc::clone(&self.rustsec);
         rayon::join(move || {
-            if let Some(rustsec) = rustsec.lock().unwrap().as_mut() {
+            if let Some(rustsec) = rustsec.try_write_for(Duration::from_secs(10)).unwrap().as_mut() {
                 let _ = rustsec.update().map_err(|e| error!("rustsec update: {e}"));
             }
         }, move || {
@@ -2040,18 +2041,18 @@ impl KitchenSink {
 
     /// Rustsec reviews
     #[inline(never)]
+    #[tracing::instrument(level="debug",skip(self))]
     pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<creviews::security::Advisory>, KitchenSinkErr> {
         match origin {
             Origin::CratesIo(name) => {
-                let mut r = self.rustsec.lock().unwrap();
-                let r = match &mut *r {
-                    None => {
-                        *r = Some(creviews::security::RustSec::new(&self.data_path).map_err(Arc::from)?);
-                        r.as_mut().unwrap()
-                    },
-                    Some(r) => r,
-                };
-                Ok(r.advisories_for_crate(name).into_iter().cloned().collect())
+                let mut r = self.rustsec.read();
+                if r.is_none() {
+                    drop(r);
+                    let mut w = self.rustsec.write();
+                    *w = Some(creviews::security::RustSec::new(&self.data_path).map_err(Arc::from)?);
+                    r = RwLockWriteGuard::downgrade(w);
+                }
+                Ok(r.as_ref().unwrap().advisories_for_crate(name).into_iter().cloned().collect())
             },
             _ => Ok(vec![]),
         }
@@ -4437,7 +4438,7 @@ impl KitchenSink {
         self.crate_rustc_compat_cache.write().clear();
         self.crates_io.cleanup();
         self.loaded_rich_crate_version_cache.write().clear();
-        let _ = self.rustsec.lock().map(|mut r| *r = None);
+        let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
         let _ = self.top_crates_cached.lock().map(|mut c| c.clear());
         if let Some(idx) = self.index.get() {
             idx.clear_cache();
