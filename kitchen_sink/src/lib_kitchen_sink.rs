@@ -292,6 +292,7 @@ pub struct KitchenSink {
     docs_rs: docs_rs_client::DocsRsClient,
     url_check_cache: TempCache<(bool, u8)>,
     readme_check_cache: TempCache<()>,
+    repo_checkout_cache: TempCache<()>,
     canonical_http_of_crate_at_version_cache: TempCache<String>,
     pub crate_db: CrateDb,
     derived_storage: SimpleCache,
@@ -404,6 +405,7 @@ impl KitchenSink {
             index: OnceCell::new(),
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
+            repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, synonyms).context("db")?,
@@ -2759,6 +2761,13 @@ impl KitchenSink {
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
         let checkout = self.checkout_repo(repo.clone(), false).await?;
         let url = repo.canonical_git_url();
+
+        let check_cache_key = format!("{url}/{as_of_version}");
+        if let Ok(Some(_)) = self.repo_checkout_cache.get(check_cache_key.as_str()) {
+            debug!("skipping already indexed {url} for v{as_of_version}");
+            return Ok(());
+        }
+
         let (_g, stop) = Stop::new();
         let (checkout, manif) = spawn_blocking(move || {
             let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop)
@@ -2841,7 +2850,7 @@ impl KitchenSink {
             }, &stop).map(|_| changes)
         }}).await??;
         self.crate_db.index_repo_changes(repo, &changes).await?;
-
+        self.repo_checkout_cache.set(check_cache_key, ())?;
         Ok(())
     }
 
@@ -4433,6 +4442,7 @@ impl KitchenSink {
         let _ = self.stats_histograms.save();
         let _ = self.url_check_cache.save();
         let _ = self.readme_check_cache.save();
+        let _ = self.repo_checkout_cache.save();
         let _ = self.yearly.save();
         self.crev.cleanup();
         self.crate_rustc_compat_cache.write().clear();
