@@ -15,6 +15,8 @@ use kitchen_sink::SpawnAbortOnDrop;
 use kitchen_sink::VersionPopularity;
 use kitchen_sink::{self, stop, stopped, KitchenSink, Origin, RichCrateVersion};
 use log::debug;
+use log::info;
+use log::warn;
 use parking_lot::Mutex;
 use rand::{seq::SliceRandom, thread_rng};
 use ranking::CrateTemporalInputs;
@@ -22,9 +24,11 @@ use ranking::CrateVersionInputs;
 use ranking::OverallScoreInputs;
 use render_readme::Links;
 use render_readme::Renderer;
+use repo_url::Repo;
 use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
+use std::borrow::Cow;
 use std::convert::TryInto;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -143,19 +147,19 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
         match run_timeout("rc", 70, r.index_crate(&origin, renderer, &mut tx)).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
-                    if let Some(repo) = v.repository() {
+                    for repo in r.repositories_for_crate(&v).await {
                         {
                             let mut s = seen_repos.lock();
                             let url = repo.canonical_git_url();
                             if s.contains(&*url) {
-                                return;
+                                continue;
                             }
                             println!("Indexing repo of {}: {url}", v.short_name());
                             s.insert(url);
                         }
                         let _finished = repo_concurrency.acquire().await;
                         if stopped() {return;}
-                        print_res(run_timeout("rep", 500, r.crates.index_repo(repo, v.version())).await);
+                        print_res(run_timeout("rep", 500, r.crates.index_repo(&repo, v.version())).await);
                     }
                 }
             },
@@ -167,6 +171,29 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
 }
 
 impl Reindexer {
+    async fn repositories_for_crate<'a>(&self, k: &'a RichCrateVersion) -> Vec<Cow<'a, Repo>> {
+        if let Some(repo) = k.repository() {
+            return vec![Cow::Borrowed(repo)];
+        }
+
+        let crate_name = k.short_name();
+        let owners = self.crates.crate_owners(k.origin(), CrateOwners::Strict).await.unwrap_or_default();
+        debug!("{crate_name} has no repo property, checking by {} owners", owners.len());
+
+        let repos = join_all(owners.iter().filter_map(|o| o.github_login()).map(|login| async move {
+            self.crates.gh.all_repos(login).await.map_err(|e| warn!("{login} repos fail: {e}")).unwrap_or_default().unwrap_or_default()
+        })).await;
+        repos.into_iter().flat_map(|v| v).filter(|repo| {
+            debug!("{crate_name} is it in {:?}", repo);
+            repo.name.contains(crate_name) || repo.name.eq_ignore_ascii_case(crate_name)
+        })
+        .filter_map(|repo| {
+            let url = format!("https://github.com/{}/{}", repo.owner.as_ref()?.login, repo.name);
+            info!("will try to find crate {crate_name} in repo {url}");
+            Repo::new(&url).ok().map(Cow::Owned)
+        }).take(3).collect()
+    }
+
 async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
     let crates = &self.crates;
     let (k, v) = futures::try_join!(

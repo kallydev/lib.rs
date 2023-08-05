@@ -166,20 +166,28 @@ pub struct CommitMeta {
 pub struct GitHubRepo {
     pub name: String,
     pub description: Option<String>,
+    #[serde(default)]
     pub fork: bool,
     pub created_at: String,
     pub updated_at: Option<String>,
     pub pushed_at: Option<String>,
     pub homepage: Option<String>,
+    #[serde(default)]
     pub stargazers_count: u32,  // Stars
+    #[serde(default)]
     pub forks_count: u32,       // Real number of forks
+    #[serde(default)]
     pub subscribers_count: u32, // Real number of watches
+    #[serde(default)]
     pub has_issues: bool,
     pub open_issues_count: Option<u32>,
     // language: JavaScript,
+    #[serde(default)]
     pub has_downloads: bool,
     // has_wiki: true,
+    #[serde(default)]
     pub has_pages: bool,
+    #[serde(default)]
     pub archived: bool,
     pub default_branch: Option<String>,
     pub owner: Option<MinimalUser>,

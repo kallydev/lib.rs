@@ -66,6 +66,7 @@ pub struct GitHub {
     releases: TempCache<(String, Option<Vec<GitHubRelease>>)>,
     contribs: TempCache<(String, Option<Vec<UserContrib>>)>,
     repos: TempCache<(String, Option<GitHubRepo>)>,
+    all_repos: TempCache<(String, Option<Vec<GitHubRepo>>)>,
     emails: TempCache<(String, Option<Vec<User>>)>,
     social: TempCache<(String, Option<Vec<SocialAccount>>)>,
     wip: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
@@ -83,6 +84,7 @@ impl GitHub {
             releases: TempCache::new(cache_path.as_ref().with_file_name("github_releases2.bin"), Duration::from_secs(3600*24*14))?,
             contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600*24*30*3))?,
             repos: TempCache::new(cache_path.as_ref().with_file_name("github_repos2.bin"), Duration::from_secs(3600*24*28))?,
+            all_repos: TempCache::new(cache_path.as_ref().with_file_name("github_all_repos.bin"), Duration::from_secs(3600*24*33))?,
             emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600*24*31*4))?,
             social: TempCache::new(cache_path.as_ref().with_file_name("github_social.bin"), Duration::from_secs(3600*24*31*5))?,
             wip: Mutex::new(HashMap::new()),
@@ -162,6 +164,13 @@ impl GitHub {
     pub async fn topics(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<Vec<String>>> {
         let repo = self.repo(repo, as_of_version).await?;
         Ok(repo.map(|r| r.topics))
+    }
+
+    pub async fn all_repos(&self, login: &str) -> CResult<Option<Vec<GitHubRepo>>> {
+        self.get_cached_array(&self.all_repos, (login, ""), |client| client.get()
+                .path("users").arg(login).arg("repos")
+                .send(), 100).await
+                .map_err(|e| e.context("repo"))
     }
 
     pub async fn repo(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<GitHubRepo>> {

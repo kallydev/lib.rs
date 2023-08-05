@@ -476,6 +476,21 @@ impl CrateDb {
         }).await
     }
 
+    pub async fn github_repos_with_crate(&self, login: &str, crate_name: &str) -> FResult<Vec<Repo>> {
+        self.with_read("crates_in_repo", move |conn| {
+            let mut q = conn.prepare_cached("
+                SELECT repo
+                FROM repo_crates
+                WHERE repo LIKE ?1 AND crate_name = ?2
+                ORDER BY path, crate_name LIMIT 50
+            ").map_err(|e| Error::Db(e, "repo2"))?;
+            let repo_url_prefix = format!("https://github.com/{login}/%");
+            let q = q.query_map([repo_url_prefix.as_str(), crate_name], |r| r.get(0))?
+                .filter_map(|r: Result<String, _>| Repo::new(&r.ok()?).ok());
+            Ok(q.collect())
+        }).await
+    }
+
     pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url = repo.canonical_git_url();
         let mut paths = self.with_read("parent_crate", move |conn| {
