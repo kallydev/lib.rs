@@ -55,7 +55,7 @@ impl std::fmt::Display for GitError {
 impl Repo {
     /// Parse the given URL
     pub fn new(url: &str) -> GResult<Self> {
-        let url = Url::parse(url).map_err(GitError::InvalidUrl)?;
+        let url = Url::parse(url.trim_end_matches('/')).map_err(GitError::InvalidUrl)?;
         Ok(match (&url.host_str(), url.path_segments()) {
             (Some("www.github.com" | "github.com"), Some(path)) => {
                 Self::GitHub(Self::repo_from_path(path)?)
@@ -282,6 +282,9 @@ fn repo_parse() {
     assert_eq!("https://github.com/foo/bar", repo.canonical_http_url("", None));
     assert_eq!("https://github.com/foo/bar/tree/HEAD/subdir", repo.canonical_http_url("subdir", None));
     assert_eq!("https://github.com/foo/bar/tree/HEAD/sub/dir", repo.canonical_http_url("sub/dir", None));
+
+    let repo = Repo::new("https://gitlab.com/username/endsinslash/").unwrap();
+    assert_eq!("https://gitlab.com/username/endsinslash.git", repo.canonical_git_url());
 
     let repo = Repo::new("HTTPS://GITlaB.COM/FOO/BAR").unwrap();
     assert_eq!("https://gitlab.com/foo/bar.git", repo.canonical_git_url());
