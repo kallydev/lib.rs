@@ -32,6 +32,7 @@ use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
 use std::convert::TryInto;
 use std::env;
+use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -1204,6 +1205,24 @@ impl<'k> RenderLock<'k> {
     }
 }
 
+fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u8>), anyhow::Error> {
+    let mut page_cached = std::fs::read(&cache_file)?;
+
+    if !is_acceptable || page_cached.len() <= 8 {
+        let _ = std::fs::remove_file(&cache_file); // next req will block instead of an endless refresh loop
+    }
+    if page_cached.len() <= 8 {
+        anyhow::bail!("bad cache");
+    }
+
+    let trailer_pos = page_cached.len() - 8; // The worst data format :)
+    if page_cached[trailer_pos .. trailer_pos + 4] != CACHE_MAGIC_TAG[..] {
+        let _ = std::fs::remove_file(&cache_file);
+    }
+    let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
+    page_cached.truncate(trailer_pos);
+    Ok((timestamp, page_cached))
+}
 
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
@@ -1223,19 +1242,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
-        if let Ok(mut page_cached) = std::fs::read(&cache_file) {
-            if !is_acceptable || page_cached.len() <= 8 {
-                let _ = std::fs::remove_file(&cache_file); // next req will block instead of an endless refresh loop
-            }
-            assert!(page_cached.len() > 8);
-
-            let trailer_pos = page_cached.len() - 8; // The worst data format :)
-            if page_cached[trailer_pos .. trailer_pos + 4] != CACHE_MAGIC_TAG[..] {
-                let _ = std::fs::remove_file(&cache_file);
-            }
-            let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
-            page_cached.truncate(trailer_pos);
-
+        if let Ok((timestamp, page_cached)) = get_cached_page(&cache_file, is_acceptable) {
             let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
