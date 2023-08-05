@@ -615,7 +615,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
 fn is_bot(req: &HttpRequest) -> bool {
     req.headers().get(header::USER_AGENT)
     .and_then(|ua| ua.to_str().ok())
-    .map_or(false, |ua| ua.contains("+http"))
+    .map_or(true, |ua| ua.contains("+http") || ua.bytes().any(|c| c == b'@') || ua.contains("https://") || ua.contains("Headless") || ua.contains("feed/"))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
