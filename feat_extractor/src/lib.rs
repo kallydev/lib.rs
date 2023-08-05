@@ -168,8 +168,13 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
             let name = ["get_", "set_", "is_", "as_", "test_", "async_", "to_", "try_", "into_", "from_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
             let name = ["_ref", "_mut", "_async", "_str", "_iter", "_test", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
 
+            let mut prev_word = None;
             for word in name.split('_').filter(|w| !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w)) {
                 *names.entry(word.to_string()).or_insert(0) += 1u32;
+                if let Some(prev) = prev_word {
+                    *names.entry(format!("{prev}-{word}")).or_insert(0) += 2u32;
+                }
+                prev_word = Some(word);
             }
 
             if let Some(doc) = &item.doc {
@@ -182,7 +187,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 
     let mut names = names.into_iter().collect::<Vec<_>>();
     names.sort_unstable_by_key(|&(_, v)| Reverse(v));
-    names.truncate(200);
+    names.truncate(250);
     let names = Itertools::intersperse(names.iter().map(|(k, _)| k.as_str()), " ").collect();
 
     (names, texts)
