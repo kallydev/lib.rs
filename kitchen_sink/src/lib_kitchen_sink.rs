@@ -4218,7 +4218,7 @@ impl KitchenSink {
                     .collect();
                 Ok::<_, anyhow::Error>(CachedCategory {
                     origins: Arc::new(crates),
-                    expires: std::time::Instant::now() + Duration::from_secs(if rend.is_incomplete() { 30 } else { 30 * 60 }),
+                    expires: std::time::Instant::now() + Duration::from_secs(if rend.is_incomplete() { 60 } else { 45 * 60 }),
                 })
             }).await
         }).await?;
