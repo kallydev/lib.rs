@@ -3445,15 +3445,20 @@ impl KitchenSink {
     /// Crates are spilt into foo and foo-core. The core is usually uninteresting/duplicate.
     #[inline(never)]
     pub fn is_internal_crate(&self, k: &RichCrateVersion) -> bool {
+        let desc = k.description().unwrap_or_default();
+        if desc.starts_with("Internal crate")
+            || desc.starts_with("An internal crate")
+            || desc.starts_with("You should not use this crate")
+            || desc.contains("Not intended for direct use")
+            || desc.contains("not intended for general use") {
+            return true;
+        }
+
         let name = k.short_name();
-        if let Some(pos) = name.rfind(|c: char| c == '-' || c == '_') {
-            if let Some("private" | "internals" | "internal" | "impl") = name.get(pos+1..) {
-                if let Some(parent_name) = name.get(..pos-1) {
-                    if Origin::try_from_crates_io_name(parent_name).map_or(false, |name| self.crate_exists(&name)) {
-                        // TODO: check if owners overlap?
-                        return true;
-                    }
-                }
+        if let Some((parent_name, "private" | "internals" | "internal" | "impl" | "helpers")) = name.rsplit_once(|c: char| c == '-' || c == '_') {
+            if Origin::try_from_crates_io_name(parent_name).map_or(false, |name| self.crate_exists(&name)) {
+                // TODO: check if owners overlap?
+                return true;
             }
         }
         false
