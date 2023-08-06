@@ -45,7 +45,7 @@ pub struct AuthorPage<'a> {
     pub(crate) joined: Option<DateTime<Utc>>,
     pub(crate) founder_total: usize,
     pub(crate) member_total: usize,
-    pub(crate) keywords: Vec<String>,
+    pub(crate) keywords: Vec<SmolStr>,
     pub(crate) collab: Vec<User>,
     pub(crate) rustacean: Option<Rustacean>,
     // If Some, it's banned

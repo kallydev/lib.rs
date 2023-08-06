@@ -2831,7 +2831,7 @@ impl KitchenSink {
                                         continue;
                                     }
                                     // Not really a replacement, but a recommendation if A then B
-                                    changes.push(RepoChange::Replaced { crate_name: dep1.to_string(), replacement: dep2.to_string(), weight })
+                                    changes.push(RepoChange::Replaced { crate_name: dep1.into(), replacement: dep2.into(), weight })
                                 }
                             }
                         }
@@ -2848,12 +2848,12 @@ impl KitchenSink {
                             // Removals don't decay with age (if we see great comebacks, maybe it should be split by semver-major).
                             let weight = 8.0 / (7.0 + added.len() as f64);
                             for replacement in &added {
-                                changes.push(RepoChange::Replaced { crate_name: crate_name.clone(), replacement: replacement.to_string(), weight })
+                                changes.push(RepoChange::Replaced { crate_name: crate_name.as_str().into(), replacement: replacement.into(), weight })
                             }
-                            changes.push(RepoChange::Removed { crate_name, weight });
+                            changes.push(RepoChange::Removed { crate_name: crate_name.into(), weight });
                         } else {
                             // ??? maybe use sliiight recommendation score based on existing (i.e. newer) state of deps in the repo?
-                            changes.push(RepoChange::Removed { crate_name, weight: 0.95 });
+                            changes.push(RepoChange::Removed { crate_name: crate_name.into(), weight: 0.95 });
                         }
                     }
                 }
@@ -4364,7 +4364,7 @@ impl KitchenSink {
     /// True if there are multiple crates with that keyword. Populated first.
     /// This is for crate page display only.
     #[tracing::instrument(level="debug",skip_all)]
-    pub async fn keywords_populated(&self, krate: &RichCrateVersion) -> Vec<(String, bool)> {
+    pub async fn keywords_populated(&self, krate: &RichCrateVersion) -> Vec<(SmolStr, bool)> {
         let category_slugs: HashSet<_> = krate.category_slugs().iter()
             .flat_map(|s| s.rsplit("::").next()).collect();
 

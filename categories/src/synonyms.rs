@@ -60,7 +60,7 @@ impl Synonyms {
 }
 
 
-#[must_use] pub fn normalize_keyword(k: &str) -> String {
+#[must_use] pub fn normalize_keyword(k: &str) -> SmolStr {
     // heck messes up CJK
     if !k.is_ascii() {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
@@ -77,7 +77,7 @@ impl Synonyms {
         tmp = k.to_ascii_lowercase();
         k = &tmp;
     }
-    k.to_kebab_case()
+    k.to_kebab_case().into()
 }
 
 #[test]

@@ -14,6 +14,7 @@ use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use smartstring::alias::String as SmolStr;
 
 pub mod wlita;
 
@@ -209,7 +210,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 
 // }
 
-#[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, String)> {
+#[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, SmolStr)> {
     debug!("guessing auto_keywords from phrases: {ranked_phrases:?}");
 
     let mut sw = rake::StopWords::new();
@@ -230,7 +231,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 
     // replace ' ' with '-'
     // keep if 3 words or less
-    rake_keywords.map(|(k,v)| (k as f32, v)).take(20).chain(keywords).take(25).map(|(w, s)| (w, s.to_owned())).collect()
+    rake_keywords.map(|(k,v)| (k as f32, v)).take(20).chain(keywords).take(25).map(|(w, s)| (w, s.into())).collect()
 }
 
 fn chop3words(s: &str) -> &str {

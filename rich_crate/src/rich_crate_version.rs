@@ -1,3 +1,4 @@
+use crate::SmolStr;
 use std::path::Path;
 use crate::Author;
 use crate::Markup;
@@ -112,7 +113,7 @@ impl RichCrateVersion {
     }
 
     /// Either original keywords or guessed ones
-    #[must_use] pub fn keywords(&self) -> &[String] {
+    #[must_use] pub fn keywords(&self) -> &[SmolStr] {
         &self.derived.keywords
     }
 
@@ -517,7 +518,7 @@ impl RichDep {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Derived {
     pub categories: Vec<Box<str>>,
-    pub keywords: Vec<String>,
+    pub keywords: Vec<SmolStr>,
     pub path_in_repo: Option<String>,
     pub language_stats: udedokei::Stats,
     pub crate_compressed_size: u32,
