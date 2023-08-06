@@ -81,6 +81,7 @@ impl ImageFilter for ImageOptimAPIFilter {
 }
 
 impl ImageOptimAPIFilter {
+    #[tracing::instrument(level = "debug", skip(self))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
         let rt = self.handle.enter();
