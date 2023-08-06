@@ -181,7 +181,7 @@ impl CrateDb {
 
         c.category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
-        self.with_write("insert_crate", |tx| {
+        let categories = self.with_write("insert_crate", |tx| {
             let mut insert_crate = tx.prepare_cached("INSERT OR IGNORE INTO crates (origin, recent_downloads, ranking) VALUES (?1, ?2, ?3)")
                 .map_err(|e| Error::Db(e, "ins prep"))?;
             let mut mark_updated = tx.prepare_cached("UPDATE crates SET next_update = ?2 WHERE id = ?1")?;
@@ -255,22 +255,28 @@ impl CrateDb {
             // so knock all keywords' importance if it's yanked
             insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
 
-            let package = c.manifest.package.as_ref().expect("package");
-            let mut keywords: Vec<_> = package.keywords().iter()
-                .filter(|&k| !k.is_empty() && k != c.origin.short_crate_name())
-                .map(|k| normalize_keyword(k)).collect();
-            if keywords.len() < 2 {
-                let weighed_keywords = Self::keywords_by_tf_idf_tx(tx, &c.origin)?;
-                keywords = Self::sorted_keywords(weighed_keywords, c.origin.short_crate_name(), &self.tag_synonyms);
-            }
-
             mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
-            Ok(DbDerived {
-                categories: categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>(),
-                keywords,
-            })
-        }).await
+            Ok(categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>())
+        }).await?;
+
+        let package = c.manifest.package.as_ref().expect("package");
+        let normalized_source_keywords: Vec<_> = package.keywords().iter()
+            .filter(|&k| !k.is_empty() && k != c.origin.short_crate_name())
+            .map(|k| normalize_keyword(k)).collect();
+        let keywords = if normalized_source_keywords.len() < 2 {
+            // let other write transactions finish
+            tokio::task::yield_now().await;
+            let weighed_keywords = self.with_read("kwidf", |tx| Self::keywords_by_tf_idf_tx(tx, &c.origin)).await?;
+            Self::sorted_keywords(weighed_keywords, c.origin.short_crate_name(), &self.tag_synonyms)
+        } else {
+            normalized_source_keywords
+        };
+
+        Ok(DbDerived {
+            categories,
+            keywords,
+        })
     }
 
     async fn gather_crate_keywords<'a>(&self, c: &CrateVersionData<'a>) -> Result<KeywordInsert<'a>, Error> {
