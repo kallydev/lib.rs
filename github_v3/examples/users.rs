@@ -1,5 +1,5 @@
 use github_v3::*;
-use serde_derive::*;
+use serde::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {

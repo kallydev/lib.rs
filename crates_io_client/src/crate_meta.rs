@@ -1,6 +1,6 @@
 use chrono::DateTime;
 use chrono::Utc;
-use serde_derive::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use ahash::HashMap;
 use smartstring::alias::String as SmolStr;
 

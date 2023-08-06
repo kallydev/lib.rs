@@ -3,6 +3,7 @@ pub use crates_io_client::CrateOwner;
 pub use crates_io_client::OwnerKind;
 use smartstring::alias::String as SmolStr;
 use chrono::{DateTime, Utc};
+use serde::{Serialize, Deserialize};
 
 /// Struct representing all versions of the crate
 /// (metadata that is version-independent or for all versions).

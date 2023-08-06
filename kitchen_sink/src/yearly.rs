@@ -9,6 +9,7 @@ use serde_big_array::BigArray;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use serde::{Serialize, Deserialize};
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]

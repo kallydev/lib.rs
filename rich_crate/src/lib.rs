@@ -1,5 +1,3 @@
-#[macro_use]
-extern crate serde_derive;
 pub use cargo_author::*;
 use std::fmt;
 mod rich_crate;

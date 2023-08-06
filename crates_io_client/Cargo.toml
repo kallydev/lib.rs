@@ -10,8 +10,7 @@ name = "crates_io_client"
 path = "src/lib_crates_io_client.rs"
 
 [dependencies]
-serde = "1.0.145"
-serde_derive = "1.0.145"
+serde = { version = "1.0.145", features = ["derive"] }
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
 parking_lot = "0.12.0"
 urlencoding = "2.0.0"

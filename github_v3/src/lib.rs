@@ -296,7 +296,7 @@ fn parse_next_link(link: &str) -> Option<String> {
     None
 }
 
-#[derive(serde_derive::Deserialize)]
+#[derive(serde::Deserialize)]
 struct GitHubErrorResponse {
     message: String,
 }

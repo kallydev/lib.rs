@@ -18,7 +18,7 @@ use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use semver::Version as SemVer;
 use semver::VersionReq;
-use serde_derive::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use smartstring::alias::String as SmolStr;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;

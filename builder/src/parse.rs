@@ -2,7 +2,7 @@ use kitchen_sink::SemVer;
 use ahash::HashMap;
 use crate_db::builddb::{Compat, RustcMinorVersion};
 use regex::Regex;
-use serde_derive::Deserialize;
+use serde::Deserialize;
 use ahash::HashSet;
 use log::{warn, info, error, debug};
 

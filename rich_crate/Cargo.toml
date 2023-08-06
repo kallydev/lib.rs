@@ -16,8 +16,7 @@ cargo_toml = "0.15"
 repo_url = { path = "../repo_url" }
 semver = "1.0.14"
 parse_cfg = "3"
-serde_derive = "1.0.145"
-serde = "1.0.145"
+serde = { version = "1.0.145", features = ["derive"] }
 log = "0.4.17"
 ahash = "0.8.0"
 smartstring = "1.0.1"

@@ -8,6 +8,7 @@ pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, 
 use repo_url::Repo;
 use std::collections::BTreeMap;
 use ahash::HashSet;
+use serde::{Serialize, Deserialize};
 
 pub use parse_cfg::{Cfg, Target};
 

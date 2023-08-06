@@ -1,6 +1,6 @@
 use std::time::Duration;
 use fetcher::Fetcher;
-use serde_derive::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 pub use simple_cache::Error;
 use simple_cache::TempCacheJson;
 use std::path::Path;

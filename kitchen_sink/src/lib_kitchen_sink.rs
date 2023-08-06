@@ -1,7 +1,4 @@
 #[macro_use]
-extern crate serde_derive;
-
-#[macro_use]
 extern crate log;
 
 mod ablocklist;
@@ -107,7 +104,7 @@ use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::catch_unwind;
 use ahash::HashMap;
 use ahash::HashSet;
-
+use serde::{Serialize, Deserialize};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
