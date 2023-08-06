@@ -33,7 +33,7 @@ lazy_static! {
     "file was generated", "easy to use", "general-purpose", "fundamental",
     "zlib-license", "full-featured", "pure-rust", "equivalent", "nearly",
     "expected", "flavored", "between", "beautiful", "www", "active-development",
-    "several", "simple-to-use",
+    "several", "simple-to-use", "apache2-license", "mit-license",
     ].iter().copied().collect();
 
     /// If one is present, ignore the others

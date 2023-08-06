@@ -145,7 +145,6 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
             Some(ObjectType::Blob) => {
                 // symlink?
                 if (i.filemode() & 0o0120000) == 0o0120000 {
-                    debug!("ignoring symlink at {path} of {} {:o} {:o}", repo.path().display(), i.filemode(), i.filemode_raw());
                     continue;
                 }
                 cb(path, tree, name, repo.find_blob(i.id()).map_err(Error::from)?)?;

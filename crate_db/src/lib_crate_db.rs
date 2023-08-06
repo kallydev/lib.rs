@@ -363,7 +363,7 @@ impl CrateDb {
             insert_keyword.add_raw("has:is_sys".into(), 0.01, false);
         }
         if manifest.is_proc_macro() {
-            insert_keyword.add_raw("has:proc_macro".into(), 0.25, false);
+            insert_keyword.add_raw("has:proc_macro".into(), 0.3, false);
         }
         if manifest.has_bin() {
             insert_keyword.add_raw("has:bin".into(), 0.01, false);
@@ -388,7 +388,7 @@ impl CrateDb {
             let url = repo.canonical_git_url();
             insert_keyword.add_raw(format!("repo:{url}").into(), 1., false); // crates in monorepo probably belong together
             if let Some(owner) = repo.host().url_owner_name() {
-                insert_keyword.add_raw(format!("by:{owner}").into(), if owner.ends_with("-rs") {1.} else {0.6}, false);
+                insert_keyword.add_raw(format!("by:{owner}").into(), 1., false);
             }
         }
         Ok(insert_keyword)

@@ -3451,6 +3451,7 @@ impl KitchenSink {
             || desc.starts_with("This crate should not be used directly")
             || desc.starts_with("Implementation detail for ")
             || desc.contains("Not intended for direct use")
+            || desc.contains("Please don't use this crate directly")
             || desc.contains("not intended for general use") {
             return true;
         }

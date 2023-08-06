@@ -409,6 +409,7 @@ balsa: science
 bam: compression, parser-implementations
 bamrescue: science::bio, command-line-utilities
 bao: algorithms, cryptography
+bappy-script: compilers
 baram-core: hidden
 baram: hidden
 barfly: gui
@@ -426,6 +427,8 @@ basic_csv: text-processing
 batch_resolve_cli: command-line-utilities, network-programming
 bb8: asynchronous
 bbecs: game-development
+bc-components: cryptography::cryptocurrencies
+bc-ur: cryptography::cryptocurrencies
 bc4py_hash: cryptography::cryptocurrencies, cryptography
 bcc-sys: development-tools
 bcc: development-tools
@@ -581,6 +584,7 @@ bitgo_api: cryptography::cryptocurrencies
 bitmatch: rust-patterns
 bitmex: cryptography::cryptocurrencies
 bitpacker: encoding
+bitreader: parsing
 bitski-chain-models: cryptography::cryptocurrencies
 bitski: cryptography::cryptocurrencies
 bitstream-io: encoding
@@ -600,6 +604,7 @@ block-aligner: science::bio, algorithms, hardware-support
 block_allocator: memory-management
 blockchain-network-simple: cryptography::cryptocurrencies
 blockfrost: cryptography::cryptocurrencies
+blockify: cryptography::cryptocurrencies
 blockscout-display-bytes: cryptography::cryptocurrencies
 blocky-nbt: game-development
 blocky-net: game-development
@@ -665,6 +670,7 @@ brain: emulators
 brainease_lexer: compilers
 brainease_transpiler: compilers
 brainf: compilers
+brainfoamkit: compilers
 brainfrick: compilers
 brainfuck-exe: compilers
 brainfuck: compilers
@@ -927,6 +933,7 @@ ceres-runtime: cryptography::cryptocurrencies
 ceres-seal: cryptography::cryptocurrencies
 ceres-std: cryptography::cryptocurrencies
 certified-vars: cryptography::cryptocurrencies
+cf-env: config, web-programming
 cfg-expr: parser-implementations
 cfg: parsing
 cfg_aliases: rust-patterns
@@ -1056,6 +1063,7 @@ clarity: cryptography::cryptocurrencies
 classnames: web-programming
 classreader: parser-implementations, development-tools
 claude: finance
+clearscreen: command-line-interface
 click: development-tools
 clickhouse-data-value: database
 clicolors-control: command-line-interface
@@ -1128,6 +1136,7 @@ collider: science::math, game-development
 collisions: algorithms
 colloquy: command-line-interface
 cologen: config
+color-code: multimedia
 color-core: multimedia, rust-patterns
 color-eyre: rust-patterns
 color-parser: parser-implementations, web-programming
@@ -1142,6 +1151,7 @@ colored_json: command-line-interface
 colorful: command-line-interface
 colorgrad: multimedia::images, visualization
 colorify: command-line-interface
+colorscape: command-line-interface
 colorskill: multimedia::images
 colorstyle: command-line-interface
 colorsys: multimedia::images
@@ -1361,10 +1371,12 @@ css3: web-programming
 csscolorparser: web-programming, parser-implementations
 cssifier: parser-implementations, web-programming
 cssparser: parser-implementations, web-programming
+cst: parser-implementations, text-processing
 csta: science::math
 cstr_core: no-std
 cstree: parsing
 csv2xls: text-processing, parser-implementations
+csvlens: command-line-utilities
 csvpsql: database
 csvsc: text-processing
 ctc: config
@@ -1459,6 +1471,7 @@ dachshund: data-structures
 dactyl: value-formatting
 dag-cbor: hidden, cryptography::cryptocurrencies, encoding
 dag: cryptography::cryptocurrencies
+daisycalc: command-line-utilities, science::math
 dakota: gui
 daml: cryptography::cryptocurrencies
 dantalian: multimedia::video
@@ -1654,6 +1667,7 @@ docql: web-programming, command-line-utilities
 docstring: text-processing, development-tools
 docstrings: parser-implementations
 docusign: web-programming
+docuum: development-tools
 docx-rs: parser-implementations
 docx: parser-implementations, text-processing
 dofi: config
@@ -1693,6 +1707,7 @@ dsf-rpc: network-programming
 dst: rust-patterns, data-structures
 dt-cli: config, command-line-utilities
 dt-tool: os::unix-apis, command-line-utilities
+dtg: date-and-time
 dtrace-parser: parser-implementations, development-tools::debugging
 du-dust: filesystem, visualization
 du2: filesystem, command-line-utilities
@@ -2562,6 +2577,7 @@ gitignore_inner: filesystem
 gitlab-ci-validate: development-tools
 gitmodules: development-tools, parser-implementations
 gitmoji-changelog: development-tools
+gitrs: development-tools
 gits: development-tools
 gitter-slack: web-programming
 gitter: web-programming
@@ -2617,12 +2633,14 @@ gold_tracker: finance, games, command-line-utilities
 golem-rpc-api: cryptography::cryptocurrencies
 golem-rpc-macros: hidden, cryptography::cryptocurrencies
 googapis: web-programming
+google-authenticator: authentication
 google-calendar: date-and-time, web-programming
 google-customsearch1: web-programming
 google-factchecktools1_alpha1-cli: network-programming
 google-games1: web-programming, game-development
 google-gmail1-cli: network-programming
 google-groups-settings: config
+google-oauth: authentication, web-programming
 google-service-account-oauth-jwt-assertion-cli: authentication
 google-slides1: web-programming, multimedia
 google-speech1: multimedia::audio, web-programming
@@ -2822,6 +2840,7 @@ holo_hash: cryptography::cryptocurrencies
 holochain: cryptography::cryptocurrencies
 holochain_cli: cryptography::cryptocurrencies
 holochain_cli_bundle: cryptography::cryptocurrencies
+holochain_cli_run_local_services: hidden
 holochain_cli_sandbox: cryptography::cryptocurrencies
 holochain_cli_signal_srv: cryptography::cryptocurrencies
 holochain_common: cryptography::cryptocurrencies
@@ -2844,7 +2863,9 @@ holochain_persistence_pickle: cryptography::cryptocurrencies
 holochain_serialized_bytes: cryptography::cryptocurrencies
 holochain_serialized_bytes_derive: cryptography::cryptocurrencies
 holochain_sodium: hidden, cryptography
+holochain_sqlite: hidden
 holochain_state: cryptography::cryptocurrencies
+holochain_trace: hidden
 holochain_tracing: hidden, cryptography::cryptocurrencies
 holochain_wasm_test_utils: cryptography::cryptocurrencies
 holofuel_types: cryptography::cryptocurrencies
@@ -3206,6 +3227,7 @@ jokeapi_rs: web-programming
 jokeyrhyme-dotfiles: development-tools
 jokolink: games
 jomini: game-development
+joshuto: filesystem, command-line-utilities
 journaldb: cryptography::cryptocurrencies
 jrsonnet-interner: memory-management
 jrsonnet-parser: parser-implementations
@@ -3368,6 +3390,7 @@ kx: development-tools
 kyanite: multimedia::images, web-programming
 l19_terminal_tictactoe: games
 label: rust-patterns
+lace: science::ml
 lady-deirdre: compilers, parsing
 lalr: parsing
 laminar-aptos-crypto-derive: cryptography::cryptocurrencies
@@ -3573,6 +3596,7 @@ llml_simd: hardware-support, wasm
 llml_simd_proc: hardware-support, wasm
 llvm-bitcode: compilers, parser-implementations
 llvm-ir-analysis: compilers
+llvm-ir: compilers
 llvm-passgen: development-tools
 llvm-sys: compilers
 llvm: compilers
@@ -3604,6 +3628,9 @@ lolapi: games
 lolcode: compilers
 lone-ranger: multimedia, web-programming
 longboard: web-programming::http-client
+longbridge-candlesticks: finance
+longbridge-proto: finance
+longbridge: finance
 lonsdaleite: rendering::graphics-api, os::macos-apis
 looke: multimedia::images
 loop-rs: command-line-utilities
@@ -3882,6 +3909,7 @@ mirror-cache: web-programming, caching
 misskey-api: web-programming
 mist: games
 mithril-stm: cryptography::cryptocurrencies
+mixed-num: science::math, rust-patterns
 mksvg: multimedia::images
 mktoc: text-processing, command-line-utilities
 mlc: command-line-utilities, text-processing
@@ -4300,6 +4328,7 @@ null: compilers
 num2words: value-formatting
 num_cpu: spam
 num_sys: value-formatting
+num_threads: spam, hidden
 numbagoup: cryptography::cryptocurrencies
 number2name: value-formatting
 number_to_words: value-formatting
@@ -4335,6 +4364,7 @@ objid: rust-patterns, algorithms
 obozrenie-core: game-development
 observability: development-tools::profiling
 observer: network-programming, development-tools::debugging
+ocaml-gen: compilers
 ocaml-sys: development-tools
 ocaml: development-tools::ffi
 ocean: web-programming::http-server
@@ -4442,6 +4472,7 @@ ory-oathkeeper-client: authentication
 os_pipe: os, filesystem
 oshash: algorithms
 oslog: os::macos-apis, development-tools::debugging
+osm4routing: science::geo
 osmesa-sys: multimedia, os::unix-apis
 osmgpsmap: science, gui
 osmo-bindings-test: cryptography::cryptocurrencies
@@ -4451,9 +4482,11 @@ osmosis-std: cryptography::cryptocurrencies
 osmosis-test-tube: cryptography::cryptocurrencies
 osmosis-testing: cryptography::cryptocurrencies
 osmpbf-parser: parser-implementations, science::geo
+osmpbfreader: science::geo, parser-implementations
 ostree-ext: os
 ostree: os
 ostrich-core: asynchronous
+osu-beatmap-parser: games, parser-implementations
 osu-db: games, parser-implementations
 osu-pi: games
 osu: games
@@ -4492,6 +4525,7 @@ oxbow: science::bio
 oxford_join: text-processing
 oxidecord: web-programming
 oxiri: parser-implementations, web-programming
+oxitraffic: web-programming, development-tools
 oxygengine-core: game-development, wasm
 oxymcts: rust-patterns
 p0w: cryptography::cryptocurrencies
@@ -5028,6 +5062,7 @@ redox_termios: command-line-interface
 redrust: database-implementations
 redux-rs: algorithms
 redwood: science::ml
+reedline: command-line-interface
 reef: command-line-interface, os
 ref_eq: rust-patterns
 refactor: cryptography::cryptocurrencies
@@ -5356,6 +5391,7 @@ rustls_pay_load: parser-implementations
 rustman: os
 rustnomial: science::math
 rustoku_gui: games
+rustool: rust-patterns
 rustop-rs: command-line-utilities, os::unix-apis
 rustpool: concurrency
 rustpotter-cli: multimedia::audio
@@ -5379,6 +5415,7 @@ rusty_v8_protryon: web-programming, development-tools
 rusty_word_builder: text-processing
 rustycli: compilers, command-line-utilities
 rustydav: web-programming
+RustyDSA: data-structures
 rustywitness: web-programming, multimedia::images
 rustyxml: parser-implementations
 rut: text-processing
@@ -5501,6 +5538,7 @@ sea-canal: algorithms
 seahorse: command-line-interface
 seance: web-programming::http-server
 seaplane-cli: web-programming
+searchy: data-structures, database-implementations
 seax: compilers
 sec_ticker_parser: finance, parser-implementations
 seccomp-tiny: os::unix-apis
@@ -5688,6 +5726,7 @@ smbus-pec: no-std, algorithms
 smileypyramid: command-line-utilities
 smlr: cryptography::cryptocurrencies
 smol-potat: asynchronous
+smol_str: rust-patterns, data-structures
 smol_webhook: web-programming::http-server
 smoldot: cryptography::cryptocurrencies
 smolscale: asynchronous
@@ -6721,6 +6760,8 @@ vec3D: science::math
 vecmat: science::math
 vector-trees: data-structures
 vector3d: rust-patterns
+vegafusion-common: database
+vegafusion-sql: database
 veloren-launcher: games
 verba: text-processing, internationalization
 verification: cryptography::cryptocurrencies
@@ -7094,6 +7135,7 @@ yahoo-finance: finance, web-programming::http-client
 yahoo_finance_api: science::math, web-programming
 yajlish: parser-implementations
 yaml-merge-keys: encoding
+yaml-rust-davvid: parser-implementations
 yaml-rust: encoding, parser-implementations
 yandex_translate_async: internationalization, network-programming
 yapft: finance
