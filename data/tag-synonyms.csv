@@ -1225,7 +1225,6 @@ crawlers,crawler,3
 crawling,web-crawler,3
 crc-16,crc16,4
 crc-32,crc32,4
-crdts,crdt,1
 crdts,crdt,5
 createfolder,create-directory,1
 credential,credentials,4
@@ -1327,7 +1326,6 @@ databaseclient,database-client,4
 databases,database,4
 datachannels,datachannel,5
 dataframe-library,dataframe,4
-dataframes,dataframe,4
 dataframes,dataframe,5
 datagenerator,data-generator,1
 datamatrix,data-matrix,1
@@ -1440,10 +1438,10 @@ diffmatchpatch,diff-match-patch,5
 digest,hash,1
 digit,digits,1
 digital-certificate,certificate,3
+digital-ocean,digitalocean,5
 digital-signal-processing,dsp,1
 digital-signature,signature,1
 digital-signatures,digital-signature,5
-digitalocean,digital-ocean,2
 dimensions,dimension,5
 dip-principle,dependency-inversion,1
 dir,directory,4
@@ -1577,6 +1575,7 @@ emulate,emulation,1
 emulator,emulation,2
 emulators,emulator,3
 enclaves,enclave,2
+encode-decode,codec,2
 encoder-decoder,codec,5
 encoding-images,image-encoding,5
 encodings,encoding,4
@@ -1840,6 +1839,7 @@ gae-datastore,google-cloud-datastore,2
 game-boy,gameboy,1
 game-boy-advance,gba,2
 game-dev,gamedev,5
+game-development,gamedev,5
 game-engines,game-engine,5
 game-frameworks,game-framework,5
 game-servers,game-server,5
@@ -1892,7 +1892,6 @@ git-hub-pages,github-pages,5
 git-tools,git-tool,5
 git-workflows,git-workflow,5
 gitcommands,git-commands,1
-gitconfig,git-config,1
 gitconfig,git-config,4
 github-actions,github-action,2
 github-release,github-releases,5
@@ -2385,6 +2384,7 @@ level-db,leveldb,5
 levels,level,5
 levenshtein-distance,levenshtein,4
 levenstein,levenshtein,5
+lexer-parser,lexer,5
 lexers,lexer,4
 lexical-analyser,lexical-analysis,4
 lexical-analyzer,lexical-analysis,4
@@ -2536,6 +2536,7 @@ member-function,member-functions,5
 members,member,1
 memcache,memcached,1
 memes,meme,1
+memoisation,memoization,5
 memoize,memoization,4
 memory-allocation,memory-management,2
 memory-deallocation,memory-management,2
@@ -3070,6 +3071,7 @@ postbacks,postback,1
 postcode,postal-code,1
 postgre-sql,postgresql,1
 postgres,postgresql,5
+postgres-extension,postgresql-extension,5
 postgresclient,postgres-client,5
 posts,post,4
 powerpacks,powerpack,4
@@ -3330,6 +3332,7 @@ rewriteengine,mod-rewrite,4
 rewritemap,mod-rewrite,2
 rewriterule,mod-rewrite,4
 rfc6455,websocket,1
+rgb-color,rgb,4
 rgb-smart-contracts,smart-contracts,5
 ria-services,wcf-ria-services,2
 rich-client-platform,rcp,1
@@ -3527,6 +3530,7 @@ simplelog,simple-log,2
 simplexml-load-string,simplexml,3
 simplexmlelement,simplexml,4
 simulate,simulation,4
+simulation-engine,simulation,3
 simulations,simulation,5
 simulator,simulation,2
 singleinstance,single-instance,3

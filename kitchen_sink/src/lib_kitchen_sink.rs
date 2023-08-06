@@ -3342,6 +3342,7 @@ impl KitchenSink {
         if desc.starts_with("Internal crate")
             || desc.starts_with("An internal crate")
             || desc.starts_with("You should not use this crate")
+            || desc.starts_with("This crate should not be used directly")
             || desc.contains("Not intended for direct use")
             || desc.contains("not intended for general use") {
             return true;

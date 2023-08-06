@@ -23,7 +23,8 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
     "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
     "max", "map", "tests", "build", "panic", "id", "print", "help", "usage", "main", "output", "do", "args", "cb", "callback", "function",
-    "extern", "ext",
+    "extern", "ext", "result", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "unsafe", "start", "run",
+    "next",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
@@ -92,7 +93,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         else if section.starts_with("install") || section.starts_with("contributing") || section.starts_with("license") || section_s.starts_with("rust version") ||
             matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" |
             "alternative" | "other project" | "related project" | "credit" | "participating" | "acknowledgement" | "changelog" | "benchmark" | "platform" | "rust version" | "getting help" |
-            "release history" | "troubleshooting" | "testing" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
+            "release history" | "troubleshooting" | "testing" | "current state" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
             "author" | "warning" | "versioning" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
         else {
             out.push((if section_s.contains(own_name) {1.} else {0.1}, section_orig.as_str()));
