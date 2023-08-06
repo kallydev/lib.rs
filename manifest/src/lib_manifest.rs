@@ -3,10 +3,11 @@ use serde::{Serialize, Deserialize};
 use itertools::Itertools;
 use toml_edit::Item;
 use toml_edit::Document;
+use smartstring::alias::String as SmolStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Detail {
-    pub key: Box<str>,
+    pub key: SmolStr,
     pub comment: String,
 }
 

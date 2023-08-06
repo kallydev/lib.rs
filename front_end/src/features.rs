@@ -97,7 +97,7 @@ pub struct FeaturesPage<'a> {
     kitchen_sink: &'a KitchenSink,
     pub(crate) default_feature_is_empty: bool,
 
-    pub(crate) items_enabled_by_features: Option<&'a FeaturesEnableItems>,
+    pub(crate) items_enabled_by_features: &'a FeaturesEnableItems,
     all_deps: HashMap<&'a str, DepMetaKind<'a>>,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
@@ -343,10 +343,7 @@ impl<'a> FeaturesPage<'a> {
         Some(ver.features().iter().map(|(k, v)| (k.into(), v.iter().map(SmolStr::from).collect())).collect())
     }
 
-    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: Option<&'a FeaturesEnableItems>) {
-        let dummy = HashMap::default();
-        let items_enabled = items_enabled.unwrap_or(&dummy);
-
+    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems) {
         let mut last: Option<&mut Feat<'a>> = None;
         let mut merged_some = false;
         for f in features.iter_mut() {
@@ -445,7 +442,7 @@ impl<'a> FeaturesPage<'a> {
     }
 
     pub(crate) fn items_enabled_by_feature(&self, feature_key: &str) -> Option<&[String]> {
-        let items = self.items_enabled_by_features?.get(feature_key)?.as_slice();
+        let items = self.items_enabled_by_features.get(feature_key)?.as_slice();
         if items.is_empty() { None } else { Some(items) }
     }
 

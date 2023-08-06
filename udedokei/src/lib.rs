@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ahash::HashMap;
 use std::path::Path;
 
-pub mod synscrape;
+pub use synscrape;
 
 pub use tokei::LanguageType as Language;
 

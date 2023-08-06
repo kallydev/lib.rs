@@ -7,13 +7,12 @@ publish = false
 
 [dependencies]
 util = { path = "../util" }
+synscrape = { path = "../synscrape" }
 tokei = "12.1.2"
 ignore = "0.4.18"
 serde = { version = "1.0.145", features = ["derive"] }
 ahash = "0.8.0"
-syn = { version = "2.0.13", features = ["visit", "parsing", "full"], default-features = false }
 log = "0.4.17"
-parse_cfg = "4"
 smartstring = { version = "1.0.1", features = ["serde"] }
 
 [badges]

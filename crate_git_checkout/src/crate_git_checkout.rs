@@ -484,5 +484,5 @@ fn git_fs() {
     let repo = Repository::open("../.git").expect("own git repo");
     let (m, w) = find_manifests(&repo, &AtomicU32::new(0)).expect("has manifests");
     assert_eq!(0, w.len());
-    assert_eq!(30, m.len());
+    assert_eq!(31, m.len());
 }

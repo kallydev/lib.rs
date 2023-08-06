@@ -293,8 +293,8 @@ impl RichCrateVersion {
     }
 
     /// Feature to item mapping
-    #[must_use] pub fn features_enable_items(&self) -> Option<&FeaturesEnableItems> {
-        self.derived.features_enable_items.as_ref()
+    #[must_use] pub fn features_enable_items(&self) -> &FeaturesEnableItems {
+        &self.derived.features_enable_items
     }
 
     #[must_use] pub fn lib_name(&self) -> &str {
@@ -574,11 +574,10 @@ pub struct Derived {
     pub has_buildrs: bool,
     pub has_code_of_conduct: bool,
     pub is_yanked: bool,
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default)]
     pub bin_file: Option<String>,
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default)]
     pub vcs_info_git_sha1: Option<[u8; 20]>,
-
 
     #[serde(default)]
     pub hidden: bool,
@@ -592,10 +591,10 @@ pub struct Derived {
     #[serde(default)]
     pub canonical_http_url_sha1_broken: bool,
 
-    #[serde(default, skip_serializing_if="Option::is_none")]
+    #[serde(default)]
     pub features_comments: Option<DetailedFeatures>,
-    #[serde(default, skip_serializing_if="Option::is_none")]
-    pub features_enable_items: Option<FeaturesEnableItems>,
+    #[serde(default)]
+    pub features_enable_items: FeaturesEnableItems,
 }
 
 /// Metadata guessed
@@ -623,7 +622,7 @@ pub struct CrateVersionSourceData {
     pub text_from_source_code: TextFromSourceCode,
 
     pub features_comments: Option<DetailedFeatures>,
-    pub features_enable_items: Option<FeaturesEnableItems>,
+    pub features_enable_items: FeaturesEnableItems,
 }
 
 fn extract_doc_comments(code: &str) -> String {

@@ -1527,7 +1527,7 @@ impl KitchenSink {
             canonical_http_url_sha1_broken,
             text_from_source_code,
             features_comments: meta.features_comments.filter(|f| !f.is_empty()),
-            features_enable_items: Some(features_enable_by_feature).filter(|f| !f.is_empty()),
+            features_enable_items: features_enable_by_feature,
         };
         Ok((src, meta.manifest, warnings))
 
@@ -2671,9 +2671,8 @@ impl KitchenSink {
             warnings,
         };
         let key = origin.to_str();
-        let key = (key.as_str(), "");
-        self.derived_storage.set_serialize(key, &cached)?;
-        self.text_from_source_code_cache.set_serialize(key, &source_data.text_from_source_code)?;
+        self.derived_storage.set_serialize((key.as_str(), ""), &cached)?;
+        self.text_from_source_code_cache.set_serialize((key.as_str(), "1"), &source_data.text_from_source_code)?;
 
         if !maintenance_only_reindexing {
             self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;

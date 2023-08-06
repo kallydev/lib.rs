@@ -62,7 +62,7 @@ impl SimpleFetchCache {
     }
 
 
-    pub fn set_serialize<B: serde::Serialize>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
+    pub fn set_serialize<B: serde::Serialize + serde::de::DeserializeOwned>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
         self.cache.set_serialize(key, value)
     }
 
@@ -159,8 +159,9 @@ impl SimpleCache {
         })
     }
 
-    pub fn set_serialize<B: serde::Serialize>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
+    pub fn set_serialize<B: serde::Serialize + serde::de::DeserializeOwned>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
         let serialized = rmp_serde::encode::to_vec_named(value)?;
+        debug_assert!(rmp_serde::decode::from_slice::<B>(&serialized).is_ok());
         self.set(key, &serialized)
     }
 
@@ -171,7 +172,7 @@ impl SimpleCache {
                 match Self::deserialize_compressed(&data) {
                     Ok(res) => Some(res),
                     Err(e) => {
-                        log::error!("Deserialization error: {} for {:?}", e, key);
+                        log::error!("Deserialization error: {} for key {:?}", e, key);
                         self.delete(key)?;
                         None
                     },

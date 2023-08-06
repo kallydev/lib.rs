@@ -35,6 +35,7 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
+use udedokei::synscrape::TextFromSourceCode;
 
 struct Reindexer {
     crates: KitchenSink,
@@ -42,7 +43,7 @@ struct Reindexer {
 }
 
 /// (ver, downloads_per_month, source_code_texts, score)
-type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<(String, String)>, f64);
+type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
 
 fn main() {
     let everything = std::env::args().nth(1).map_or(false, |a| a == "--all");
@@ -206,7 +207,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
         run_timeout("rcv", 45, crates.rich_crate_version_async(origin)),
     )?;
 
-    let source_code_texts = crates.text_from_source_code_cache.get_deserialized((origin.to_str().as_str(), ""))?;
+    let source_code_texts = crates.text_from_source_code_cache.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
     let (downloads_per_month, score) = run_timeout("score", 41, self.crate_overall_score(&k, &v, renderer)).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
@@ -222,7 +223,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 }
 }
 
-fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<(String, String)>, score: f64) -> Result<(), anyhow::Error> {
+fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
     let keywords: Vec<_> = if !k.is_spam() { k.keywords().iter().map(|s| s.as_str()).collect() } else { Vec::new() };
     let version = k.version();
     let mut unique_text = String::with_capacity(4000);

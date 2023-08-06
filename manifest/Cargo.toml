@@ -10,3 +10,4 @@ path = "src/lib_manifest.rs"
 itertools = "0.11.0"
 serde = { version = "1.0.183", features = ["derive"] }
 toml_edit = "0.19.14"
+smartstring = { version = "1.0.1", features = ["serde"] }

@@ -17,9 +17,9 @@ use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
-use udedokei::synscrape::ItemKind;
-use udedokei::synscrape::ModuleScrape;
-use udedokei::synscrape::TextFromSourceCode;
+use synscrape::ItemKind;
+use synscrape::ModuleScrape;
+use synscrape::TextFromSourceCode;
 use util::CowAscii;
 use util::smol_fmt;
 

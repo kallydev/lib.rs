@@ -132,7 +132,7 @@
   <footer>
     <div class="inner-col">
         <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
-          including comments. @if c.items_enabled_by_features.is_some() {
+          including comments. @if !c.items_enabled_by_features.is_empty() {
           Enabled code identifiers are only an approximation and a sample.
         }</p>
         <p>Back to <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
