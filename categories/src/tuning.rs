@@ -1935,7 +1935,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
     // if guessing categories, pick more than one only if they're close to a tie
     // if it had multiple categories, basically just sort them
-    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.3 } else { 0.911 });
+    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.4 } else { 0.913 });
 
     let mut already_has = HashSet::<&str>::with_capacity(candidates.len());
 
@@ -1960,7 +1960,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
     // don't want cryptocurrencies to spill to other places
     let max_num_categories = if res.get(0).map_or(false, |(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
-        else if had_explicit_categories {4} else {3};
+        else if had_explicit_categories {3} else {2};
     res.truncate(max_num_categories);
     res
 }
