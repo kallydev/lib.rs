@@ -3,7 +3,6 @@ name = "builder"
 version = "0.4.7"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
-default-run = "builder"
 
 [dependencies]
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }

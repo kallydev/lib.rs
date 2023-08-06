@@ -1,11 +1,12 @@
 [package]
 name = "crates-server"
-version = "1.45.14"
+version = "1.46.4"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 description = "Crates.rs web server"
 readme = "README.md"
 publish = false
+default-run = "crates-server"
 
 [package.metadata.deb]
 assets = [
