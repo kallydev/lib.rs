@@ -5,6 +5,7 @@ use toml::value::{Table, Value};
 use once_cell::sync::Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
+use smartstring::alias::String as SmolStr;
 
 mod tuning;
 pub use crate::tuning::*;
@@ -117,9 +118,10 @@ impl Categories {
     }
 
 
-    pub fn fixed_category_slugs<'a>(cats: &'a [String], invalid_lib_rs_categories: &mut Vec<String>) -> Vec<Cow<'a, str>> {
+    pub fn fixed_category_slugs<'a>(cats: &'a [String], invalid_lib_rs_categories: &mut Vec<SmolStr>) -> Vec<Cow<'a, str>> {
         let mut cats = cats.iter().enumerate()
         .filter_map(|(idx, orig_name)| {
+            let orig_name = orig_name.as_str();
             let s = orig_name.trim().trim_matches(':');
             let mut chars = s.chars().peekable();
             while let Some(cur) = chars.next() {
@@ -153,7 +155,7 @@ impl Categories {
             }
             if !CATEGORIES.from_slug(s).1 {
                 // this is invalid for lib.rs, but may contain slus valid for crates.io
-                invalid_lib_rs_categories.push((*orig_name).to_string());
+                invalid_lib_rs_categories.push((*orig_name).into());
                 return false;
             }
             true

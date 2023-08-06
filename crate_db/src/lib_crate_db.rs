@@ -67,7 +67,7 @@ pub struct CrateVersionData<'a> {
     pub is_spam_or_hidden: bool,
     pub authors: &'a [rich_crate::Author],
     pub category_slugs: &'a [Cow<'a, str>],
-    pub bad_categories: &'a [String],
+    pub bad_categories: &'a [SmolStr],
     pub repository: Option<&'a Repo>,
     pub extracted_auto_keywords: &'a [(f32, SmolStr)],
     pub ranked_phrases: &'a [(f32, String)],
@@ -76,7 +76,7 @@ pub struct CrateVersionData<'a> {
 
 /// Metadata guessed
 pub struct DbDerived {
-    pub categories: Vec<Box<str>>,
+    pub categories: Vec<SmolStr>,
     pub keywords: Vec<SmolStr>,
 }
 
@@ -204,7 +204,7 @@ impl CrateDb {
                 delete_repo.execute([crate_id])?;
             }
 
-            let prev_c = prev_categories.query_map([&crate_id], |row| row.get(0))?.collect::<Result<Vec<Box<str>>,_>>()?;
+            let prev_c = prev_categories.query_map([&crate_id], |row| Ok(SmolStr::from(row.get_ref(0)?.as_str()?)))?.collect::<Result<Vec<SmolStr>,_>>()?;
             clear_categories.execute([crate_id]).map_err(|e| Error::Db(e, "clear cat"))?;
             insert_keyword.before_save(tx, crate_id)?;
 
@@ -697,7 +697,7 @@ impl CrateDb {
         }).await
     }
 
-    fn candidate_crate_categories_tx(conn: &Connection, origin: &Origin) -> FResult<HashMap<Box<str>, f64>> {
+    fn candidate_crate_categories_tx(conn: &Connection, origin: &Origin) -> FResult<HashMap<SmolStr, f64>> {
         let mut query = conn.prepare_cached(r#"
         select cc.slug, sum(cc.relevance_weight * ck.weight * relk.relevance)/(8+count(*)) as w
         from (
@@ -721,7 +721,7 @@ impl CrateDb {
         group by slug
         order by 2 desc
         limit 10"#).map_err(|e| Error::Db(e, "findcat"))?;
-        let candidates = query.query_map([&origin.to_str()], |row| Ok((row.get_unwrap(0), row.get_unwrap(1))))?;
+        let candidates = query.query_map([&origin.to_str()], |row| Ok((SmolStr::from(row.get_ref(0)?.as_str()?), row.get(1)?)))?;
         let candidates = candidates.collect::<std::result::Result<HashMap<_,_>, _>>()?;
         candidates.keys().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
@@ -1305,7 +1305,7 @@ fn hex_hash(s: &str) -> String {
 struct CategoryCandidate {
     rank_weight: f64,
     category_relevance: f64,
-    slug: Box<str>,
+    slug: SmolStr,
     /// false if guessed
     explicit: bool,
 }

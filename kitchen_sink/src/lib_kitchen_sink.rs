@@ -1578,7 +1578,7 @@ impl KitchenSink {
 
     #[allow(deprecated)]
     #[inline(never)]
-    fn override_bad_categories(manifest: &mut Manifest, extra_keywords: &mut Vec<String>) {
+    fn override_bad_categories(manifest: &mut Manifest, extra_keywords: &mut Vec<SmolStr>) {
         let direct_dependencies = &manifest.dependencies;
         let has_cargo_bin = manifest.has_cargo_bin();
         let package = manifest.package.as_mut().expect("pkg");

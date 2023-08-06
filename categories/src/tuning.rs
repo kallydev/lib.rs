@@ -5,6 +5,7 @@ use ahash::HashSet;
 use ahash::HashSetExt;
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
+use smartstring::alias::String as SmolStr;
 
 /// If one is present, adjust score of a category
 ///
@@ -1894,7 +1895,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// Based on the set of keywords, adjust relevance of given categories
 ///
 /// Returns (weight, slug)
-#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<Box<str>, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, Box<str>)> {
+#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<SmolStr, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
     // everyone gets this wrong…
     if let Some(val) = candidates.get("parsing").copied() {
         if !candidates.contains_key("parser-implementations") && !["parser-generator", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains(k)) {
@@ -2185,7 +2186,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// categories are related.
 /// propagate half of parent category's score to children,
 /// and 1/6th of best child category to parent cat.
-fn relate_subcategory_candidates(candidates: &mut HashMap<Box<str>, f64>, categories: &BTreeMap<String, crate::Category>, add_to_children: f64) -> f64 {
+fn relate_subcategory_candidates(candidates: &mut HashMap<SmolStr, f64>, categories: &BTreeMap<String, crate::Category>, add_to_children: f64) -> f64 {
     let mut max = 0.;
     for cat in categories.values() {
         let propagage = match candidates.get_mut(cat.slug.as_str()) {
@@ -2206,7 +2207,7 @@ fn relate_subcategory_candidates(candidates: &mut HashMap<Box<str>, f64>, catego
     max
 }
 
-fn if_this_then_not_that(candidates: &mut HashMap<Box<str>, f64>, if_this: &str, not_that: &str) {
+fn if_this_then_not_that(candidates: &mut HashMap<SmolStr, f64>, if_this: &str, not_that: &str) {
     if let Some(has) = candidates.get(if_this).copied() {
         if let Some(shouldnt) = candidates.get_mut(not_that) {
             *shouldnt -= has.min(*shouldnt * 0.5);
@@ -2216,7 +2217,7 @@ fn if_this_then_not_that(candidates: &mut HashMap<Box<str>, f64>, if_this: &str,
 
 /// Sometimes a crate half-fits in two categories, and this can push threshold to one of item.
 /// (not for hierarchy of crates)
-fn either_or_category(candidates: &mut HashMap<Box<str>, f64>, a_slug: &str, b_slug: &str) {
+fn either_or_category(candidates: &mut HashMap<SmolStr, f64>, a_slug: &str, b_slug: &str) {
     if let (Some(a), Some(b)) = (candidates.get(a_slug).copied(), candidates.get(b_slug).copied()) {
         if a * 0.66 > b {
             *candidates.get_mut(a_slug).unwrap() += b/2.;
