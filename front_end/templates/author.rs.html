@@ -52,6 +52,7 @@
     <nav><ul>
       <li><a rel="me ugc nofollow" href="@p.github_url()">GitHub</a></li>
       <li><a rel="ugc nofollow" href="https://crates.io/users/@p.aut.github.login">crates.io</a></li>
+      @if p.blocklist_reason.is_none() {
       @if let Some((url, label)) = p.homepage_link() {
         <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 20, 60)</a></li>
       }
@@ -63,6 +64,7 @@
       }
       @if p.founder_total != 0 || p.member_total != 0 {
         <li><a rel="nofollow" href="@url.crates_io_user_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
+      }
       }
     </ul></nav>
     </div>

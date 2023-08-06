@@ -772,7 +772,7 @@ impl<'a> CratePage<'a> {
                     rel: self.rel_nofollow(),
                 }, Some(Link {
                     url: exact_url.into(),
-                    label: owner_label.unwrap_or("/…/").into(),
+                    label: owner_label.unwrap_or("…/…").into(),
                     rel: self.rel_nofollow(),
                 }))
             } else {
