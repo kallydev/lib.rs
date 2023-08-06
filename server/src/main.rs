@@ -444,7 +444,8 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     }
 
     let mut chars = path.chars();
-    let path_capitalized = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
+    let path_capitalized = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars)
+        .map(|c| if c == '-' {' '} else {c}).collect();
     let crates = state.crates.load();
     let index = crates.index().map_err(anyhow::Error::from)?;
     let crate_num = index.number_of_crates_io_crates();
