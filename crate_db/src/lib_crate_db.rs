@@ -177,8 +177,6 @@ impl CrateDb {
         let mut out = String::with_capacity(200);
         write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.short_crate_name() } else { &origin }).unwrap();
 
-        let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * 31) as u32;
-
         c.category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
         let categories = self.with_write("insert_crate", |tx| {
@@ -254,6 +252,9 @@ impl CrateDb {
             // yanked crates may contain garbage, or needlessly come up in similar crates
             // so knock all keywords' importance if it's yanked
             insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
+
+            let days = if is_important_ish { 31 } else if c.is_spam_or_hidden || c.source_data.is_yanked { 360 } else { 90 };
+            let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * days) as u32;
 
             mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
