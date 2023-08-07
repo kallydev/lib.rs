@@ -91,6 +91,21 @@ impl GitHub {
         })
     }
 
+    pub fn cleanup(&self) {
+        let _ = self.user_orgs.save();
+        let _ = self.user_following.save();
+        let _ = self.orgs.save();
+        let _ = self.users.save();
+        let _ = self.commits.save();
+        let _ = self.releases.save();
+        let _ = self.contribs.save();
+        let _ = self.repos.save();
+        let _ = self.all_repos.save();
+        let _ = self.emails.save();
+        let _ = self.social.save();
+        let _ = self.wip.lock().map(|mut l| l.clear());
+    }
+
     pub async fn user_by_email(&self, email: &str) -> CResult<Option<Vec<User>>> {
         let std_suffix = "@users.noreply.github.com";
         if let Some(rest) = email.strip_suffix(std_suffix) {

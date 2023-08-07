@@ -4462,6 +4462,7 @@ impl KitchenSink {
         let _ = self.readme_check_cache.save();
         let _ = self.repo_checkout_cache.save();
         let _ = self.yearly.save();
+        self.gh.cleanup();
         self.crev.cleanup();
         self.crate_rustc_compat_cache.write().clear();
         self.crates_io.cleanup();

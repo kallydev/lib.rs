@@ -144,6 +144,10 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             }
         }
         if stopped() {return;}
+        if i%3000 == 0 {
+            info!("flushing caches");
+            r.crates.cleanup(); // reduce mem usage, write stuff to disk
+        }
         match run_timeout("rc", 70, r.index_crate(&origin, renderer, &mut tx)).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
