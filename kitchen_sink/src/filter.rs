@@ -22,17 +22,17 @@ pub struct ImageOptimAPIFilter {
     /// Get one from https://imageoptim.com/api/register
     img_prefix: String,
     meta_prefix: String,
-    cache: TempCacheJson<ImageOptimImageMeta>,
+    cache: Arc<TempCacheJson<ImageOptimImageMeta>>,
     handle: tokio::runtime::Handle,
 }
 
 impl ImageOptimAPIFilter {
-    pub async fn new(api_id: &str, cache_path: impl AsRef<Path>) -> Result<Self, Error> {
+    pub async fn new(api_id: &str, cache_path: impl AsRef<Path>, handle: tokio::runtime::Handle) -> Result<Self, Error> {
         Ok(Self {
             img_prefix: format!("https://img.gs/{api_id}/"),
             meta_prefix: format!("https://img.gs/{api_id}/meta,timeout=3/"),
-            cache: TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?,
-            handle: tokio::runtime::Handle::current(),
+            cache: Arc::new(TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?),
+            handle,
         })
     }
 }
@@ -86,8 +86,11 @@ impl ImageOptimAPIFilter {
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
         let rt = self.handle.enter();
-        let cache_future = timeout_at(deadline.into(), self.cache.get_json(image_url, api_url, |f| f));
+        let image_url_owned = image_url.to_owned();
+        let cache = Arc::clone(&self.cache);
+        let cache_future = timeout_at(deadline.into(), self.handle.spawn(async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
         let ImageOptimImageMeta { width, height } = block_on(cache_future)
+            .map_err(|_| warn!("spawn failed")).ok()?
             .map_err(|_| warn!("image req to meta of {image_url} timed out"))
             .ok()?
             .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
