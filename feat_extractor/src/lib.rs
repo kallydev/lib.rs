@@ -22,7 +22,8 @@ pub mod wlita;
 pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
     "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
-    "max", "map", "tests", "build", "panic", "id",
+    "max", "map", "tests", "build", "panic", "id", "print", "help", "usage", "main", "output", "do", "args", "cb", "callback", "function",
+    "extern", "ext",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
@@ -84,7 +85,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
              "version compatibility" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;
         }
-        let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
+        let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "motivation" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
         else if matches!(section, "feature flag" | "feature" | "" | "basic example") || section.starts_with("example") || section.starts_with("usage example") { 0.6 }
         else if matches!(section, "usage" | "how to use" | "how to use it") { 0.5 }
         else if matches!(section, "getting started" | "quickstart" | "documentation") || section.starts_with("compiling") { 0.3 }
@@ -133,7 +134,8 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     }
     out.extend(readme_by_section);
 
-    out.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
+    // stable sort is needed to preserve readme order
+    out.sort_by(|a,b| b.0.total_cmp(&a.0));
     let mut len = 0;
     out.retain_mut(|(v, par)| if (len > 1500 && *v < 0.4) || len > 3000 {
             false

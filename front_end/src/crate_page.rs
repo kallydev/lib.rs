@@ -1,4 +1,3 @@
-use crate::SmolStr;
 use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -80,7 +79,7 @@ pub struct CratePage<'a> {
     dependents_stats: Option<RevDependencies>,
     related_crates: Vec<Origin>,
     ns_crates: Vec<ArcRichCrateVersion>,
-    keywords_populated: Vec<(SmolStr, bool)>,
+    keywords_populated: Vec<(&'a str, bool)>,
     parent_crate: Option<ArcRichCrateVersion>,
     pub(crate) top_versions: Vec<VersionGroup<'a>>,
     pub(crate) show_audit_link: bool,
@@ -317,7 +316,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// If true, there are many other crates with this keyword. Populated first.
-    pub(crate) fn keywords_populated(&self) -> Option<&[(SmolStr, bool)]> {
+    pub(crate) fn keywords_populated(&self) -> Option<&[(&str, bool)]> {
         if !self.keywords_populated.is_empty() {
             Some(&self.keywords_populated)
         } else {

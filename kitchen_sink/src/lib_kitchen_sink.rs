@@ -1116,7 +1116,7 @@ impl KitchenSink {
         let krate = Arc::new(RichCrateVersion::new(origin.clone(), data.manifest, data.derived));
         if !allow_stale {
             let mut cache = self.loaded_rich_crate_version_cache.write();
-            if cache.len() > 4000 {
+            if cache.len() > 6000 {
                 cache.clear();
             }
             cache.insert(origin.clone(), krate.clone());
@@ -4259,12 +4259,14 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
     async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, rend: &RendCtx) {
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let deadline = Instant::now() + Duration::from_millis(1500 + crates.len() as u64 * 8);
         let with_owners = futures::stream::iter(crates.drain(..))
         .map(|(o, relevance_score)| async move {
             if Instant::now() > deadline {
-                rend.set_incomplete();
-                warn!("Everything timed out in ranking");
+                if !rend.is_incomplete() {
+                    warn!("Everything timed out in ranking");
+                    rend.set_incomplete();
+                }
                 return Some((o, relevance_score, vec![], vec![]));
             }
             let get_crate = tokio::time::timeout_at(deadline, self.rich_crate_version_stale_is_ok(&o));
@@ -4274,7 +4276,7 @@ impl KitchenSink {
                     if c.is_yanked() || c.is_hidden() || c.is_spam() {
                         return None;
                     }
-                    c.keywords().to_owned()
+                    c.keywords().to_vec()
                 },
                 Err(_) => {
                     warn!("{:?} Timed out in ranking", o);
@@ -4292,7 +4294,7 @@ impl KitchenSink {
             owners.retain(|o| !o.not_a_person && o.github_id.is_some());
             Some((o, relevance_score, owners, keywords))
         })
-        .buffer_unordered(16)
+        .buffer_unordered(20)
         .filter_map(|x| async {x})
         .collect::<Vec<_>>().await;
 
@@ -4364,7 +4366,7 @@ impl KitchenSink {
     /// True if there are multiple crates with that keyword. Populated first.
     /// This is for crate page display only.
     #[tracing::instrument(level="debug",skip_all)]
-    pub async fn keywords_populated(&self, krate: &RichCrateVersion) -> Vec<(SmolStr, bool)> {
+    pub async fn keywords_populated<'a>(&self, krate: &'a RichCrateVersion) -> Vec<(&'a str, bool)> {
         let category_slugs: HashSet<_> = krate.category_slugs().iter()
             .flat_map(|s| s.rsplit("::").next()).collect();
 
@@ -4372,8 +4374,9 @@ impl KitchenSink {
             // displaying keywords that are same as categories is redundant
             .filter(|k| !category_slugs.contains(k.as_str()))
             .map(|k| async move {
-                let populated = self.crate_db.crates_with_keyword(&k.to_lowercase()).await.unwrap() >= 3;
-                (k.clone(), populated)
+                let populated = self.crate_db.crates_with_keyword(k).await
+                    .map_err(|e| error!("kw {e}")).map_or(true, |n| n >= 3);
+                (k.as_str(), populated)
             })).await;
         keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort
         keywords
