@@ -4,15 +4,15 @@ use crate::Author;
 use crate::Markup;
 use crate::Origin;
 use crate::Readme;
-use cargo_toml::{Dependency, Manifest, Package, OptionalFile};
+pub use cargo_toml::Dependency;
+use cargo_toml::{Manifest, Package, OptionalFile};
 pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
 use repo_url::Repo;
 use std::collections::BTreeMap;
 use ahash::HashSet;
 use serde::{Serialize, Deserialize};
-
+pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
-
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
     origin: Origin,
@@ -269,6 +269,11 @@ impl RichCrateVersion {
         self.derived.hidden
     }
 
+    /// With comments
+    #[must_use] pub fn detailed_features(&self) -> Option<&DetailedFeatures> {
+        self.derived.features_comments.as_ref()
+    }
+
     #[must_use] pub fn lib_name(&self) -> &str {
         self.manifest.lib.as_ref()
             .and_then(|l| l.name.as_deref())
@@ -328,6 +333,18 @@ impl RichCrateVersion {
     /// Runtime, dev, build
     #[must_use] pub fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
         self.manifest.direct_dependencies()
+    }
+
+    #[must_use] pub fn direct_dependencies_normal(&self) -> &BTreeMap<String, Dependency> {
+        &self.manifest.dependencies
+    }
+
+    #[must_use] pub fn direct_dependencies_dev(&self) -> &BTreeMap<String, Dependency> {
+        &self.manifest.dev_dependencies
+    }
+
+    #[must_use] pub fn direct_dependencies_build(&self) -> &BTreeMap<String, Dependency> {
+        &self.manifest.build_dependencies
     }
 
     #[must_use] pub fn language_stats(&self) -> &udedokei::Stats {
@@ -547,6 +564,9 @@ pub struct Derived {
 
     #[serde(default)]
     pub canonical_http_url_sha1_broken: bool,
+
+    #[serde(default)]
+    pub features_comments: Option<DetailedFeatures>,
 }
 
 /// Metadata guessed
@@ -572,6 +592,7 @@ pub struct CrateVersionSourceData {
     pub canonical_http_url_sha1_broken: bool,
     /// names (idents) and doctext
     pub text_from_source_code: (String, String),
+    pub features_comments: Option<DetailedFeatures>,
 }
 
 fn extract_doc_comments(code: &str) -> String {

@@ -13,6 +13,10 @@ use std::time::Duration;
 use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
+use serde::Deserialize;
+
+pub use manifest::DetailedFeatures;
+
 pub use udedokei::ModuleScrape;
 
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +47,7 @@ fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, Decoder<
 #[derive(Eq, PartialEq)]
 enum ReadAs {
     Toml,
+    TomlOrig,
     ReadmeMarkdown(String),
     ReadmeAsciiDoc(String),
     ReadmeRst(String),
@@ -56,7 +61,7 @@ enum ReadAs {
 const MAX_FILE_SIZE: u64 = 50_000_000;
 
 pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, crate_name: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
-    let mut collect = Collector::new(crate_name, 0);
+    let mut collect = Collector::new(crate_name, 0, false);
     crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, Some(path_in_tree), |path, _, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             panic!("stop");
@@ -75,7 +80,7 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<Crate
     debug!("untar {crate_name}-{ver}");
 
     let prefix = PathBuf::from(format!("{crate_name}-{ver}"));
-    let mut collect = Collector::new(crate_name, archive.len());
+    let mut collect = Collector::new(crate_name, archive.len(), true);
     let mut n = 0;
     read_archive_files(archive, |mut file| {
         if start.elapsed() > Duration::from_secs(60) || n > 1_000_000 {
@@ -126,12 +131,16 @@ pub struct CrateFilesSummary {
     /// From all code-like files + extra parsing of Rust files
     pub language_stats: udedokei::Stats,
     pub modules: Vec<ModuleScrape>,
+
+    pub features_comments: Option<DetailedFeatures>,
 }
 
 struct Collector {
     crate_name: String,
+    expect_cargo_toml_orig: bool,
 
     manifest: Option<Manifest>,
+    features_comments: Option<DetailedFeatures>,
     lib_file: Option<String>,
     bin_file: Option<String>,
     files: Vec<PathBuf>,
@@ -149,11 +158,13 @@ struct Collector {
 }
 
 impl Collector {
-    pub fn new(crate_name: &str, compressed_size: usize) -> Self {
+    pub fn new(crate_name: &str, compressed_size: usize, expect_cargo_toml_orig: bool) -> Self {
         Self {
+            expect_cargo_toml_orig,
             crate_name: crate_name.into(),
             manifest: None,
             markup: None,
+            features_comments: None,
             files: Vec::new(),
             lib_file: None,
             bin_file: None,
@@ -170,6 +181,7 @@ impl Collector {
         let path_match = {
             match &relpath {
                 p if p == Path::new("Cargo.toml") || p == Path::new("cargo.toml") => ReadAs::Toml,
+                p if self.expect_cargo_toml_orig && (p == Path::new("Cargo.toml.orig") || p == Path::new("cargo.toml.orig")) => ReadAs::TomlOrig,
                 p if p == Path::new(".cargo_vcs_info.json") => ReadAs::CargoVcsInfo,
                 p if is_lib_filename(p, self.manifest.as_ref()) => ReadAs::Lib,
                 p if is_bin_filename(p, self.manifest.as_ref()) => ReadAs::Bin,
@@ -246,6 +258,12 @@ impl Collector {
             },
             ReadAs::Toml => {
                 self.manifest = Some(Manifest::from_str(&data)?);
+                if !self.expect_cargo_toml_orig {
+                    self.read_features_comments(&data);
+                }
+            },
+            ReadAs::TomlOrig => {
+                self.read_features_comments(&data);
             },
             ReadAs::ReadmeMarkdown(path_prefix) => {
                 self.markup = Some((path_prefix, Markup::Markdown(data)));
@@ -262,6 +280,13 @@ impl Collector {
             ReadAs::Skip => unreachable!(),
         }
         Ok(())
+    }
+
+    #[inline(never)]
+    fn read_features_comments(&mut self, data: &str) {
+        let Ok(feature_comments) = DetailedFeatures::from_toml(&data)
+            .map_err(|e| error!("{}'s toml.orig: {e}", self.crate_name)) else { return };
+        self.features_comments = Some(feature_comments);
     }
 
     fn finish(mut self) -> Result<CrateFilesSummary, UnarchiverError> {
@@ -293,17 +318,18 @@ impl Collector {
             is_nightly: self.is_nightly,
             path_in_repo: self.vcs_info_path,
             vcs_info_git_sha1: self.vcs_info_git_sha1,
+            features_comments: self.features_comments,
         })
     }
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct CargoVcsInfo {
     git: Option<CargoVcsInfoGit>,
     path_in_vcs: Option<String>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct CargoVcsInfoGit {
     #[serde(with = "hex")]
     sha1: [u8; 20],

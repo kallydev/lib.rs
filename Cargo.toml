@@ -16,6 +16,7 @@ members = [
 "front_end",
 "github_info",
 "kitchen_sink",
+"manifest",
 "reindex",
 "render_readme",
 "repo_url",

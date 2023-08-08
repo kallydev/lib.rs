@@ -1517,6 +1517,7 @@ impl KitchenSink {
             readme_was_missing,
             canonical_http_url_sha1_broken,
             text_from_source_code,
+            features_comments: meta.features_comments,
         };
         Ok((src, meta.manifest, warnings))
 
@@ -2663,6 +2664,7 @@ impl KitchenSink {
                 is_yanked: source_data.is_yanked,
                 readme_was_missing: source_data.readme_was_missing,
                 canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
+                features_comments: source_data.features_comments,
             },
             warnings,
         };
