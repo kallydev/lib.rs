@@ -4,6 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use crate_db::builddb::is_compat_relevant_target;
 use itertools::Itertools;
 use anyhow::Context;
 use anyhow::bail;
@@ -3049,113 +3050,6 @@ impl KitchenSink {
 
         let db = self.build_db()?;
         let mut c = self.rustc_compatibility_inner_non_recursive(all, db)?;
-
-        // Templates for some common platform's cfgs to include deps that are likely to be relevant
-        let linux_props: HashMap<&'static str, &'static str> = [
-            ("panic", "unwind"),
-            ("target_arch", "x86_64"),
-            ("target_endian", "little"),
-            ("target_env", "gnu"),
-            ("target_family", "unix"),
-            ("target_feature", "fxsr"),
-            ("target_feature", "sse"),
-            ("target_feature", "sse2"),
-            ("target_has_atomic", "16"),
-            ("target_has_atomic", "32"),
-            ("target_has_atomic", "64"),
-            ("target_has_atomic", "8"),
-            ("target_has_atomic", "ptr"),
-            ("target_os", "linux"),
-            ("target_pointer_width", "64"),
-            ("target_vendor", "unknown"),
-            ("unix", "")
-        ].into_iter().collect();
-        let windows_props: HashMap<&'static str, &'static str> = [
-            ("panic", "unwind"),
-            ("arget_arch", "x86_64"),
-            ("target_endian", "little"),
-            ("target_env", "msvc"),
-            ("target_family", "windows"),
-            ("target_feature", "fxsr"),
-            ("target_feature", "sse"),
-            ("target_feature", "sse2"),
-            ("target_has_atomic", "16"),
-            ("target_has_atomic", "32"),
-            ("target_has_atomic", "64"),
-            ("target_has_atomic", "8"),
-            ("target_has_atomic", "ptr"),
-            ("target_os", "windows"),
-            ("target_pointer_width", "64"),
-            ("target_vendor", "pc"),
-            ("windows", ""),
-        ].into_iter().collect();
-        let macos_props: HashMap<&'static str, &'static str> = [
-            ("panic", "abort"),
-            ("target_abi", ""),
-            ("target_arch", "aarch64"),
-            ("target_endian", "little"),
-            ("target_env", ""),
-            ("target_family", "unix"),
-            ("target_feature", "aes"),
-            ("target_feature", "crc"),
-            ("target_feature", "dit"),
-            ("target_feature", "dotprod"),
-            ("target_feature", "dpb"),
-            ("target_feature", "dpb2"),
-            ("target_feature", "fcma"),
-            ("target_feature", "fhm"),
-            ("target_feature", "flagm"),
-            ("target_feature", "fp16"),
-            ("target_feature", "frintts"),
-            ("target_feature", "jsconv"),
-            ("target_feature", "lor"),
-            ("target_feature", "lse"),
-            ("target_feature", "neon"),
-            ("target_feature", "paca"),
-            ("target_feature", "pacg"),
-            ("target_feature", "pan"),
-            ("target_feature", "pmuv3"),
-            ("target_feature", "ras"),
-            ("target_feature", "rcpc"),
-            ("target_feature", "rcpc2"),
-            ("target_feature", "rdm"),
-            ("target_feature", "sb"),
-            ("target_feature", "sha2"),
-            ("target_feature", "sha3"),
-            ("target_feature", "ssbs"),
-            ("target_feature", "v8.1a"),
-            ("target_feature", "v8.2a"),
-            ("target_feature", "v8.3a"),
-            ("target_feature", "v8.4a"),
-            ("target_feature", "vh"),
-            ("target_has_atomic", "128"),
-            ("target_has_atomic", "16"),
-            ("target_has_atomic", "32"),
-            ("target_has_atomic", "64"),
-            ("target_has_atomic", "8"),
-            ("target_has_atomic", "ptr"),
-            ("target_has_atomic_equal_alignment", "128"),
-            ("target_has_atomic_equal_alignment", "16"),
-            ("target_has_atomic_equal_alignment", "32"),
-            ("target_has_atomic_equal_alignment", "64"),
-            ("target_has_atomic_equal_alignment", "8"),
-            ("target_has_atomic_equal_alignment", "ptr"),
-            ("target_has_atomic_load_store", "128"),
-            ("target_has_atomic_load_store", "16"),
-            ("target_has_atomic_load_store", "32"),
-            ("target_has_atomic_load_store", "64"),
-            ("target_has_atomic_load_store", "8"),
-            ("target_has_atomic_load_store", "ptr"),
-            ("target_os", "macos"),
-            ("target_pointer_width", "64"),
-            ("target_thread_local", ""),
-            ("target_vendor", "apple"),
-            ("unix", ""),
-        ].into_iter().collect();
-        let is_compat_relevant_target = |t: &str| -> bool {
-            let Ok(t) = parse_cfg::parse_target(t) else { return false };
-            t.eval(|k| linux_props.get(k).or_else(|| macos_props.get(k)).or_else(|| windows_props.get(k)).copied())
-        };
 
         // crates most often fail to compile because their dependencies fail
         if let Ok(vers) = self.all_crates_io_versions(all.origin()) {

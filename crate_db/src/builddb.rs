@@ -1,3 +1,5 @@
+use parse_cfg::Target;
+use once_cell::sync::Lazy;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use log::{info, error};
@@ -10,6 +12,64 @@ use std::collections::BTreeSet;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::path::Path;
+
+
+// Templates for some common platform's cfgs to include deps that are likely to be relevant
+static LINUX_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
+    ("panic",  &["unwind"][..]),
+    ("target_arch",  &["x86_64"]),
+    ("target_endian",  &["little"]),
+    ("target_env",  &["gnu"]),
+    ("target_family",  &["unix"]),
+    ("target_feature",  &["fxsr", "sse", "sse2"]),
+    ("target_has_atomic",  &["8", "16", "32", "64", "ptr"]),
+    ("target_os",  &["linux"]),
+    ("target_pointer_width",  &["64"]),
+    ("target_vendor",  &["unknown"]),
+    ("unix",  &[""]),
+].into_iter().collect());
+
+static WINDOWS_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
+    ("panic",  &["unwind"][..]),
+    ("target_arch",  &["x86", "i686"]),
+    ("target_endian",  &["little"]),
+    ("target_env",  &["msvc"]),
+    ("target_family",  &["windows"]),
+    ("target_feature",  &["fxsr", "sse", "sse2"]),
+    ("target_has_atomic",  &["8", "16", "32", "ptr"]),
+    ("target_os",  &["windows"]),
+    ("target_pointer_width",  &["32"]),
+    ("target_vendor",  &["pc"]),
+    ("windows",  &[""]),
+].into_iter().collect());
+
+static MACOS_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
+    ("panic", &["abort"][..]),
+    ("target_abi", &[""]),
+    ("target_arch", &["aarch64"]),
+    ("target_endian", &["little"]),
+    ("target_env", &[""]),
+    ("target_family", &["unix"]),
+    ("target_feature", &["aes", "crc", "dit", "dotprod", "dpb", "dpb2", "fcma", "fhm", "flagm", "fp16", "frintts", "jsconv", "lor", "lse", "neon", "paca", "pacg", "pan", "pmuv3", "ras", "rcpc", "rcpc2", "rdm", "sb", "sha2", "sha3", "ssbs", "v8.1a", "v8.2a", "v8.3a", "v8.4a", "vh"]),
+    ("target_has_atomic", &["128", "16", "32", "64", "8", "ptr"]),
+    ("target_has_atomic_equal_alignment", &["128", "16", "32", "64", "8", "ptr"]),
+    ("target_has_atomic_load_store", &["128", "16", "32", "64", "8", "ptr"]),
+    ("target_os", &["macos"]),
+    ("target_pointer_width", &["64"]),
+    ("target_thread_local", &[""]),
+    ("target_vendor", &["apple"]),
+    ("unix", &[""]),
+].into_iter().collect());
+
+
+pub fn is_compat_relevant_target(t: &str) -> bool {
+    let Ok(t) = Target::parse_ref(t) else { return false };
+    [&LINUX_PROPS, &WINDOWS_PROPS, &MACOS_PROPS].into_iter().any(move |props| {
+        t.eval(move |k, v| {
+            if props.get(k).map_or(false, move |values| values.contains(&v)) { Some(v) } else { None }
+        })
+    })
+}
 
 pub struct BuildDb {
     pub(crate) conn: Mutex<Connection>,
@@ -474,4 +534,13 @@ fn garbage_parse(v: &str) -> SemVer {
         pre: semver::Prerelease::EMPTY,
         build: semver::BuildMetadata::new("parse_error").expect("et tu"),
     })
+}
+
+#[test]
+fn compat_check() {
+    assert!(is_compat_relevant_target("cfg(unix)"));
+    assert!(is_compat_relevant_target("i686-pc-windows-msvc"));
+    assert!(is_compat_relevant_target(r#"cfg(all(target_os = "windows", target_feature = "fxsr"))"#));
+    assert!(!is_compat_relevant_target(r#"cfg(all(target_os = "windows", target_feature = "aes"))"#));
+    assert!(!is_compat_relevant_target(r#"cfg(any(target_pointer_width = "8", target_feature = "sideways-florp"))"#));
 }
