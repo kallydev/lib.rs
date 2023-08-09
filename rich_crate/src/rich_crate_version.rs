@@ -590,8 +590,8 @@ pub struct CrateVersionSourceData {
     pub is_yanked: bool,
     pub readme_was_missing: bool,
     pub canonical_http_url_sha1_broken: bool,
-    /// names (idents) and doctext
-    pub text_from_source_code: (String, String),
+    /// names (idents) and doctext weighed
+    pub text_from_source_code: (String, Vec<(u32, String)>),
     pub features_comments: Option<DetailedFeatures>,
 }
 

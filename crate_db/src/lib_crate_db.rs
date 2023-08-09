@@ -333,7 +333,7 @@ impl CrateDb {
         }
 
         let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords, &insert_keyword.code_keywords);
-        for (i, (w2, k)) in readme_tfidf_keywords.iter().chain(c.extracted_auto_keywords.iter()).enumerate() {
+        for (i, (w2, k)) in readme_tfidf_keywords.iter().enumerate().chain(c.extracted_auto_keywords.iter().enumerate()) {
             let w = f64::from(*w2) * 150. / (80 + i) as f64;
             if let Some((other, wother)) = self.tag_synonyms.get(k) {
                 // intentionally flipped around to prefer normalized
@@ -1125,9 +1125,10 @@ impl CrateDb {
         }).await
     }
 
-    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: HashSet<&'a str>) -> Vec<(f32, SmolStr)> {
+    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: &HashSet<&str>) -> Vec<(f32, SmolStr)> {
         let mut readme_keywords = HashMap::default();
         for (mut w, text) in c.ranked_phrases {
+            debug_assert!(text.chars().all(|c| !c.is_alphabetic() || !c.is_ascii() || c.is_ascii_lowercase()), "not lowercased: {text}");
             let mut prev_word = None;
             for next_word_raw in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
                 let mut has_in_code = 0.;
@@ -1174,7 +1175,7 @@ impl CrateDb {
         });
 
         readme_keywords.sort_by(|a,b| b.0.total_cmp(&a.0));
-        readme_keywords.truncate(4 + readme_keywords.len()/2);
+        readme_keywords.truncate(5 + readme_keywords.len()/2);
 
         eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.short_crate_name());
         readme_keywords
@@ -1215,7 +1216,7 @@ impl<'a> KeywordInsert<'a> {
             return;
         }
         if self.code_keywords.contains(word.as_str()) {
-            weight *= 1.5;
+            weight *= 1.33;
         } else if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
         }
@@ -1225,9 +1226,13 @@ impl<'a> KeywordInsert<'a> {
         self.add_raw(word, weight, visible);
     }
 
-    pub fn add_raw(&mut self, word: SmolStr, weight: f64, visible: bool) {
+    pub fn add_raw(&mut self, word: SmolStr, mut weight: f64, visible: bool) {
         if word.is_empty() {
             return;
+        }
+        // match "keyword" of "feature:keyword"
+        if self.code_keywords.contains(word.rsplit_once(':').map_or(word.as_str(), |(_, l)| l)) {
+            weight *= 1.25;
         }
         let k = self.keywords.entry(word).or_insert((weight, visible));
         if k.0 < weight {k.0 = weight}

@@ -1,20 +1,22 @@
-use once_cell::sync::Lazy;
-use heck::ToSnakeCase;
 use ahash::HashMap;
+use ahash::HashMapExt;
 use ahash::HashSet;
+use categories::normalize_keyword;
+use heck::ToSnakeCase;
 use itertools::Itertools;
 use log::debug;
+use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
+use smartstring::alias::String as SmolStr;
 use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
-use smartstring::alias::String as SmolStr;
 
 pub mod wlita;
 
@@ -23,8 +25,15 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
     "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
     "max", "map", "tests", "build", "panic", "id", "print", "help", "usage", "main", "output", "do", "args", "cb", "callback", "function",
-    "extern", "ext", "result", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "unsafe", "start", "run",
-    "next",
+    "extern", "ext", "result", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "safe", "unsafe", "start", "run",
+    "next", "reason", "source", "value", "values", "demo", "mod", "match", "fn", "common", "inner", "assign", "vec", "neg", "mul", "sub", "add",
+    "saturating", "check", "copy", "checked", "wrapping", "invert", "size", "err", "ok", "uninit", "init", "message", "data", "static", "total", "sum",
+    "unwind", "skip", "expand", "buffer", "buf", "exhaustive", "open", "close", "fix", "enumerate", "extend", "extended", "unchecked",
+    "const", "update", "full", "normal", "override", "type", "kind", "cmp", "issue", "null", "unknown", "list", "feature", "filter",
+    "handle", "enabled", "maximum", "minimum", "refs", "parent", "child", "children", "hint", "forget", "underlying", "util", "utils",
+    "old", "remove", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
+    "internal", "private", "unwrap", "let", "wrong", "nested", "empty", "example", "start", "end", "nonexhaustive", "opts", "prelude",
+    "default", "enabled", "rust", "after", "done", "partial-ord", "out", "pub", "structs", "struct", "usize", "extern", "assert",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
@@ -54,7 +63,13 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
     "file was generated", "easy to use", "blazingly fast", "built with rust",
-    "visitor", "visit", "pure-rust",
+    "visitor", "visit", "pure-rust", "evenly", "maybe", "off", "peculiar",
+    "within", "misc", "outside", "description", "github-issue", "wanted", "hence",
+    "needs", "created", "previous", "initialized", "prior", "won-t", "don-t",
+    "ambiguous", "matches", "rust-lang", "how", "however", "provided", "return", "most",
+    "instead", "along", "consisting", "correctly", "vs", "few", "uses", "does",
+    "dont", "doesnt", "thus", "super-easy", "would", "thanks", "our", "goes", "hello-world",
+    "must", "cannot", "another", "unwrap", "thank", "yourself", "implementations", "was",
     ].into_iter().collect());
 
 // drops boilerplate sections
@@ -124,7 +139,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 }
 
 // returns an array of lowercase phrases
-#[must_use] pub fn extract_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
+#[must_use] pub fn extract_and_normalize_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
     let mut out = Vec::with_capacity(2 + readme_by_section.len());
 
     if let Some(s) = manifest.package().description() {
@@ -138,7 +153,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     // stable sort is needed to preserve readme order
     out.sort_by(|a,b| b.0.total_cmp(&a.0));
     let mut len = 0;
-    out.retain_mut(|(v, par)| if (len > 1500 && *v < 0.4) || len > 3000 {
+    out.retain_mut(|(v, par)| if (len > 2500 && *v < 0.4) || len > 6000 {
             false
         } else {
             len += par.len();
@@ -146,8 +161,9 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         });
 
     out.into_iter().map(|(v, line)| {
-        let line = line.replace("http://", " ").replace("https://", " ")
-            .to_lowercase().replace("rust programming language", "rust");
+        let line = line.to_lowercase()
+            .replace("http://", " ").replace("https://", " ")
+            .replace("rust programming language", "rust");
         let mut tmp = line.trim_start_matches(|c:char| !c.is_alphanumeric());
         // trim boilerplate "this is a crate for …"
         while let Some((word, rest)) = tmp.split_once(' ') {
@@ -162,59 +178,58 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 }
 
 /// (names, docstrings)
-#[must_use] pub fn extract_text_from_source_code(modules: &[udedokei::ModuleScrape]) -> (String, String) {
-    let mut names = HashMap::default();
-    let mut texts = String::new();
+#[must_use] pub fn extract_text_from_source_code(modules: Vec<udedokei::ModuleScrape>) -> (String, Vec<(u32, String)>) {
+    let mut names = HashMap::with_capacity(modules.len() * 2);
+    let mut texts = Vec::with_capacity(modules.len() * 2);
 
     for m in modules {
-        for item in &m.items {
-            let name = item.name.to_snake_case();
-            let name = ["get_", "set_", "is_", "as_", "test_", "async_", "to_", "try_", "into_", "from_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
-            let name = ["_ref", "_mut", "_async", "_str", "_iter", "_test", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
+        for item in m.items {
+            // ModuleScrape adds name of struct or trait before '.'
+            let (prefix, name) = item.name.rsplit_once('.')
+                .map(|(prefix, name)| (if !item.is_test { Some(categories::normalize_keyword(prefix)).filter(|w| !IDENT_STOPWORDS.contains(&**w)) } else { None }, name))
+                .unwrap_or((None, item.name.as_str()));
+            let prefix = prefix.as_deref().map(chop3words);
+            let weight = if item.public { 3u32 } else { 2 };
+            let name = name.to_snake_case();
+            let name = ["_", "get_", "set_", "is_", "as_", "read_", "non_", "write_", "partial_", "max_", "num_", "bench_", "test_", "async_",  "should_", "my_", "to_", "try_", "into_", "from_", "map_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
+            let name = ["_", "_ref", "_mut", "_async", "_t", "_get", "_opt", "_generic", "_eq", "_ext", "_str", "_iter", "_bench", "_test", "_slice", "_only", "_tests", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
 
             let mut prev_word = None;
-            for word in name.split('_').filter(|w| !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w)) {
-                *names.entry(word.to_string()).or_insert(0) += 1u32;
+            for word in name.split('_').filter(|w| !w.is_empty() && !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w) && w.bytes().any(|b| !b.is_ascii_digit())) {
+                if word.len() > 1 {
+                    *names.entry(word.to_string()).or_insert(0) += 2 * weight;
+                }
                 if let Some(prev) = prev_word {
-                    *names.entry(format!("{prev}-{word}")).or_insert(0) += 2u32;
+                    if prev != word {
+                        *names.entry(format!("{prev}-{word}")).or_insert(0) += 4 * weight;
+                    }
+                }
+                if let Some(prefix) = prefix {
+                    if !prefix.contains(word) {
+                        *names.entry(format!("{prefix}-{word}")).or_insert(0) += 3 * weight;
+                    }
                 }
                 prev_word = Some(word);
             }
 
-            // there are some weirdly large texts
-            if texts.len() < 10000 {
-                if let Some(doc) = &item.doc {
-                    texts.push_str(doc);
-                    texts.push('\n');
-                }
+            if let Some(doc) = item.doc {
+                texts.push((if item.is_test { 1 } else { 2 } * weight, doc));
             }
         }
-        *names.entry(m.file_stem.clone()).or_insert(0) += 1;
+        *names.entry(m.file_stem).or_insert(0) += 1;
+        if names.len() > 10000 {
+            break;
+        }
     }
 
     let mut names = names.into_iter().collect::<Vec<_>>();
     names.sort_unstable_by_key(|&(_, v)| Reverse(v));
-    names.truncate(250);
+    let limit = names.len()/2 + 150;
+    names.truncate(limit);
     let names = Itertools::intersperse(names.iter().map(|(k, _)| k.as_str()), " ").collect();
-
+    debug!("names from code {names:?}");
     (names, texts)
 }
-
-// #[derive(Debug, Clone)]
-// pub struct Item {
-//     pub name: String,
-//     pub doc: Option<String>,
-//     pub public: bool,
-//     pub kind: ItemKind,
-// }
-
-// #[derive(Debug, Clone)]
-// pub struct ModuleScrape {
-//     pub file_stem: String,
-//     pub items: Vec<Item>,
-// }
-
-// }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, SmolStr)> {
     debug!("guessing auto_keywords from phrases: {ranked_phrases:?}");
@@ -228,16 +243,24 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     let rake_keywords = rake_keywords.iter()
         .map(|k| (
             k.score.min(1.1), //
-            chop3words(k.keyword.as_str()) // rake generates very long setences sometimes
+            normalize_keyword(chop3words(k.keyword.as_str())) // rake generates very long setences sometimes
         ));
     // split on / and punctuation too
-    let keywords = ranked_phrases.iter().flat_map(|&(w2, ref d)| d.split_whitespace().map(move |s| (w2, s.trim_end_matches("'s"))))
-        .filter(|&(_, k)| k.len() >= 2)
-        .filter(|&(_, k)| STOPWORDS.get(k).is_none());
 
-    // replace ' ' with '-'
-    // keep if 3 words or less
-    rake_keywords.map(|(k,v)| (k as f32, v)).take(20).chain(keywords).take(25).map(|(w, s)| (w, s.into())).collect()
+    let mut keywords_by_pop = HashMap::new();
+    ranked_phrases.iter()
+        .flat_map(|&(weight, ref line)| line.split(|c: char| c.is_ascii_whitespace() || matches!(c, '.' | '(' | ')' | ',' | '"'))
+            .map(|word| word.trim_matches(|c: char| c.is_ascii_punctuation()).trim_end_matches("'s"))
+            .filter(|word| word.len() >= 2 && !STOPWORDS.contains(word))
+            .map(move |word| (weight, word)))
+        .for_each(|(w2, s)| { *keywords_by_pop.entry(s).or_insert(0.) += w2; });
+    let mut keywords_by_pop: Vec<_> = keywords_by_pop.into_iter().collect();
+    keywords_by_pop.sort_by(|a,b| b.1.total_cmp(&a.1));
+    debug!("keywords_by_pop = {keywords_by_pop:?}");
+    let max = keywords_by_pop.get(0).map(|&(_, w)| w).unwrap_or(0.).max(1.);
+    let keywords = keywords_by_pop.into_iter().map(|(k, w)| (w / max, normalize_keyword(k)));
+
+    rake_keywords.map(|(k,v)| (k as f32, v)).take(15).chain(keywords).take(30).collect()
 }
 
 fn chop3words(s: &str) -> &str {

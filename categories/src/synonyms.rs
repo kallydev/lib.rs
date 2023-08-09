@@ -1,10 +1,10 @@
+use heck::AsKebabCase;
 use ahash::HashMapExt;
 use ahash::HashMap;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::io;
 use std::fs;
-use heck::ToKebabCase;
 use smartstring::alias::String as SmolStr;
 use log::debug;
 
@@ -61,23 +61,25 @@ impl Synonyms {
 
 
 #[must_use] pub fn normalize_keyword(k: &str) -> SmolStr {
+    let mut k: SmolStr = k.trim_end_matches("'s").chars().filter_map(|c| if c == '\'' || c == '`' { None } else { Some(c) }).collect();
+
     // heck messes up CJK
     if !k.is_ascii() {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
-    let mut k = k;
     if k == "SSDs" || k == "APIs" {
-        k = k.trim_end_matches('s');
+        k = k.trim_end_matches('s').into();
     }
 
     // i-os and java-script look bad
-    let tmp;
     if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") || k.ends_with("Script") {
-        tmp = k.to_ascii_lowercase();
-        k = &tmp;
+        k.make_ascii_lowercase();
     }
-    k.to_kebab_case().into()
+    let mut out = SmolStr::new();
+    use std::fmt::Write;
+    let _ = write!(&mut out, "{}", AsKebabCase(k.as_str()));
+    out
 }
 
 #[test]

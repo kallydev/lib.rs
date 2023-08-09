@@ -1485,7 +1485,7 @@ impl KitchenSink {
             }
         });
 
-        let text_from_source_code = feat_extractor::extract_text_from_source_code(&meta.modules);
+        let text_from_source_code = feat_extractor::extract_text_from_source_code(meta.modules);
 
         // lib file takes majority of space in cache, so remove it if it won't be used
         if !readme_was_missing && !readme_is_short {
@@ -2611,13 +2611,16 @@ impl KitchenSink {
         readme_text.append(&mut lib_text);
 
         let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
-        debug!("text_from_source_code = {:#?}", source_data.text_from_source_code);
-        readme_sections.push((0.4, &source_data.text_from_source_code.0));
+        readme_sections.push((0.501, &source_data.text_from_source_code.0));
+        for (w, text) in &source_data.text_from_source_code.1 {
+            let w = *w as f32 / 24.;
+            readme_sections.push((w.min(0.4) + (w/16.), text));
+        }
         let other_text = feat_extractor::additional_keywords_for_crate(&package.name, self.main_cache_dir())?;
         if !other_text.is_empty() {
-            readme_sections.push((0.25, &other_text));
+            readme_sections.push((0.15, &other_text));
         }
-        let ranked_phrases = feat_extractor::extract_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
+        let ranked_phrases = feat_extractor::extract_and_normalize_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
