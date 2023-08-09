@@ -180,9 +180,12 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 prev_word = Some(word);
             }
 
-            if let Some(doc) = &item.doc {
-                texts.push_str(doc);
-                texts.push('\n');
+            // there are some weirdly large texts
+            if texts.len() < 10000 {
+                if let Some(doc) = &item.doc {
+                    texts.push_str(doc);
+                    texts.push('\n');
+                }
             }
         }
         *names.entry(m.file_stem.clone()).or_insert(0) += 1;
