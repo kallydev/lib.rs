@@ -332,7 +332,7 @@ impl CrateDb {
             insert_keyword.add_raw(hex_hash(txt).into(), 1., false);
         }
 
-        let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords);
+        let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords, &insert_keyword.code_keywords);
         for (i, (w2, k)) in readme_tfidf_keywords.iter().chain(c.extracted_auto_keywords.iter()).enumerate() {
             let w = f64::from(*w2) * 150. / (80 + i) as f64;
             if let Some((other, wother)) = self.tag_synonyms.get(k) {
@@ -1125,32 +1125,41 @@ impl CrateDb {
         }).await
     }
 
-    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>) -> Vec<(f32, SmolStr)> {
+    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: HashSet<&'a str>) -> Vec<(f32, SmolStr)> {
         let mut readme_keywords = HashMap::default();
-        for (w, text) in c.ranked_phrases {
+        for (mut w, text) in c.ranked_phrases {
             let mut prev_word = None;
-            for next_word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
-                if next_word.len() < 2 || STOPWORDS.contains(next_word) {
+            for next_word_raw in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                let mut has_in_code = 0.;
+                if code_keywords.contains(next_word_raw) {
+                    has_in_code = 0.1;
+                } else if next_word_raw.len() < 2 || STOPWORDS.contains(next_word_raw) {
                     continue;
                 }
-                let next_word = self.tag_synonyms.normalize(next_word);
+                let next_word_syn = self.tag_synonyms.normalize(next_word_raw);
+                if next_word_syn != next_word_raw && code_keywords.contains(next_word_syn) {
+                    has_in_code += 0.1;
+                }
+                if has_in_code > 0. {
+                    w *= 1.2 + has_in_code;
+                }
                 if let Some(p) = prev_word {
-                    let k = normalize_keyword(&format!("{p}-{next_word}"));
-                    if all_keywords.contains_key(k.as_str()) {
+                    let k = normalize_keyword(&format!("{p}-{next_word_syn}"));
+                    if all_keywords.contains_key(k.as_str()) || code_keywords.contains(k.as_str()) {
                         *readme_keywords.entry(k).or_insert(0.) += w * 1.05; // slight boost to prefer compound keywords over single words
                     }
                 }
-                prev_word = Some(next_word);
+                prev_word = Some(next_word_syn);
 
-                let k = normalize_keyword(next_word);
-                if all_keywords.contains_key(k.as_str()) {
+                let k = normalize_keyword(next_word_syn);
+                if all_keywords.contains_key(k.as_str()) || code_keywords.contains(k.as_str()) {
                     *readme_keywords.entry(k).or_insert(0.) += w;
                 }
             }
         }
 
         let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
-            let pop = 1+all_keywords.get(k.as_str()).copied().unwrap();
+            let pop = 1+all_keywords.get(k.as_str()).copied().unwrap_or(10); // code keywords get made-up freq
             let v = if v < 2. { v * 0.5 } else { v }; // words that occur only once are suspect, more likely to be mentions of something else
             (v / (pop as f32), k)
         }).collect::<Vec<_>>();
@@ -1180,7 +1189,7 @@ pub enum RepoChange {
 pub struct KeywordInsert<'a> {
     /// k => (weight, explicit)
     keywords: HashMap<SmolStr, (f64, bool)>,
-    code_keywords: HashSet<&'a str>,
+    pub(crate) code_keywords: HashSet<&'a str>,
     ready: bool,
 }
 
