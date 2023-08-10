@@ -299,7 +299,7 @@ impl AllVersions {
         })
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("All releases of {}", self.capitalized_name),
             item_name: None,

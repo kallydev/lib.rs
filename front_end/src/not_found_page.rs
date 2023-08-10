@@ -11,11 +11,11 @@ pub struct NotFoundPage<'a> {
 }
 
 impl NotFoundPage<'_> {
-    pub fn new<'a>(query: &'a str, item_name: &'a str, results: &'a [search_index::CrateFound], markup: &'a Renderer) -> NotFoundPage<'a> {
+    pub(crate) fn new<'a>(query: &'a str, item_name: &'a str, results: &'a [search_index::CrateFound], markup: &'a Renderer) -> NotFoundPage<'a> {
         NotFoundPage { markup, results, query, item_name }
     }
 
-    #[must_use] pub fn page(&self) -> Page {
+    #[must_use] pub(crate) fn page(&self) -> Page {
         Page {
             title: "Crate not found".into(),
             description: Some("Error".into()),
@@ -31,7 +31,7 @@ impl NotFoundPage<'_> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    #[must_use] pub fn version_class(&self, ver: &str) -> &str {
+    #[must_use] pub(crate) fn version_class(&self, ver: &str) -> &str {
         let v = semver::Version::parse(ver).expect("semver");
         match (v.major, v.minor, v.patch, !v.pre.is_empty()) {
             (1..=15, _, _, false) => "stable",
@@ -46,7 +46,7 @@ impl NotFoundPage<'_> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    #[must_use] pub fn downloads(&self, num: u64) -> (String, &str) {
+    #[must_use] pub(crate) fn downloads(&self, num: u64) -> (String, &str) {
         match num {
             a @ 0..=99 => (format!("{a}"), ""),
             a @ 0..=500 => (format!("{}", a / 10 * 10), ""),

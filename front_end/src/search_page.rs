@@ -22,7 +22,7 @@ pub struct SearchPage<'a> {
 }
 
 impl SearchPage<'_> {
-    pub fn new<'a>(query: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
+    pub(crate) fn new<'a>(query: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
         let (good_results, bad_results) = split_bad_results(results);
 
         SearchPage {
@@ -36,7 +36,7 @@ impl SearchPage<'_> {
         }
     }
 
-    pub fn new_keyword<'a>(keyword: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
+    pub(crate) fn new_keyword<'a>(keyword: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
         let (good_results, bad_results) = split_bad_results(results);
 
         SearchPage {
@@ -50,7 +50,7 @@ impl SearchPage<'_> {
         }
     }
 
-    #[must_use] pub fn search_also(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use] pub(crate) fn search_also(&self) -> Option<impl Iterator<Item=(String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
@@ -62,7 +62,7 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub fn alternative_searches(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use] pub(crate) fn alternative_searches(&self) -> Option<impl Iterator<Item=(String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         }.trim();
@@ -82,7 +82,7 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub fn top_keywords(&self) -> Vec<&str> {
+    #[must_use] pub(crate) fn top_keywords(&self) -> Vec<&str> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
@@ -114,7 +114,7 @@ impl SearchPage<'_> {
         }).collect()
     }
 
-    #[must_use] pub fn page(&self) -> Page {
+    #[must_use] pub(crate) fn page(&self) -> Page {
         let mut desc = String::with_capacity(300);
         match self.query {
             SearchKind::Query(_) => desc.push_str("Found Rust crates: "),
@@ -144,7 +144,7 @@ impl SearchPage<'_> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    #[must_use] pub fn version_class(&self, ver: &str) -> &str {
+    #[must_use] pub(crate) fn version_class(&self, ver: &str) -> &str {
         let v = match semver::Version::parse(ver) {
             Ok(v) => v,
             _ => return "unstable",
@@ -162,7 +162,7 @@ impl SearchPage<'_> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    #[must_use] pub fn downloads(&self, num: u64) -> (String, &str) {
+    #[must_use] pub(crate) fn downloads(&self, num: u64) -> (String, &str) {
         match num {
             a @ 0..=99 => (format!("{a}"), ""),
             a @ 0..=500 => (format!("{}", a / 10 * 10), ""),

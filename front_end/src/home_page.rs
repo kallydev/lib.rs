@@ -102,7 +102,7 @@ impl<'a> HomePage<'a> {
             .collect::<Vec<_>>().await)
     }
 
-    pub fn total_crates(&self) -> String {
+    pub(crate) fn total_crates(&self) -> String {
         Numeric::english().format_int(self.crates.index().unwrap().number_of_all_crates())
     }
 
@@ -269,16 +269,16 @@ impl<'a> HomePage<'a> {
         }
     }
 
-    pub fn last_modified(&self, allver: &RichCrate) -> DateTime<Utc> {
+    pub(crate) fn last_modified(&self, allver: &RichCrate) -> DateTime<Utc> {
         *allver.versions().iter().map(|a| &a.created_at).max().expect("no versions?")
     }
 
     /// for the feed
-    pub fn now(&self) -> String {
+    pub(crate) fn now(&self) -> String {
         chrono::Utc::now().to_rfc3339()
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: "Lib.rs — home for Rust crates".to_owned(),
             description: Some("List of Rust libraries and applications. An unofficial experimental opinionated alternative to crates.io".to_owned()),

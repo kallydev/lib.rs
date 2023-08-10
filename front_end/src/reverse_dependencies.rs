@@ -86,7 +86,7 @@ pub struct ChangesEntry {
 }
 
 impl<'a> CratePageRevDeps<'a> {
-    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
+    pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
         let all_deps_stats = index.deps_stats().await?;
         let own_name = &ver.short_name().to_ascii_lowercase();
         let latest_stable_semver = &index.crate_highest_version(own_name, true)?.version().parse()?;
@@ -145,7 +145,7 @@ impl<'a> CratePageRevDeps<'a> {
         Ok(Self { ver, deps, stats, has_download_columns, downloads_by_ver, changes })
     }
 
-    pub fn kind(&self, k: DependencyKind) -> &'static str {
+    pub(crate) fn kind(&self, k: DependencyKind) -> &'static str {
         match k {
             DependencyKind::Normal => "normal",
             DependencyKind::Dev => "dev",
@@ -156,11 +156,11 @@ impl<'a> CratePageRevDeps<'a> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    pub fn downloads(&self, num: u32) -> (String, &'static str) {
+    pub(crate) fn downloads(&self, num: u32) -> (String, &'static str) {
         crate::format_downloads(num as _)
     }
 
-    pub fn format_number(&self, num: impl Display) -> String {
+    pub(crate) fn format_number(&self, num: impl Display) -> String {
         Numeric::english().format_int(num)
     }
 
@@ -243,7 +243,7 @@ impl<'a> CratePageRevDeps<'a> {
     }
 
     /// entries + year and colspan
-    pub fn changes_graph(&self) -> Option<(Vec<ChangesEntry>, Vec<(u16, u16)>)> {
+    pub(crate) fn changes_graph(&self) -> Option<(Vec<ChangesEntry>, Vec<(u16, u16)>)> {
         const MAX_ENTRIES: usize = 88;
 
         let total_max = self.changes.iter().map(|c| c.running_total()).max().unwrap_or(0).max(1);
@@ -301,7 +301,7 @@ impl<'a> CratePageRevDeps<'a> {
         Some((entries, years))
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("Reverse dependencies of {}", self.ver.short_name()),
             item_name: Some(self.ver.short_name().to_string()),

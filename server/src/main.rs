@@ -891,7 +891,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             run_timeout("authorpage", 60, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_author_page(&mut page, rows, &aut, &crates, &state.markup).await?;
+                front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
@@ -975,7 +975,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let rend = RendCtx::new();
-            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
+            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
             if rend.is_incomplete() {

@@ -50,11 +50,11 @@ pub struct GlobalStats {
 pub type CallbackFn = fn(&Urler, &str) -> String;
 
 impl GlobalStats {
-    #[must_use] pub fn relative_increase(val: (u64, u64)) -> String {
+    #[must_use] pub(crate) fn relative_increase(val: (u64, u64)) -> String {
         format!("{:.1}×", val.0 as f64 / val.1 as f64)
     }
 
-    #[must_use] pub fn dl_ratio_up(&self) -> bool {
+    #[must_use] pub(crate) fn dl_ratio_up(&self) -> bool {
         let r1 = self.dl_per_day_this_year.0 as f64 / self.dl_per_day_this_year.1 as f64;
         let r2 = self.dl_per_day_last_year.0 as f64 / self.dl_per_day_last_year.1 as f64;
         r1 > r2
@@ -235,7 +235,7 @@ pub struct Compat {
 }
 
 impl Compat {
-    #[must_use] pub fn sum(&self) -> u32 {
+    #[must_use] pub(crate) fn sum(&self) -> u32 {
         self.bad + self.maybe_bad + self.unknown + self.maybe_ok + self.ok
     }
 }
@@ -350,10 +350,10 @@ pub struct TreeBox {
 }
 
 impl TreeBox {
-    #[must_use] pub fn line_y(&self, nth: usize) -> f64 {
+    #[must_use] pub(crate) fn line_y(&self, nth: usize) -> f64 {
         self.bounds.y + 1. + self.font_size * 1.1 * (nth+1) as f64
     }
-    #[must_use] pub fn can_fit_count(&self) -> bool {
+    #[must_use] pub(crate) fn can_fit_count(&self) -> bool {
         self.line_y(self.label.lines().count()) + 1. - self.bounds.y < self.bounds.h
     }
 }
@@ -625,7 +625,7 @@ pub struct Bucket {
 }
 
 impl Bucket {
-    #[must_use] pub fn new(threshold: u32) -> Self {
+    #[must_use] pub(crate) fn new(threshold: u32) -> Self {
         Self { threshold, count: 0, examples: Vec::with_capacity(BUCKET_MAX_EXAMPLES) }
     }
 }
@@ -633,13 +633,13 @@ impl Bucket {
 const BUCKET_MAX_EXAMPLES: usize = 25;
 
 impl Histogram {
-    #[must_use] pub fn perc(&self, val: u32) -> f32 {
+    #[must_use] pub(crate) fn perc(&self, val: u32) -> f32 {
         val as f32 / (self.max as f32 / 100.)
     }
 
     /// `greater_mode` - bucket means this many or more, otherwise it's <=
     ///
-    pub fn new(data: kitchen_sink::StatsHistogram, greater_mode: bool, bucket_thresholds: &[u32], label: fn(u32) -> String) -> Self {
+    pub(crate) fn new(data: kitchen_sink::StatsHistogram, greater_mode: bool, bucket_thresholds: &[u32], label: fn(u32) -> String) -> Self {
         let mut data: Vec<_> = data.into_iter().collect();
         data.sort_unstable_by_key(|d| d.0);
         let mut data = data.drain(..).fuse().peekable();
@@ -694,23 +694,23 @@ impl Histogram {
     }
 }
 
-#[must_use] pub fn url_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use] pub(crate) fn url_for_crate_name(url: &Urler, name: &str) -> String {
     url.crate_by_origin(&Origin::from_crates_io_name(name))
 }
 
-#[must_use] pub fn url_for_rev_deps(url: &Urler, name: &str) -> String {
+#[must_use] pub(crate) fn url_for_rev_deps(url: &Urler, name: &str) -> String {
     url.reverse_deps(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-#[must_use] pub fn versions_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use] pub(crate) fn versions_for_crate_name(url: &Urler, name: &str) -> String {
     url.all_versions(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-#[must_use] pub fn format_number(num: u32) -> String {
+#[must_use] pub(crate) fn format_number(num: u32) -> String {
     Numeric::english().format_int(num)
 }
 
-#[must_use] pub fn format_bytes(bytes: u32) -> String {
+#[must_use] pub(crate) fn format_bytes(bytes: u32) -> String {
     let (num, unit) = match bytes {
         0..=1_000_000 => ((bytes + 999) / 1024, "KB"),
         0..=9_999_999 => return format!("{}MB", f64::from((bytes + 250_000) / 500_000) * 0.5),

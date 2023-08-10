@@ -27,7 +27,7 @@ impl<'a> InstallPage<'a> {
         Self { is_dev, is_build, ver, kitchen_sink, markup, api_reference_url }
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: self.page_title(),
             item_name: Some(self.ver.short_name().to_string()),
@@ -41,11 +41,11 @@ impl<'a> InstallPage<'a> {
     }
 
     /// docs.rs link, if available
-    pub fn api_reference_url(&self) -> Option<&str> {
+    pub(crate) fn api_reference_url(&self) -> Option<&str> {
         self.api_reference_url.as_deref()
     }
 
-    pub fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
+    pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
         let urls = match (readme.base_url.as_ref(), readme.base_image_url.as_ref()) {
             (Some(l), Some(i)) => Some((l.as_str(), i.as_str())),
             (Some(l), None) => Some((l.as_str(), l.as_str())),
@@ -58,7 +58,7 @@ impl<'a> InstallPage<'a> {
         templates::Html(html)
     }
 
-    pub fn page_title(&self) -> String {
+    pub(crate) fn page_title(&self) -> String {
         format!("How to install the {} crate", self.ver.short_name())
     }
 }

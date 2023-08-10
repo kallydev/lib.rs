@@ -21,14 +21,14 @@ pub struct DownloadsGraph {
 }
 
 impl DownloadsGraph {
-    pub fn new(data: Vec<DownloadWeek>, is_bin: bool, width: usize, height: usize) -> Self {
+    pub(crate) fn new(data: Vec<DownloadWeek>, is_bin: bool, width: usize, height: usize) -> Self {
         // scale from all data is fine, will demote crates that lost popularity
         let (exp, scale) = Self::downloads_scale(&data);
         Self { exp, is_bin, scale, width, height, data }
     }
 
     /// Lines in the background of the chart
-    pub fn ticks(&self) -> Vec<(f32, f32)> {
+    pub(crate) fn ticks(&self) -> Vec<(f32, f32)> {
         let chart_y = 1;
         let chart_height = self.height - 1;
         match self.exp {
@@ -72,7 +72,7 @@ impl DownloadsGraph {
 
     /// returns (x,y,width,height,color,label)
     /// TODO: make it a struct
-    pub fn graph_data(&self) -> Vec<(usize, usize, usize, usize, String, String)> {
+    pub(crate) fn graph_data(&self) -> Vec<(usize, usize, usize, usize, String, String)> {
         let chart_x = 0;
         let chart_y = 0;
         let chart_width = self.width;

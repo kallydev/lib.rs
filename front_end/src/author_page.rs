@@ -1,7 +1,6 @@
 use ahash::HashMapExt;
 use kitchen_sink::ABlockReason;
 use url::Url;
-use crate::templates;
 use crate::url_domain;
 use crate::Page;
 use chrono::prelude::*;
@@ -19,7 +18,6 @@ use kitchen_sink::RichAuthor;
 use kitchen_sink::Rustacean;
 use kitchen_sink::User;
 use kitchen_sink::UserType;
-use render_readme::Renderer;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use ahash::HashMap;
@@ -37,7 +35,6 @@ pub struct OtherOwner {
 /// Data sources used in `author.rs.html`
 pub struct AuthorPage<'a> {
     pub(crate) aut: &'a RichAuthor,
-    pub(crate) markup: &'a Renderer,
     pub(crate) founder_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
     pub(crate) member_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
     pub(crate) orgs: Vec<Org>,
@@ -54,7 +51,7 @@ pub struct AuthorPage<'a> {
 }
 
 impl<'a> AuthorPage<'a> {
-    pub async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> CResult<AuthorPage<'a>> {
+    pub async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
         let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login);
 
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
@@ -132,7 +129,6 @@ impl<'a> AuthorPage<'a> {
             founder_crates, member_crates,
             founder_total, member_total,
             aut,
-            markup,
             orgs,
             social,
             joined,
@@ -165,7 +161,7 @@ impl<'a> AuthorPage<'a> {
             .collect().await
     }
 
-    pub fn name(&self) -> Option<&str> {
+    pub(crate) fn name(&self) -> Option<&str> {
         let gh_name = self.aut.name();
         if !gh_name.eq_ignore_ascii_case(self.login()) {
             return Some(gh_name);
@@ -183,14 +179,14 @@ impl<'a> AuthorPage<'a> {
     }
 
     /// URL, label
-    pub fn mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
+    pub(crate) fn mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
         if let Some(l) = self.github_mastodon_link() {
             return Some(l);
         }
         self.rustacean.as_ref()?.mastodon().map(|(url, label)| (url.into(), label.into()))
     }
 
-    pub fn forum_link(&self) -> Option<(String, &str)> {
+    pub(crate) fn forum_link(&self) -> Option<(String, &str)> {
         self.rustacean
             .as_ref()
             .and_then(|r| r.discourse.as_deref())
@@ -200,7 +196,7 @@ impl<'a> AuthorPage<'a> {
     }
 
     /// `(url, label)`
-    pub fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
+    pub(crate) fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
         let url = self.aut.github.blog.as_deref()
             .or_else(|| self.rustacean.as_ref().and_then(|r| r.website.as_deref()))
             .or_else(|| self.rustacean.as_ref().and_then(|r| r.blog.as_deref()))
@@ -218,7 +214,7 @@ impl<'a> AuthorPage<'a> {
         None
     }
 
-    pub fn joined_github(&self) -> Option<DateTime<FixedOffset>> {
+    pub(crate) fn joined_github(&self) -> Option<DateTime<FixedOffset>> {
         if let Some(d) = &self.aut.github.created_at {
             DateTime::parse_from_rfc3339(d).ok()
         } else {
@@ -226,7 +222,7 @@ impl<'a> AuthorPage<'a> {
         }
     }
 
-    pub fn org_name(org: &Org) -> &str {
+    pub(crate) fn org_name(org: &Org) -> &str {
         if let Some(name) = &org.name {
             if name.eq_ignore_ascii_case(&org.login) {
                 return name;
@@ -235,23 +231,23 @@ impl<'a> AuthorPage<'a> {
         &org.login
     }
 
-    pub fn format_month(date: &DateTime<Utc>) -> String {
+    pub(crate) fn format_month(date: &DateTime<Utc>) -> String {
         date.format("%b %Y").to_string()
     }
 
-    pub fn is_org(&self) -> bool {
+    pub(crate) fn is_org(&self) -> bool {
         self.aut.github.user_type == UserType::Org
     }
 
-    pub fn login(&self) -> &str {
+    pub(crate) fn login(&self) -> &str {
         &self.aut.github.login
     }
 
-    pub fn github_url(&self) -> String {
+    pub(crate) fn github_url(&self) -> String {
         format!("https://github.com/{}", self.aut.github.login)
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.login()),
             critical_css_data: Some(include_str!("../../style/public/author.css")),
@@ -259,9 +255,5 @@ impl<'a> AuthorPage<'a> {
             noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
             ..Default::default()
         }
-    }
-
-    pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        templates::Html(self.markup.markdown_str(s, true, None))
     }
 }

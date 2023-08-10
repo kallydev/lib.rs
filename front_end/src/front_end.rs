@@ -76,11 +76,11 @@ pub struct Page {
 }
 
 impl Page {
-    #[must_use] pub fn site_twitter_handle(&self) -> &str {
+    #[must_use] pub(crate) fn site_twitter_handle(&self) -> &str {
         "@kornelski"
     }
 
-    #[must_use] pub fn critical_css(&self) -> templates::Html<&'static str> {
+    #[must_use] pub(crate) fn critical_css(&self) -> templates::Html<&'static str> {
         #[cfg(debug_assertions)]
         {
             if let Some(url) = self.critical_css_dev_url {
@@ -92,7 +92,7 @@ impl Page {
         templates::Html(data)
     }
 
-    pub fn local_css_data(&self) -> Option<templates::Html<&'static str>> {
+    pub(crate) fn local_css_data(&self) -> Option<templates::Html<&'static str>> {
         self.local_css_data.map(templates::Html)
     }
 }
@@ -144,26 +144,26 @@ pub async fn render_sitemap<W: Write>(sitemap: &mut BufWriter<W>, crates: &Kitch
 }
 
 /// See `author.rs.html`
-pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
 
     let urler = Urler::new(None);
-    let c = AuthorPage::new(aut, rows, kitchen_sink, renderer).await.context("Can't load data for author page")?;
+    let c = AuthorPage::new(aut, rows, kitchen_sink).await.context("Can't load data for author page")?;
     templates::author_html(out, &urler, &c).context("author page io")?;
     Ok(())
 }
 
 /// See `maintainer_dashboard.rs.html`
 /// See `maintainer_dashboard_atom.rs.html`
-pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
 
     let urler = Urler::new(None);
-    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, renderer, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
+    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
     if !atom_feed {
         templates::maintainer_dashboard_html(out, &urler, &c)
     } else {

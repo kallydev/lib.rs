@@ -29,7 +29,7 @@ pub struct CatPage<'a> {
 }
 
 impl<'a> CatPage<'a> {
-    pub async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
+    pub(crate) async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
         let deadline = Instant::now() + Duration::from_secs(20);
 
         let (count, keywords, related) = futures::join!(
@@ -88,14 +88,14 @@ impl<'a> CatPage<'a> {
         })
     }
 
-    pub fn has_subcategories_and_siblings(&self) -> bool {
+    pub(crate) fn has_subcategories_and_siblings(&self) -> bool {
         if self.cat.slug == "cryptography" {
             return false; // hides cryptocrrencies
         }
         !self.cat.sub.is_empty() || !self.cat.siblings.is_empty()
     }
 
-    pub fn subcategories_and_siblings(&self) -> impl Iterator<Item = &Category> {
+    pub(crate) fn subcategories_and_siblings(&self) -> impl Iterator<Item = &Category> {
         self.cat.sub.values().chain(self.cat.siblings.iter().flat_map(|slug| CATEGORIES.from_slug(slug).0.into_iter()))
     }
 
@@ -109,7 +109,7 @@ impl<'a> CatPage<'a> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    pub fn version_class(&self, c: &RichCrateVersion) -> &str {
+    pub(crate) fn version_class(&self, c: &RichCrateVersion) -> &str {
         let v = c.version_semver().unwrap();
         match (v.major, v.minor, v.patch, !v.pre.is_empty()) {
             (1..=15, _, _, false) => "stable",
@@ -121,18 +121,18 @@ impl<'a> CatPage<'a> {
         }
     }
 
-    pub fn description(&self) -> &str {
+    pub(crate) fn description(&self) -> &str {
         self.cat.description.trim_end_matches('.')
     }
 
     /// "See also" feature
-    pub fn related_categories(&self) -> Vec<Vec<&Category>> {
+    pub(crate) fn related_categories(&self) -> Vec<Vec<&Category>> {
         let mut seen = HashSet::with_capacity(self.related.len());
         self.related.iter().map(|slug| CATEGORIES.from_slug(slug).0.into_iter().filter(|c| seen.insert(&c.slug)).collect()).filter(|v: &Vec<_>| !v.is_empty()).collect()
     }
 
     /// Metadata about the category
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("{} — list of Rust libraries/crates", self.cat.standalone_name()),
             description: Some(self.cat.description.clone()),
@@ -146,7 +146,7 @@ impl<'a> CatPage<'a> {
     }
 
     /// For breadcrumbs
-    pub fn parent_categories(&self) -> Vec<&Category> {
+    pub(crate) fn parent_categories(&self) -> Vec<&Category> {
         let mut c: Vec<_> = CATEGORIES.from_slug(&self.cat.slug).0;
         c.pop();
         c

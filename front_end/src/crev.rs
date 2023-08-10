@@ -95,7 +95,7 @@ impl<'a> LegendAccumulator<'a> {
         }
     }
 
-    pub fn finish(mut self, reviews: &[VetReviewEx<'_>]) -> Vec<Legend<'a>> {
+    pub(crate) fn finish(mut self, reviews: &[VetReviewEx<'_>]) -> Vec<Legend<'a>> {
         let visible: HashSet<_> = reviews.iter().flat_map(|r| r.r.criteria().iter().map(|s| s.as_str())).collect();
         self.vet_legend.iter_mut().filter(|l| l.fold).for_each(|l| {
             if visible.contains(l.criterion_name) {
@@ -238,7 +238,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn issue_url<'b>(&self, id: &'b str) -> Option<Cow<'b, str>> {
+    pub(crate) fn issue_url<'b>(&self, id: &'b str) -> Option<Cow<'b, str>> {
         if id.starts_with("https://") {
             return Some(id.into());
         }
@@ -248,11 +248,11 @@ impl<'a> ReviewsPage<'a> {
         None
     }
 
-    pub fn issue_id<'b>(&self, id: &'b str) -> &'b str {
+    pub(crate) fn issue_id<'b>(&self, id: &'b str) -> &'b str {
         id.trim_start_matches("https://")
     }
 
-    pub fn rating_class_vet(&self, r: &VetReview) -> &str {
+    pub(crate) fn rating_class_vet(&self, r: &VetReview) -> &str {
         self.rating_class(match r.audit {
             vet::AuditKind::Audit(a) => {
                 if a.violation.is_some() {
@@ -273,7 +273,7 @@ impl<'a> ReviewsPage<'a> {
         })
     }
 
-    pub fn rating_class(&self, rating: Rating) -> &str {
+    pub(crate) fn rating_class(&self, rating: Rating) -> &str {
         match rating {
             Rating::Negative => "negative",
             Rating::Neutral => "neutral",
@@ -282,7 +282,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn rating_label(&self, rating: Rating) -> &str {
+    pub(crate) fn rating_label(&self, rating: Rating) -> &str {
         match rating {
             Rating::Negative => "Negative",
             Rating::Neutral => "Neutral",
@@ -291,7 +291,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn level_class(&self, level: Level) -> &str {
+    pub(crate) fn level_class(&self, level: Level) -> &str {
         match level {
             Level::None => "none",
             Level::Low => "low",
@@ -300,7 +300,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn level_label(&self, level: Level) -> &str {
+    pub(crate) fn level_label(&self, level: Level) -> &str {
         match level {
             Level::None => "None",
             Level::Low => "Low",
@@ -310,7 +310,7 @@ impl<'a> ReviewsPage<'a> {
     }
 
     /// class, label - for cargo vet
-    pub fn version_compare_opt(&self, v: Option<&SemVer>) -> Option<(&str, &str)> {
+    pub(crate) fn version_compare_opt(&self, v: Option<&SemVer>) -> Option<(&str, &str)> {
         let Some(v) = v else {
             return Some(("current", "(all versions)"))
         };
@@ -318,7 +318,7 @@ impl<'a> ReviewsPage<'a> {
     }
 
     /// class, label
-    pub fn version_compare(&self, other: &SemVer) -> (&str, &str) {
+    pub(crate) fn version_compare(&self, other: &SemVer) -> (&str, &str) {
         if &self.version <= other {
             ("current", "(current)")
         } else if self.version.major > 0 && self.version.major == other.major && self.version.minor == other.minor {
@@ -328,7 +328,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("Code review{} of the {} crate", if self.crev_reviews.len() + self.vet_reviews.len() == 1 { "" } else { "s" }, self.ver.capitalized_name()),
             item_name: Some(self.ver.short_name().to_string()),
@@ -341,7 +341,7 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn author_name<'b>(&self, review: &'b Review) -> Cow<'b, str> {
+    pub(crate) fn author_name<'b>(&self, review: &'b Review) -> Cow<'b, str> {
         if let Some(url) = review.author_url.as_ref() {
             let url = url.trim_start_matches("https://");
             if url.starts_with("github.com/") {

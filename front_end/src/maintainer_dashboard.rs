@@ -2,7 +2,6 @@ use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use crate::Page;
-use crate::templates;
 use crate::urler::Urler;
 use futures::stream::StreamExt;
 use futures::Stream;
@@ -22,7 +21,6 @@ use kitchen_sink::UserType;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
 use log::warn;
-use render_readme::Renderer;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -33,7 +31,6 @@ use tokio::time::timeout_at;
 /// For `maintainer_dashboard.rs.html`
 pub struct MaintainerDashboard<'a> {
     pub(crate) aut: &'a RichAuthor,
-    pub(crate) markup: &'a Renderer,
     pub(crate) warnings: Vec<(f32, Vec<Origin>, Vec<StructuredWarning>)>,
     pub(crate) okay_crates: Vec<Origin>,
     pub(crate) printed_extended_desc: RefCell<HashSet<&'static str>>,
@@ -49,7 +46,7 @@ pub struct StructuredWarning {
 }
 
 impl<'a> MaintainerDashboard<'a> {
-    pub async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, markup: &'a Renderer, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
+    pub async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         rows.sort_unstable_by(|a, b| b.latest_release.cmp(&a.latest_release));
         rows.truncate(400);
 
@@ -112,7 +109,6 @@ impl<'a> MaintainerDashboard<'a> {
 
         Ok(Self {
             aut,
-            markup,
             warnings,
             okay_crates,
             printed_extended_desc: RefCell::new(HashSet::new()),
@@ -135,19 +131,19 @@ impl<'a> MaintainerDashboard<'a> {
             .buffered(8)
     }
 
-    pub fn is_org(&self) -> bool {
+    pub(crate) fn is_org(&self) -> bool {
         self.aut.github.user_type == UserType::Org
     }
 
-    pub fn should_print_extended_description(&self, desc: &'static str) -> bool {
+    pub(crate) fn should_print_extended_description(&self, desc: &'static str) -> bool {
         self.printed_extended_desc.borrow_mut().insert(desc)
     }
 
-    pub fn login(&self) -> &str {
+    pub(crate) fn login(&self) -> &str {
         &self.aut.github.login
     }
 
-    pub fn page(&self) -> Page {
+    pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.login()),
             critical_css_data: Some(include_str!("../../style/public/maintainer_dashboard.css")),
@@ -165,12 +161,8 @@ impl<'a> MaintainerDashboard<'a> {
         format!("https://lib.rs/crates/{}?atom-{hash}", origin.short_crate_name())
     }
 
-    pub fn now(&self) -> String {
+    pub(crate) fn now(&self) -> String {
         chrono::Utc::now().to_rfc3339()
-    }
-
-    pub fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        templates::Html(self.markup.markdown_str(s, true, None))
     }
 
     fn make_common_groups(warnings: &mut Vec<(f32, Vec<Origin>, Vec<StructuredWarning>)>) {
