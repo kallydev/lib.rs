@@ -1125,36 +1125,40 @@ impl CrateDb {
         }).await
     }
 
-    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: &HashSet<&str>) -> Vec<(f32, SmolStr)> {
+    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: &HashMap<&str, f32>) -> Vec<(f32, SmolStr)> {
         let mut readme_keywords = HashMap::default();
         for (mut w, text) in c.ranked_phrases {
             debug_assert!(text.chars().all(|c| !c.is_alphabetic() || !c.is_ascii() || c.is_ascii_lowercase()), "not lowercased: {text}");
             let mut prev_word = None;
             for next_word_raw in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
                 let mut has_in_code = 0.;
-                if code_keywords.contains(next_word_raw) {
-                    has_in_code = 0.1;
+                if let Some(w2) = code_keywords.get(next_word_raw).copied() {
+                    has_in_code = 0.15 * w2;
                 } else if next_word_raw.len() < 2 || STOPWORDS.contains(next_word_raw) {
                     continue;
                 }
                 let next_word_syn = self.tag_synonyms.normalize(next_word_raw);
-                if next_word_syn != next_word_raw && code_keywords.contains(next_word_syn) {
-                    has_in_code += 0.1;
+                if next_word_syn != next_word_raw {
+                    if let Some(w2) = code_keywords.get(next_word_raw).copied() {
+                        has_in_code += 0.125 * w2;
+                    }
                 }
                 if has_in_code > 0. {
                     w *= 1.2 + has_in_code;
                 }
                 if let Some(p) = prev_word {
                     let k = normalize_keyword(&format!("{p}-{next_word_syn}"));
-                    if all_keywords.contains_key(k.as_str()) || code_keywords.contains(k.as_str()) {
-                        *readme_keywords.entry(k).or_insert(0.) += w * 1.05; // slight boost to prefer compound keywords over single words
+                    let w2 = if all_keywords.contains_key(k.as_str()) { 1.05 } else { code_keywords.get(k.as_str()).copied().unwrap_or(0.) };
+                    if w2 > 0. {
+                        *readme_keywords.entry(k).or_insert(0.) += w * w2; // slight boost to prefer compound keywords over single words
                     }
                 }
                 prev_word = Some(next_word_syn);
 
                 let k = normalize_keyword(next_word_syn);
-                if all_keywords.contains_key(k.as_str()) || code_keywords.contains(k.as_str()) {
-                    *readme_keywords.entry(k).or_insert(0.) += w;
+                let w2 = if all_keywords.contains_key(k.as_str()) { w } else { code_keywords.get(k.as_str()).map(move |&w2| w2 * w).unwrap_or(0.) };
+                if w2 > 0. {
+                    *readme_keywords.entry(k).or_insert(0.) += w2;
                 }
             }
         }
@@ -1190,14 +1194,15 @@ pub enum RepoChange {
 pub struct KeywordInsert<'a> {
     /// k => (weight, explicit)
     keywords: HashMap<SmolStr, (f64, bool)>,
-    pub(crate) code_keywords: HashSet<&'a str>,
+    pub(crate) code_keywords: HashMap<&'a str, f32>,
     ready: bool,
 }
 
 impl<'a> KeywordInsert<'a> {
-    pub fn new(source_code_idents: &'a str) -> FResult<Self> {
+    pub fn new(source_code_idents: &'a [(u32, SmolStr)]) -> FResult<Self> {
+        let max = source_code_idents.iter().map(|&(v, _)| v).max().unwrap_or(0).max(12) as f32;
         Ok(Self {
-            code_keywords: source_code_idents.split_ascii_whitespace().collect(),
+            code_keywords: source_code_idents.iter().map(|(v, k)| (k.as_str(), *v as f32 / max)).collect(),
             keywords: HashMap::default(),
             ready: false,
         })
@@ -1215,8 +1220,8 @@ impl<'a> KeywordInsert<'a> {
         if word == "rust" || word == "rs" {
             return;
         }
-        if self.code_keywords.contains(word.as_str()) {
-            weight *= 1.33;
+        if let Some(w2) = self.code_keywords.get(word.as_str()).copied() {
+            weight *= 1.5 * w2 as f64;
         } else if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
         }
@@ -1231,8 +1236,9 @@ impl<'a> KeywordInsert<'a> {
             return;
         }
         // match "keyword" of "feature:keyword"
-        if self.code_keywords.contains(word.rsplit_once(':').map_or(word.as_str(), |(_, l)| l)) {
-            weight *= 1.25;
+        let suffix = word.rsplit_once(':').map_or(word.as_str(), |(_, l)| l);
+        if let Some(w2) = self.code_keywords.get(suffix).copied() {
+            weight *= 1.3 * w2 as f64;
         }
         let k = self.keywords.entry(word).or_insert((weight, visible));
         if k.0 < weight {k.0 = weight}

@@ -12,11 +12,13 @@ use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
+use smartstring::SmartString;
 use smartstring::alias::String as SmolStr;
 use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
+use udedokei::ItemKind;
 
 pub mod wlita;
 
@@ -178,7 +180,9 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 }
 
 /// (names, docstrings)
-#[must_use] pub fn extract_text_from_source_code(modules: Vec<udedokei::ModuleScrape>) -> (String, Vec<(u32, String)>) {
+#[must_use] pub fn extract_text_from_source_code(modules: Vec<udedokei::ModuleScrape>) -> (Vec<(u32, SmolStr)>, Vec<(u32, String)>) {
+    use std::fmt::Write;
+
     let mut names = HashMap::with_capacity(modules.len() * 2);
     let mut texts = Vec::with_capacity(modules.len() * 2);
 
@@ -189,7 +193,15 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 .map(|(prefix, name)| (if !item.is_test { Some(categories::normalize_keyword(prefix)).filter(|w| !IDENT_STOPWORDS.contains(&**w)) } else { None }, name))
                 .unwrap_or((None, item.name.as_str()));
             let prefix = prefix.as_deref().map(chop3words);
-            let weight = if item.public { 3u32 } else { 2 };
+            let weight = if item.public { 4u32 } else { 2 } + match item.kind {
+                ItemKind::Module => 1, // Dunno, these are guesses
+                ItemKind::Fn => 4,
+                ItemKind::Const => 2,
+                ItemKind::Struct => 2,
+                ItemKind::Trait => 1,
+                ItemKind::Type => 2,
+                ItemKind::Field => 3,
+            };
             let name = name.to_snake_case();
             let name = ["_", "get_", "set_", "is_", "as_", "read_", "non_", "write_", "partial_", "max_", "num_", "bench_", "test_", "async_",  "should_", "my_", "to_", "try_", "into_", "from_", "map_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
             let name = ["_", "_ref", "_mut", "_async", "_t", "_get", "_opt", "_generic", "_eq", "_ext", "_str", "_iter", "_bench", "_test", "_slice", "_only", "_tests", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
@@ -197,16 +209,20 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
             let mut prev_word = None;
             for word in name.split('_').filter(|w| !w.is_empty() && !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w) && w.bytes().any(|b| !b.is_ascii_digit())) {
                 if word.len() > 1 {
-                    *names.entry(word.to_string()).or_insert(0) += 2 * weight;
+                    *names.entry(SmolStr::from(word)).or_insert(0) += 2 * weight;
                 }
                 if let Some(prev) = prev_word {
                     if prev != word {
-                        *names.entry(format!("{prev}-{word}")).or_insert(0) += 4 * weight;
+                        let mut k = SmolStr::new();
+                        let _ = write!(&mut k, "{prev}-{word}");
+                        *names.entry(k).or_insert(0) += 4 * weight;
                     }
                 }
                 if let Some(prefix) = prefix {
                     if !prefix.contains(word) {
-                        *names.entry(format!("{prefix}-{word}")).or_insert(0) += 3 * weight;
+                        let mut k = SmolStr::new();
+                        let _ = write!(&mut k, "{prefix}-{word}");
+                        *names.entry(k).or_insert(0) += 3 * weight;
                     }
                 }
                 prev_word = Some(word);
@@ -216,18 +232,16 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 texts.push((if item.is_test { 1 } else { 2 } * weight, doc));
             }
         }
-        *names.entry(m.file_stem).or_insert(0) += 1;
+        *names.entry(m.file_stem.into()).or_insert(0) += 1;
         if names.len() > 10000 {
             break;
         }
     }
 
-    let mut names = names.into_iter().collect::<Vec<_>>();
-    names.sort_unstable_by_key(|&(_, v)| Reverse(v));
+    let mut names = names.into_iter().map(|(k, v)| (v, k)).collect::<Vec<_>>();
+    names.sort_unstable_by_key(|&(v, _)| Reverse(v));
     let limit = names.len()/2 + 150;
     names.truncate(limit);
-    let names = Itertools::intersperse(names.iter().map(|(k, _)| k.as_str()), " ").collect();
-    debug!("names from code {names:?}");
     (names, texts)
 }
 
