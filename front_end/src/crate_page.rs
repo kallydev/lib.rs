@@ -328,21 +328,25 @@ impl<'a> CratePage<'a> {
         self.parent_crate.as_deref()
     }
 
+    fn base_urls_fallback<'thiscall, 'tmp: 'thiscall>(&'thiscall self, temp: &'tmp mut Option<String>) -> Option<(&'thiscall str, &'thiscall str)> {
+        self.ver.readme().and_then(|r| r.base_urls()).or_else(move || {
+            *temp = self.ver.repository_http_url().map(|r| r.exact_url.unwrap_or(r.project_url));
+            let fallback = temp.as_deref().or_else(move || self.ver.homepage())?;
+            Some((fallback, fallback))
+        })
+    }
+
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        let mut repo_url = None;
-        let base_urls = self.ver.readme().and_then(|r| r.base_urls()).unwrap_or_else(|| {
-            repo_url = self.ver.repository_http_url();
-            let fallback = repo_url.as_ref().map(|r| r.exact_url.as_deref().unwrap_or(&r.project_url))
-                .or_else(|| self.ver.homepage()).unwrap_or("https://crates.io");
-            (fallback, fallback)
-        });
-        crate::render_maybe_markdown_str(s, self.markup, Some(base_urls), Some(self.ver.short_name()))
+        let mut tmp = None;
+        let base_urls = self.base_urls_fallback(&mut tmp);
+        crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
         self.ver.lib_file_markdown().map(|markup| {
+            let mut tmp = None;
             let docs_url = self.ver.docs_rs_url();
-            let base = docs_url.as_ref().map(|u| (u.as_str(), u.as_str()));
+            let base = docs_url.as_deref().map(|u| (u, u)).or_else(|| self.base_urls_fallback(&mut tmp));
             let (html, warnings) = self.markup.page(&markup, base, self.nofollow_markup(), Some(self.ver.short_name()), true);
             if !warnings.is_empty() {
                 warn!("{} lib: {:?}", self.ver.short_name(), warnings);
