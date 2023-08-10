@@ -5,6 +5,7 @@ use std::path::Path;
 mod synscrape;
 pub use synscrape::ModuleScrape;
 pub use synscrape::Item;
+pub use synscrape::ItemKind;
 
 pub use tokei::LanguageType as Language;
 

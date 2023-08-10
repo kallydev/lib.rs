@@ -33,7 +33,7 @@ pub struct ModuleScrape {
 
 struct ModuleScraper<'ast> {
     inner: ModuleScrape,
-    in_trait_vis: Option<&'ast Visibility>,
+    in_parent_vis: Vec<&'ast Visibility>,
     in_parent_name: Vec<&'ast Ident>,
 }
 
@@ -41,7 +41,8 @@ impl ModuleScraper<'_> {
     fn scrape(&mut self, name: &Ident, attrs: &[Attribute], vis: &Visibility, kind: ItemKind) {
         let mut doc = String::new();
         let mut features = HashSet::default();
-        let public = matches!(vis, Visibility::Public(_));
+        let public = matches!(vis, Visibility::Public(_)) &&
+            (self.in_parent_vis.is_empty() || self.in_parent_vis.iter().all(|vis| matches!(vis, Visibility::Public(_))));
         let mut is_test = false;
         for at in attrs {
             match &at.meta {
@@ -117,28 +118,32 @@ impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
 
     fn visit_item_mod(&mut self, i: &'ast ItemMod) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Module);
+        self.in_parent_vis.push(&i.vis);
         self.in_parent_name.push(&i.ident);
         syn::visit::visit_item_mod(self, i);
         self.in_parent_name.pop();
+        self.in_parent_vis.pop();
     }
 
     fn visit_item_struct(&mut self, i: &'ast ItemStruct) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Struct);
+        self.in_parent_vis.push(&i.vis);
         self.in_parent_name.push(&i.ident);
         syn::visit::visit_item_struct(self, i);
         self.in_parent_name.pop();
+        self.in_parent_vis.pop();
     }
     fn visit_item_trait(&mut self, i: &'ast ItemTrait) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Trait);
-        self.in_trait_vis = Some(&i.vis);
+        self.in_parent_vis.push(&i.vis);
         self.in_parent_name.push(&i.ident);
         syn::visit::visit_item_trait(self, i);
         self.in_parent_name.pop();
-        self.in_trait_vis = None;
+        self.in_parent_vis.pop();
     }
 
     fn visit_trait_item_fn(&mut self, i: &'ast TraitItemFn) {
-        if let Some(vis) = self.in_trait_vis {
+        if let Some(vis) = self.in_parent_vis.last() {
             self.scrape(&i.sig.ident, &i.attrs, vis, ItemKind::Fn);
         }
     }
@@ -166,9 +171,11 @@ impl ModuleScrape {
     pub fn from_file(file_stem: String, source: &str) -> Result<Self, syn::Error> {
         let syntax_tree: File = syn::parse_str(source)?;
         let f = ModuleScrape { file_stem, items: vec![] };
-        let mut tmp = ModuleScraper { inner: f, in_trait_vis: None, in_parent_name: vec![] };
+        let mut tmp = ModuleScraper { inner: f, in_parent_vis: vec![], in_parent_name: vec![] };
         tmp.visit_file(&syntax_tree);
-        debug!("scraped {:#?}", tmp.inner);
+        for i in tmp.inner.items.iter().filter(|i| !i.features.is_empty()) {
+            debug!("scraped features {} {i:#?}", tmp.inner.file_stem);
+        }
         Ok(tmp.inner)
     }
 }

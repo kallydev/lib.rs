@@ -9,6 +9,7 @@ use itertools::Itertools;
 use anyhow::Context;
 use anyhow::bail;
 use parking_lot::RwLockWriteGuard;
+use tarball::ModuleScrape;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
@@ -1485,6 +1486,8 @@ impl KitchenSink {
             }
         });
 
+        let features_enable_by_feature = Self::extract_idents_enabled_by_features(&meta.modules);
+
         let text_from_source_code = feat_extractor::extract_text_from_source_code(meta.modules);
 
         // lib file takes majority of space in cache, so remove it if it won't be used
@@ -1518,7 +1521,8 @@ impl KitchenSink {
             readme_was_missing,
             canonical_http_url_sha1_broken,
             text_from_source_code,
-            features_comments: meta.features_comments,
+            features_comments: meta.features_comments.filter(|f| !f.is_empty()),
+            features_enable: Some(features_enable_by_feature).filter(|f| !f.is_empty()),
         };
         Ok((src, meta.manifest, warnings))
 
@@ -2610,17 +2614,7 @@ impl KitchenSink {
         }).unwrap_or_default();
         readme_text.append(&mut lib_text);
 
-        let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, &readme_text);
-        readme_sections.push((0.501, &source_data.text_from_source_code.0));
-        for (w, text) in &source_data.text_from_source_code.1 {
-            let w = *w as f32 / 24.;
-            readme_sections.push((w.min(0.4) + (w/16.), text));
-        }
-        let other_text = feat_extractor::additional_keywords_for_crate(&package.name, self.main_cache_dir())?;
-        if !other_text.is_empty() {
-            readme_sections.push((0.15, &other_text));
-        }
-        let ranked_phrases = feat_extractor::extract_and_normalize_text_phrases(&manifest, source_data.github_description.as_deref(), &readme_sections);
+        let ranked_phrases = self.extract_ranked_phrases(&manifest, &readme_text, source_data.github_description.as_deref(), &source_data.text_from_source_code.0, &source_data.text_from_source_code.1)?;
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
@@ -2669,6 +2663,7 @@ impl KitchenSink {
                 readme_was_missing: source_data.readme_was_missing,
                 canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
                 features_comments: source_data.features_comments,
+                features_enable: source_data.features_enable,
             },
             warnings,
         };
@@ -2681,6 +2676,34 @@ impl KitchenSink {
             self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;
         }
         Ok(())
+    }
+
+    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, idents_from_source_code: &[(u32, SmolStr)], docs_from_source_code: &[(u32, String)]) -> std::io::Result<Vec<(f32, String)>> {
+        let keywords_from_source_code;
+        let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, readme_by_section);
+
+        let num_source_code_keywords = idents_from_source_code.len();
+        if num_source_code_keywords > 0 {
+            let preferred_size = (num_source_code_keywords/4).max(25).min(150);
+            let chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
+            keywords_from_source_code = idents_from_source_code.chunks(chunk_size).map(|chunk| {
+                let avg = (chunk.iter().map(|&(w, _)| w as f64).sum::<f64>() / chunk.len() as f64) as f32;
+                let mut chunk_as_text = String::with_capacity(chunk.len()*8);
+                chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
+                (avg, chunk_as_text)
+            }).collect_vec();
+            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w, k.as_str())));
+        }
+
+        for (w, text) in docs_from_source_code {
+            let w = *w as f32 / 24.;
+            readme_sections.push((w.min(0.4) + (w/16.), text));
+        }
+        let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_cache_dir())?;
+        if !other_text.is_empty() {
+            readme_sections.push((0.15, &other_text));
+        }
+        Ok(feat_extractor::extract_and_normalize_text_phrases(&manifest, github_description, &readme_sections))
     }
 
     #[tracing::instrument(level="debug",skip(self))]
@@ -4384,6 +4407,36 @@ impl KitchenSink {
         Ok(self.index.get_or_try_init(|| {
             Index::new(&self.data_path)
         })?)
+    }
+
+    fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> HashMap<SmolStr, Vec<String>> {
+        let mut features_enable_by_feature = HashMap::new();
+        let mut num_prefixes_by_feature = HashMap::new();
+        modules.iter().for_each(|m| m.items.iter().filter(|item| item.public && !item.is_test && !item.features.is_empty() && !item.name.starts_with('_')).for_each(|item| {
+            item.features.iter().for_each(|feature| {
+                let feature = feature.as_str();
+
+                // Ensure the features shown are interesting and diverse, not just CONST_1, CONST_2, CONST_3, x50.
+                let num_prefixes = num_prefixes_by_feature.entry(feature).or_insert_with(HashMap::default);
+                let by_stem = num_prefixes.entry(m.file_stem.as_str()).or_insert(0u16);
+                if *by_stem > 15 {
+                    return;
+                }
+                *by_stem += 1;
+                let name_fragment = item.name.get(..item.name.len() * 2 / 3).unwrap_or(&item.name);
+                let by_name = num_prefixes.entry(name_fragment).or_insert(0u16);
+                if *by_name > 5 {
+                    return;
+                }
+                *by_name += 1;
+
+                let f = features_enable_by_feature.entry(SmolStr::from(feature)).or_insert_with(Vec::new);
+                if f.len() < 50 {
+                    f.push(format!("{}::{}", m.file_stem, item.name));
+                }
+            });
+        }));
+        features_enable_by_feature
     }
 }
 

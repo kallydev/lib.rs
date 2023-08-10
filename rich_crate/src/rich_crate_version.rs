@@ -4,6 +4,7 @@ use crate::Author;
 use crate::Markup;
 use crate::Origin;
 use crate::Readme;
+use ahash::HashMap;
 pub use cargo_toml::Dependency;
 use cargo_toml::{Manifest, Package, OptionalFile};
 pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
@@ -274,6 +275,11 @@ impl RichCrateVersion {
     /// With comments
     #[must_use] pub fn detailed_features(&self) -> Option<&DetailedFeatures> {
         self.derived.features_comments.as_ref()
+    }
+
+    /// Feature to item mapping
+    #[must_use] pub fn features_enable(&self) -> Option<&FeaturesEnable> {
+        self.derived.features_enable.as_ref()
     }
 
     #[must_use] pub fn lib_name(&self) -> &str {
@@ -567,9 +573,13 @@ pub struct Derived {
     #[serde(default)]
     pub canonical_http_url_sha1_broken: bool,
 
-    #[serde(default)]
+    #[serde(default, skip_serializing_if="Option::is_none")]
     pub features_comments: Option<DetailedFeatures>,
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub features_enable: Option<HashMap<SmolStr, Vec<String>>>,
 }
+
+pub type FeaturesEnable = HashMap<SmolStr, Vec<String>>;
 
 /// Metadata guessed
 #[derive(Debug, Clone, Default)]
@@ -596,6 +606,7 @@ pub struct CrateVersionSourceData {
     pub text_from_source_code: (Vec<(u32, SmolStr)>, Vec<(u32, String)>),
 
     pub features_comments: Option<DetailedFeatures>,
+    pub features_enable: Option<FeaturesEnable>,
 }
 
 fn extract_doc_comments(code: &str) -> String {
