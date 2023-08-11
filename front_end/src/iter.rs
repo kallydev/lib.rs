@@ -1,25 +1,36 @@
 /// Trait to help insert commas, etc. in printed lists of iterated things
 pub trait IdentifyLast: Iterator + Sized {
-    fn identify_last(self) -> Iter<Self>;
+    fn identify_last(self) -> LastIter<Self>;
+    fn peek_prev(self) -> PrevIter<Self>;
 }
 
 impl<It> IdentifyLast for It
 where It: Iterator
 {
-    fn identify_last(mut self) -> Iter<Self> {
+    fn identify_last(mut self) -> LastIter<Self> {
         let e = self.next();
-        Iter { iter: self, buffer: e }
+        LastIter { iter: self, buffer: e }
+    }
+    fn peek_prev(self) -> PrevIter<Self> {
+        PrevIter { iter: self, prev: None }
     }
 }
 
-pub struct Iter<It>
+pub struct PrevIter<It>
+where It: Iterator
+{
+    iter: It,
+    prev: Option<It::Item>,
+}
+
+pub struct LastIter<It>
 where It: Iterator
 {
     iter: It,
     buffer: Option<It::Item>,
 }
 
-impl<It> Iterator for Iter<It>
+impl<It> Iterator for LastIter<It>
 where It: Iterator
 {
     type Item = (bool, It::Item);
@@ -35,5 +46,17 @@ where It: Iterator
                 },
             },
         }
+    }
+}
+
+impl<It> Iterator for PrevIter<It>
+where It: Iterator, It::Item: Clone
+{
+    type Item = (Option<It::Item>, It::Item);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let this = self.iter.next()?;
+        let prev = self.prev.replace(this.clone());
+        Some((prev, this))
     }
 }
