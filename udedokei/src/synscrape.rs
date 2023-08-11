@@ -1,6 +1,6 @@
 use ahash::HashSet;
 use parse_cfg::Cfg;
-use syn::{Expr, Attribute, Field, ForeignItemFn, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn};
+use syn::{Expr, Attribute, Field, ForeignItemFn, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
 use syn::visit::Visit;
 use syn::{File, ItemFn, Visibility};
 use log::{debug, warn};
@@ -100,6 +100,21 @@ impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
         self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn);
     }
 
+    fn visit_item_foreign_mod(&mut self, i: &'ast ItemForeignMod) {
+        for i in &i.items {
+            match i {
+                syn::ForeignItem::Fn(i) => self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn),
+                syn::ForeignItem::Static(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Const),
+                syn::ForeignItem::Type(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Type),
+                _ => {}
+            }
+        }
+    }
+
+    fn visit_item_enum(&mut self, i: &'ast ItemEnum) {
+        self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Type);
+    }
+
     fn visit_item_mod(&mut self, i: &'ast ItemMod) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Module);
         self.in_parent_name.push(&i.ident);
@@ -130,10 +145,6 @@ impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
 
     fn visit_item_const(&mut self, i: &'ast ItemConst) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Const);
-    }
-
-    fn visit_foreign_item_fn(&mut self, i: &'ast ForeignItemFn) {
-        self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn);
     }
 
     fn visit_item_static(&mut self, i: &'ast ItemStatic) {
