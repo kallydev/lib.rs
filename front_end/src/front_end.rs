@@ -443,6 +443,7 @@ fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
     } else if looks_like_html {
         Some(Cow::Borrowed(s))
     } else {
+        // it might be markdown, but also may be just plaintext using things like `Vec<T>`, which shouldn't be a `<T>` HTML.
         let mut uses_code_blocks = false;
         let lines = s.lines().map(|line| {
             if line.starts_with("```") { // code blocks show &lt; literally ;(
@@ -481,9 +482,10 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
         buf.extend(b"<p>");
         s.trim().lines().for_each(|line| {
             let _ = line.to_html(&mut buf);
-            let start = line.trim_start();
-            // people wrap for terminal and that looks bad, so keep empty lines and short ones or something like markup
-            if line.len() < 50 || start.starts_with('-') || start.starts_with('*') || start.starts_with('#') {
+            // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
+            if line.len() < 50 ||
+                line.trim_start().bytes().nth(0).map_or(false, |b| !b.is_ascii_alphabetic()) ||
+                line.trim_end().bytes().last().map_or(false, |b| !b.is_ascii_alphabetic()) {
                 buf.extend(b"<br>");
             }
         });
@@ -577,7 +579,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                         link_trimmed = rest;
                     }
                     // if it's not crate-like, search own docs
-                    tmp2 = format!("https://docs.rs/{name}/latest/{name}/?search=");
+                    tmp2 = format!("https://docs.rs/{name}/latest/{}/?search=", name.replace('-', "_"));
                     &tmp2
                 } else {
                     // can't search other symbols without crate name
@@ -588,7 +590,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                 "https://lib.rs/"
             } else if let Some(name) = own_crate_name {
                 // search own crate for single-word query
-                tmp2 = format!("https://docs.rs/{name}/latest/{name}/?search=");
+                tmp2 = format!("https://docs.rs/{name}/latest/{}/?search=", name.replace('-', "_"));
                 &tmp2
             } else {
                 // lots of keywords or crate names, docs.rs can't find them all

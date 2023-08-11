@@ -12,7 +12,6 @@ use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
-use smartstring::SmartString;
 use smartstring::alias::String as SmolStr;
 use std::cmp::Reverse;
 use std::io;

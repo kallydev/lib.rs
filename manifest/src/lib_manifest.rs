@@ -80,18 +80,15 @@ impl DetailedFeatures {
             return;
         }
 
-        let lines = decor.lines()
-            .map(|l| {
-                let line = l.trim().trim_matches('#');
-                line.strip_prefix(' ').unwrap_or(line) // just one space, allow markdown code indent
-            })
-            .filter(|l| {
-                let trimmed = l.trim_start();
-                !trimmed.is_empty() && !trimmed.starts_with("TODO:")
-            });
         if !comment.is_empty() {
             comment.push('\n');
         }
+        // empty first and last line already trimmed out in decor
+        let lines = decor.lines()
+            .map(|l| {
+                let line = l.trim_start().trim_matches('#');
+                line.strip_prefix(' ').unwrap_or(line) // just one space, allow markdown code indent
+            });
         comment.extend(Itertools::intersperse(lines, "\n"));
     }
 
