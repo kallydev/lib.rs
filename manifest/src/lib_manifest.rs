@@ -87,3 +87,13 @@ impl DetailedFeatures {
         comment.extend(Itertools::intersperse(lines, "\n"));
     }
 }
+
+pub fn is_no_std_keyword(c: &str) -> bool {
+    let Some(no_no) = c.strip_prefix("no").or_else(|| c.strip_prefix("use"))
+        .and_then(|c| c.strip_prefix(['-', '_'])) else { return false };
+    matches!(no_no.strip_prefix("lib").unwrap_or(c), "std" | "alloc")
+}
+
+pub fn is_no_std_feature(c: &str) -> bool {
+    c == "std" || c == "alloc" || is_no_std_keyword(c)
+}

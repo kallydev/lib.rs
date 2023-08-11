@@ -7,6 +7,8 @@ use crate::Readme;
 pub use cargo_toml::Dependency;
 use cargo_toml::{Manifest, Package, OptionalFile};
 pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
+use manifest::is_no_std_feature;
+use manifest::is_no_std_keyword;
 use repo_url::Repo;
 use std::collections::BTreeMap;
 use ahash::HashSet;
@@ -313,9 +315,9 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn is_no_std(&self) -> bool {
-        self.package().categories().iter().any(|c| c == "no-std") ||
-            self.package().keywords().iter().any(|k| k == "no-std" || k == "no_std") ||
-            self.features().iter().any(|(k, _)| k == "no-std" || k == "no_std")
+        self.package().categories().iter().any(|c| c == "no-std" || c == "no-std::no-alloc") ||
+            self.package().keywords().iter().any(|c| is_no_std_keyword(c)) ||
+            self.features().keys().any(|k| is_no_std_feature(k))
     }
 
     #[must_use] pub fn is_sys(&self) -> bool {
