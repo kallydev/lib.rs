@@ -1,3 +1,4 @@
+use util::PushString;
 use ahash::HashSet;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -93,10 +94,10 @@ impl Categories {
 
             let mut full_slug = String::with_capacity(full_slug_start.len() + 2 + slug.len());
             if !full_slug_start.is_empty() {
-                full_slug.push_str(full_slug_start);
-                full_slug.push_str("::");
+                full_slug.push_str_in_cap(full_slug_start);
+                full_slug.push_str_in_cap("::");
             }
-            full_slug.push_str(&slug);
+            full_slug.push_str_in_cap(&slug);
 
             let sub = if let Some(Value::Table(table)) = details.remove("categories") {
                 Self::categories_from_table(&full_slug, table)?

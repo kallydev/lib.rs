@@ -6,6 +6,7 @@ use quick_error::quick_error;
 use semver::VersionReq;
 use semver::Version as SemVer;
 use log::debug;
+use util::PushString;
 
 quick_error! {
     #[derive(Debug)]
@@ -110,13 +111,13 @@ impl Audit {
         w.sort_unstable();
         let mut k = w.join("|");
         k.reserve(100 + crate_name.len());
-        k.push_str(crate_name);
-        k.push('+');
+        k.push_str_in_cap(crate_name);
+        k.push_ascii_in_cap(b'+');
         k.push_str(self.notes.as_deref().unwrap_or_default());
-        k.push(';');
+        k.push_ascii(b';');
         k.push_str(self.version.as_deref().unwrap_or_default());
         k.push_str(self.delta.as_deref().unwrap_or_default());
-        k.push('v');
+        k.push_ascii(b'v');
         k.push_str(&self.violation.as_ref().map(|v| v.to_string()).unwrap_or_default());
         k
     }

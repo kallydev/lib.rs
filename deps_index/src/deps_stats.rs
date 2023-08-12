@@ -4,6 +4,7 @@ use crate::Origin;
 use rayon::prelude::*;
 use string_interner::symbol::SymbolU32 as Sym;
 use smartstring::alias::String as SmolStr;
+use util::PushString;
 
 type FxHashMap<K, V> = std::collections::HashMap<K, V, ahash::RandomState>;
 type FxHashSet<V> = std::collections::HashSet<V, ahash::RandomState>;
@@ -253,11 +254,11 @@ impl CompactStringSet {
     pub fn push(&mut self, s: &str) {
         debug_assert!(s.bytes().all(|c| c > 0));
 
+        self.0.reserve(1 + s.len());
         if !self.0.is_empty() {
-            self.0.reserve(1 + s.len());
-            self.0.push('\0');
+            self.0.push_ascii_in_cap(b'\0');
         }
-        self.0.push_str(s);
+        self.0.push_str_in_cap(s);
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &str> {

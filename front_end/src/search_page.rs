@@ -1,4 +1,6 @@
+use std::fmt::Write;
 use ahash::HashMapExt;
+use util::PushString;
 use crate::templates;
 use crate::Page;
 use crate::Urler;
@@ -117,12 +119,13 @@ impl SearchPage<'_> {
     #[must_use] pub(crate) fn page(&self) -> Page {
         let mut desc = String::with_capacity(300);
         match self.query {
-            SearchKind::Query(_) => desc.push_str("Found Rust crates: "),
-            SearchKind::Keyword(q) => desc.push_str(&format!("#{q} = ")),
+            SearchKind::Query(_) => desc.push_str_in_cap("Found Rust crates: "),
+            SearchKind::Keyword(q) => { let _ = write!(&mut desc, "#{q} = "); },
         };
         for r in &self.good_results[0..self.good_results.len().min(10)] {
-            desc.push_str(&r.crate_name);
-            desc.push_str(", ");
+            desc.reserve(r.crate_name.len() + 2);
+            desc.push_str_in_cap(&r.crate_name);
+            desc.push_str_in_cap(", ");
         }
         desc.push_str("etc.");
         Page {

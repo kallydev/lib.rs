@@ -3,8 +3,10 @@ pub trait PushInCapacity<T> {
     fn extend_in_cap(&mut self, val: &[T]) where T: Clone;
 }
 
-pub trait PushInCapacityString {
+pub trait PushString {
     fn push_in_cap(&mut self, val: char);
+    /// This will reallocate if needed, but ignores >1 byte chars
+    fn push_ascii(&mut self, val: u8);
     fn push_ascii_in_cap(&mut self, val: u8);
     fn push_str_in_cap(&mut self, val: &str);
 }
@@ -31,7 +33,15 @@ impl<T> PushInCapacity<T> for Vec<T> {
     }
 }
 
-impl PushInCapacityString for String {
+impl PushString for String {
+    #[inline(always)]
+    fn push_ascii(&mut self, ch: u8) {
+        let ch = char::from(ch);
+        if ch.len_utf8() == 1 {
+            self.push(ch);
+        }
+    }
+
     #[inline(always)]
     #[cfg_attr(debug_assertions, track_caller)]
     fn push_ascii_in_cap(&mut self, ch: u8) {

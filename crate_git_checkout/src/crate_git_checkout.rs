@@ -19,6 +19,7 @@ use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::Mutex;
+use util::PushString;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -133,10 +134,11 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
             Some(ObjectType::Tree) => {
                 let sub = repo.find_tree(i.id()).map_err(Error::from)?;
                 let pre_len = path.len();
+                path.reserve(name.len()+1);
                 if !path.is_empty() {
-                    path.push('/');
+                    path.push_ascii_in_cap(b'/');
                 }
-                path.push_str(name);
+                path.push_str_in_cap(name);
                 iter_blobs_recurse(repo, &sub, path, cb)?;
                 path.truncate(pre_len);
             },

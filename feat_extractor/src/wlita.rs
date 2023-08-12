@@ -1,5 +1,6 @@
 use regex::Regex;
 use regex::RegexBuilder;
+use util::PushString;
 
 pub struct WLITA<'a> {
     variables: Regex,
@@ -41,8 +42,8 @@ impl<'a> WLITA<'a> {
             let fragments = sentence_end.split(line);
             for text in fragments {
                 if !norm_acc.is_empty() {
-                    orig_acc.push(' ');
-                    norm_acc.push(' ');
+                    orig_acc.push_ascii(b' ');
+                    norm_acc.push_ascii(b' ');
                 }
                 orig_acc.push_str(text);
                 let mut normalized = self.variables.replace_all(text, "_").into_owned();

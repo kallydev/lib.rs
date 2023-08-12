@@ -6,6 +6,7 @@ use rich_crate::Origin;
 use rich_crate::Repo;
 use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
+use util::PushString;
 use std::borrow::Cow;
 use urlencoding::Encoded;
 
@@ -156,8 +157,8 @@ impl Urler {
     pub fn category(&self, cat: &Category) -> String {
         let mut out = String::with_capacity(1 + cat.slug.len());
         for s in cat.slug.split("::") {
-            out.push('/');
-            out.push_str(s);
+            out.push_ascii_in_cap(b'/');
+            out.push_str_in_cap(s);
         }
         out
     }

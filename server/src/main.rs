@@ -703,9 +703,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
             let r = k.repository().ok_or(anyhow!("no repo"))?;
 
             let mut url = r.canonical_git_url();
-            while url.ends_with('/') {
-                url.truncate(url.len() - 1);
-            }
+            url.truncate(url.trim_end_matches('/').len());
             if !url.ends_with(".git") {
                 url.push_str(".git");
             }

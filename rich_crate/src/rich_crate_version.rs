@@ -1,3 +1,4 @@
+use util::PushString;
 use crate::SmolStr;
 use std::path::Path;
 use crate::Author;
@@ -621,17 +622,17 @@ fn extract_doc_comments(code: &str) -> String {
             } else {
                 out.push_str(l);
             }
-            out.push('\n');
+            out.push_ascii(b'\n');
         } else if l.starts_with("/*!") && !l.contains("*/") {
             is_in_block_mode = true;
             let rest = &l[3..];
             out.push_str(rest);
             if !rest.trim().is_empty() {
-                out.push('\n');
+                out.push_ascii(b'\n');
             }
         } else if let Some(doccomment) = l.strip_prefix("//!") {
             out.push_str(doccomment);
-            out.push('\n');
+            out.push_ascii(b'\n');
         }
     }
     out

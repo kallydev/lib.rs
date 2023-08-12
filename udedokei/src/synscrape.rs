@@ -4,6 +4,7 @@ use syn::{Expr, Attribute, Field, ForeignItemFn, Ident, ItemConst, ItemMod, Item
 use syn::visit::Visit;
 use syn::{File, ItemFn, Visibility};
 use log::{debug, warn};
+use util::PushString;
 
 #[derive(Debug, Clone)]
 pub enum ItemKind {
@@ -72,11 +73,11 @@ impl ModuleScraper<'_> {
                             let text = s.value();
                             let text = text.as_str();
                             if !text.trim_start().is_empty() {
+                                doc.reserve(1 + text.len());
                                 if !doc.is_empty() {
-                                    doc.reserve(1 + text.len());
-                                    doc.push('\n');
+                                    doc.push_ascii_in_cap(b'\n');
                                 }
-                                doc.push_str(&text);
+                                doc.push_str_in_cap(&text);
                             }
                         }
                     }

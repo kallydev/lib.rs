@@ -30,6 +30,7 @@ use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::convert::TryInto;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -241,7 +242,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         for name in k.authors().iter().filter_map(|a| a.name.as_deref()) {
             variables.push(name);
         }
-        variables.sort_unstable_by_key(|a| !a.len()); // longest first
+        variables.sort_unstable_by_key(|a| Reverse(a.len())); // longest first
 
         let mut dupe_sentences = HashSet::new();
         let mut cb = |key: &str, orig: &str| {
