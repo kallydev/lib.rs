@@ -1366,7 +1366,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_all_versions_page(&mut page, all, &ver, &crates).await?;
+        front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})

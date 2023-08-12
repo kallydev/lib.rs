@@ -1,4 +1,8 @@
 use util::CowAscii;
+use chrono::DateTime;
+use chrono::Utc;
+use kitchen_sink::CratesIndexVersion;
+use unicase::Ascii;
 use ahash::HashMapExt;
 use crate::Urler;
 use crate::reverse_dependencies::DownloadsBar;
@@ -16,10 +20,10 @@ use rich_crate::{RichCrate, RichCrateVersion};
 use semver::Version as SemVer;
 use std::mem;
 
-pub struct AllVersions {
+pub struct AllVersions<'a> {
     pub(crate) origin: Origin,
     pub(crate) is_yanked: bool,
-    pub(crate) version_history: Vec<VerRow>,
+    pub(crate) version_history: Vec<VerRow<'a>>,
     pub(crate) changelog_url: Option<String>,
     pub(crate) capitalized_name: String,
     pub(crate) has_authors: bool,
@@ -28,18 +32,18 @@ pub struct AllVersions {
 }
 
 #[derive(Debug)]
-pub(crate) struct VerRow {
+pub(crate) struct VerRow<'a> {
     pub yanked: bool,
     pub security_advisory_url: Option<String>,
     pub is_semver_major_change: bool,
     pub version: SemVer,
-    pub release_date: String,
+    pub release_date: DateTime<Utc>,
     // pub git_rev: Option<String>,
-    pub deps_added: Vec<String>,
-    pub deps_removed: Vec<String>,
-    pub deps_upgraded: Vec<(String, String)>,
-    pub feat_added: Vec<String>,
-    pub feat_removed: Vec<String>,
+    pub deps_added: Vec<&'a str>,
+    pub deps_removed: Vec<&'a str>,
+    pub deps_upgraded: Vec<(&'a str, SmolStr)>,
+    pub feat_added: Vec<&'a str>,
+    pub feat_removed: Vec<&'a str>,
     pub dl: DownloadsBar,
     pub published_by: Option<(SmolStr, Option<SmolStr>)>,
     pub yanked_by: Option<(SmolStr, Option<SmolStr>)>,
@@ -48,8 +52,8 @@ pub(crate) struct VerRow {
     pub version_url_label: &'static str,
 }
 
-impl AllVersions {
-    pub(crate) async fn new(all: RichCrate, krate: &RichCrateVersion, kitchen_sink: &KitchenSink, urler: &Urler) -> Result<AllVersions, KitchenSinkErr> {
+impl<'a> AllVersions<'a> {
+    pub(crate) async fn new(all: &'a RichCrate, krate: &'a RichCrateVersion, all_versions: &'a [CratesIndexVersion], kitchen_sink: &KitchenSink, urler: &Urler) -> Result<AllVersions<'a>, KitchenSinkErr> {
         let origin = all.origin().clone();
         let is_yanked = all.is_yanked();
 
@@ -61,7 +65,7 @@ impl AllVersions {
                 match &origin {
                     Origin::CratesIo(name) => {
                         kitchen_sink.crates_io_meta(name).await
-                            .map_err(|e| log::error!("allver: {}", e))
+                            .map_err(|e| log::error!("allver: {e}"))
                             .map(|m| m.versions)
                             .unwrap_or_default()
                     },
@@ -80,18 +84,14 @@ impl AllVersions {
 
         let ver_dates = all.versions();
         let ver_dates: HashMap<_, _> = ver_dates.iter().map(|v| (v.num.as_str(), v)).collect();
-        let ver = match kitchen_sink.all_crates_io_versions(all.origin()) {
-            Ok(v) => v,
-            Err(KitchenSinkErr::NoVersions) => Vec::new(),
-            Err(e) => return Err(e),
-        };
+
 
         let index = kitchen_sink.index()?;
-        let mut combined_meta: Vec<_> = ver.into_iter().filter_map(|version_meta| {
+        let mut combined_meta: Vec<_> = all_versions.iter().filter_map(|version_meta| {
             let num = version_meta.version();
             let sem: SemVer = num.parse().ok()?;
             let audit = release_meta.remove(num)?;
-            let release_date = &ver_dates.get(num)?.created_at;
+            let release_date = ver_dates.get(num)?.created_at;
 
             let mut required_deps = HashMap::with_capacity(version_meta.dependencies().len());
 
@@ -100,31 +100,32 @@ impl AllVersions {
                     continue;
                 }
 
-                let dep_name = req.crate_name().to_ascii_lowercase();
+                let dep_name_lc = &*req.crate_name().as_ascii_lowercase();
                 let ver_req = req.requirement();
-                let actual_version = match index.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
+                let actual_version = match index.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
                     Ok(semver) => semver,
                     Err(e) => {
-                        log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name, ver_req, e);
+                        log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name_lc, ver_req, e);
                         continue;
                     },
                 };
 
-                let display_version = match index.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name, ver_req) {
+                let mapped_to_major = map_to_major(&actual_version);
+                let display_version = match index.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
                     Ok(semver) => if !semver_major_differs(&semver, &actual_version) {
                         semver
                     } else {
-                        actual_version.clone()
+                        actual_version
                     },
                     Err(e) => {
-                        log::debug!("{}", e);
-                        actual_version.clone()
+                        log::debug!("{e}");
+                        actual_version
                     },
                 };
 
                 // TODO: track changes to req.is_optional()?
-                required_deps.entry(dep_name).or_insert_with(HashMap::new)
-                    .insert(map_to_major(&actual_version), display_version);
+                required_deps.entry(Ascii::new(req.crate_name())).or_insert_with(HashMap::new)
+                    .insert(mapped_to_major, display_version);
             }
 
             Some((sem, version_meta, release_date, required_deps, audit))
@@ -133,7 +134,7 @@ impl AllVersions {
 
         let compat = kitchen_sink.rustc_compatibility(&all).await?;
 
-        let mut prev_required_deps = None::<HashMap<String, HashMap<_, _>>>;
+        let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
         let mut prev_features = None::<HashSet<_>>;
         let mut prev_semver = None::<SemVer>;
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
@@ -143,7 +144,6 @@ impl AllVersions {
             let security_advisory_url = advisory.and_then(|a| a.id().url());
 
             let yanked = version_meta.is_yanked();
-            let release_date = release_date.format("%b %e, %Y").to_string();
 
             let dl = {
                 let num = downloads.get(&version_meta.version().try_into().unwrap()).copied().unwrap_or(0);
@@ -181,7 +181,6 @@ impl AllVersions {
                     version,
                     release_date,
                     is_semver_major_change,
-                    // git_rev,
                     deps_added,
                     deps_removed,
                     deps_upgraded,
@@ -203,29 +202,30 @@ impl AllVersions {
                             // both versions have the same crate
                             for (k, new) in new_v {
                                 if prev_v.get(k).is_none() {
-                                    deps_upgraded.push((new_k.clone(), new.to_string()))
+                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into()))
                                 }
                             }
                         },
                         None => {
-                            deps_added.push(new_k.clone());
+                            deps_added.push(new_k.into_inner());
                         }
                     }
                 }
                 deps_removed.extend(prev.into_keys()
-                    .filter(|k| required_deps.get(k).is_none()));
+                    .filter(|k| required_deps.get(k).is_none())
+                    .map(|k| k.into_inner()));
             }
             prev_required_deps = Some(required_deps);
             deps_added.sort_unstable();
             deps_upgraded.sort_unstable();
             deps_removed.sort_unstable();
 
-            let features: HashSet<_> = version_meta.features().keys()
-                .filter(|k| !k.starts_with('_') && *k != "default")
-                .cloned().collect();
+            let features: HashSet<&str> = version_meta.features().keys().map(|s| s.as_str())
+                .filter(|&k| !k.starts_with('_') && k != "default")
+                .collect();
             if let Some(prev) = &prev_features {
-                feat_added.extend(features.difference(prev).cloned());
-                feat_removed.extend(prev.difference(&features).cloned());
+                feat_added.extend(features.difference(prev));
+                feat_removed.extend(prev.difference(&features));
             }
             prev_features = Some(features);
             feat_added.sort_unstable();
@@ -253,7 +253,6 @@ impl AllVersions {
                 version,
                 release_date,
                 is_semver_major_change,
-                // git_rev,
                 deps_removed,
                 deps_added,
                 deps_upgraded,

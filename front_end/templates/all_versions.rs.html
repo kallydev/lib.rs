@@ -61,7 +61,7 @@
           </th>
           <td class="date">
             @if v.yanked { <del> }
-            @v.release_date
+            @v.release_date.format("%b %e, %Y")
             @if v.yanked { <del> }
           </td>
           @if c.has_authors {

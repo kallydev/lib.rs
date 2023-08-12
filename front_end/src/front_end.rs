@@ -214,12 +214,17 @@ pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitc
 }
 
 /// See `all_versions.rs.html`
-pub async fn render_all_versions_page(out: &mut Vec<u8>, all: RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     if stopped() {
         return Err(KitchenSinkErr::Stopped.into());
     }
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::all_versions::AllVersions::new(all, ver, kitchen_sink, &urler).await?;
+    let versions = match kitchen_sink.all_crates_io_versions(all.origin()) {
+        Ok(v) => v,
+        Err(KitchenSinkErr::NoVersions) => Vec::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let c = crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler).await?;
     templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
     Ok(())
 }
