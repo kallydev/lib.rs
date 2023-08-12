@@ -87,11 +87,15 @@ pub struct ChangesEntry {
 
 impl<'a> CratePageRevDeps<'a> {
     pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
+        let crate_name = ver.short_name();
+        let own_name_lowercase = crate_name.to_ascii_lowercase();
+        let own_name_lowercase = own_name_lowercase.as_str();
+
         let all_deps_stats = index.deps_stats().await?;
-        let own_name = &ver.short_name().to_ascii_lowercase();
-        let latest_stable_semver = &index.crate_highest_version(own_name, true)?.version().parse()?;
-        let latest_unstable_semver = &index.crate_highest_version(own_name, false)?.version().parse()?;
-        let stats = all_deps_stats.counts.get(own_name.as_str());
+        let stats = all_deps_stats.counts.get(own_name_lowercase);
+
+        let latest_stable_semver = &index.crate_highest_version(own_name_lowercase, true)?.version().parse()?;
+        let latest_unstable_semver = &index.crate_highest_version(own_name_lowercase, false)?.version().parse()?;
 
         let mut downloads_by_ver: Vec<_> = kitchen_sink.recent_downloads_by_version(ver.origin()).await?.into_iter().map(|(v, d)| (v.to_semver(), d)).collect();
         downloads_by_ver.sort_unstable_by(|a, b| b.0.cmp(&a.0));
@@ -102,23 +106,25 @@ impl<'a> CratePageRevDeps<'a> {
                 let deps = s.rev_dep_names_default.iter().chain(s.rev_dep_names_optional.iter()).chain(s.rev_dep_names_dev.iter());
                 futures::future::join_all(deps.map(|rev_dep| async move {
                     let origin = Origin::from_crates_io_name(rev_dep);
-                    let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin)).await;
-                    let downloads = downloads.ok().and_then(|x| x.ok()).and_then(|x| x).unwrap_or(0) as u32;
+                    let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin)).await
+                        .unwrap_or(Ok(Some(100))); // if it times out, don't assume zero
+                    let downloads = downloads.ok().and_then(|x| x).unwrap_or(0) as u32;
                     let depender = index.crate_highest_version(&rev_dep.to_ascii_lowercase(), true).expect("rev dep integrity");
-                    let (is_optional, req, kind) = depender.dependencies().iter().find(|d| {
-                        own_name.eq_ignore_ascii_case(d.crate_name())
+                    let (is_optional, req, kind) = depender.dependencies().iter().find(move |d| {
+                        own_name_lowercase.eq_ignore_ascii_case(d.crate_name())
                     })
                     .map(|d| {
                         (d.is_optional(), d.requirement(), d.kind())
                     })
                     .unwrap_or_default();
+                    let depender_name = depender.name().into();
 
                     let req = req.parse().unwrap_or(VersionReq::STAR);
                     let matches_latest = req.matches(latest_stable_semver) || req.matches(latest_unstable_semver);
 
                     RevDepInf {
                         origin,
-                        depender_name: depender.name().into(),
+                        depender_name,
                         downloads, is_optional, req, kind,
                         matches_latest,
                         rev_dep_count: 0,

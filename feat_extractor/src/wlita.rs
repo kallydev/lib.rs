@@ -45,7 +45,8 @@ impl<'a> WLITA<'a> {
                     norm_acc.push(' ');
                 }
                 orig_acc.push_str(text);
-                let normalized = self.variables.replace_all(text, "_").to_ascii_lowercase();
+                let mut normalized = self.variables.replace_all(text, "_").into_owned();
+                normalized.make_ascii_lowercase();
                 norm_acc.push_str(&normalized);
                 if norm_acc.len() > 16 { // can't be too long, or it could easily fall out of sync
                     (self.callback)(&norm_acc, &orig_acc);

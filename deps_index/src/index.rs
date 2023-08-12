@@ -184,15 +184,13 @@ impl Index {
                     return None; // crates-io bug
                 }
                 let mut name = SmolStr::from(c.name());
-                if !name.bytes().all(|c| c.is_ascii_lowercase() || c == b'_' || c == b'-') {
-                    name = c.name().to_ascii_lowercase().into();
-                }
+                name.make_ascii_lowercase();
                 debug_assert!(Origin::is_valid_crate_name(&name), "{name}");
                 Some((name, c))
             })
             .collect();
         info!("Scanned crates index in {}…", start.elapsed().as_millis() as u32);
-        if indexed_crates.len() < 110_000 {
+        if indexed_crates.len() < 120_000 {
             return Err(DepsErr::IndexBroken);
         }
         Ok(indexed_crates)
