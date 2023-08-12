@@ -1,3 +1,4 @@
+use util::CowAscii;
 use crate::CrateOwner;
 use ahash::HashMap;
 use smartstring::alias::String as SmolStr;
@@ -67,13 +68,7 @@ impl ABlockList {
     }
 
     #[must_use] pub fn get(&self, username: &str) -> Option<&ABlockReason> {
-        let u;
-        let mut username = username;
-        if !username.bytes().all(|b| b.is_ascii_lowercase()) {
-            u = username.to_ascii_lowercase();
-            username = &u;
-        }
-        self.by_lc_github_login.get(username)
+        self.by_lc_github_login.get(&*username.as_ascii_lowercase())
     }
 
     fn parse_list(list: &str) -> io::Result<HashMap<SmolStr, ABlockReason>> {
@@ -92,7 +87,7 @@ impl ABlockList {
     fn parse_line(line: &str) -> Option<(SmolStr, ABlockReason)> {
         let mut parts = line.splitn(4, ',');
         let username = parts.next()?.trim();
-        debug_assert_eq!(username, username.to_ascii_lowercase());
+        debug_assert_eq!(username, username.as_ascii_lowercase());
         let kind = parts.next()?.trim();
         let url = parts.next()?.trim();
         let reason = parts.next()?.trim();

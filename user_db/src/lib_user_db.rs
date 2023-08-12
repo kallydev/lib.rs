@@ -1,3 +1,4 @@
+use util::CowAscii;
 use ahash::HashMap;
 use github_info::User;
 use github_info::UserType;
@@ -30,7 +31,7 @@ impl UserDb {
     pub fn email_has_github(&self, email: &str) -> Result<bool> {
         let conn = self.conn.lock();
         let mut get_email = conn.prepare_cached("SELECT 1 FROM github_emails WHERE email = ?1 LIMIT 1")?;
-        get_email.exists([&email.to_ascii_lowercase()])
+        get_email.exists([&&*email.as_ascii_lowercase()])
     }
 
     pub fn user_by_github_login(&self, login: &str) -> Result<Option<User>> {
@@ -54,7 +55,7 @@ impl UserDb {
             FROM github_users u
             WHERE login = ?1
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
-            LIMIT 1", &login.to_ascii_lowercase());
+            LIMIT 1", &login.as_ascii_lowercase());
         Ok(if let Some((fetched_at, user)) = res? {
             if allow_stale || fetched_at + 3600*24*31 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
                 Some(user)
@@ -149,7 +150,7 @@ impl UserDb {
             JOIN github_users u ON e.github_id = u.id
             WHERE email = ?1
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
-            LIMIT 1", &email.to_ascii_lowercase());
+            LIMIT 1", &email.as_ascii_lowercase());
         // must allow stale data, beacuse the caller won't know which user to refresh!
         Ok(res?.map(|(_, u)| u))
     }
@@ -188,11 +189,12 @@ impl UserDb {
             "})?;
         let timestamp = fetched_at.and_then(|f| f.duration_since(SystemTime::UNIX_EPOCH).ok()).unwrap_or_default().as_secs();
         for user in users {
-            let login_lowercase = user.login.to_ascii_lowercase();
+            let login_lowercase = user.login.as_ascii_lowercase();
+            let login_lowercase = &*login_lowercase;
             let args: &[&dyn ToSql] = &[
                 &user.id,
                 &login_lowercase,
-                &user.name.as_deref().filter(|n| !n.eq_ignore_ascii_case(&login_lowercase)),
+                &user.name.as_deref().filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
                 &user.avatar_url.as_deref().filter(|n| !n.is_empty()),
                 &user.gravatar_id.as_deref().filter(|n| !n.is_empty()),
                 &user.html_url,
@@ -221,12 +223,13 @@ impl UserDb {
                 let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
                     github_id, email, name) VALUES (?1, ?2, ?3)")?;
                 let name = name.filter(|n| !n.trim_start().is_empty() && !n.eq_ignore_ascii_case(&user.login));
-                let email = e.to_ascii_lowercase();
+                let email = e.as_ascii_lowercase();
+                let email = &*email;
                 let args: &[&dyn ToSql] = &[&user.id, &email, &name];
                 insert_email.execute(args)?;
 
                 if let Some(plain) = unplussed(&email) {
-                    let args: &[&dyn ToSql] = &[&user.id, &plain, &name];
+                    let args: &[&dyn ToSql] = &[&user.id, &plain.as_str(), &name];
                     insert_email.execute(args)?;
                 }
             }

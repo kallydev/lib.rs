@@ -1,3 +1,4 @@
+use util::CowAscii;
 use tantivy::SegmentReader;
 use tantivy::query::MoreLikeThisQuery;
 use tantivy::query::TermQuery;
@@ -330,7 +331,7 @@ impl CrateSearchIndex {
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
     fn get_dividing_keywords(&self, docs: &[CrateFound], query_text: &str, limit: usize) -> Vec<String> {
-        let query_lower = query_text.to_ascii_lowercase();
+        let query_lower = query_text.as_ascii_lowercase();
         let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-");
         // "foo bar" == "foo-bar"
         let query_rev = query_as_keyword.split('-').rev().join("-");

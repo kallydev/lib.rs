@@ -1,0 +1,52 @@
+mod push_in_cap;
+pub use push_in_cap::*;
+
+pub use std::borrow::Cow;
+
+pub trait CowAscii {
+    fn as_ascii_lowercase<'a>(&'a self) -> Cow<'a, str>;
+    fn as_ascii_uppercase<'a>(&'a self) -> Cow<'a, str>;
+    fn as_ascii_normalized<'a, F>(&'a self, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8;
+}
+
+impl CowAscii for str {
+    fn as_ascii_lowercase(&self) -> Cow<'_, str> {
+        if self.bytes().any(|b| b.to_ascii_lowercase() != b) {
+            self.to_ascii_lowercase().into()
+        } else {
+            self.into()
+        }
+    }
+    fn as_ascii_uppercase(&self) -> Cow<'_, str> {
+        if self.bytes().any(|b| b.to_ascii_uppercase() != b) {
+            self.to_ascii_lowercase().into()
+        } else {
+            self.into()
+        }
+    }
+    fn as_ascii_normalized<'a, F>(&'a self, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8 {
+        as_ascii_normalized(self, normalize)
+    }
+}
+
+#[inline]
+#[cfg_attr(debug_assertions, track_caller)]
+fn as_ascii_normalized<'a, F>(s: &'a str, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8 {
+    let bytes = s.as_bytes();
+    let len_ok = bytes.iter().take_while(|&&b| b > 127 || normalize(b) == b).count();
+    if len_ok >= bytes.len() {
+        return s.into();
+    }
+    let (okay, rest) = bytes.split_at(len_ok);
+
+    let mut out = Vec::with_capacity(bytes.len());
+    out.extend_in_cap(okay);
+
+    rest.iter().copied().zip(out.spare_capacity_mut()).for_each(move |(b, out)| {
+        out.write(if b > 127 { b } else { normalize(b) & 0x7F });
+    });
+    debug_assert_eq!(out.len() + rest.len(), bytes.len());
+    unsafe { out.set_len(bytes.len()); };
+    debug_assert!(std::str::from_utf8(&out).is_ok());
+    unsafe { String::from_utf8_unchecked(out) }.into()
+}

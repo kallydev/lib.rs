@@ -11,6 +11,7 @@ path = "src/lib_ranking.rs"
 
 [dependencies]
 rich_crate = { path = "../rich_crate" }
+util = { path = "../util" }
 chrono = { version = "0.4.22", default-features = false }
 cargo_toml = "0.15"
 render_readme = { path = "../render_readme" }

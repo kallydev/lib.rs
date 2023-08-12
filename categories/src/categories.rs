@@ -6,6 +6,7 @@ use once_cell::sync::Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
 use smartstring::alias::String as SmolStr;
+use util::CowAscii;
 
 mod tuning;
 pub use crate::tuning::*;
@@ -135,7 +136,7 @@ impl Categories {
                 }
 
                 // bad syntax! Fix!
-                let slug = s.to_ascii_lowercase().split(':').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("::");
+                let slug = s.as_ascii_lowercase().split(':').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("::");
                 if slug.is_empty() {
                     return None;
                 }

@@ -1,3 +1,4 @@
+use util::CowAscii;
 use smartstring::alias::String as SmolStr;
 
 #[derive(Debug, Copy, Eq, PartialEq, Clone)]
@@ -28,7 +29,7 @@ impl<'de> Deserialize<'de> for UserType {
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<Self::Value, E> {
-                match v.to_ascii_lowercase().as_str() {
+                match &*v.as_ascii_lowercase() {
                     "org" | "organization" => Ok(UserType::Org),
                     "user" => Ok(UserType::User),
                     "bot" => Ok(UserType::Bot),

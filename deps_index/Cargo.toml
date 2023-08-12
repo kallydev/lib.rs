@@ -8,6 +8,7 @@ edition = "2021"
 crates-index = "1"
 rich_crate = { path = "../rich_crate", version = "0.6" }
 repo_url = { path = "../repo_url", version = "0.3.0" }
+util = { path = "../util" }
 feat_extractor = { path = "../feat_extractor" }
 serde = { version = "1.0.104", features = ["derive"] }
 serde_json = "1.0.44"

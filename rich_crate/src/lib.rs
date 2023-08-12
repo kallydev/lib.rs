@@ -1,3 +1,4 @@
+use util::CowAscii;
 pub use cargo_author::*;
 use std::fmt;
 mod rich_crate;
@@ -44,7 +45,7 @@ impl Origin {
     #[inline]
     #[must_use] pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
         if Self::is_valid_crate_name(name) {
-            Some(Origin::CratesIo(name.to_ascii_lowercase().into()))
+            Some(Origin::CratesIo(name.as_ascii_lowercase().into()))
         } else {
             None
         }

@@ -1,3 +1,4 @@
+use util::CowAscii;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
@@ -765,7 +766,8 @@ impl CrateDb {
     ///
     /// NB: must be lowercase
     pub async fn crates_with_keyword(&self, keyword: &str) -> FResult<u32> {
-        let keyword = keyword.to_ascii_lowercase();
+        let keyword = keyword.as_ascii_lowercase();
+        let keyword = &*keyword;
         self.with_read("crates_with_keyword", move |conn| {
             let mut query = conn.prepare_cached("SELECT count(*) FROM crate_keywords
                 WHERE explicit AND keyword_id = (SELECT id FROM keywords WHERE keyword = ?1)")?;

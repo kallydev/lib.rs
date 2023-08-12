@@ -1,3 +1,4 @@
+use util::CowAscii;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -119,7 +120,8 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         // render readme to DOM, extract nodes
         for par in text.split('\n') {
             let par_orig = par.trim_start_matches(|c: char| c.is_whitespace() || c == '#' || c == '=' || c == '*' || c == '-');
-            let par = par_orig.to_ascii_lowercase();
+            let par = par_orig.as_ascii_lowercase();
+            let par = &*par;
             if par == "cargo test" || par == "cargo build" || par.starts_with("cargo build ") {
                 continue;
             }
@@ -302,7 +304,8 @@ fn chop3words(s: &str) -> &str {
 
     if let Some(orig_desc) = k.description() {
         let orig_desc = orig_desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
-        let desc = orig_desc.to_ascii_lowercase();
+        let desc = orig_desc.as_ascii_lowercase();
+        let desc = &*desc;
         return
             orig_desc.starts_with("Please use `gix-") ||
             desc.starts_with("unmaintained ") ||
@@ -449,7 +452,8 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
 }
 
 fn is_reserved_boilerplate_text(desc: &str) -> bool {
-    let desc = desc.trim_matches(|c: char| !c.is_ascii_alphabetic()).to_ascii_lowercase();
+    let desc = desc.trim_matches(|c: char| !c.is_ascii_alphabetic()).as_ascii_lowercase();
+    let desc = &*desc;
     let desc2 = desc.trim_start_matches("this crate ")
         .trim_start_matches("is being ")
         .trim_start_matches("is ")
@@ -542,7 +546,8 @@ pub fn additional_keywords_for_crate(crate_name: &str, data_dir: &Path) -> io::R
                     .trim_start()
                     .trim_matches('"');
 
-                let line_lower = line.to_ascii_lowercase();
+                let line_lower = line.as_ascii_lowercase();
+                let line_lower = &*line_lower;
                 let first_ok_word = line_lower.split(|c:char| !c.is_ascii_alphanumeric()).find(|word| {
                     if STOPWORDS.contains(word) { return false; }
                     // guessed categories are too generic

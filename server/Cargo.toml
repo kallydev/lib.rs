@@ -40,6 +40,7 @@ front_end = { path = "../front_end", version = "0.4" }
 urlencoding = "2.1.0"
 tokio = { version = "1.21.1", features = ["rt-multi-thread", "macros", "time"] }
 categories = { path = "../categories" }
+util = { path = "../util" }
 arc-swap = "1.5.1"
 signal-hook = "0.3.14"
 locale = "0.2.2"

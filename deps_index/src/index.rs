@@ -1,3 +1,4 @@
+use util::CowAscii;
 use parking_lot::MappedRwLockReadGuard;
 use parking_lot::RwLockReadGuard;
 use dashmap::DashMap;
@@ -247,7 +248,7 @@ impl Index {
 
     #[inline]
     pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<MappedRwLockReadGuard<Crate>, DepsErr> {
-        debug_assert_eq!(name, name.to_ascii_lowercase());
+        debug_assert_eq!(name, name.as_ascii_lowercase());
         let indexed_crates = self.indexed_crates.read();
         RwLockReadGuard::try_map(indexed_crates, |k| k.get(name))
             .map_err(|_| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
@@ -268,7 +269,7 @@ impl Index {
     }
 
     pub fn crate_highest_version(&self, name: &str, stable_only: bool) -> Result<MappedRwLockReadGuard<Version>, DepsErr> {
-        debug_assert_eq!(name, name.to_ascii_lowercase());
+        debug_assert_eq!(name, name.as_ascii_lowercase());
         let krate = self.crates_io_crate_by_lowercase_name(name)?;
         Ok(MappedRwLockReadGuard::map(krate, |krate| Self::highest_crates_io_version(krate, stable_only)))
     }
@@ -397,9 +398,8 @@ impl Index {
                     VersionReq::parse("*").unwrap()
                 });
 
-            let tmp;
-            let crate_name: &str = if crate_name.bytes().all(|c| c.is_ascii_lowercase() || c == b'-' || c == b'_') { crate_name } else { tmp = crate_name.to_ascii_lowercase(); &tmp };
-            debug_assert_eq!(crate_name, crate_name.to_ascii_lowercase());
+            let crate_name = crate_name.as_ascii_lowercase();
+            let crate_name = &*crate_name;
             let krate = match indexed_crates.get(crate_name) {
                 Some(k) => k,
                 None => {
@@ -482,8 +482,10 @@ impl Index {
             return Ok(Some((false, 0.)));
         }
 
+        let crate_lowercase = crate_name.as_ascii_lowercase();
+        let crate_lowercase = &*crate_lowercase;
         let stats = self.deps_stats().await?;
-        let krate = self.crates_io_crate_by_lowercase_name(&crate_name.to_ascii_lowercase())?;
+        let krate = self.crates_io_crate_by_lowercase_name(crate_lowercase)?;
 
         fn matches(ver: &Version, req: &VersionReq) -> bool {
             ver.version().parse().ok().map_or(false, |ver| req.matches(&ver))
@@ -497,7 +499,7 @@ impl Index {
             return Ok(Some((matches_latest, 0.)));
         }
 
-        let pop = stats.counts.get(crate_name)
+        let pop = stats.counts.get(crate_lowercase)
         .map_or(0., |stats| {
             let mut matches = 0;
             let mut matches_max = 0;
@@ -539,7 +541,7 @@ impl Index {
         }
 
         let stats = self.deps_stats().await?;
-        Ok(stats.counts.get(crate_name)
+        Ok(stats.counts.get(&*crate_name.as_ascii_lowercase())
         .and_then(|c| {
             c.versions.get(version)
             .map(|&ver| (f64::from(ver) / stats.total as f64) as f32)

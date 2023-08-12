@@ -32,6 +32,7 @@ members = [
 "feat_extractor",
 "deps_index",
 "debcargo_list",
+"util",
 "validator",
 ]
 

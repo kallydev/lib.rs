@@ -1,3 +1,4 @@
+use util::CowAscii;
 use std::sync::Arc;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -128,28 +129,28 @@ impl GitHub {
             return Err(Error::GitHub(format!("bad login '{login}'")));
         }
 
-        let key = login.to_ascii_lowercase();
+        let key = login.as_ascii_lowercase();
         self.get_cached(&self.users, (&key, ""), |client| client.get()
                        .path("users").arg(login)
                        .send(), id).await.map_err(|e| e.context("user_by_login"))
     }
 
     pub async fn user_orgs(&self, login: &str) -> CResult<Option<Vec<UserOrg>>> {
-        let key = login.to_ascii_lowercase();
+        let key = login.as_ascii_lowercase();
         self.get_cached(&self.user_orgs, (&key, ""), |client| client.get()
                        .path("users").arg(login).path("orgs")
                        .send(), id).await.map_err(|e| e.context("user_orgs"))
     }
 
     pub async fn user_following(&self, login: &str) -> CResult<Option<Vec<User>>> {
-        let key = login.to_ascii_lowercase();
+        let key = login.as_ascii_lowercase();
         self.get_cached_array(&self.user_following, (&key, ""), |client| client.get()
                        .path("users").arg(login).path("following")
                        .send(), 1000).await.map_err(|e| e.context("user_following"))
     }
 
     pub async fn org(&self, login: &str) -> CResult<Option<Org>> {
-        let key = login.to_ascii_lowercase();
+        let key = login.as_ascii_lowercase();
         self.get_cached(&self.orgs, (&key, ""), |client| client.get()
                        .path("orgs").arg(login)
                        .send(), id).await.map_err(|e| e.context("user_orgs"))

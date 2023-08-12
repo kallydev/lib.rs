@@ -1,3 +1,4 @@
+use util::CowAscii;
 use ahash::HashMapExt;
 use crate::Urler;
 use crate::reverse_dependencies::DownloadsBar;

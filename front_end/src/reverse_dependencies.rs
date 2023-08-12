@@ -1,3 +1,4 @@
+use util::CowAscii;
 use crate::SmolStr;
 use crate::Page;
 use kitchen_sink::CResult;
@@ -88,8 +89,8 @@ pub struct ChangesEntry {
 impl<'a> CratePageRevDeps<'a> {
     pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
         let crate_name = ver.short_name();
-        let own_name_lowercase = crate_name.to_ascii_lowercase();
-        let own_name_lowercase = own_name_lowercase.as_str();
+        let own_name_lowercase = crate_name.as_ascii_lowercase();
+        let own_name_lowercase = &*own_name_lowercase;
 
         let all_deps_stats = index.deps_stats().await?;
         let stats = all_deps_stats.counts.get(own_name_lowercase);

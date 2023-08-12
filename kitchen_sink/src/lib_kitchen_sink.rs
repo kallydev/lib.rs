@@ -4,6 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use util::CowAscii;
 use crate_db::builddb::is_compat_relevant_target;
 use itertools::Itertools;
 use anyhow::Context;
@@ -1017,6 +1018,8 @@ impl KitchenSink {
 
     #[inline(never)]
     pub async fn crates_io_meta(&self, name: &str) -> KResult<CrateMetaFile> {
+        debug_assert_eq!(name, name.as_ascii_lowercase());
+
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped);}
 
@@ -1242,15 +1245,16 @@ impl KitchenSink {
 
         let mut warnings = HashSet::new();
 
-        let name_lower = name.to_ascii_lowercase();
         let origin = Origin::from_crates_io_name(name);
+        let name_lower = name.as_ascii_lowercase();
+        let name_lower = &*name_lower;
 
         tokio::task::yield_now().await;
         if stopped() {return Err(KitchenSinkErr::Stopped.into());}
 
         let (meta, crates_io_meta) = futures::join!(
             self.crate_files_summary_from_crates_io_tarball(name, ver),
-            timeout("cio meta fetch", 16, self.crates_io_meta(&name_lower)),
+            timeout("cio meta fetch", 16, self.crates_io_meta(name_lower)),
         );
 
         let mut meta = meta?;
@@ -1432,7 +1436,7 @@ impl KitchenSink {
         catch_unwind(move || {
             let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
 
-        let capitalized_name = if package.name != package.name.to_ascii_lowercase() {
+        let capitalized_name = if package.name != package.name.as_ascii_lowercase() {
             // if the crate name isn't all-lowercase, then keep it as-is
             package.name.clone()
         } else {
@@ -1605,7 +1609,7 @@ impl KitchenSink {
                 extra_keywords.push("localization".into());
             }
             if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost") ||
-                    keywords.iter().any(|k| match k.to_ascii_lowercase().as_ref() {
+                    keywords.iter().any(|k| match k.as_ascii_lowercase().as_ref() {
                         "asn1" | "tls" | "idl" | "crawler" | "xml" | "nom" | "json" | "logs" | "elf" | "uri" | "html" | "protocol" | "semver" | "ecma" |
                         "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" | "markdown" | "tsv" | "llvm" | "bioinformatics" => true,
                         _ => false,
@@ -2742,8 +2746,8 @@ impl KitchenSink {
         first_capital.extend(ch.map(|c| if c == '_' { ' ' } else { c }));
 
         let mut words = HashMap::with_capacity(100);
-        let lcname = name.to_ascii_lowercase();
-        let shouty = name.to_ascii_uppercase();
+        let lcname = name.as_ascii_lowercase(); let lcname = &*lcname;
+        let shouty = name.as_ascii_uppercase(); let shouty = &*shouty;
         for s in source_sentences {
             for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && w.eq_ignore_ascii_case(&lcname)) {
                 let mut points = 2;
@@ -3540,7 +3544,7 @@ impl KitchenSink {
                 }
             }
             if let Some(ref url) = author.url {
-                if let Some(rest) = url.to_ascii_lowercase().strip_prefix("https://github.com/") {
+                if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
                     let login = rest.split(|c: char| c == '/' || c == ':').next().expect("can't happen"); // ':' because user_by_github_login panics on it
                     if let Ok(Some(gh)) = self.user_by_github_login(login).await {
                         let id = gh.id;
@@ -3567,7 +3571,7 @@ impl KitchenSink {
 
             if let Some(name) = author.name.as_deref() {
                 if author.email.is_none() && author.url.is_none() {
-                    let name = name.to_ascii_lowercase();
+                    let name = name.as_ascii_lowercase();
                     if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
                         if team_authors.len() < 3 {
                             ca.not_a_person = true;
@@ -3683,7 +3687,7 @@ impl KitchenSink {
                 .collect();
             authors.retain(move |_, a| {
                 // some users have mutliple github accounts which get duped via email search or contributors
-                a.owner || !owner_names.contains(&a.name().to_ascii_lowercase())
+                a.owner || !owner_names.contains(&*a.name().as_ascii_lowercase())
             });
         }
 

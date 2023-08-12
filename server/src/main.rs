@@ -30,6 +30,7 @@ use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
+use util::CowAscii;
 use std::convert::TryInto;
 use std::env;
 use std::path::Path;
@@ -873,7 +874,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         }
     };
     debug!("author page for {login:?}", );
-    if aut.github.login != login && aut.github.login.to_ascii_uppercase() != login { // FIXME: for transition lowercase urls are allowed
+    if aut.github.login != login && aut.github.login.as_ascii_uppercase() != login { // FIXME: for transition lowercase urls are allowed
         return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
     let crates = state.crates.load();
@@ -948,7 +949,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             return render_404_page(state, login, "user").await;
         }
     };
-    if aut.github.login != login && aut.github.login.to_ascii_lowercase() != login && !atom_feed {
+    if aut.github.login != login && aut.github.login.as_ascii_lowercase() != login && !atom_feed {
         return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
     }
 

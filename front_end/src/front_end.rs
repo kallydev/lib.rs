@@ -25,6 +25,7 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 
+use util::CowAscii;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::Context;
@@ -373,8 +374,9 @@ pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String
 pub(crate) fn limit_description_len<'c, 'a>(text: &'c str, len_min: usize, len_max: usize, skip_word: &'a str) -> Cow<'c, str> {
     // skip over intros like "this is a yet another easy-to-use rust library that helps make…"
     let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',').find(|&word| {
-        let word = word.to_ascii_lowercase();
-        word != skip_word && word != "" && !matches!(word.as_str(), "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
+        let word = word.as_ascii_lowercase();
+        let word = &*word;
+        word != skip_word && word != "" && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
         "provides" | "implementation" | "rust" | "to" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
     });
     let text = if let Some(first_ok_word) = first_ok_word {

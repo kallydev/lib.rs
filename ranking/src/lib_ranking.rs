@@ -1,3 +1,4 @@
+use util::CowAscii;
 mod scorer;
 pub use self::scorer::*;
 use cargo_toml::MaintenanceStatus;
@@ -572,7 +573,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     // in github, orgs and usernames of orgs are the same thing, so behave as if org-named user belongs to its org
     let score_from_orgs = f.lowercase_github_org_names.iter().chain(Some(&f.login.to_lowercase())).filter_map(|org| {
         let org = org.as_str();
-        debug_assert!(org.to_ascii_lowercase() == org);
+        debug_assert!(org.as_ascii_lowercase() == org);
         Some(match org {
             // if you use rust, you implicitly trust the rust org
             "rust-lang" => 100,
