@@ -1077,7 +1077,6 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("deps for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {

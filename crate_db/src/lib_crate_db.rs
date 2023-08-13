@@ -1,4 +1,4 @@
-use util::CowAscii;
+pub use smartstring::alias::String as SmolStr;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
@@ -17,7 +17,6 @@ use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
-pub use smartstring::alias::String as SmolStr;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::fmt::Write;
@@ -27,6 +26,7 @@ use tokio::sync::Mutex;
 use tokio::sync::MutexGuard;
 use tokio::time::timeout;
 use triomphe::Arc;
+use util::CowAscii;
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 

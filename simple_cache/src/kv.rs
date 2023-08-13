@@ -300,7 +300,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     fn save_unlocked(&self, d: &Inner<K>) -> Result<bool, Error> {
         if let Some(data) = d.data.as_ref() {
-            debug!("saving {}", self.path.display());
+            debug!("saving {} {} rows {}{} next", self.path.display(), data.len(), d.writes, d.next_autosave);
             let tmp_path = NamedTempFile::new_in(self.path.parent().expect("tmp"))?;
             let mut file = BufWriter::new(File::create(&tmp_path)?);
 

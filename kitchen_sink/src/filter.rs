@@ -90,8 +90,8 @@ impl ImageOptimAPIFilter {
         let cache = Arc::clone(&self.cache);
         let cache_future = timeout_at(deadline.into(), self.handle.spawn(async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
         let ImageOptimImageMeta { width, height } = block_on(cache_future)
-            .map_err(|_| warn!("spawn failed")).ok()?
-            .map_err(|_| warn!("image req to meta of {image_url} timed out"))
+            .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?
+            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}"))
             .ok()?
             .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
             .ok()??;

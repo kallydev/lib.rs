@@ -118,7 +118,7 @@
                 <hr>
             }
 
-            <p>@if c.vet_reviews.len() > 1 {These reviews are} else {This review is} from <a href="@url.crate_by_origin(&c.cargo_vet_origin)">cargo-vet</a>. To add your review, <a href="@url.install(&c.cargo_vet_origin)">set up <code>cargo-vet</code></a> and submit your URL to its registry.</p>
+            <p>@if c.vet_reviews.len() > 1 {These reviews are} else {This review is} from <a href="@url.crate_by_origin(&c.cargo_vet_origin)">cargo-vet</a>. To add your review, <a href="@url.install(&c.cargo_vet_origin)">set up <code>cargo-vet</code></a> and submit your URL to its <a href="https://github.com/mozilla/cargo-vet/blob/main/registry.toml">registry</a>.</p>
         }
 
         @for r in &c.vet_reviews { @if let Some((klass, verlabel)) = c.version_compare_opt(r.semver.as_ref()) {
