@@ -44,6 +44,7 @@ pub struct RevDepInf {
     pub kind: DependencyKind,
     pub req: VersionReq,
     pub rev_dep_count: u32,
+    pub features: String,
 }
 
 impl RevDepInf {
@@ -110,12 +111,19 @@ impl<'a> CratePageRevDeps<'a> {
                     let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin)).await
                         .unwrap_or(Ok(Some(100))); // if it times out, don't assume zero
                     let downloads = downloads.ok().and_then(|x| x).unwrap_or(0) as u32;
-                    let depender = index.crate_highest_version(&rev_dep.to_ascii_lowercase(), true).expect("rev dep integrity");
-                    let (is_optional, req, kind) = depender.dependencies().iter().find(move |d| {
+                    let depender = &*index.crate_highest_version(&rev_dep.as_ascii_lowercase(), true).expect("rev dep integrity");
+
+                    let (is_optional, req, kind, features) = depender.dependencies().iter().find(move |d| {
                         own_name_lowercase.eq_ignore_ascii_case(d.crate_name())
                     })
                     .map(|d| {
-                        (d.is_optional(), d.requirement(), d.kind())
+                        let mut features = d.features().iter().map(|f| f.as_str())
+                            .filter(|&f| f != "default")
+                            .take(5)
+                            .flat_map(|f| ["+", f])
+                            .collect::<String>();
+                        if d.features().len() > 5 { features.push('…') }
+                        (d.is_optional(), d.requirement(), d.kind(), features)
                     })
                     .unwrap_or_default();
                     let depender_name = depender.name().into();
@@ -129,6 +137,7 @@ impl<'a> CratePageRevDeps<'a> {
                         downloads, is_optional, req, kind,
                         matches_latest,
                         rev_dep_count: 0,
+                        features,
                     }
                 })).await
             },

@@ -1,6 +1,6 @@
 use ahash::HashSet;
 use parse_cfg::Cfg;
-use syn::{Expr, Attribute, Field, ForeignItemFn, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
+use syn::{Expr, Attribute, Field, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
 use syn::visit::Visit;
 use syn::{File, ItemFn, Visibility};
 use log::{debug, warn};

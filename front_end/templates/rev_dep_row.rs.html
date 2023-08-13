@@ -14,5 +14,5 @@
   <td><a href="@url.crate_by_origin(&r.origin)">@r.depender_name</a></td>
   <td>@if r.is_optional {<span class=feature>optional</span>}
  @if r.kind != DependencyKind::Normal {<span class="label label-@p.kind(r.kind)">@p.kind(r.kind)</span>}</td>
-  <td @if !r.matches_latest {class="outdated"}>@r.req</td>
+  <td@if !r.matches_latest { class=outdated}@if !r.features.is_empty() { title="@r.features"}>@r.req</td>
 </tr>

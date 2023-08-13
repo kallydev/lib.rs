@@ -109,12 +109,9 @@
           <thead>
               <tr><th colspan="3">Depender
                 @if p.has_download_columns {<small title="the second column is a sum direct dependencies (normal and dev)">(with downloads and own rev deps)</small>}
-              </th> <th colspan="2">@p.ver.capitalized_name() version</th></tr>
+              </th><th colspan="2" title="tooltips include features of @p.ver.short_name() that were explicitly enabled">@p.ver.capitalized_name() version</th></tr>
           </thead>
-          @for r in p.deps.iter().filter(|r| r.kind != DependencyKind::Dev) {
-            @:rev_dep_row_html(url, p, r)
-          }
-          @for r in p.deps.iter().filter(|r| r.kind == DependencyKind::Dev) {
+          @for r in p.deps.iter().filter(|r| r.kind != DependencyKind::Dev).chain(p.deps.iter().filter(|r| r.kind == DependencyKind::Dev)) {
             @:rev_dep_row_html(url, p, r)
           }
         </table>
