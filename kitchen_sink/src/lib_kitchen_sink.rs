@@ -3600,7 +3600,7 @@ impl KitchenSink {
                         nth_author: None,
                         contribution: 0.,
                         info: Some(Author {
-                            name: Some(owner.name().into()),
+                            name: owner.name().map(String::from),
                             url: None,
                             email: None,
                         }),
@@ -3619,7 +3619,7 @@ impl KitchenSink {
                     }
                     let info = e.info.get_or_insert(Author { name: None, email: None, url: None, });
                     if info.name.is_none() {
-                        info.name = Some(owner.name().to_owned()).filter(|n| !n.is_empty());
+                        info.name = owner.name().map(String::from);
                     }
                     if info.url.is_none() && owner.url.is_some() {
                         info.url = owner.url.as_deref().map(|u| u.into());
@@ -3628,8 +3628,8 @@ impl KitchenSink {
                     if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
                         gh.name = None;
                     }
-                    if gh.name.is_none() && !owner.name().is_empty() {
-                        gh.name = Some(owner.name().into());
+                    if gh.name.is_none() && owner.name().is_some() {
+                        gh.name = owner.name().map(From::from);
                     }
                     e.trust = trust;
                 },
@@ -3640,7 +3640,7 @@ impl KitchenSink {
                         invited_by_github_id: owner.invited_by_github_id,
                         github: Some(user),
                         info: Some(Author {
-                            name: Some(owner.name().to_owned()).filter(|n| !n.is_empty()),
+                            name: owner.name().map(String::from),
                             email: None,
                             url: owner.url.map(|u| u.to_string()),
                         }),
@@ -3858,11 +3858,11 @@ impl KitchenSink {
             return None;
         }
         Some(User {
-            id: o.github_id?,
-            html_url: o.url.clone().unwrap_or_else(|| format!("https://github.com/{login}").into()),
+            id,
+            html_url: o.url.as_ref().filter(|&n| !n.is_empty()).cloned().unwrap_or_else(|| format!("https://github.com/{login}").into()),
             login: login.into(),
-            name: o.name.clone(),
-            avatar_url: o.avatar.clone(),
+            name: o.name.as_ref().filter(|&n| !n.is_empty()).cloned(),
+            avatar_url: o.avatar.as_ref().filter(|&n| !n.is_empty()).cloned(),
             gravatar_id: None,
             blog: None,
             two_factor_authentication: None,

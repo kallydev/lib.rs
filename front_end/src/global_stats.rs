@@ -587,7 +587,7 @@ async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Ve
         for id in id_examples {
             if let Ok(login) = kitchen_sink.login_by_github_id(id) {
                 if kitchen_sink.crates_io_login_on_blocklist(&login).is_none() { // github logins currently equal crates_io_logins
-                    examples.push(login);
+                    examples.push(login.into());
                     if examples.len() >= 10 {
                         break;
                     }

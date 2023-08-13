@@ -1,6 +1,7 @@
-use crate::github_id_from_avatar_url;
 use chrono::DateTime;
 use chrono::Utc;
+use crate::github_id_from_avatar_url;
+use log::debug;
 use serde::{Deserialize, Serialize};
 use smartstring::alias::String as SmolStr;
 
@@ -54,16 +55,36 @@ pub struct CrateOwner {
     pub crates_io_id: Option<u32>,
 }
 
+fn minimized_identifier(name: &str) -> SmolStr {
+    name.chars()
+        .filter(|c| !c.is_ascii_punctuation() && !c.is_ascii_whitespace())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 impl CrateOwner {
-    #[must_use] pub fn name(&self) -> &str {
+    #[must_use]
+    pub fn name(&self) -> Option<&str> {
+        let name = self.name.as_deref()
+            .filter(move |&n| !n.is_empty() && n != self.crates_io_login);
         match self.kind {
-            OwnerKind::User => match &self.name.as_ref() {
-                Some(name) if !name.trim_start().is_empty() => name,
-                _ => &self.crates_io_login,
-            },
-            // teams get crappy names
+            OwnerKind::User => name,
             OwnerKind::Team => {
-                self.crates_io_login.trim_start_matches("github:")
+                let Some((login, team)) = self.crates_io_login.strip_prefix("github:").and_then(|r| r.split_once(':')) else {
+                    return None;
+                };
+                let normalized_login = &*minimized_identifier(login);
+                if let Some(name) = name {
+                    // teams get crappy names
+                    if minimized_identifier(name).contains(normalized_login) {
+                        return Some(name);
+                    }
+                    debug!("{login} [{team}] has crappy team name {name}");
+                }
+                if team != login && minimized_identifier(team).contains(normalized_login) {
+                    return Some(team);
+                }
+                None
             },
         }
     }
@@ -84,11 +105,7 @@ impl CrateOwner {
         match self.kind {
             OwnerKind::User => Some(&self.crates_io_login),
             OwnerKind::Team => {
-                let mut w = self.crates_io_login.split(':');
-                match w.next().expect("team parse") {
-                    "github" => w.next(),
-                    _ => None,
-                }
+                self.crates_io_login.strip_prefix("github:")?.split(':').next()
             },
         }
     }
