@@ -10,4 +10,4 @@ edition = "2021"
 ahash = "0.8.0"
 git2 = "0.17.2"
 quick-error = "2.0.0"
-smartstring = "1.0.1"
+smartstring = { version = "1.0.1", features = ["serde"] }

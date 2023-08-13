@@ -1,6 +1,7 @@
 use ahash::HashMapExt;
 use ahash::HashMap;
 use util::CowAscii;
+use util::smol_fmt;
 use crate::SmolStr;
 use crate::Page;
 use kitchen_sink::CResult;
@@ -73,7 +74,7 @@ impl RevDepInf {
 
 pub(crate) struct DlRow {
     pub ver: SemVer,
-    pub patch_merged: Option<(String, String, u16)>,
+    pub patch_merged: Option<(SmolStr, SmolStr, u16)>,
     pub num: u32,
     pub num_str: String,
     pub perc: f32,
@@ -421,9 +422,9 @@ impl<'a> CratePageRevDeps<'a> {
                     let (_, _, granularity, _) = group;
 
                     let (version, mut suffix) = match granularity {
-                        1 => (format!("{}.{}.", r.ver.major, r.ver.minor), String::from("x")),
-                        2 => (format!("{}.{}.", r.ver.major, r.ver.minor), if r.ver.patch>=10 { format!("{}0", r.ver.patch/10) } else { String::from("x")}),
-                        _ => (format!("{}.", r.ver.major), if r.ver.minor>=10 { format!("{}0", r.ver.minor/10) } else { String::from("x") }),
+                        1 => (smol_fmt!("{}.{}.", r.ver.major, r.ver.minor), SmolStr::from("x")),
+                        2 => (smol_fmt!("{}.{}.", r.ver.major, r.ver.minor), if r.ver.patch>=10 { smol_fmt!("{}0", r.ver.patch/10) } else { SmolStr::from("x")}),
+                        _ => (smol_fmt!("{}.", r.ver.major), if r.ver.minor>=10 { smol_fmt!("{}0", r.ver.minor/10) } else { SmolStr::from("x") }),
                     };
 
                     if !r.ver.pre.is_empty() {

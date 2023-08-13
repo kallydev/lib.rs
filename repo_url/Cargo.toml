@@ -12,6 +12,6 @@ name = "repo_url"
 path = "src/repo.rs"
 
 [dependencies]
-smartstring = "1.0.1"
+smartstring = { version = "1.0.1", features = ["serde"] }
 url = "2.1"
 hex = "0.4.3"

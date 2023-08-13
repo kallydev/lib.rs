@@ -1,7 +1,10 @@
+pub use smartstring::alias::String as SmolStr;
+
 mod push_in_cap;
 pub use push_in_cap::*;
 
 pub use std::borrow::Cow;
+use std::fmt::Arguments;
 
 pub trait CowAscii {
     fn as_ascii_lowercase<'a>(&'a self) -> Cow<'a, str>;
@@ -49,4 +52,19 @@ fn as_ascii_normalized<'a, F>(s: &'a str, normalize: F) -> Cow<'a, str> where F:
     unsafe { out.set_len(bytes.len()); };
     debug_assert!(std::str::from_utf8(&out).is_ok());
     unsafe { String::from_utf8_unchecked(out) }.into()
+}
+
+#[inline(always)]
+pub fn smol_fmt_write(args: Arguments) -> SmolStr {
+    use std::fmt::Write;
+    let mut s = SmolStr::new();
+    let _ = s.write_fmt(args);
+    s
+}
+
+#[macro_export]
+macro_rules! smol_fmt {
+    ($($arg:tt)*) => {
+        $crate::smol_fmt_write(::std::format_args!($($arg)*))
+    };
 }

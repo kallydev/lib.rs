@@ -1,6 +1,7 @@
 use heck::AsKebabCase;
 use ahash::HashMapExt;
 use ahash::HashMap;
+use util::smol_fmt;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::io;
@@ -76,10 +77,7 @@ impl Synonyms {
     if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") || k.ends_with("Script") {
         k.make_ascii_lowercase();
     }
-    let mut out = SmolStr::new();
-    use std::fmt::Write;
-    let _ = write!(&mut out, "{}", AsKebabCase(k.as_str()));
-    out
+    smol_fmt!("{}", AsKebabCase(k.as_str()))
 }
 
 #[test]

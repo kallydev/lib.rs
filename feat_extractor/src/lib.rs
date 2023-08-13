@@ -19,6 +19,7 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use udedokei::ItemKind;
+use util::smol_fmt;
 
 pub mod wlita;
 
@@ -214,16 +215,12 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 }
                 if let Some(prev) = prev_word {
                     if prev != word {
-                        let mut k = SmolStr::new();
-                        let _ = write!(&mut k, "{prev}-{word}");
-                        *names.entry(k).or_insert(0) += 4 * weight;
+                        *names.entry(smol_fmt!("{prev}-{word}")).or_insert(0) += 4 * weight;
                     }
                 }
                 if let Some(prefix) = prefix {
                     if !prefix.contains(word) {
-                        let mut k = SmolStr::new();
-                        let _ = write!(&mut k, "{prefix}-{word}");
-                        *names.entry(k).or_insert(0) += 3 * weight;
+                        *names.entry(smol_fmt!("{prefix}-{word}")).or_insert(0) += 3 * weight;
                     }
                 }
                 prev_word = Some(word);
