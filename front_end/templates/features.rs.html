@@ -1,10 +1,10 @@
 @use crate::templates::base_html;
-@use crate::deps::DepsPage;
+@use crate::features::FeaturesPage;
 @use crate::Urler;
 @use crate::iter::*;
 @use kitchen_sink::DependencyKind;
 
-@(url: &Urler, c: &DepsPage)
+@(url: &Urler, c: &FeaturesPage)
 
 @:base_html(&c.page(), {
   <header id="package" @if c.ver.is_yanked() {class="yanked"}>

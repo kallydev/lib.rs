@@ -32,6 +32,7 @@ use ahash::HashSetExt;
 use anyhow::Context;
 use categories::Category;
 use chrono::prelude::*;
+use util::PushInCapacity;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
 use crate::urler::Urler;
@@ -498,7 +499,7 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);
-        buf.extend(b"<p>");
+        buf.extend_in_cap(b"<p>");
         s.trim().lines().for_each(|line| {
             let _ = line.to_html(&mut buf);
             // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
@@ -506,6 +507,8 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
                 line.trim_start().bytes().nth(0).map_or(false, |b| !b.is_ascii_alphabetic()) ||
                 line.trim_end().bytes().last().map_or(false, |b| !b.is_ascii_alphabetic()) {
                 buf.extend(b"<br>");
+            } else {
+                buf.push(b' ');
             }
         });
         buf.extend(b"</p>");
