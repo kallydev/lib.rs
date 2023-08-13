@@ -472,7 +472,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     mark_server_still_alive(state);
     Ok(Some(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
-        .insert_header(("Cache-Control", "public, max-age=7200, stale-while-revalidate=604800, stale-if-error=86400"))
+        .insert_header((header::CACHE_CONTROL, "public, max-age=7200, stale-while-revalidate=604800, stale-if-error=86400"))
         .no_chunking(page.len() as u64)
         .body(page)))
 }
@@ -487,8 +487,8 @@ async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError
 
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
-        .insert_header(("Cache-Control", "public, max-age=604800"))
-        .insert_header(("Refresh", format!("60;url=https://lib.rs{}", req.path())))
+        .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
+        .insert_header((header::REFRESH, format!("60;url=https://lib.rs{}", req.path())))
         .no_chunking(page.len() as u64)
         .body(page))
 }
@@ -497,7 +497,7 @@ async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError
 async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if let Some(u) = query.strip_prefix("username=") {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{u}/dash"))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{u}/dash"))).finish());
     }
 
     let mut page = Vec::with_capacity(5000);
@@ -512,7 +512,7 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
 
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
-        .insert_header(("Cache-Control", "public, max-age=604800"))
+        .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
         .no_chunking(page.len() as u64)
         .body(page))
 }
@@ -530,7 +530,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     let path = req.uri().path();
     assert!(path.starts_with('/'));
     if path.ends_with('/') {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", path.trim_end_matches('/'))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path.trim_end_matches('/'))).finish());
     }
 
     if let Some(cat) = find_category(path.split('/').skip(1)) {
@@ -591,13 +591,13 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             }).await.unwrap()
         };
         if show_crate {
-            return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{}", Encoded(k.name())))).finish());
+            return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(k.name())))).finish());
         } else {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/search?q={}", Encoded(k.name())))).finish());
+            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish());
         }
     }
     if let Some(keyword) = found_keyword {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/keywords/{}", Encoded(&keyword)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{}", Encoded(&keyword)))).finish());
     }
 
     render_404_page(state, path, "crate or category").await
@@ -626,7 +626,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
             HttpResponse::NotFound()
                 .content_type("text/html;charset=UTF-8")
                 .no_chunking(page.len() as u64)
-                .insert_header(("Cache-Control", "public, max-age=60, stale-while-revalidate=3600, stale-if-error=3600"))
+                .insert_header((header::CACHE_CONTROL, "public, max-age=60, stale-while-revalidate=3600, stale-if-error=3600"))
                 .body(page)
         })
     })
@@ -667,7 +667,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
 async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if !query.is_empty() && query.find('=').is_none() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/search?q={query}"))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={query}"))).finish());
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
@@ -697,7 +697,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("rest");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/{rest}"))).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/{rest}"))).finish()
 }
 
 
@@ -730,7 +730,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
         }).await {
             return HttpResponse::PermanentRedirect()
                 .insert_header(("X-Robots-Tag", "noindex, nofollow"))
-                .insert_header(("Location", url))
+                .insert_header((header::LOCATION, url))
                 .body("");
         }
     }
@@ -741,19 +741,19 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
 async fn handle_crate_reverse_dependencies_redir(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("crate");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/crates/{rest}/rev"))).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{rest}/rev"))).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_author_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("author");
-    HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{rest}"))).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{rest}"))).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_game_redirect(_: HttpRequest) -> HttpResponse {
-    HttpResponse::PermanentRedirect().insert_header(("Location", "/game-development")).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/game-development")).finish()
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -767,7 +767,7 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
     if !state.crates.load().crate_exists(&origin) {
         let (repo, _) = origin.into_repo().expect("repohost");
         let url = repo.canonical_http_url("", None);
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", url)).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish());
     }
 
     let stale = is_bot(&req);
@@ -828,7 +828,7 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
-        .insert_header(("Cache-Control", "no-cache"))
+        .insert_header((header::CACHE_CONTROL, "no-cache"))
         .no_chunking(page.len() as u64)
         .body(page))
 }
@@ -845,7 +845,7 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
-        .insert_header(("Cache-Control", "no-cache"))
+        .insert_header((header::CACHE_CONTROL, "no-cache"))
         .no_chunking(page.len() as u64)
         .body(page))
 }
@@ -890,14 +890,17 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     };
     debug!("author page for {login:?}", );
     if aut.github.login != login && aut.github.login.as_ascii_uppercase() != login { // FIXME: for transition lowercase urls are allowed
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
     let crates = state.crates.load();
     let aut2 = aut.clone();
     let rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.crates_of_author(&aut2).await }).await?;
     if rows.is_empty() {
         debug!("author {login:?} has 0 crates");
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect()
+            .insert_header((header::CACHE_CONTROL, "no-cache"))
+            .insert_header(("X-Robots-Tag", "noindex, nofollow"))
+            .insert_header((header::LOCATION, format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
     }
     let stale = is_bot(&req);
     let cache_time = 3600;
@@ -958,19 +961,19 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         Ok(aut) => aut,
         Err(e) => {
             if let Some(gh) = author_by_crate_name(login, state).await {
-                return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).finish());
+                return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
             }
             debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
         }
     };
     if aut.github.login != login && aut.github.login.as_ascii_lowercase() != login && !atom_feed {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
     }
 
     let crates = state.crates.load();
     if crates.crates_io_login_on_blocklist(login).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
 
     let aut2 = aut.clone();
@@ -978,9 +981,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
 
     if rows.is_empty() {
         if let Some(gh) = author_by_crate_name(login, state).await {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}/dash", Encoded(gh)))).finish());
+            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
         }
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
@@ -1098,7 +1101,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
         crates.canonical_http_of_crate_at_version(&origin, &at_ver).await
     })
     .await?;
-    return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", git_url)).finish());
+    return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, git_url)).finish());
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1445,13 +1448,13 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
 async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = match decode(req.match_info().query("keyword")) {
         Ok(q) if !q.is_empty() => q,
-        _ => return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", "/")).finish()),
+        _ => return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, "/")).finish()),
     };
 
     let state: &AServerState = req.app_data().expect("appdata");
     let norm = state.index.normalize_keyword(&query);
     if norm != query {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/keywords/{norm}"))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{norm}"))).finish());
     }
 
     let query = query.into_owned();
@@ -1479,11 +1482,11 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(if let Some(page) = page {
         HttpResponse::Ok()
             .content_type("text/html;charset=UTF-8")
-            .insert_header(("Cache-Control", "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400"))
+            .insert_header((header::CACHE_CONTROL, "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400"))
             .no_chunking(page.len() as u64)
             .body(page)
     } else {
-        HttpResponse::TemporaryRedirect().insert_header(("Location", format!("/search?q={}", Encoded(&query)))).finish()
+        HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(&query)))).finish()
     })
 }
 
@@ -1496,7 +1499,7 @@ enum Page {
 impl Page {
     pub fn into_response(self) -> HttpResponse {
         let Self::Redirect(url) = self else { panic!() };
-        HttpResponse::TemporaryRedirect().insert_header(("Location", url)).finish()
+        HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish()
     }
 }
 
@@ -1529,18 +1532,18 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
 
     let mut h = HttpResponse::Ok();
     h.content_type("text/html;charset=UTF-8");
-    h.insert_header(("etag", etag));
+    h.insert_header((header::ETAG, etag));
     if !refresh {
-        h.insert_header(("Cache-Control", format!("public, max-age={cache_time}, stale-while-revalidate={}, stale-if-error={err_max}", cache_time * 3)));
+        h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}, stale-while-revalidate={}, stale-if-error={err_max}", cache_time * 3)));
     }
     if refresh {
-        h.insert_header(("Refresh", "5"));
-        h.insert_header(("Cache-Control", "no-cache, s-maxage=4, must-revalidate"));
+        h.insert_header((header::REFRESH, "5"));
+        h.insert_header((header::CACHE_CONTROL, "no-cache, s-maxage=4, must-revalidate"));
     }
     if let Some(l) = last_modified {
         // can't give validator, because then 304 leaves refresh
         if !refresh {
-            h.insert_header(("Last-Modified", l.to_rfc2822()));
+            h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
     h.no_chunking(page.len() as u64).body(page)
@@ -1559,11 +1562,11 @@ fn serve_feed(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
 
     let mut h = HttpResponse::Ok();
     h.content_type("application/atom+xml;charset=UTF-8");
-    h.insert_header(("etag", etag));
+    h.insert_header((header::ETAG, etag));
     if !refresh {
-        h.insert_header(("Cache-Control", format!("public, max-age={cache_time}")));
+        h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}")));
         if let Some(l) = last_modified {
-            h.insert_header(("Last-Modified", l.to_rfc2822()));
+            h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
     h.no_chunking(page.len() as u64).body(page)
@@ -1587,7 +1590,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = qstring::QString::from(qs.as_str());
     let q = qs.get("q").unwrap_or("").trim_start();
     if q.is_empty() {
-        return Ok(HttpResponse::PermanentRedirect().insert_header(("Location", "/")).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1632,7 +1635,7 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     });
     Ok(HttpResponse::Ok()
         .content_type("application/xml;charset=UTF-8")
-        .insert_header(("Cache-Control", "public, max-age=259200, stale-while-revalidate=72000, stale-if-error=72000"))
+        .insert_header((header::CACHE_CONTROL, "public, max-age=259200, stale-while-revalidate=72000, stale-if-error=72000"))
         .streaming::<_, ServerError>(page))
 }
 
@@ -1649,7 +1652,7 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(HttpResponse::Ok()
         .content_type("application/atom+xml;charset=UTF-8")
-        .insert_header(("Cache-Control", "public, max-age=10800, stale-while-revalidate=259200, stale-if-error=72000"))
+        .insert_header((header::CACHE_CONTROL, "public, max-age=10800, stale-while-revalidate=259200, stale-if-error=72000"))
         .no_chunking(page.len() as u64)
         .body(page))
 }
