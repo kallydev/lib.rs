@@ -51,7 +51,7 @@ pub struct AuthorPage<'a> {
 }
 
 impl<'a> AuthorPage<'a> {
-    pub async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
+    pub(crate) async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
         let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login);
 
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;

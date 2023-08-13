@@ -357,12 +357,12 @@ impl<'a> ReviewsPage<'a> {
         }
     }
 
-    pub fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(title_markdown_ish, &self.markup, false, None)
+    pub(crate) fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {
+        crate::render_maybe_markdown_str(title_markdown_ish, &self.markup, None, Some(self.ver.short_name()))
     }
 
-    pub fn render_comment(&self, markdown: &str) -> templates::Html<String> {
-        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), None, Links::Ugc, None);
+    pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {
+        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), None, Links::Ugc, Some(self.ver.short_name()), false);
         if !warnings.is_empty() {
             eprintln!("{} creview: {warnings:?}", self.ver.short_name());
         }

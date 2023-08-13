@@ -46,7 +46,7 @@ pub struct StructuredWarning {
 }
 
 impl<'a> MaintainerDashboard<'a> {
-    pub async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
+    pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         rows.sort_unstable_by(|a, b| b.latest_release.cmp(&a.latest_release));
         rows.truncate(400);
 

@@ -51,7 +51,7 @@ impl<'a> InstallPage<'a> {
             (Some(l), None) => Some((l.as_str(), l.as_str())),
             _ => None,
         };
-        let (html, warnings) = self.markup.page(&readme.markup, urls, Links::Ugc, Some(self.ver.short_name()));
+        let (html, warnings) = self.markup.page(&readme.markup, urls, Links::Ugc, Some(self.ver.short_name()), true);
         if !warnings.is_empty() {
             warn!("{} readme: {warnings:?}", self.ver.short_name());
         }

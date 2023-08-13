@@ -329,7 +329,7 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
         return Err(KitchenSinkErr::Stopped.into());
     }
 
-    let (html, warnings) = renderer.page(page, Some(("https://lib.rs", "https://lib.rs")), Links::Trusted, None);
+    let (html, warnings) = renderer.page(page, Some(("https://lib.rs", "https://lib.rs")), Links::Trusted, None, false);
     if !warnings.is_empty() {
         eprintln!("static: {warnings:?}");
     }
@@ -422,16 +422,62 @@ pub(crate) fn date_now() -> impl std::fmt::Display {
     Utc::now().format("%Y-%m-%d")
 }
 
+fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
+    let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
+        s.contains("](") || // url
+        s.contains(" **"); // bold
+    let looks_like_html = s.contains("&amp") || s.contains("&lt;") ||
+        s.split('<').filter_map(|s| s.split_once('>')).any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || matches!(s, "b" | "em" | "strong" | "i"));
+
+    if !looks_like_markdown {
+        None
+    } else if looks_like_html {
+        Some(Cow::Borrowed(s))
+    } else {
+        let mut uses_code_blocks = false;
+        Some(Cow::Owned(s.lines().map(|line| {
+            if line.starts_with("```") { // code blocks show &lt; literally ;(
+                uses_code_blocks = true;
+            }
+            if uses_code_blocks || !line.contains('<') || line.starts_with("    ") || line.contains('`') || line.contains("<http") {
+                Cow::Borrowed(line)
+            } else {
+                Cow::Owned(line.replace('<', "&lt;"))
+            }
+        }).collect()))
+    }
+}
+
 /// Used to render descriptions
-pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, allow_links: bool, own_crate_name: Option<&str>) -> templates::Html<String> {
-    let looks_like_markdown = s.bytes().any(|b| b == b'`') || s.contains("]("); // url
-    templates::Html(if looks_like_markdown {
-        markup.markdown_str(s, allow_links, own_crate_name)
+pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
+    templates::Html(if let Some(markdown) = sniff_markdown(s) {
+        markup.markdown_str(&markdown, base_url.is_some(), own_crate_name, base_url)
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 16);
-        s.to_html(&mut buf).unwrap();
-        String::from_utf8(buf).unwrap()
+        let _ = s.to_html(&mut buf);
+        String::from_utf8(buf).unwrap_or_default()
+    })
+}
+
+/// Used to render comments from various weird sources that are markdown-ish or plaintext
+pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, own_crate_name: Option<&str>) -> templates::Html<String> {
+    templates::Html(if let Some(markdown) = sniff_markdown(s) {
+        markup.page(&Markup::Markdown(markdown.into_owned()), None, Links::Ugc, own_crate_name, false).0
+    } else {
+        use templates::ToHtml;
+        let mut buf = Vec::with_capacity(s.len() + 32);
+        buf.extend(b"<p>");
+        s.trim().lines().for_each(|line| {
+            let _ = line.to_html(&mut buf);
+            let start = line.trim_start();
+            // people wrap for terminal and that looks bad, so keep empty lines and short ones or something like markup
+            if line.len() < 50 || start.starts_with('-') || start.starts_with('*') || start.starts_with('#') {
+                buf.extend(b"<br>");
+            }
+        });
+        buf.extend(b"</p>");
+        String::from_utf8(buf).unwrap_or_default()
     })
 }
 

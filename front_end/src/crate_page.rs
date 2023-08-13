@@ -329,14 +329,21 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(s, self.markup, true, Some(self.ver.short_name()))
+        let mut repo_url = None;
+        let base_urls = self.ver.readme().and_then(|r| r.base_urls()).unwrap_or_else(|| {
+            repo_url = self.ver.repository_http_url();
+            let fallback = repo_url.as_ref().map(|r| r.exact_url.as_deref().unwrap_or(&r.project_url))
+                .or_else(|| self.ver.homepage()).unwrap_or("https://crates.io");
+            (fallback, fallback)
+        });
+        crate::render_maybe_markdown_str(s, self.markup, Some(base_urls), Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
         self.ver.lib_file_markdown().map(|markup| {
             let docs_url = self.ver.docs_rs_url();
             let base = docs_url.as_ref().map(|u| (u.as_str(), u.as_str()));
-            let (html, warnings) = self.markup.page(&markup, base, self.nofollow_markup(), Some(self.ver.short_name()));
+            let (html, warnings) = self.markup.page(&markup, base, self.nofollow_markup(), Some(self.ver.short_name()), true);
             if !warnings.is_empty() {
                 warn!("{} lib: {:?}", self.ver.short_name(), warnings);
             }
@@ -354,12 +361,8 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
-        let urls = match (readme.base_url.as_ref(), readme.base_image_url.as_ref()) {
-            (Some(l), Some(i)) => Some((l.as_str(), i.as_str())),
-            (Some(l), None) => Some((l.as_str(), l.as_str())),
-            _ => None,
-        };
-        let (html, warnings) = self.markup.page(&readme.markup, urls, self.nofollow_markup(), Some(self.ver.short_name()));
+        let urls = readme.base_urls();
+        let (html, warnings) = self.markup.page(&readme.markup, urls, self.nofollow_markup(), Some(self.ver.short_name()), true);
         if !warnings.is_empty() {
             warn!("{} readme: {:?}", self.ver.short_name(), warnings);
         }
