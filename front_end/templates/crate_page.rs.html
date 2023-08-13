@@ -86,14 +86,14 @@
       </span>
 
     </h2>
-    @if c.blocklist_actions.is_empty() {
+    @if !c.blocklist_matches_all {
       @if let Some(desc) = c.ver.description() {
         @if !c.has_no_readme_or_lib() {
           <p class=desc>@c.render_maybe_markdown_str(desc)</p>
         }
       }
     }
-    @if c.blocklist_actions.is_empty() {
+    @if !c.blocklist_matches_all {
     <p class=byline>
       @if let Some(Contributors {authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team}) = Some(c.all_contributors()) {
         @if c.ver.is_yanked() {
@@ -103,7 +103,8 @@
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(l) = c.author_link(url, a) {
             <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner"} else {class="contributor" title="contributor"}
-              property="author" typeof="Person"><span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
+              property="author" typeof="Person">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
+              }<span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
             @limit_text_len(a.name(), 10, 50)@if !last {,} else {@if period_after_authors {.}}
           }
@@ -162,7 +163,7 @@
   </header>
   <main>
     <div class="inner-col">
-      @if c.blocklist_actions.is_empty() {
+      @if !c.blocklist_matches_all {
       <section id="readme-deps">
         <div>
           <section class="about-crate">
@@ -428,13 +429,16 @@
       </section>
       } else {
         <aside>
+        @if c.blocklist_actions.iter().any(|a| a.is_ban()) {
+          <h3>⛔️ This crate has been removed ⛔️</h3>
+        } else {
+          <h3>This page has been removed</h3>
+        }
         @for r in &c.blocklist_actions {
-          @if let ABlockAction::Ban(reason) = r {
-            <h3>⛔️ This crate has been removed ⛔️</h3>
-            <p>Owner of this crate is banned from lib.rs: <i>@reason</i></p>
+          @if let ABlockAction::Ban{why,login} = r {
+            <p>Owner of this crate (@login) is banned from lib.rs: <i>@why</i></p>
           }
           @if let ABlockAction::Block(reason, rurl) = r {
-            <h3>This page has been removed</h3>
             <blockquote>@reason@if let Some(rurl) = rurl {<a rel="noindex nofollow" href="@rurl">*</a>}</blockquote>
             @if let Some(url) = url.crates_io_crate(c.ver.origin()) {
               <hr>

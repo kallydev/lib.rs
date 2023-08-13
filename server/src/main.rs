@@ -21,11 +21,12 @@ use kitchen_sink::stopped;
 use crate::writer::writer;
 use futures::future::Future;
 use futures::future::FutureExt;
-use kitchen_sink::ABlockAction;
+use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RendCtx;
+use kitchen_sink::RichCrate;
 use kitchen_sink::SpawnAbortOnDrop;
 use locale::Numeric;
 use log::{debug, info, warn, error};
@@ -1358,17 +1359,26 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     });
 }
 
+async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, RichCrate, ArcRichCrateVersion), ServerError> {
+    let ((bans, all), ver) = futures::try_join!(async move {
+        let all = crates.rich_crate_async(origin).await?;
+        Ok((crates.crate_blocklist_actions(&all).await, all))
+    }, crates.rich_crate_version_async(origin))?;
+
+    let (matches, actions) = bans;
+    let redir = matches && actions.iter().all(|a| a.is_redirect());
+    Ok((redir, all, ver))
+}
+
 #[tracing::instrument(level = "debug", skip(state))]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> impl Future<Output = Result<Rendered, anyhow::Error>> + 'static {
     run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
-        let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
+        let (redir, all, ver) = load_crate(&crates, &origin).await?;
 
-        for action in crates.crate_blocklist_actions(&all).await {
+        if redir {
             // if there's no message to print, do not collect $200, go to crates.io
-            if let ABlockAction::Redirect = action {
-                return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
-            }
+            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
         }
 
         if ver.is_hidden() || ver.is_spam() {
@@ -1401,7 +1411,11 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
     let s = state.clone();
     rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
-        let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
+        let (redir, all, ver) = load_crate(&crates, &origin).await?;
+        if redir {
+            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crate/{}/versions", all.name())), cache_time: 0, refresh: false, last_modified: None });
+        }
+
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
         front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
@@ -1416,9 +1430,8 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
     let s = state.clone();
     rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
-        let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
-
-        for _ in crates.crate_blocklist_actions(&all).await {
+        let (redir, all, ver) = load_crate(&crates, &origin).await?;
+        if redir {
             return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), cache_time: 0, refresh: false, last_modified: None });
         }
 

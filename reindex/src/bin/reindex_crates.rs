@@ -6,7 +6,6 @@ use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
 use futures::Future;
 use futures::stream::StreamExt;
-use kitchen_sink::ABlockAction;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::RichCrate;
@@ -301,7 +300,7 @@ impl Reindexer {
         let crates = &self.crates;
         let origin = all.origin();
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, blocklist_actions, deps_stats, is_sub_component, vet_reviews) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), deps_stats, is_sub_component, vet_reviews) = futures::join!(
             run_timeout("ts", 10, crates.traction_stats(origin)),
             run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(origin)),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
@@ -312,9 +311,9 @@ impl Reindexer {
             crates.vets_for_crate(origin),
         );
         let crev_reviews = crates.reviews_for_crate(origin);
-        let ablocklist_banned = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Ban(..)));
-        let ablocklist_hidden = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Block(..)));
-        let ablocklist_redirect = blocklist_actions.iter().any(|b| matches!(b, ABlockAction::Redirect));
+        let ablocklist_banned = do_block && blocklist_actions.iter().any(|b| b.is_ban());
+        let ablocklist_hidden = do_block && blocklist_actions.iter().any(|b| b.is_block());
+        let ablocklist_redirect = do_block && blocklist_actions.iter().any(|b| b.is_redirect());
         let traction_stats = traction_stats?;
         let deps_stats = deps_stats?;
         let vet_reviews = vet_reviews?;

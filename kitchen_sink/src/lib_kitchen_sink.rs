@@ -513,7 +513,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn crate_blocklist_actions<'a>(&'a self, k: &RichCrate) -> Vec<ABlockAction<'a>> {
+    pub async fn crate_blocklist_actions<'a>(&'a self, k: &RichCrate) -> (bool, Vec<ABlockAction<'a>>) {
         let owners = self.crate_owners(k.origin(), CrateOwners::All).await.map_err(|e| {
             warn!("can't check owners of {:?}: {e}", k.origin());
         }).unwrap_or_default();

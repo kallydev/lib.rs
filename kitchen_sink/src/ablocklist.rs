@@ -14,11 +14,28 @@ pub enum ABlockReason {
     Hidden(Box<str>, Option<SmolStr>),
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Clone)]
 pub enum ABlockAction<'a> {
-    Ban(&'a str),
+    Ban { why: &'a str, login: Box<str> },
     Redirect,
     Block(&'a str, Option<&'a str>),
+}
+
+impl<'a> ABlockAction<'a> {
+    #[inline]
+    pub fn is_ban(&self) -> bool {
+        matches!(self, ABlockAction::Ban { .. })
+    }
+
+    #[inline]
+    pub fn is_block(&self) -> bool {
+        matches!(self, ABlockAction::Block(..))
+    }
+
+    #[inline]
+    pub fn is_redirect(&self) -> bool {
+        matches!(self, ABlockAction::Redirect)
+    }
 }
 
 pub struct ABlockList {
@@ -35,36 +52,30 @@ impl ABlockList {
     }
 
     #[must_use]
-    pub fn actions_for_owners<'a>(&'a self, owners: &[CrateOwner]) -> Vec<ABlockAction<'a>> {
+    pub fn actions_for_owners<'a>(&'a self, owners: &[CrateOwner]) -> (bool, Vec<ABlockAction<'a>>) {
         let mut all = true;
-        let (bans, hides): (Vec<_>, Vec<_>) = owners.iter()
+        let actions: Vec<_> = owners.iter()
             .filter_map(|owner| {
-                if !all {
-                    return None;
+                match self.get(&owner.crates_io_login) {
+                    None => {
+                        all = false;
+                        None
+                    },
+                    Some(why) => {
+                        Some((why, owner))
+                    },
                 }
-                let r = self.get(&owner.crates_io_login);
-                if r.is_none() {
-                    all = false;
-                }
-                r
             })
-            .map(|a| match a {
-                ABlockReason::Banned(s) => ABlockAction::Ban(&s),
+            .map(|(a, owner)| match a {
+                ABlockReason::Banned(s) => ABlockAction::Ban { why: &s, login: owner.github_login().unwrap_or("<invalid>").into() },
                 ABlockReason::Hidden(s, l) if !s.is_empty() => ABlockAction::Block(&s, l.as_deref()),
                 ABlockReason::Hidden(..) => ABlockAction::Redirect,
             })
-            .partition(|a| matches!(a, ABlockAction::Ban(_)));
+            .collect();
 
         // some crates are co-owned by both legit and banned owners,
         // so banning by "any" would interfere with legit users' usage,
-        if !all {
-            return vec![];
-        }
-        if !bans.is_empty() {
-            bans
-        } else {
-            hides
-        }
+        (all, actions)
     }
 
     #[must_use] pub fn get(&self, username: &str) -> Option<&ABlockReason> {
