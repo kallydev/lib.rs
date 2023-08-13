@@ -364,18 +364,14 @@
         <section id="deps">
           @if let Some((normal, dev, build)) = c.direct_dependencies() {
             @if c.has_runtime_deps() || c.ver.links().is_some() {
-              @if let Some(depsurl) = url.deps(&c.ver) {
-                <h4><a href="@depsurl">Dependencies</a></h4>
-              } else {
                 <h4>Dependencies</h4>
-              }
             } else {
               <h4>No runtime deps</h4>
               @if dev.is_empty() && build.is_empty() && normal.is_empty() && !c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <h4>Features</h4>
+                  <h4><a href="@url.features(&c.ver)">Features</a></h4>
                   <ul>
-                    @for f in f {<li><span class="feature">@f</span></li>}
+                    @for f in f.iter() {<li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@f</a></li>}
                   </ul>
                 }
               }
@@ -398,7 +394,7 @@
               }
             }
             <nav aria-label="Dependencies">
-            <ul class="@if normal.len() > 4 {long}">
+            <ul @if normal.len() > 4 {class="long"}>
               @:deps_list_html(c, url, &normal, None)
               @if let Some(links) = c.ver.links() {
                 <li><span class="label label-build">links</span> <code>@links</code></li>
@@ -410,24 +406,20 @@
               }
               @:deps_list_html(c, url, &build, Some("build"))
               @:deps_list_html(c, url, &dev, Some("dev"))
+            </ul>
               @if !dev.is_empty() || !build.is_empty() || !normal.is_empty() || c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <li>
-                    other feature@if f.len() != 1 {s}:
-                    @for f in f.iter().take(100) {
-                      <span class="feature">@limit_text_len(f, 5, 20)</span>
+                  <h4><a href="@url.features(&c.ver)">Other feature@if f.len() != 1 {s}</a></h4>
+                  <ul class="features @if f.len() > 4 {long}">
+                    @for f in f.iter().take(20) {
+                      <li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@limit_text_len(f, 5, 20)</a></li>
                     }
-                    @if f.len() > 100 {
-                      <details><summary>and more…</summary>
-                        @for f in f.iter().skip(100) {
-                          <span class="feature">@limit_text_len(f, 5, 20)</span>
-                        }
-                      </details>
+                    @if f.len() > 20 {
+                       <li><a href="@url.features(&c.ver)">and more</a>…</li>
                     }
-                  </li>
+                  </ul>
                 }
               }
-            </ul>
             </nav>
           } else {
             <p class="error">Dependencies unknown</p>

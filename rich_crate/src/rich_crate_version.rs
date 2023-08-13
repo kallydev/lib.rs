@@ -15,6 +15,7 @@ use repo_url::Repo;
 use std::collections::BTreeMap;
 use ahash::HashSet;
 use serde::{Serialize, Deserialize};
+pub use manifest::Detail;
 pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
 #[derive(Debug, Clone)]
@@ -161,6 +162,16 @@ impl RichCrateVersion {
     }
 
     #[must_use]
+    pub fn cargo_toml_url(&self) -> Option<String> {
+        self.repository().map(|repo| {
+            let relpath = self.derived.path_in_repo.as_deref().unwrap_or("").trim_end_matches('/');
+            let cargo_toml_path = format!("{relpath}{}Cargo.toml", if relpath != "" {"/"} else {""});
+
+            let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
+            repo.canonical_http_url_sha1(&cargo_toml_path, sha1)
+        })
+    }
+
     pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
@@ -279,8 +290,8 @@ impl RichCrateVersion {
     }
 
     /// Feature to item mapping
-    #[must_use] pub fn features_enable(&self) -> Option<&FeaturesEnable> {
-        self.derived.features_enable.as_ref()
+    #[must_use] pub fn features_enable_items(&self) -> Option<&FeaturesEnableItems> {
+        self.derived.features_enable_items.as_ref()
     }
 
     #[must_use] pub fn lib_name(&self) -> &str {
@@ -342,6 +353,10 @@ impl RichCrateVersion {
     /// Runtime, dev, build
     #[must_use] pub fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
         self.manifest.direct_dependencies()
+    }
+
+    #[must_use] pub fn direct_dependencies_targets(&self) -> &TargetDepsSet {
+        &self.manifest.target
     }
 
     #[must_use] pub fn direct_dependencies_normal(&self) -> &BTreeMap<String, Dependency> {
@@ -577,10 +592,10 @@ pub struct Derived {
     #[serde(default, skip_serializing_if="Option::is_none")]
     pub features_comments: Option<DetailedFeatures>,
     #[serde(default, skip_serializing_if="Option::is_none")]
-    pub features_enable: Option<HashMap<SmolStr, Vec<String>>>,
+    pub features_enable_items: Option<FeaturesEnableItems>,
 }
 
-pub type FeaturesEnable = HashMap<SmolStr, Vec<String>>;
+pub type FeaturesEnableItems = HashMap<SmolStr, Vec<String>>;
 
 /// Metadata guessed
 #[derive(Debug, Clone, Default)]
@@ -607,7 +622,7 @@ pub struct CrateVersionSourceData {
     pub text_from_source_code: (Vec<(u32, SmolStr)>, Vec<(u32, String)>),
 
     pub features_comments: Option<DetailedFeatures>,
-    pub features_enable: Option<FeaturesEnable>,
+    pub features_enable_items: Option<FeaturesEnableItems>,
 }
 
 fn extract_doc_comments(code: &str) -> String {

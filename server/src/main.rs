@@ -374,6 +374,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             .route("/stats", web::get().to(handle_global_stats))
             .route("/keywords/{keyword}", web::get().to(handle_keyword))
             .route("/crates/{crate}", web::get().to(handle_crate))
+            .route("/crates/{crate}/features", web::get().to(handle_crate_features))
             .route("/crates/{crate}/versions", web::get().to(handle_crate_all_versions))
             .route("/crates/{crate}/source", web::get().to(handle_crate_source_redirect))
             .route("/crates/{crate}/rev", web::get().to(handle_crate_reverse_dependencies))
@@ -1042,9 +1043,22 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
         Some(o) => o,
-        None => return render_404_page(state, crate_name, "git crate").await,
+        None => return render_404_page(state, crate_name, "crate").await,
     };
     Ok(serve_page(render_crate_all_versions(state.clone(), origin).await?))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let crate_name = req.match_info().query("crate");
+    debug!("deps for {crate_name:?}");
+    let state: &AServerState = req.app_data().expect("appdata");
+    let crates = state.crates.load();
+    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
+        Some(o) => o,
+        None => return render_404_page(state, crate_name, "crate").await,
+    };
+    Ok(serve_page(render_crate_features(state.clone(), origin).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1370,6 +1384,26 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
+    }).await
+}
+
+#[tracing::instrument(level = "debug", skip(state))]
+async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
+    let s = state.clone();
+    rt_run_timeout(&s.rt, "deps", 60, async move {
+        let crates = state.crates.load();
+        let (all, ver) = futures::try_join!(crates.rich_crate_async(&origin), crates.rich_crate_version_async(&origin))?;
+
+        for _ in crates.crate_blocklist_actions(&all).await {
+            return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), cache_time: 0, refresh: false, last_modified: None });
+        }
+
+        let last_modified = Some(all.most_recent_release()); drop(all);
+        let mut page: Vec<u8> = Vec::with_capacity(60000);
+        front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
+        minify_html(&mut page);
+        mark_server_still_alive(&state);
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
     }).await
 }
 

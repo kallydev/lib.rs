@@ -42,13 +42,19 @@ impl Urler {
         format!("/crates/{}", Encoded(&*dep.package))
     }
 
-    /// Summary of all dependencies
-    pub fn deps(&self, krate: &RichCrateVersion) -> Option<String> {
+    /// Summary of all crate's features
+    pub fn features(&self, krate: &RichCrateVersion) -> String {
         match krate.origin() {
-            Origin::CratesIo(_) => None,
-            Origin::GitHub(r) => Some(format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo))),
-            Origin::GitLab(r) => Some(format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo))),
+            Origin::CratesIo(lowercase_name) => {
+                format!("/crates/{}/features", Encoded::str(lowercase_name))
+            }
+            Origin::GitHub(r) => format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
+            Origin::GitLab(r) => format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
         }
+    }
+
+    pub fn features_of_package(&self, krate: &str, feature: &str) -> String {
+        format!("/crates/{}/features#feature-{}", Encoded::str(krate), Encoded::str(feature))
     }
 
     pub fn install(&self, origin: &Origin) -> String {

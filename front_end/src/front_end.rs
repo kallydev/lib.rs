@@ -10,6 +10,7 @@ mod author_page;
 mod cat_page;
 mod crate_page;
 mod crev;
+mod features;
 mod download_graph;
 mod global_stats;
 mod home_page;
@@ -226,6 +227,17 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
     };
     let c = crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler).await?;
     templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
+    Ok(())
+}
+
+/// See `deps.rs.html`
+pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+    if stopped() {
+        return Err(KitchenSinkErr::Stopped.into());
+    }
+    let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
+    let c = crate::features::FeaturesPage::new(renderer, ver, kitchen_sink, &urler)?;
+    templates::features_html(out, &urler, &c)?;
     Ok(())
 }
 

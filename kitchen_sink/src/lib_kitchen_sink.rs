@@ -1526,7 +1526,7 @@ impl KitchenSink {
             canonical_http_url_sha1_broken,
             text_from_source_code,
             features_comments: meta.features_comments.filter(|f| !f.is_empty()),
-            features_enable: Some(features_enable_by_feature).filter(|f| !f.is_empty()),
+            features_enable_items: Some(features_enable_by_feature).filter(|f| !f.is_empty()),
         };
         Ok((src, meta.manifest, warnings))
 
@@ -2667,7 +2667,7 @@ impl KitchenSink {
                 readme_was_missing: source_data.readme_was_missing,
                 canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
                 features_comments: source_data.features_comments,
-                features_enable: source_data.features_enable,
+                features_enable_items: source_data.features_enable_items,
             },
             warnings,
         };
@@ -4416,31 +4416,33 @@ impl KitchenSink {
     fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> HashMap<SmolStr, Vec<String>> {
         let mut features_enable_by_feature = HashMap::new();
         let mut num_prefixes_by_feature = HashMap::new();
-        modules.iter().for_each(|m| m.items.iter().filter(|item| item.public && !item.is_test && !item.features.is_empty() && !item.name.starts_with('_')).for_each(|item| {
+        modules.iter().for_each(|m| m.items.iter().filter(|item| !item.is_test && !item.features.is_empty() && !item.name.starts_with('_')).for_each(|item| {
             item.features.iter().for_each(|feature| {
                 let feature = feature.as_str();
 
                 // Ensure the features shown are interesting and diverse, not just CONST_1, CONST_2, CONST_3, x50.
-                let num_prefixes = num_prefixes_by_feature.entry(feature).or_insert_with(HashMap::default);
-                let by_stem = num_prefixes.entry(m.file_stem.as_str()).or_insert(0u16);
+                let num_prefixes = num_prefixes_by_feature.entry((feature, item.public)).or_insert_with(HashMap::default);
+                let by_stem = num_prefixes.entry((m.file_stem.as_str(), item.public)).or_insert(0u16);
                 if *by_stem > 15 {
                     return;
                 }
                 *by_stem += 1;
                 let name_fragment = item.name.get(..item.name.len() * 2 / 3).unwrap_or(&item.name);
-                let by_name = num_prefixes.entry(name_fragment).or_insert(0u16);
+                let by_name = num_prefixes.entry((name_fragment, item.public)).or_insert(0u16);
                 if *by_name > 5 {
                     return;
                 }
                 *by_name += 1;
 
-                let f = features_enable_by_feature.entry(SmolStr::from(feature)).or_insert_with(Vec::new);
+                let either = features_enable_by_feature.entry(SmolStr::from(feature)).or_insert_with(|| (vec![], vec![]));
+                // count separately public vs private
+                let f = if item.public { &mut either.0 } else { &mut either.1 };
                 if f.len() < 50 {
                     f.push(format!("{}::{}", m.file_stem, item.name));
                 }
             });
         }));
-        features_enable_by_feature
+        features_enable_by_feature.into_iter().map(|(k, (public, private))| (k, if !public.is_empty() { public } else { private })).collect()
     }
 }
 
