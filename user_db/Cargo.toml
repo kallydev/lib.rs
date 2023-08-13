@@ -19,3 +19,4 @@ log = "0.4.17"
 rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
 ahash = "0.8.0"
+smartstring = "1"

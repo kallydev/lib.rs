@@ -11,6 +11,7 @@ use rusqlite::types::ToSql;
 use rusqlite::{Connection, Error, Row, Transaction};
 use std::path::Path;
 use std::time::SystemTime;
+use smartstring::alias::String as SmolStr;
 
 type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
 
@@ -105,12 +106,12 @@ impl UserDb {
     }
 
     /// Not possible via GitHub API any more
-    pub fn login_by_github_id(&self, id: u64) -> Result<String> {
+    pub fn login_by_github_id(&self, id: u64) -> Result<SmolStr> {
         let conn = self.conn.lock();
         let mut get_user = conn.prepare_cached(r"SELECT login FROM github_users WHERE id = ?1
             ORDER BY fetched_timestamp DESC, created_at DESC
             LIMIT 1")?;
-        get_user.query_row([&id], |row| row.get(0))
+        get_user.query_row([&id], |row| Ok(SmolStr::from(row.get_ref(0)?.as_str()?)))
     }
 
     pub fn user_by_email(&self, email: &str) -> Result<Option<User>> {

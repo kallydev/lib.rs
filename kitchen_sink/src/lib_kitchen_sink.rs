@@ -2897,7 +2897,7 @@ impl KitchenSink {
 
     #[inline]
     #[tracing::instrument(level="debug",skip(self))]
-    pub fn login_by_github_id(&self, id: u64) -> CResult<String> {
+    pub fn login_by_github_id(&self, id: u64) -> CResult<SmolStr> {
         Ok(self.user_db.login_by_github_id(id)?)
     }
 
@@ -2932,7 +2932,7 @@ impl KitchenSink {
                     .map_err(|e| error!("index user {github_login}: {e} {u:?}"));
             });
         }
-        debug!("fetched user {:?}", u);
+        debug!("{github_login} fetched user {:?}", u);
         Ok(u)
     }
 
@@ -3587,19 +3587,29 @@ impl KitchenSink {
 
         let mut borked_owners_github = false;
         for (owner, trust) in owners.into_iter().zip(owner_trust) {
-            let Ok(user) = self.owners_github(&owner).await else {
-                // This usually happens when owner has changed their username, and we haven't fetched the new username yet
-                borked_owners_github = true;
-                debug!("discarded owner no gh {owner:?}");
-                team_authors.push(CrateAuthor {
-                    owner: true,
-                    invited_at: owner.invited_at,
-                    invited_by_github_id: owner.invited_by_github_id,
-                    nth_author: None,
-                    contribution: 0.,
-                    info: None, github: Self::github_user_from_crate_owner(&owner), not_a_person: true, trust: Some(0.),
-                });
-                continue;
+            let user = match self.owners_github(&owner).await {
+                Ok(u) => u,
+                Err(e) => {
+                    // This usually happens when owner has changed their username, and we haven't fetched the new username yet
+                    borked_owners_github = true;
+                    warn!("discarded owner no gh {owner:?}: {e}");
+                    team_authors.push(CrateAuthor {
+                        owner: false,
+                        invited_at: owner.invited_at,
+                        invited_by_github_id: owner.invited_by_github_id,
+                        nth_author: None,
+                        contribution: 0.,
+                        info: Some(Author {
+                            name: Some(owner.name().into()),
+                            url: None,
+                            email: None,
+                        }),
+                        github: None, // login was 404, so can't be trusted
+                        not_a_person: true,
+                        trust: Some(0.),
+                    });
+                    continue;
+                },
             };
             match authors.entry(user.id) {
                 Occupied(mut e) => {
@@ -3643,6 +3653,8 @@ impl KitchenSink {
             }
         }
         if borked_owners_github {
+            debug!("discarding broken owners for {:?}", krate.origin());
+            // hopefully will get it right next time when fresh data is fetched
             Box::pin(self.fallback_fetch_owners_from_crates_io(krate.short_name())).await?;
         }
 
@@ -3740,13 +3752,30 @@ impl KitchenSink {
     }
 
     #[inline]
+    #[tracing::instrument(level="debug", skip_all)]
     async fn owners_github(&self, owner: &CrateOwner) -> CResult<User> {
-        let login = owner.github_id.and_then(|id| self.login_by_github_id(id.into()).ok());
+        let orig_github_id = owner.github_id();
+        let login = orig_github_id.and_then(|id| {
+            let found = block_in_place(move || self.login_by_github_id(id.into())).ok()?;
+            if owner.github_login() != Some(&found) {
+                debug!("mapped {id} to {found}; orig was {:?}", owner.github_login());
+            }
+            Some(found)
+        });
         let login = login.as_deref().or_else(|| owner.github_login())
             .ok_or(KitchenSinkErr::OwnerWithoutLogin)?;
 
         // This is a bit weak, since logins are not permanent
-        self.user_by_github_login(login).await?.ok_or_else(|| KitchenSinkErr::OwnerWithoutLogin.into())
+        let mut user = self.user_by_github_login(login).await?
+            .ok_or_else(|| KitchenSinkErr::OwnerWithoutLogin)?;
+
+        if let Some(id) = orig_github_id {
+            if user.id != id {
+                warn!("There is confusion about owner's github ID; {id} => {login} => {}", user.id);
+                user.id = id; // threat CrateOwner as authoritative about the ID
+            }
+        }
+        Ok(user)
     }
 
     pub async fn crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
@@ -3805,6 +3834,7 @@ impl KitchenSink {
     async fn fallback_fetch_owners_from_crates_io(&self, crate_name: &str) -> KResult<Vec<CrateOwner>> {
         let cachebust = format!("halfday{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 12));
         let owners = timeout("owners-fallback", 5, self.crates_io.crate_owners(crate_name, &cachebust).map(|r| r.map_err(KitchenSinkErr::from))).await?.unwrap_or_default();
+        debug!("fetched crates io owners for {crate_name}: {owners:?}");
         for o in &owners {
             let (Some(id), Some(login)) = (o.github_id, o.github_login())  else { continue };
             block_in_place(|| {
@@ -3823,6 +3853,10 @@ impl KitchenSink {
 
     fn github_user_from_crate_owner(o: &CrateOwner) -> Option<User> {
         let login = o.github_login()?;
+        let id = o.github_id()?;
+        if id == 0 {
+            return None;
+        }
         Some(User {
             id: o.github_id?,
             html_url: o.url.clone().unwrap_or_else(|| format!("https://github.com/{login}").into()),
@@ -3885,9 +3919,11 @@ impl KitchenSink {
                 }
             ],
         };
-        let _ = join_all(owners.iter_mut().map(|owner: &mut CrateOwner| async move {
-            if owner.github_id.is_none() && owner.github_login().is_some() {
-                match self.user_by_github_login(owner.github_login().unwrap()).await {
+        let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(|owner| async move {
+            if let Some(id) = owner.github_id() {
+                owner.github_id = Some(id);
+            } else if let Some(login) = owner.github_login() {
+                match self.user_by_github_login(login).await {
                     Ok(Some(user)) => {
                         owner.github_id = Some(user.id);
                     },
@@ -4609,6 +4645,11 @@ pub struct CrateAuthor {
 }
 
 impl<'a> CrateAuthor {
+    #[must_use]
+    pub fn github_login(&self) -> Option<&str> {
+        self.github.as_ref().map(|u| u.login.as_str())
+    }
+
     #[must_use] pub fn trusted_name(&self) -> &str {
         let chosen_name = self.name();
         if self.trust.unwrap_or(0.) > 60. {
@@ -4650,6 +4691,7 @@ impl<'a> CrateAuthor {
         } else if let Some(email) = self.info.as_ref().and_then(|i| i.email.as_deref()) {
             email.split('@').next().unwrap()
         } else {
+            debug!("no name for user {self:?}?");
             "?anon?"
         }
     }

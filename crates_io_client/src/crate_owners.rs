@@ -1,3 +1,4 @@
+use crate::github_id_from_avatar_url;
 use chrono::DateTime;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,13 @@ impl CrateOwner {
 
     #[must_use] pub fn invited_at(&self) -> Option<DateTime<Utc>> {
         Some(self.invited_at?.with_timezone(&Utc))
+    }
+
+    pub fn github_id(&self) -> Option<u32> {
+        if let ok @ Some(_) = self.github_id {
+            return ok;
+        }
+        github_id_from_avatar_url(self.avatar.as_ref()?)
     }
 
     /// Be careful about case-insensitivity
