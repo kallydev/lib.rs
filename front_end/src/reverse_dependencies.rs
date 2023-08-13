@@ -1,3 +1,5 @@
+use ahash::HashMapExt;
+use ahash::HashMap;
 use util::CowAscii;
 use crate::SmolStr;
 use crate::Page;
@@ -13,6 +15,7 @@ use locale::Numeric;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
+use std::cmp::Reverse;
 use std::fmt::Display;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -49,19 +52,28 @@ pub struct RevDepInf {
 
 impl RevDepInf {
     fn sort_value(&self) -> u64 {
-        let mut d = u64::from(1 + self.downloads) + 256 * u64::from(1 + self.rev_dep_count);
+        let mut dl = u64::from(1 + self.downloads);
+        // round download numbers to sort them similarly to values shown, also rounded
+        if dl > 10_000 {
+            if dl > 1_000_000 {
+                dl |= (1<<20)-1;
+            } else {
+                dl |= 1023;
+            }
+        }
+
+        let mut d = dl + 256 * u64::from(1 + self.rev_dep_count);
         if self.is_optional {
-            d /= 2;
+            d /= 3;
         }
-        if self.kind == DependencyKind::Dev {
-            d /= 4;
-        }
+        // dev is handled separately anyway
         d
     }
 }
 
 pub(crate) struct DlRow {
     pub ver: SemVer,
+    pub patch_merged: Option<(String, String, u16)>,
     pub num: u32,
     pub num_str: String,
     pub perc: f32,
@@ -190,6 +202,7 @@ impl<'a> CratePageRevDeps<'a> {
         let mut ver: Vec<_> = stats.versions.iter().map(|(k, v)| {
             DlRow {
                 ver: k.to_semver(),
+                patch_merged: None,
                 num: *v,
                 perc: 0.,
                 num_width: 0.,
@@ -203,6 +216,7 @@ impl<'a> CratePageRevDeps<'a> {
         if !ver.iter().any(|v| v.ver == own_ver_semver) {
             ver.push(DlRow {
                 ver: own_ver_semver,
+                patch_merged: None,
                 num: 0,
                 perc: 0.,
                 num_width: 0.,
@@ -217,6 +231,7 @@ impl<'a> CratePageRevDeps<'a> {
             if !ver.iter().any(|v| v.ver == biggest.0) {
                 ver.push(DlRow {
                     ver: biggest.0.clone(),
+                    patch_merged: None,
                     num: 0,
                     perc: 0.,
                     num_width: 0.,
@@ -244,10 +259,17 @@ impl<'a> CratePageRevDeps<'a> {
             curr.dl.num = sum;
         }
 
-        let max = f64::from(ver.iter().map(|v| v.num).max().unwrap_or(1));
-        let dl_max = ver.iter().map(|v| v.dl.num).max().unwrap_or(1) as f64;
+        let rev_max = ver.iter().map(|v| v.num).max().unwrap_or(1);
+        let dl_max = ver.iter().map(|v| v.dl.num).max().unwrap_or(1);
+
+        if ver.len() >= 10 {
+            Self::group_less_used_versions(&mut ver, dl_max, rev_max);
+        }
+
+        let dl_max = f64::from(dl_max);
+        let rev_max = f64::from(rev_max);
         for i in &mut ver {
-            i.perc = (f64::from(i.num) / max * 100.0) as f32;
+            i.perc = (f64::from(i.num) / rev_max * 100.0) as f32;
             i.num_str = self.format_number(i.num);
             i.num_width = 4. + 7. * i.num_str.len() as f32; // approx visual width of the number
 
@@ -327,6 +349,97 @@ impl<'a> CratePageRevDeps<'a> {
             critical_css_data: Some(include_str!("../../style/public/revdeps.css")),
             critical_css_dev_url: Some("/revdeps.css"),
             ..Default::default()
+        }
+    }
+
+    /// List of versions is sometimes way too long
+    fn group_less_used_versions(ver: &mut Vec<DlRow>, dl_max: u32, rev_max: u32) {
+        let dl_limit = dl_max.min(200).max(dl_max / 4) as u64;
+        let rev_limit = rev_max.min(5).max(rev_max / 4);
+
+        let mut count_of_patch = HashMap::new();
+        let mut count_of_minor = HashMap::new();
+        ver.iter().for_each(|r| {
+            *count_of_patch.entry((r.ver.major as u32, r.ver.minor as u32)).or_insert(0) += 1u16;
+            *count_of_minor.entry(r.ver.major as u32 /10).or_insert(0) += 1u16;
+        });
+
+        let version_group = move |ver: &SemVer| {
+            let major = ver.major as u32;
+            let minor = ver.minor as u32;
+            let patch = ver.patch as u32;
+
+            // count is for serde 1.0.9999
+            let patch_cnt = count_of_patch.get(&(major, minor)).copied().unwrap_or(0);
+            let minor_cnt = count_of_minor.get(&(major/10)).copied().unwrap_or(0);
+
+            let (granularity, val) = if patch_cnt > 20 {
+                (2u8, (minor, patch/10))
+            } else if patch_cnt <= 1 && minor_cnt > 20 {
+                (3, (minor/10, 0))
+            } else {
+                (1, (minor, patch))
+            };
+            (ver.major as u32, ver.pre.is_empty(), granularity, val)
+        };
+
+        let mut by_rough_version = HashMap::with_capacity(ver.len()/2);
+        ver.iter_mut().enumerate().for_each(|(pos, r)| {
+            let key = version_group(&r.ver);
+            let nums = by_rough_version.entry(key).or_insert((0, 0, 0, pos as u16, r.ver.pre.as_str().as_bytes()));
+            nums.0 += r.dl.num as u64;
+            nums.1 += r.num;
+            nums.2 += 1u16;
+            let common_prefix = nums.4.iter().zip(r.ver.pre.as_str().as_bytes()).take_while(|(a,b)| a == b).count();
+            nums.4 = &nums.4[..common_prefix];
+        });
+
+        let mut by_rough_version = by_rough_version.into_iter()
+            .filter(move |&(_, (dl, rev, cnt, pos, _))| cnt > 1 && pos > 3 && dl < dl_limit && rev < rev_limit)
+            .map(|(v, (dl, rev, cnt, pos, prefix))| {
+                let common_prefix_len = prefix.len() as u16 - if prefix.last().map_or(false, |p| p.is_ascii_punctuation()) { 1 } else { 0 };
+                (v, (dl, rev, cnt, pos, common_prefix_len))
+            })
+            .collect::<Vec<_>>();
+        by_rough_version.sort_unstable_by_key(|&((major, is_pre, granularity, _), (dl, rev, cnt, _, _))| Reverse(
+            // false is better, smaller is better
+            (cnt > 10, !is_pre, granularity, cnt < 3, (dl / cnt as u64), rev, major == 0, Reverse(cnt))
+        ));
+
+        let reduce_down_to = 10.max(ver.len()/4);
+        while let Some((to_change_ver, (dl_num, rev_num, cnt, _, common_prefix))) = by_rough_version.pop() {
+            if ver.len() < 16 && cnt > 6 {
+                continue;
+            }
+            let mut changed = false;
+            ver.retain_mut(|r| {
+                let group = version_group(&r.ver);
+                let matches = to_change_ver == group && r.patch_merged.is_none();
+                if matches {
+                    if changed { return false; }
+                    changed = true;
+                    let (_, _, granularity, _) = group;
+
+                    let (version, mut suffix) = match granularity {
+                        1 => (format!("{}.{}.", r.ver.major, r.ver.minor), String::from("x")),
+                        2 => (format!("{}.{}.", r.ver.major, r.ver.minor), if r.ver.patch>=10 { format!("{}0", r.ver.patch/10) } else { String::from("x")}),
+                        _ => (format!("{}.", r.ver.major), if r.ver.minor>=10 { format!("{}0", r.ver.minor/10) } else { String::from("x") }),
+                    };
+
+                    if !r.ver.pre.is_empty() {
+                        use std::fmt::Write;
+                        let _ = write!(&mut suffix, "-{}", r.ver.pre.as_str().get(..common_prefix as usize).unwrap_or("pre"));
+                    }
+                    r.patch_merged = Some((version, suffix, cnt));
+                    r.num = rev_num;
+                    r.dl.num = dl_num as u32; // str fixed later
+                }
+                true
+            });
+
+            if ver.len() <= reduce_down_to {
+                break;
+            }
         }
     }
 }

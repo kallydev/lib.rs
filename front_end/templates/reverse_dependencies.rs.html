@@ -91,7 +91,8 @@
             @for x in p.version_breakdown() {
               <tr>
                 <td class="rv">@if x.num == 0 || x.perc <= x.num_width {@x.num_str} @if x.num > 0 {<span style="width:@x.perc%">@if x.perc > x.num_width {@x.num_str}</span>}</td>
-                <th>@x.ver</th>
+                <th @if let Some((_,_,n)) = x.patch_merged {title="@n versions counted together"}>@if let Some((before,after,_)) = &x.patch_merged {@before<var>@after</var>}
+                  else {@x.ver}</th>
                 <td class="dl">
                   @if x.dl.num > 0 {
                     <span style="width:@x.dl.perc%">@if x.dl.perc > x.dl.num_width {@x.dl.str.0<b>@x.dl.str.1</b>}</span>
