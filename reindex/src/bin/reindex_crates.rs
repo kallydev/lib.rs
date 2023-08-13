@@ -23,6 +23,7 @@ use ranking::CrateTemporalInputs;
 use ranking::CrateVersionInputs;
 use ranking::OverallScoreInputs;
 use render_readme::Links;
+use render_readme::LinksContext;
 use render_readme::Renderer;
 use repo_url::Repo;
 use search_index::IndexerData;
@@ -346,7 +347,13 @@ impl Reindexer {
             versions: all.versions(),
             description: k.description().unwrap_or(""),
             readme: k.readme().map(|readme| {
-                renderer.page_node(&readme.markup, None, Links::Ugc, None)
+                renderer.page_node(&readme.markup, &LinksContext {
+                    base_url: None,
+                    nofollow: Links::Ugc,
+                    own_crate_name: Some(k.short_name()),
+                    link_own_crate_to_crates_io: false,
+                    link_fixer: None,
+                })
             }).as_ref(),
             owners: &owners,
             authors: k.authors(),

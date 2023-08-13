@@ -7,8 +7,11 @@ use categories::CATEGORIES;
 use categories::Category;
 use chrono::Duration;
 use chrono::prelude::*;
+use render_readme::LinksContext;
+use crate::base_urls_fallback;
 use crate::download_graph::DownloadsGraph;
 use crate::Page;
+use crate::make_link_fixer;
 use crate::parsed_url_domain;
 use crate::templates;
 use crate::url_domain;
@@ -328,28 +331,28 @@ impl<'a> CratePage<'a> {
         self.parent_crate.as_deref()
     }
 
-    fn base_urls_fallback<'thiscall, 'tmp: 'thiscall>(&'thiscall self, temp: &'tmp mut Option<String>) -> Option<(&'thiscall str, &'thiscall str)> {
-        self.ver.readme().and_then(|r| r.base_urls()).or_else(move || {
-            *temp = self.ver.repository_http_url().map(|r| r.exact_url.unwrap_or(r.project_url));
-            let fallback = temp.as_deref().or_else(move || self.ver.homepage())?;
-            Some((fallback, fallback))
-        })
-    }
-
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         let mut tmp = None;
-        let base_urls = self.base_urls_fallback(&mut tmp);
+        let base_urls = base_urls_fallback(&self.ver, &mut tmp);
         crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
-        self.ver.lib_file_markdown().map(|markup| {
+        let k = &self.ver;
+        k.lib_file_markdown().map(|markup| {
             let mut tmp = None;
-            let docs_url = self.ver.docs_rs_url();
-            let base = docs_url.as_deref().map(|u| (u, u)).or_else(|| self.base_urls_fallback(&mut tmp));
-            let (html, warnings) = self.markup.page(&markup, base, self.nofollow_markup(), Some(self.ver.short_name()), true);
+            let docs_url = k.docs_rs_url();
+            let base_url = docs_url.as_deref().map(|u| (u, u)).or_else(|| base_urls_fallback(k, &mut tmp));
+            let own_crate_name = Some(k.short_name());
+            let (html, warnings) = self.markup.page(&markup, &LinksContext {
+                base_url,
+                nofollow: self.nofollow_markup(),
+                own_crate_name,
+                link_own_crate_to_crates_io: true,
+                link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
+            });
             if !warnings.is_empty() {
-                warn!("{} lib: {:?}", self.ver.short_name(), warnings);
+                warn!("{} lib: {:?}", k.short_name(), warnings);
             }
             templates::Html(html)
         })
@@ -365,12 +368,25 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
-        let urls = readme.base_urls();
-        let (html, warnings) = self.markup.page(&readme.markup, urls, self.nofollow_markup(), Some(self.ver.short_name()), true);
+        let k = &self.ver;
+        let mut tmp = None;
+        let base_url = readme.base_urls().or_else(|| base_urls_fallback(k, &mut tmp));
+        let own_crate_name = Some(k.short_name());
+        let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
+            base_url,
+            nofollow: self.nofollow_markup(),
+            own_crate_name,
+            link_own_crate_to_crates_io: true,
+            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
+        });
         if !warnings.is_empty() {
-            warn!("{} readme: {:?}", self.ver.short_name(), warnings);
+            warn!("{} readme: {:?}", k.short_name(), warnings);
         }
         templates::Html(html)
+    }
+
+    fn exists_check(&self, name: &str) -> bool {
+        Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o))
     }
 
     pub(crate) fn rel_nofollow(&self) -> templates::Html<&'static str> {

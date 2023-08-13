@@ -3,6 +3,7 @@ pub use kitchen_sink::Rating;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use render_readme::LinksContext;
 use crate::Page;
 use crate::templates;
 use crate::urler::Urler;
@@ -362,7 +363,13 @@ impl<'a> ReviewsPage<'a> {
     }
 
     pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {
-        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), None, Links::Ugc, Some(self.ver.short_name()), false);
+        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), &LinksContext {
+            base_url: None,
+            own_crate_name: Some(self.ver.short_name()),
+            link_own_crate_to_crates_io: false,
+            nofollow: Links::Ugc,
+            link_fixer: None,
+        });
         if !warnings.is_empty() {
             eprintln!("{} creview: {warnings:?}", self.ver.short_name());
         }

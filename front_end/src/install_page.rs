@@ -1,11 +1,14 @@
-use crate::templates;
 use crate::Page;
+use crate::make_link_fixer;
+use crate::templates;
 use kitchen_sink::KitchenSink;
+use log::warn;
 use render_readme::Links;
+use render_readme::LinksContext;
 use render_readme::Renderer;
+use rich_crate::Origin;
 use rich_crate::Readme;
 use rich_crate::RichCrateVersion;
-use log::warn;
 
 pub struct InstallPage<'a> {
     pub is_dev: bool,
@@ -46,12 +49,15 @@ impl<'a> InstallPage<'a> {
     }
 
     pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
-        let urls = match (readme.base_url.as_ref(), readme.base_image_url.as_ref()) {
-            (Some(l), Some(i)) => Some((l.as_str(), i.as_str())),
-            (Some(l), None) => Some((l.as_str(), l.as_str())),
-            _ => None,
-        };
-        let (html, warnings) = self.markup.page(&readme.markup, urls, Links::Ugc, Some(self.ver.short_name()), true);
+        let base_url = readme.base_urls();
+        let own_crate_name = Some(self.ver.short_name());
+        let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
+        let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
+            base_url, own_crate_name,
+            nofollow: Links::Ugc,
+            link_own_crate_to_crates_io: true,
+            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
+        });
         if !warnings.is_empty() {
             warn!("{} readme: {warnings:?}", self.ver.short_name());
         }

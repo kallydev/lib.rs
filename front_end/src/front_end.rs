@@ -11,6 +11,7 @@ mod cat_page;
 mod crate_page;
 mod crev;
 mod download_graph;
+mod global_stats;
 mod home_page;
 mod install_page;
 mod iter;
@@ -19,10 +20,11 @@ mod not_found_page;
 mod reverse_dependencies;
 mod search_page;
 mod urler;
-mod global_stats;
+
+pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
-pub use crate::global_stats::*;
+
 use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::Context;
@@ -37,21 +39,24 @@ use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::RendCtx;
 use kitchen_sink::Review;
-use kitchen_sink::vet::Review as VetReview;
 use kitchen_sink::RichAuthor;
+use kitchen_sink::vet::Review as VetReview;
 use kitchen_sink::{stopped, KitchenSinkErr};
+use log::error;
 use maintainer_dashboard::MaintainerDashboard;
 use render_readme::Links;
+use render_readme::LinksContext;
 use render_readme::Markup;
 use render_readme::Renderer;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
 use smartstring::alias::String as SmolStr;
-use std::io::BufWriter;
 use std::borrow::Cow;
+use std::io::BufWriter;
 use std::io::Write;
 use url::Url;
+use urlencoding::Encoded;
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
@@ -329,9 +334,13 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
         return Err(KitchenSinkErr::Stopped.into());
     }
 
-    let (html, warnings) = renderer.page(page, Some(("https://lib.rs", "https://lib.rs")), Links::Trusted, None, false);
+    let (html, warnings) = renderer.page(page, &LinksContext {
+        base_url: Some(("https://lib.rs", "https://lib.rs")), nofollow: Links::Trusted,
+        own_crate_name: None, link_own_crate_to_crates_io: false,
+        link_fixer: None,
+    });
     if !warnings.is_empty() {
-        eprintln!("static: {warnings:?}");
+        error!("static: {warnings:?}");
     }
 
     templates::static_page_html(out, &Page {
@@ -426,16 +435,16 @@ fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
     let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
         s.contains("](") || // url
         s.contains(" **"); // bold
-    let looks_like_html = s.contains("&amp") || s.contains("&lt;") ||
+    let looks_like_html = s.contains("&amp;") || s.contains("&lt;") ||
         s.split('<').filter_map(|s| s.split_once('>')).any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || matches!(s, "b" | "em" | "strong" | "i"));
 
-    if !looks_like_markdown {
+    if !looks_like_markdown && !looks_like_html {
         None
     } else if looks_like_html {
         Some(Cow::Borrowed(s))
     } else {
         let mut uses_code_blocks = false;
-        Some(Cow::Owned(s.lines().map(|line| {
+        let lines = s.lines().map(|line| {
             if line.starts_with("```") { // code blocks show &lt; literally ;(
                 uses_code_blocks = true;
             }
@@ -444,14 +453,16 @@ fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
             } else {
                 Cow::Owned(line.replace('<', "&lt;"))
             }
-        }).collect()))
+        });
+        Some(Cow::Owned(lines.flat_map(|c| [c, Cow::Borrowed("\n")]).collect()))
     }
 }
 
 /// Used to render descriptions
 pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s) {
-        markup.markdown_str(&markdown, base_url.is_some(), own_crate_name, base_url)
+        let links = LinksContext { own_crate_name, base_url, nofollow: Links::Ugc, link_own_crate_to_crates_io: false, link_fixer: None };
+        markup.markdown_str(&markdown, base_url.is_some(), &links)
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 16);
@@ -461,9 +472,9 @@ pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Op
 }
 
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
-pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, own_crate_name: Option<&str>) -> templates::Html<String> {
+pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s) {
-        markup.page(&Markup::Markdown(markdown.into_owned()), None, Links::Ugc, own_crate_name, false).0
+        markup.page(&Markup::Markdown(markdown.into_owned()), links_context).0
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);
@@ -522,4 +533,94 @@ pub(crate) fn parsed_url_domain(url: &Url) -> Option<&str> {
 
 pub(crate) fn is_it_arm() -> bool {
     cfg!(target_arch = "aarch64")
+}
+
+
+pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(ver: &'c RichCrateVersion, temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
+    ver.readme().and_then(|r| r.base_urls()).or_else(move || {
+        *temp = ver.repository_http_url().map(|r| r.exact_url.unwrap_or(r.project_url));
+        let fallback = temp.as_deref().or_else(move || ver.homepage())?;
+        Some((fallback, fallback))
+    })
+}
+
+pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a dyn for<'x> Fn(&'x str) -> bool>) -> impl Fn(&str) -> Option<(String, String)> + 'a {
+    move |link_ref| {
+        let mut link_trimmed = link_ref.trim().trim_matches('`').trim_start_matches('<');
+
+        if link_trimmed.starts_with("http://") || link_trimmed.starts_with("https://") {
+            link_trimmed = link_trimmed.trim_end_matches('>');
+            return Some((link_trimmed.replace(' ', ""), link_trimmed.to_string()));
+        }
+
+        // probably text or array syntax
+        let non_url_char = |b| b > 127 || matches!(b, b' ' | b',' | b'=' | b'+' | b'^' | b'@' | b';' | b'{' | b'"' | b'$' | b'(' | b'*');
+        let is_ext = link_trimmed.starts_with('.');
+        if link_trimmed.len() <= 3 || is_ext || link_trimmed.bytes().any(non_url_char) || link_trimmed.contains("..") || link_trimmed.bytes().all(|c| !c.is_ascii_alphabetic()) {
+            return None;
+        }
+
+        // rustdoc type link
+        if (link_ref.starts_with('`') || link_trimmed.contains("::")) && !link_trimmed.contains('/') {
+            link_trimmed = link_trimmed.trim_start_matches("::");
+            let tmp2;
+            let doc_base = if let Some((prefix, rest)) = link_trimmed.split_once("::") {
+                if prefix == "std" || prefix == "core" {
+                    // search libstd
+                    link_trimmed = rest;
+                    "https://doc.rust-lang.org/stable/std/?search="
+                } else if prefix != "crate" && crate_exists.map_or(false, |exists| (exists)(prefix)) {
+                    // if it may start with crate name, search all of docs.rs
+                    "https://docs.rs/releases/search?query="
+                } else if let Some(name) = own_crate_name {
+                    if prefix == "crate" || prefix == name {
+                        link_trimmed = rest;
+                    }
+                    // if it's not crate-like, search own docs
+                    tmp2 = format!("https://docs.rs/{name}/latest/{name}/?search=");
+                    &tmp2
+                } else {
+                    // can't search other symbols without crate name
+                    return None;
+                }
+            } else if crate_exists.map_or(false, |exists| (exists)(link_trimmed)) {
+                // no :: in the name here
+                "https://lib.rs/"
+            } else if let Some(name) = own_crate_name {
+                // search own crate for single-word query
+                tmp2 = format!("https://docs.rs/{name}/latest/{name}/?search=");
+                &tmp2
+            } else {
+                // lots of keywords or crate names, docs.rs can't find them all
+                return None;
+            };
+            let url = format!("{doc_base}{}", Encoded(link_trimmed));
+            return Some((url, String::from(link_ref)));
+        }
+
+        if let Some((mut base, image_base)) = base_url {
+            // #123 issue github url
+            if let Some(rest) = link_trimmed.strip_prefix('#') {
+                if rest.bytes().all(|c| c.is_ascii_digit()) {
+                    if let Some(path) = base.strip_prefix("https://github.com/") {
+                        let take: usize = path.split_inclusive('/').take(2).map(|s| s.len()).sum();
+                        let base = &base[.."https://github.com/".len() + take];
+                        return Some((format!("{base}issues/{rest}"), String::new()));
+                    }
+                }
+            }
+            let ext = link_trimmed.rsplit_once('.').and_then(|(_, l)| l.split('?').next());
+            if ext.map_or(false, |ext| ["png","svg","gif","jpg","jpeg","webp","avif","jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
+                base = image_base;
+            }
+            if ext.is_none() && !link_trimmed.contains('/') {
+                return None;
+            }
+            base = base.trim_end_matches('/');
+            link_trimmed = link_trimmed.trim_start_matches('/');
+
+            return Some((format!("{base}/{link_trimmed}"), String::new()));
+        }
+        None
+    }
 }

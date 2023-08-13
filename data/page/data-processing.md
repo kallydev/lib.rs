@@ -28,7 +28,7 @@ lib.rs often uses heuristics to complete and fix data. Most of the data quality 
 
  * If a crate is missing README on crates.io, lib.rs will search its repository for a README and/or show doc comments from `src/lib.rs`.
 
- * Links in the readme that point to crates.io crate pages are rewritten to equivalent lib.rs pages. Images are proxied through an [image resizing service](//imageoptim.com). Relative links in the README depend on location of the file in its repository in a specific commit. This context is sometimes lost in published crates, so relative links may be broken.
+ * Links in the readme that point to crates.io crate pages are rewritten to equivalent lib.rs pages. Images are proxied through an [image resizing service](//imageoptim.com). Relative links in the README depend on location of the file in its repository in a specific commit. This context is sometimes lost in published crates, so relative links may be broken. There is a partial support Rustdoc-specific markdown syntax for documentation links.
 
  * If a crate does not specify a repository URL, lib.rs will check if the crate owner has a repository for the crate on github.com.
 
