@@ -61,6 +61,7 @@ impl Drop for Stop {
     }
 }
 
+#[repr(transparent)]
 pub struct SpawnAbortOnDrop<T>(pub tokio::task::JoinHandle<T>);
 
 impl<T> Drop for SpawnAbortOnDrop<T> {
@@ -74,6 +75,14 @@ impl<T> Future for SpawnAbortOnDrop<T> {
 
     #[inline]
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        unsafe { Pin::new_unchecked(&mut self.0) }.poll(cx)
+        match unsafe { Pin::new_unchecked(&mut self.0) }.poll(cx) {
+            ready @ Poll::Ready(_) => ready,
+            pending => {
+                if stopped() {
+                    self.0.abort();
+                }
+                pending
+            },
+        }
     }
 }

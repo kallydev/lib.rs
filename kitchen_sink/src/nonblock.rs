@@ -2,6 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::Poll;
 
+use crate::stopped;
+
 pub struct NonBlock<F> {
     future: F,
     label: &'static str,
@@ -21,10 +23,18 @@ impl<F: Future> Future for NonBlock<F> {
         let label = self.label;
         let projected = unsafe { self.map_unchecked_mut(|s| &mut s.future) };
         let res = projected.poll(ctx);
-        let elapsed = start.elapsed().as_secs();
-        if elapsed >= 1 {
-            eprintln!("blocking poll: {label} took {elapsed}s");
+        let elapsed = start.elapsed();
+        if elapsed.as_secs() >= 1 {
+            eprintln!("blocking poll: {label} took {}ms", elapsed.as_millis() as u32);
         }
-        res
+        match res {
+            ready @ Poll::Ready(_) => ready,
+            pending => {
+                if stopped() {
+                    panic!("Aborting {label}; the process is being stopped");
+                }
+                pending
+            },
+        }
     }
 }

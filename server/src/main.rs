@@ -1,3 +1,4 @@
+use std::process::ExitCode;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
 use actix_web::http::header::HeaderValue;
@@ -15,6 +16,8 @@ use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
+use kitchen_sink::running;
+use kitchen_sink::stopped;
 use crate::writer::writer;
 use futures::future::Future;
 use futures::future::FutureExt;
@@ -77,7 +80,7 @@ struct ServerState {
 
 type AServerState = web::Data<ServerState>;
 
-fn main() {
+fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
 
@@ -105,14 +108,16 @@ fn main() {
 
     let res = sys.block_on(run_server(rt.handle().clone()));
 
-    rt.shutdown_timeout(Duration::from_secs(1));
+    rt.shutdown_timeout(Duration::from_secs(2));
 
     if let Err(e) = res {
         for c in e.chain() {
             error!("Sever Error: {}", c);
         }
-        std::process::exit(1);
+        kitchen_sink::stop();
+        return ExitCode::FAILURE;
     }
+    ExitCode::SUCCESS
 }
 
 async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
@@ -332,6 +337,8 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                     ALLOCATOR.allocated()/1_000_000);
                 if rt_timestamp + 120 < expected {
                     error!("tokio is dead");
+                    kitchen_sink::stop();
+                    std::thread::sleep(Duration::from_secs(2));
                     std::process::exit(4);
                 }
             }
@@ -340,6 +347,8 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 warn!("no requests for 2 minutes? probably a deadlock");
                 // don't exit in debug mode, because it's legitimately idling
                 if !cfg!(debug_assertions) {
+                    kitchen_sink::stop();
+                    std::thread::sleep(Duration::from_secs(1));
                     std::process::exit(2);
                 }
             }
@@ -510,6 +519,13 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
 
 #[tracing::instrument]
 async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    if stopped() {
+        return Ok(HttpResponse::ServiceUnavailable()
+            .insert_header((header::REFRESH, "2"))
+            .content_type("text/plain;charset=UTF-8")
+            .body("ERROR: lib.rs server is restarting, please try again in a second"));
+    }
+
     let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
     assert!(path.starts_with('/'));
@@ -1262,7 +1278,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
 
-            if !is_fresh && !allow_stale {
+            if !is_fresh && !allow_stale && !stopped() {
                 background_refresh(state.clone(), cache_file, generate);
             }
             return Ok(Rendered {
@@ -1282,11 +1298,14 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         let state = state.clone();
         async move {
             let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await?;
+            running()?;
             generate.await
         }})).await??;
 
     let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
     if let Page::Html(ref mut page) = rendered.page {
+        running()?;
+
         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
         page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
         if let Err(e) = std::fs::write(&cache_file, &page) {
@@ -1301,15 +1320,17 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 #[tracing::instrument(level = "debug", skip(state, generate))]
 fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static + Send {
-
     let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
+            running()?;
             let start = Instant::now();
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match generate.await {
                     Ok(Rendered { page: Page::Html(mut page), last_modified, .. }) => {
+                        running()?;
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
+
                         let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
                         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
                         page.extend_from_slice(&timestamp.to_le_bytes());
@@ -1663,7 +1684,7 @@ where
 {
     rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)))
     .map(move |res| -> Result<T, anyhow::Error> {
-        res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
+        res?.map_err(|_| anyhow!("{label} timed out after >{secs}s"))?
     })
 }
 
@@ -1682,6 +1703,8 @@ impl ServerError {
                s.contains("cannot allocate memory") ||
                s.contains("inconsistent park state") || s.contains("failed to allocate an alternative stack") {
                 error!("Fatal error: {}", s);
+                kitchen_sink::stop();
+                std::thread::sleep(Duration::from_secs(1));
                 std::process::exit(2);
             }
         }
