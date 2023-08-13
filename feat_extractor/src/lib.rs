@@ -247,7 +247,11 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, SmolStr)> {
-    debug!("guessing auto_keywords from phrases: {ranked_phrases:?}");
+    // if we have very little input text, then keywords will suck, so make them all less certain
+    let input_data_amount = ranked_phrases.iter().map(|(w, text)| *w * text.len() as f32).sum::<f32>();
+    let overall_certainity = 0.5 + ((input_data_amount+1.).sqrt() / 15.).min(0.5);
+
+    debug!("guessing auto_keywords from phrases: {ranked_phrases:?} dat={input_data_amount:0.2} maxq={overall_certainity:0.2}");
 
     let mut sw = rake::StopWords::new();
     sw.reserve(STOPWORDS.len());
@@ -275,7 +279,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     let max = keywords_by_pop.get(0).map(|&(_, w)| w).unwrap_or(0.).max(1.);
     let keywords = keywords_by_pop.into_iter().map(|(k, w)| (w / max, normalize_keyword(k)));
 
-    rake_keywords.map(|(k,v)| (k as f32, v)).take(15).chain(keywords).take(30).collect()
+    rake_keywords.map(move |(k,v)| (overall_certainity * k as f32, v)).take(15).chain(keywords).take(30).collect()
 }
 
 fn chop3words(s: &str) -> &str {
