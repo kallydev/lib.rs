@@ -60,6 +60,9 @@ pub(crate) struct Feat<'a> {
     pub(crate) enables_features: BTreeSet<&'a str>,
     pub(crate) enabled_by: BTreeSet<&'a str>,
 
+    /// required-features = []
+    pub(crate) required_by: Vec<&'a str>,
+
     pub(crate) comment: &'a str,
     pub(crate) explicit: bool,
 }
@@ -222,6 +225,7 @@ impl<'a> FeaturesPage<'a> {
                     key: feature_key,
                     merged_keys: vec![],
                     enables_features,
+                    required_by: vec![],
                     enables_deps,
                     order: if feature_key == "default" { Order::Default } else { Order::OtherExplicit },
                     explicit: true,
@@ -258,6 +262,16 @@ impl<'a> FeaturesPage<'a> {
         }
         drop(referenced_as_dep);
 
+        let manifest = krate.manifest();
+        manifest.bin.iter().for_each(|bin| {
+            for f in &bin.required_features {
+                if let Some(f) = all_features.get_mut(f.as_str()) {
+                    f.required_by.push(bin.name.as_deref().unwrap_or_else(|| {
+                        if manifest.bin.len() == 1 { "" } else { krate.short_name() }
+                    }));
+                }
+            }
+        });
 
         // Set enabled_by
         let mut all_enabled_by = HashMap::default();
@@ -363,6 +377,7 @@ impl<'a> FeaturesPage<'a> {
                 f.enables_deps == last.enables_deps &&
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
+                f.required_by == last.required_by &&
                 items_enabled.get(f.key) == items_enabled.get(last.key) &&
                 // line length
                 last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>() < 38 {
@@ -569,6 +584,7 @@ impl<'a> FeaturesPage<'a> {
                     })]),
                     enabled_by: BTreeSet::new(), // will do later
                     comment: "",
+                    required_by: vec![],
                     explicit: false,
                 });
             }

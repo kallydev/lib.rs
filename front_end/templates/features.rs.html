@@ -122,6 +122,9 @@
                   }
                   </p>
                 }
+                @if !f.required_by.is_empty() {
+                  <p>Required by @if f.required_by.len()==1 {the} @for (sep, name) in f.required_by.iter().comma_list(false) {@sep @name} @if f.required_by.len()==1 {binary} else {binaries}</p>
+                }
               </dd>
           } }
         </dl>

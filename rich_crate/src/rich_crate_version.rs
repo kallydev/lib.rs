@@ -356,6 +356,10 @@ impl RichCrateVersion {
         &self.manifest.features
     }
 
+    #[must_use] pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
     /// Runtime, dev, build
     #[must_use] pub fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
         self.manifest.direct_dependencies()
