@@ -523,6 +523,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     if stopped() {
         return Ok(HttpResponse::ServiceUnavailable()
             .insert_header((header::REFRESH, "2"))
+            .insert_header((header::CACHE_CONTROL, "must-revalidate"))
             .content_type("text/plain;charset=UTF-8")
             .body("ERROR: lib.rs server is restarting, please try again in a second"));
     }
@@ -530,8 +531,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
     assert!(path.starts_with('/'));
-    if path.ends_with('/') {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path.trim_end_matches('/'))).finish());
+    if let Some(path_trimmed) = path.strip_suffix('/').or_else(|| if path.starts_with("//") { path.strip_prefix('/') } else { None }) {
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path_trimmed)).finish());
     }
 
     if let Some(cat) = find_category(path.split('/').skip(1)) {
@@ -546,40 +547,39 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     let name = path.trim_matches('/').to_owned();
     let crates = state.crates.load();
-    let (found_crate, found_keyword) = rt_run_timeout(&state.rt, "findcrate", 10, async move {
-        let crate_maybe = match Origin::try_from_crates_io_name(&name) {
-            Some(o) => Box::pin(crates.rich_crate_async(&o)).await.ok(),
-            _ => None,
-        };
-        let (found_crate, found_keyword) = match crate_maybe {
-            Some(c) => (Some(c), None),
-            None => {
-                let inverted_hyphens = invert_hyphens(&name);
-                let crate_maybe = match Origin::try_from_crates_io_name(&inverted_hyphens) {
-                    Some(o) => Box::pin(crates.rich_crate_async(&o)).await.ok(),
-                    _ => None,
-                };
-                match crate_maybe {
-                    Some(c) => (Some(c), None),
-                    None => {
-                        if crates.is_it_a_keyword(&inverted_hyphens).await {
-                            (None, Some(inverted_hyphens))
-                        } else {
-                            (None, None)
-                        }
-                    },
+
+    let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 10, async move {
+        let mut crate_maybe = None;
+        for name in name.split(['/', ':', '?', '.']).filter(|n| !n.is_empty()) {
+            if let Some(o) = Origin::try_from_crates_io_name(&name) {
+                crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
+                if crate_maybe.is_some() {
+                    break;
                 }
-            },
-        };
-        let found_crate = match found_crate {
-            Some(k) => {
-                // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
-                let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
-                Some((k, is_good))
             }
-            None => None,
-        };
-        Ok((found_crate, found_keyword))
+        }
+        let inverted_hyphens = invert_hyphens(&name);
+        if crate_maybe.is_none() {
+            if let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
+                crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
+            }
+        }
+        if let Some(k) = crate_maybe {
+            // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
+            let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
+            return Ok((Some((k, is_good)), None, None))
+        }
+
+        if crates.is_it_a_keyword(&inverted_hyphens).await {
+            return Ok((None, Some(inverted_hyphens), None))
+        }
+
+        if let Ok(author) = crates.author_by_login(&name).await {
+            if let Ok(rows) = crates.all_crates_of_author(&author).await {
+                return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty())))
+            }
+        }
+        Ok((None, None, None))
     }).await?;
 
     if let Some((k, is_good)) = found_crate {
@@ -591,14 +591,17 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
                 state.index.search(&name, 4, false).unwrap_or_default().crates.len() <= 2
             }).await.unwrap()
         };
-        if show_crate {
-            return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(k.name())))).finish());
+        return Ok(if show_crate {
+            HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(k.name())))).finish()
         } else {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish());
-        }
+            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish()
+        })
     }
     if let Some(keyword) = found_keyword {
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{}", Encoded(&keyword)))).finish());
+    }
+    if let Some(author) = found_author {
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&author)))).finish());
     }
 
     render_404_page(state, path, "crate or category").await
@@ -1362,7 +1365,7 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     });
 }
 
-async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, RichCrate, ArcRichCrateVersion), ServerError> {
+async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool, RichCrate, ArcRichCrateVersion), ServerError> {
     let ((bans, all), ver) = futures::try_join!(async move {
         let all = crates.rich_crate_async(origin).await?;
         Ok((crates.crate_blocklist_actions(&all).await, all))
@@ -1370,14 +1373,14 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, Rich
 
     let (matches, actions) = bans;
     let redir = matches && actions.iter().all(|a| a.is_redirect());
-    Ok((redir, all, ver))
+    Ok((matches, redir, all, ver))
 }
 
 #[tracing::instrument(level = "debug", skip(state))]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> impl Future<Output = Result<Rendered, anyhow::Error>> + 'static {
     run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
-        let (redir, all, ver) = load_crate(&crates, &origin).await?;
+        let (_, redir, all, ver) = load_crate(&crates, &origin).await?;
 
         if redir {
             // if there's no message to print, do not collect $200, go to crates.io
@@ -1414,7 +1417,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
     let s = state.clone();
     rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
-        let (redir, all, ver) = load_crate(&crates, &origin).await?;
+        let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
             return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crate/{}/versions", all.name())), cache_time: 0, refresh: false, last_modified: None });
         }
@@ -1433,7 +1436,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
     let s = state.clone();
     rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
-        let (redir, all, ver) = load_crate(&crates, &origin).await?;
+        let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
             return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), cache_time: 0, refresh: false, last_modified: None });
         }
