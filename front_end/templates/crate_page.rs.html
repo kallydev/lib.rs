@@ -4,6 +4,7 @@
 @use crate::templates::deps_list_html;
 @use crate::date_now;
 @use crate::limit_text_len;
+@use crate::limit_text_len_mid;
 @use crate::iter::*;
 @use crate::Urler;
 @use crate::CratePage;
@@ -152,10 +153,10 @@
           </li>
         }
         @if let Some(l) = c.documentation_link() {
-          <li><a href="@l.url" @l.rel>@limit_text_len(&l.label, 10, 40)</a></li>
+          <li><a href="@l.url" @l.rel>@limit_text_len_mid(&l.label, 40)</a></li>
         }
         @if let Some(l) = c.homepage_link() {
-          <li><a href="@l.url" @l.rel property="url" >@limit_text_len(&l.label, 10, 40)</a></li>
+          <li><a href="@l.url" @l.rel property="url" >@limit_text_len_mid(&l.label, 40)</a></li>
         }
       }
     </ul></nav>
@@ -413,7 +414,7 @@
                   <h4><a href="@url.features(&c.ver)">Other feature@if f.len() != 1 {s}</a></h4>
                   <ul class="features @if f.len() > 4 {long}">
                     @for f in f.iter().take(20) {
-                      <li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@limit_text_len(f, 5, 20)</a></li>
+                      <li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@limit_text_len_mid(f, 20)</a></li>
                     }
                     @if f.len() > 20 {
                        <li><a href="@url.features(&c.ver)">and more</a>…</li>

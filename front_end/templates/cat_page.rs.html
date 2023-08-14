@@ -1,11 +1,11 @@
+@use crate::cat_page::CatPage;
+@use crate::format_downloads;
+@use crate::iter::*;
+@use crate::limit_description_len;
 @use crate::templates::base_html;
 @use crate::templates::labels_html;
-@use crate::cat_page::CatPage;
-@use rich_crate::Origin;
-@use crate::format_downloads;
 @use crate::Urler;
-@use crate::iter::*;
-@use crate::limit_text_len;
+@use rich_crate::Origin;
 
 @(p: &CatPage, url: &Urler)
 
@@ -93,7 +93,7 @@
                         <div class=h>
                             <h4>@if let Some((repo, _)) = c.origin().simple_repo() {@repo.owner/}@c.short_name()</h4>
                             @if let Some(desc) = c.description() {
-                              <p class=desc>@p.render_maybe_markdown_str(&limit_text_len(desc, 180, 220))</p>
+                              <p class=desc>@p.render_maybe_markdown_str(&limit_description_len(desc, 180, 220, c.short_name()))</p>
                             }
                         </div>
                         <div class=meta>

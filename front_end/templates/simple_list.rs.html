@@ -1,6 +1,6 @@
 @use kitchen_sink::ArcRichCrateVersion;
 @use chrono_humanize::HumanTime;
-@use crate::limit_text_len;
+@use crate::limit_description_len;
 @use crate::render_maybe_markdown_str;
 @use crate::templates::labels_html;
 @use crate::Urler;
@@ -16,7 +16,7 @@
             <div class=h>
                 <h4>@if let Some((repo, _)) = k.origin().simple_repo() {@repo.owner/}@k.short_name()</h4>
                 @if let Some(desc) = k.description() {
-                  <p class=desc>@render_maybe_markdown_str(&limit_text_len(desc, 100, 120), markup, None, None)</p>
+                  <p class=desc>@render_maybe_markdown_str(&limit_description_len(desc, 100, 120, k.short_name()), markup, None, None)</p>
                 }
             </div>
             <div class=meta>

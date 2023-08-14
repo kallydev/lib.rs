@@ -1,7 +1,9 @@
 @use chrono_humanize::*;
 @use crate::AuthorPage;
-@use crate::limit_text_len;
 @use crate::iter::*;
+@use crate::limit_description_len;
+@use crate::limit_text_len;
+@use crate::limit_text_len_mid;
 @use crate::templates::author_list_html;
 @use crate::templates::base_html;
 @use crate::Urler;
@@ -36,7 +38,7 @@
       @limit_text_len(p.login(), 50, 100)
     </h2>
     @if let Some(n) = p.name() {
-      <p class=desc>@limit_text_len(n, 50, 100)</p>
+      <p class=desc>@limit_description_len(n, 50, 100, p.login())</p>
     }
     <p>@if let Some(d) = p.joined {
         Joined crates-io @HumanTime::from(d).to_text_en(Accuracy::Rough, Tense::Past).
@@ -57,10 +59,10 @@
         <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 20, 60)</a></li>
       }
       @if let Some((url, label)) = p.mastodon_link() {
-        <li><a href="@url" rel="me ugc nofollow">@limit_text_len(&label, 20, 60)</a></li>
+        <li><a href="@url" rel="me ugc nofollow">@limit_text_len_mid(&label, 60)</a></li>
       }
       @if let Some((url, label)) = p.forum_link() {
-        <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len(&label, 30, 60))</a></li>
+        <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len_mid(&label, 60))</a></li>
       }
       @if p.founder_total != 0 || p.member_total != 0 {
         <li><a rel="nofollow" href="@url.crates_io_user_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
