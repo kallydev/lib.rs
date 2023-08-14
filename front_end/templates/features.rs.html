@@ -1,7 +1,8 @@
-@use crate::templates::base_html;
 @use crate::features::FeaturesPage;
-@use crate::Urler;
 @use crate::iter::*;
+@use crate::limit_text_len_mid;
+@use crate::templates::base_html;
+@use crate::Urler;
 @use kitchen_sink::DependencyKind;
 
 @(url: &Urler, c: &FeaturesPage)
@@ -46,16 +47,16 @@
           }
 
           <pre lang=toml><code><tt class="m-tag m-tag-tbl">[<tt class="ent-tbl ent-tbl-toml">dependencies</tt>]</tt>
-<tt class="ent-n ent-n-tag">@c.ver.short_name()</tt> = @{ <tt class="ent-n ent-n-tag">version</tt> = <tt class="str-q str-q-dbl">"@c.ver.version()"</tt>, <tt class="ent-n ent-n-tag">features</tt> = <tt class="m-arr m-arr-toml">[@for (last, f) in c.features.iter().chain(&c.only_dependencies).filter(|f| f.explicit || f.non_default_enabled_by().next().is_none()).map(|f| f.key).filter(|&k| k != "default" && !k.starts_with('_')).identify_last() {<tt class="str-q str-q-dbl">"<a href="#feature-@f">@f</a>"</tt>@if !last {, }}]</tt>@if !c.features_enabled_by_default.is_empty() {, <tt class="ent-n ent-n-tag">default-features</tt> = <tt class="str-q str-q-dbl">false</tt>} @}</tt></tt></code></pre>
+<tt class="ent-n ent-n-tag">@c.ver.short_name()</tt> = @{ <tt class="ent-n ent-n-tag">version</tt> = <tt class="str-q str-q-dbl">"@c.ver.version()"</tt>@if !c.features_enabled_by_default.is_empty() {, <tt class="ent-n ent-n-tag">default-features</tt> = <tt class="str-q str-q-dbl">false</tt>}, <tt class="ent-n ent-n-tag">features</tt> = <tt class="m-arr m-arr-toml">[@for (last, f) in c.features.iter().chain(&c.only_dependencies).filter(|f| f.explicit || f.non_default_enabled_by().next().is_none()).map(|f| f.key).filter(|&k| k != "default" && !k.starts_with('_')).identify_last() {<tt class="str-q str-q-dbl">"<a href="#feature-@f">@f</a>"</tt>@if !last {, }}]</tt> @}</tt></tt></code></pre>
 
         }
-        <dl>
+        <dl@if c.has_long_keys { class="long"}>
           @for (f, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
             <dt id="feature-@f.key">
                 @for m in f.merged_keys.iter() { <b id="feature-@m">@m</b> }
                 @if let Some(f_dep) = &f_dep {
-                  <a class="package" href="/crates/@f_dep.package"><b>@f.key</b></a>
-                } else { <b>@f.key</b> }
+                  <a class="package" href="/crates/@f_dep.package"><b@if f.key.len()>20 { class="long"}>@f.key</b></a>
+                } else { <b@if f.key.len()>20 { class="long"}>@f.key</b> }
                 @if f.enabled_by_default() && f.key != "default" {
                   <span class="feature label-default" title="use default-features = false">default</span>
                 }
@@ -65,7 +66,7 @@
                   }
                 }
                 @for (e, enabled) in f.non_default_enabled_by().map(|e| (e, c.features_enabled_by_default.contains(e))) {
-                  <span title="@e enables @f.key" class="feature label-default"><a class="feat-link" href="#feature-@e">@e</a>@if !enabled {?}</span>
+                  <span title="@e enables @f.key" class="feature label-default"><a class="feat-link" href="#feature-@e">@limit_text_len_mid(e, 35)</a>@if !enabled {?}</span>
                 }
 
                 @if !f.explicit && !f.referenced() {
@@ -81,7 +82,7 @@
                   <span class="eq">=</span>
                   <span class="feat-links">
                   @for (last, key) in f.enables_features.iter().copied().identify_last() {
-                    <a class="feat-link" href="#feature-@key">@key</a>@if !last {,}
+                    <a class="feat-link" href="#feature-@key">@limit_text_len_mid(key, 35)</a>@if !last {,}
                   }
                   </span>
                 }
@@ -100,8 +101,8 @@
                   <p>@text
                     @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {,}
                       @for (list_sep1, ((dep_feature, alt_feature), package)) in action.all_features().comma_list(false) {@list_sep1
-                        <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@dep_feature</a>@if let Some(alt_feature) = alt_feature {
-                          (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@alt_feature</a>)} else if dep_feature == "default" { features}}
+                        <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@limit_text_len_mid(dep_feature, 35)</a>@if let Some(alt_feature) = alt_feature {
+                          (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@limit_text_len_mid(alt_feature, 35)</a>)} else if dep_feature == "default" { features}}
 
                         @if !action.hide_deps {
                           @if action.all_features().next().is_some() { of }
@@ -137,7 +138,9 @@
         <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
           including comments. @if !c.items_enabled_by_features.is_empty() {
           Affected code identifiers are only an approximation and a sample.
-        }</p>
+        }
+        @if c.features.iter().any(|f| !f.merged_keys.is_empty()) { Multiple features listed on one line are only for compact screen layout. }
+        </p>
         <p>Back to <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
     </div>
   </footer>

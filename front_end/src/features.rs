@@ -106,6 +106,7 @@ pub struct FeaturesPage<'a> {
     all_deps: HashMap<&'a str, DepMetaKind<'a>>,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
+    pub(crate) has_long_keys: bool,
 }
 
 pub(crate) struct DepMeta<'a> {
@@ -324,11 +325,15 @@ impl<'a> FeaturesPage<'a> {
             all_features.remove("default");
         }
 
+
         let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.explicit);
         Self::sort(&mut features_resolved, is_test_related_crate, is_profiling_related_crate);
         Self::sort(&mut only_dependencies, is_test_related_crate, is_profiling_related_crate);
-        Self::merge(&mut features_resolved, items_enabled_by_features);
-        Self::merge(&mut only_dependencies, items_enabled_by_features);
+
+        let has_long_keys = features_resolved.iter().any(|f| f.key.len() > 30 || f.merged_keys.iter().any(|f| f.len() > 25));
+        if features_resolved.len() >= 5 {
+            Self::merge(&mut features_resolved, items_enabled_by_features, has_long_keys);
+        }
 
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
@@ -338,6 +343,7 @@ impl<'a> FeaturesPage<'a> {
         });
 
         Ok(Self {
+            has_long_keys,
             default_feature_is_empty,
             kitchen_sink,
             features: features_resolved,
@@ -363,7 +369,7 @@ impl<'a> FeaturesPage<'a> {
         Some(ver.features().iter().map(|(k, v)| (k.into(), v.iter().map(SmolStr::from).collect())).collect())
     }
 
-    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems) {
+    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
         let mut last: Option<&mut Feat<'a>> = None;
         let mut merged_some = false;
         for f in features.iter_mut() {
@@ -378,15 +384,22 @@ impl<'a> FeaturesPage<'a> {
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
                 f.required_by == last.required_by &&
-                items_enabled.get(f.key) == items_enabled.get(last.key) &&
-                // line length
-                last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>() < 38 {
-                    last.merged_keys.push(last.key);
-                    last.key = f.key;
-                    f.key = "";
+                items_enabled.get(f.key) == items_enabled.get(last.key) {
+                    let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
+                    if has_long_keys {
+                        key_text_len = key_text_len * 2 / 3;
+                    }
+                    let labels_len = last.enabled_by.iter().map(|k| k.len().min(30) as u32 + 2).sum::<u32>() * 2 / 3;
+                    let features_len = last.enables_features.iter().map(|k| k.len().min(30) as u32).sum::<u32>() * 3 / 4;
+                    // either fit all on one line, or if the line has to be long anyway, then cram it
+                    if features_len < 80 && (key_text_len < 38 || key_text_len + labels_len + features_len < 50 || labels_len + features_len > 50) {
+                        last.merged_keys.push(last.key);
+                        last.key = f.key;
+                        f.key = "";
 
-                    merged_some = true;
-                    continue;
+                        merged_some = true;
+                        continue;
+                    }
                 }
             }
             last = Some(f);

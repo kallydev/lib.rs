@@ -33,6 +33,7 @@ use anyhow::Context;
 use categories::Category;
 use chrono::prelude::*;
 use util::PushInCapacity;
+use util::PushString;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
 use crate::urler::Urler;
@@ -407,23 +408,99 @@ pub(crate) fn limit_description_len<'c, 'a>(text: &'c str, len_min: usize, len_m
 }
 
 #[must_use]
-pub(crate) fn limit_text_len(text: &str, mut len_min: usize, mut len_max: usize) -> Cow<'_, str> {
-    assert!(len_min <= len_max);
+#[inline]
+pub(crate) fn limit_text_len_mid(text: &str, len_max: u32) -> Cow<'_, str> {
+    if text.len() <= len_max as usize {
+        return text.into();
+    }
+
+    #[inline(never)]
+    #[cold]
+    fn cut_text(text: &str, len_max: u32) -> Cow<'_, str> {
+        let break_positions = text.split_inclusive(|c: char| c.is_ascii_punctuation() || c.is_ascii_whitespace())
+            .map(|s| s.len() as u32)
+            // .flat_map(|s| if s > 10 {[s-(s/2), s/2]} else {[0, s]})
+            // .filter(|&s| s > 0)
+            .collect::<Vec<_>>();
+
+        let mut breaks = break_positions.iter().copied();
+        let mut from_start = breaks.next().unwrap_or(0);
+        let mut from_end = breaks.next_back().unwrap_or(0);
+        let mut start_done = false;
+        let mut end_done = false;
+        'fin: while !start_done && !end_done {
+            while end_done || from_start <= from_end {
+                let Some(next) = breaks.next() else { break 'fin };
+                if from_start + from_end + next >= len_max {
+                    start_done = true;
+                    break;
+                }
+                from_start += next;
+            }
+            while start_done || from_start > from_end {
+                let Some(next) = breaks.next_back() else { break 'fin };
+                if from_start + from_end + next >= len_max {
+                    end_done = true;
+                    break;
+                }
+                from_end += next;
+            }
+        }
+        let mut start_pos = from_start.min(len_max) as usize;
+        while !text.is_char_boundary(start_pos) && start_pos > 0 {
+            start_pos -= 1;
+        }
+        let start_text = text.get(..start_pos).unwrap_or_default().trim_end_matches(|c: char| c.is_ascii_punctuation());
+
+        let mut end_pos = text.len() - (from_end as usize).min(text.len() - start_text.len());
+        while !text.is_char_boundary(end_pos) && end_pos < text.len()-1 {
+            end_pos += 1;
+        }
+        let end_text = text.get(end_pos..).unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_punctuation());
+
+        if start_text.len() + end_text.len() + 3 >= text.len() {
+            return text.into();
+        }
+
+        let mut out = String::with_capacity(start_text.len() + end_text.len() + '…'.len_utf8());
+        out.push_str_in_cap(start_text);
+        out.push_in_cap('…');
+        out.push_str_in_cap(end_text);
+        out.into()
+    }
+    cut_text(text, len_max)
+}
+
+#[inline]
+#[must_use]
+pub(crate) fn limit_text_len(text: &str, len_min: usize, len_max: usize) -> Cow<'_, str> {
+    debug_assert!(len_min <= len_max);
     if text.len() <= len_max {
         return text.into();
     }
-    while !text.is_char_boundary(len_max) {
-        len_max += 1;
+
+    #[inline(never)]
+    #[cold]
+    fn cut_text_start(text: &str, mut len_min: usize, mut len_max: usize) -> &str {
+        while !text.is_char_boundary(len_max) {
+            len_max += 1;
+        }
+        while !text.is_char_boundary(len_min) {
+            len_min += 1;
+        }
+        let mut cut = text.get(..len_max).unwrap_or_default();
+        let optional = cut.get(len_min..).unwrap_or_default();
+        if let Some(pos) = optional.find(&['.', ',', '!', '\n', '?', ')', ']'][..]).or_else(|| optional.find(' ')) {
+            cut = cut[..=len_min + pos].trim_end_matches(&['.', '_', '-', ',', '!', '\n', '?', ' '][..]);
+        }
+        cut
     }
-    while !text.is_char_boundary(len_min) {
-        len_min += 1;
-    }
-    let mut cut = &text[..len_max];
-    let optional = &cut[len_min..];
-    if let Some(pos) = optional.find(&['.', ',', '!', '\n', '?', ')', ']'][..]).or_else(|| optional.find(' ')) {
-        cut = cut[..=len_min + pos].trim_end_matches(&['.', ',', '!', '\n', '?', ' '][..]);
-    };
-    format!("{cut}…").into()
+
+    let cut = cut_text_start(text, len_min, len_max);
+    let mut out = String::with_capacity(cut.len() + '…'.len_utf8());
+    out.push_str_in_cap(cut);
+    out.push_in_cap('…');
+    out.into()
 }
 
 #[test]
