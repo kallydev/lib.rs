@@ -657,7 +657,7 @@ impl CrateDb {
                     Err(e) => return Err(e.into()),
                 };
                 for o in owners {
-                    if let Some(github_id) = o.github_id {
+                    if let Some(github_id) = o.github_id() {
                         let invited_by_github_id = match o.invited_by_github_id {
                             Some(id) if id != github_id => Some(id),
                             _ => None,
@@ -672,7 +672,7 @@ impl CrateDb {
 
     pub async fn crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
         self.with_read("crates_of_author", move |conn| {
-            let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), c.ranking
+            let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), min(cv.created), c.ranking
                 FROM author_crates ac
                 JOIN crate_versions cv USING(crate_id)
                 JOIN crates c ON c.id = ac.crate_id
@@ -681,24 +681,19 @@ impl CrateDb {
                 LIMIT 2000
             "#).map_err(|e| Error::Db(e, "coa"))?;
             let q = query.query_map([&github_id], |row| {
-                let origin = Origin::from_str(row.get_ref_unwrap(0).as_str()?);
-                let invited_by_github_id: Option<u32> = row.get_unwrap(1);
-                let invited_at = row.get_ref_unwrap(2).as_str().ok().map(|d| {
-                    let res = DateTime::parse_from_rfc3339(d).map(|d| d.with_timezone(&Utc))
-                        .or_else(|_| Utc.datetime_from_str(d, "%Y-%m-%d %H:%M:%S"));
-                    match res {
-                        Ok(d) => d,
-                        Err(e) => panic!("Can't parse {d}, because {e}"),
-                    }
-                });
-                let latest_timestamp: u32 = row.get_unwrap(3);
-                let crate_ranking: Option<f64> = row.get_unwrap(4);
+                let origin = Origin::from_str(row.get_ref(0)?.as_str()?);
+                let invited_by_github_id: Option<u32> = row.get(1)?;
+                let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
+                let latest_timestamp: u32 = row.get(3)?;
+                let oldest_timestamp: u32 = row.get(4)?;
+                let crate_ranking: Option<f64> = row.get(5)?;
                 Ok(CrateOwnerRow {
+                    crate_ranking: crate_ranking.unwrap_or_else(|| { warn!("{origin:?} has no ranking (yet?)"); 0.3 }) as f32,
                     origin,
-                    crate_ranking: crate_ranking.unwrap_or(0.) as f32,
                     invited_by_github_id,
                     invited_at,
                     latest_release: Utc.timestamp_opt(i64::from(latest_timestamp), 0).unwrap(),
+                    oldest_release: Utc.timestamp_opt(i64::from(oldest_timestamp), 0).unwrap(),
                 })
             })?;
             Ok(q.filter_map(|x| x.map_err(|e| error!("by owner: {}", e)).ok()).collect())
@@ -1322,6 +1317,12 @@ impl<'a> KeywordInsert<'a> {
     }
 }
 
+fn parse_invited_at(date_str: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(date_str).map(|d| d.with_timezone(&Utc))
+        .or_else(move |_| Utc.datetime_from_str(date_str, "%Y-%m-%d %H:%M:%S"))
+        .map_err(move |e| error!("Can't parse {date_str}, because {e}")).ok()
+}
+
 fn crates_io_name(name: &str) -> std::result::Result<Origin, rusqlite::Error> {
     Origin::try_from_crates_io_name(name)
                     .ok_or_else(|| rusqlite::Error::ToSqlConversionFailure(format!("bad name {name}").into()))
@@ -1346,6 +1347,7 @@ pub struct CrateOwnerRow {
     pub invited_by_github_id: Option<u32>,
     pub invited_at: Option<DateTime<Utc>>,
     pub latest_release: DateTime<Utc>,
+    pub oldest_release: DateTime<Utc>,
 }
 
 #[inline]

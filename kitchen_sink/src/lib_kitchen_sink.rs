@@ -3600,7 +3600,7 @@ impl KitchenSink {
                         nth_author: None,
                         contribution: 0.,
                         info: Some(Author {
-                            name: owner.name().map(String::from),
+                            name: Some(owner.name().unwrap_or(&owner.crates_io_login).into()),
                             url: None,
                             email: None,
                         }),
@@ -3754,7 +3754,10 @@ impl KitchenSink {
     #[inline]
     #[tracing::instrument(level="debug", skip_all)]
     async fn owners_github(&self, owner: &CrateOwner) -> CResult<User> {
-        let orig_github_id = owner.github_id();
+        let orig_github_id = owner.github_id().or_else(|| {
+            // owners from audit have this, but not gh id
+            self.crates_io_ids_to_github_mapping.get(&(owner.crates_io_id?)).ok()?
+        });
         let login = orig_github_id.and_then(|id| {
             let found = block_in_place(move || self.login_by_github_id(id.into())).ok()?;
             if owner.github_login() != Some(&found) {
@@ -3762,6 +3765,7 @@ impl KitchenSink {
             }
             Some(found)
         });
+
         let login = login.as_deref().or_else(|| owner.github_login())
             .ok_or(KitchenSinkErr::OwnerWithoutLogin)?;
 
@@ -3797,7 +3801,7 @@ impl KitchenSink {
 
         // audit actions contain logins which are not present in owners, probably because they're GitHub team members
         for (idx, a) in actions.into_iter().enumerate() {
-            if let Some(o) = current_owners_by_login.get_mut(&a.user.login.to_ascii_lowercase()) {
+            if let Some(o) = current_owners_by_login.get_mut(&*a.user.login.as_ascii_lowercase()) {
                 if o.invited_at.as_ref().map_or(true, |l| l < &a.time) {
                     o.invited_at = Some(a.time);
                 }
@@ -3848,6 +3852,7 @@ impl KitchenSink {
                     .map_err(|e| error!("index user {login}: {e} {u:?}"));
             });
         }
+        self.crates_io_owners_cache.set(crate_name, &owners)?;
         Ok(owners)
     }
 
@@ -3919,18 +3924,22 @@ impl KitchenSink {
                 }
             ],
         };
-        let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(|owner| async move {
-            if let Some(id) = owner.github_id() {
-                owner.github_id = Some(id);
+        let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(move |owner| async move {
+            owner.github_id = Some(if let Some(id) = owner.github_id() {
+                id
+            } else if let Some(Some(id)) = owner.crates_io_id.and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok())) {
+                id
             } else if let Some(login) = owner.github_login() {
-                match self.user_by_github_login(login).await {
-                    Ok(Some(user)) => {
-                        owner.github_id = Some(user.id);
-                    },
-                    Ok(None) => warn!("owner {} of {origin:?} not found", owner.crates_io_login),
-                    Err(e) => warn!("can't get owner {} of {origin:?}: {e}", owner.crates_io_login),
+                if let Ok(Some(u)) = self.user_by_github_login(login).await {
+                    u.id
+                } else {
+                    warn!("crate owner of {origin:?} without github id: {owner:?}");
+                    return;
                 }
-            }
+            } else {
+                warn!("crate owner of {origin:?} without github login: {owner:?}");
+                return;
+            });
         })).await;
         Ok(owners)
     }
@@ -4183,16 +4192,11 @@ impl KitchenSink {
         running()?;
         self.crate_db.index_crate_all_owners(&all_owners).await?;
 
-        block_in_place(|| {
+        block_in_place(move || {
             let users = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
-                let login = if o.crates_io_login.starts_with("github:") {
-                    o.github_login().unwrap().into()
-                } else {
-                    o.crates_io_login.clone()
-                };
                 Some(User {
                     id: o.github_id?,
-                    login,
+                    login: o.github_login()?.into(),
                     name: o.name.clone(),
                     avatar_url: o.avatar.clone(),
                     gravatar_id: None,
@@ -4660,7 +4664,7 @@ impl<'a> CrateAuthor {
             email.split('@').next().unwrap()
         } else {
             debug!("no name for user {self:?}?");
-            "?anon?"
+            "(unknown crate author)"
         }
     }
 }
