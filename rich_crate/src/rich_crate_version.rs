@@ -15,11 +15,12 @@ use manifest::is_no_std_feature;
 use manifest::is_no_std_keyword;
 use repo_url::Repo;
 use serde::{Serialize, Deserialize};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 use udedokei::synscrape::FeaturesEnableItems;
 use udedokei::synscrape::TextFromSourceCode;
-use util::PushString;
+use util::{PushString, CowAscii};
 
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
@@ -45,7 +46,7 @@ impl RichCrateVersion {
     pub fn new(origin: Origin, manifest: Manifest, derived: Derived) -> Self {
         let package = manifest.package();
         if let Origin::GitHub { .. } = &origin {
-            assert!(package.repository().is_some());
+            debug_assert!(package.repository().is_some());
         }
         let s = Self {
             origin,
@@ -297,10 +298,12 @@ impl RichCrateVersion {
         &self.derived.features_enable_items
     }
 
-    #[must_use] pub fn lib_name(&self) -> &str {
+    #[must_use] pub fn lib_name(&self) -> Cow<str> {
         self.manifest.lib.as_ref()
-            .and_then(|l| l.name.as_deref())
-            .unwrap_or_else(|| self.short_name())
+            .and_then(|l| l.name.as_deref().map(Cow::Borrowed))
+            .unwrap_or_else(move || {
+                self.short_name().as_ascii_normalized(|ch| if ch == b'-' { b'_'} else { ch })
+            })
     }
 
     #[must_use] pub fn has_lib(&self) -> bool {
