@@ -1,6 +1,7 @@
 @use anyhow::Error;
+@use crate::Page;
 
-@(err: &Error)
+@(err: &Error, props: &Page)
 
 <!doctype html>
 <html lang="en">
@@ -9,7 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>error[E0500]: lib.rs:1</title>
     <link rel=stylesheet href="/index.css" crossorigin="anonymous">
-    <link rel=stylesheet href="/critical.css" crossorigin="anonymous">
+    <style>@props.critical_css()</style>
     <link rel=icon href="/favicon.png">
     <link rel="mask-icon" href="/logo.svg">
     <meta name="theme-color" content="#aaaaaa">
@@ -31,7 +32,8 @@
         </ol>
         <hr />
         <p>Try refreshing the page.</p>
-        <a href="/">Back to homepage.</a>
+        <p>Report persistent problems via a <a href="https://mastodon.social/&#64;kornel">mastodon DM</a>, <a href="&#109;ailto:librs&#64;geekhood.net">email</a>, or the <a href="https://gitlab.com/lib.rs/main/-/issues/new">bug tracker</a>.</p>
+        <a href="/">Back to the homepage.</a>
       </div>
     </main>
   </body>
