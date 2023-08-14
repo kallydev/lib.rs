@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 pub use manifest::DetailedFeatures;
 
-pub use udedokei::ModuleScrape;
+pub use udedokei::synscrape::ModuleScrape;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UnarchiverError {

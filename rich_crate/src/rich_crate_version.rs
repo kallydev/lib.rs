@@ -1,23 +1,26 @@
-use util::PushString;
-use crate::SmolStr;
-use std::path::Path;
+pub use cargo_toml::Dependency;
+pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
+pub use manifest::Detail;
+pub use manifest::DetailedFeatures;
+pub use parse_cfg::{Cfg, Target};
+
+use ahash::HashSet;
+use cargo_toml::{Manifest, Package, OptionalFile};
 use crate::Author;
 use crate::Markup;
 use crate::Origin;
 use crate::Readme;
-use ahash::HashMap;
-pub use cargo_toml::Dependency;
-use cargo_toml::{Manifest, Package, OptionalFile};
-pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
+use crate::SmolStr;
 use manifest::is_no_std_feature;
 use manifest::is_no_std_keyword;
 use repo_url::Repo;
-use std::collections::BTreeMap;
-use ahash::HashSet;
 use serde::{Serialize, Deserialize};
-pub use manifest::Detail;
-pub use manifest::DetailedFeatures;
-pub use parse_cfg::{Cfg, Target};
+use std::collections::BTreeMap;
+use std::path::Path;
+use udedokei::synscrape::FeaturesEnableItems;
+use udedokei::synscrape::TextFromSourceCode;
+use util::PushString;
+
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
     origin: Origin,
@@ -595,8 +598,6 @@ pub struct Derived {
     pub features_enable_items: Option<FeaturesEnableItems>,
 }
 
-pub type FeaturesEnableItems = HashMap<SmolStr, Vec<String>>;
-
 /// Metadata guessed
 #[derive(Debug, Clone, Default)]
 pub struct CrateVersionSourceData {
@@ -619,7 +620,7 @@ pub struct CrateVersionSourceData {
     pub readme_was_missing: bool,
     pub canonical_http_url_sha1_broken: bool,
     /// names (idents) and doctext weighed
-    pub text_from_source_code: (Vec<(u32, SmolStr)>, Vec<(u32, String)>),
+    pub text_from_source_code: TextFromSourceCode,
 
     pub features_comments: Option<DetailedFeatures>,
     pub features_enable_items: Option<FeaturesEnableItems>,

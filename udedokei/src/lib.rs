@@ -2,10 +2,7 @@ use serde::{Deserialize, Serialize};
 use ahash::HashMap;
 use std::path::Path;
 
-mod synscrape;
-pub use synscrape::ModuleScrape;
-pub use synscrape::Item;
-pub use synscrape::ItemKind;
+pub mod synscrape;
 
 pub use tokei::LanguageType as Language;
 
@@ -23,7 +20,7 @@ pub struct Lines {
 #[derive(Debug)]
 pub struct Collect {
     stats: Stats,
-    items: Vec<ModuleScrape>,
+    items: Vec<synscrape::ModuleScrape>,
 }
 
 pub trait LanguageExt {
@@ -225,13 +222,13 @@ impl Collect {
         Self { stats: Stats::default(), items: vec![] }
     }
 
-    #[must_use] pub fn finish(self) -> (Stats, Vec<ModuleScrape>) {
+    #[must_use] pub fn finish(self) -> (Stats, Vec<synscrape::ModuleScrape>) {
         (self.stats, self.items)
     }
 
     pub fn add_to_stats(&mut self, lang: Language, file_stem: &str, file_content: &str) {
         if lang == Language::Rust {
-            self.rust_code_stats(file_stem.into(), file_content);
+            self.rust_code_stats(file_stem, file_content);
         }
         let res = lang.parse_from_str(file_content, &tokei::Config {
             no_ignore: Some(true),
@@ -244,8 +241,8 @@ impl Collect {
         stats.code += res.code as u32;
     }
 
-    fn rust_code_stats(&mut self, file_stem: String, file_content: &str) {
-        match ModuleScrape::from_file(file_stem, file_content) {
+    fn rust_code_stats(&mut self, file_stem: &str, file_content: &str) {
+        match synscrape::ModuleScrape::from_file(file_stem, file_content) {
             Ok(m) => self.items.push(m),
             Err(e) => log::error!("syn parse error: {e}"),
         };

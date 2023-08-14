@@ -1,4 +1,3 @@
-use util::CowAscii;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -18,7 +17,10 @@ use std::cmp::Reverse;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
-use udedokei::ItemKind;
+use udedokei::synscrape::ItemKind;
+use udedokei::synscrape::ModuleScrape;
+use udedokei::synscrape::TextFromSourceCode;
+use util::CowAscii;
 use util::smol_fmt;
 
 pub mod wlita;
@@ -182,9 +184,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 }
 
 /// (names, docstrings)
-#[must_use] pub fn extract_text_from_source_code(modules: Vec<udedokei::ModuleScrape>) -> (Vec<(u32, SmolStr)>, Vec<(u32, String)>) {
-    use std::fmt::Write;
-
+#[must_use] pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSourceCode {
     let mut names = HashMap::with_capacity(modules.len() * 2);
     let mut texts = Vec::with_capacity(modules.len() * 2);
 
@@ -240,7 +240,10 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     names.sort_unstable_by_key(|&(v, _)| Reverse(v));
     let limit = names.len()/2 + 150;
     names.truncate(limit);
-    (names, texts)
+    TextFromSourceCode {
+        idents: names,
+        doc: texts,
+    }
 }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, SmolStr)> {
@@ -248,7 +251,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     let input_data_amount = ranked_phrases.iter().map(|(w, text)| *w * text.len() as f32).sum::<f32>();
     let overall_certainity = 0.5 + ((input_data_amount+1.).sqrt() / 15.).min(0.5);
 
-    debug!("guessing auto_keywords from phrases: {ranked_phrases:?} dat={input_data_amount:0.2} maxq={overall_certainity:0.2}");
+    debug!("guessing auto_keywords from phrases: dat={input_data_amount:0.2} maxq={overall_certainity:0.2} {ranked_phrases:?}");
 
     let mut sw = rake::StopWords::new();
     sw.reserve(STOPWORDS.len());
@@ -272,11 +275,12 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         .for_each(|(w2, s)| { *keywords_by_pop.entry(s).or_insert(0.) += w2; });
     let mut keywords_by_pop: Vec<_> = keywords_by_pop.into_iter().collect();
     keywords_by_pop.sort_by(|a,b| b.1.total_cmp(&a.1));
-    debug!("keywords_by_pop = {keywords_by_pop:?}");
     let max = keywords_by_pop.get(0).map(|&(_, w)| w).unwrap_or(0.).max(1.);
     let keywords = keywords_by_pop.into_iter().map(|(k, w)| (w / max, normalize_keyword(k)));
 
-    rake_keywords.map(move |(k,v)| (overall_certainity * k as f32, v)).take(15).chain(keywords).take(30).collect()
+    let auto_keywords = rake_keywords.map(move |(k,v)| (overall_certainity * k as f32, v)).take(15).chain(keywords).take(30).collect();
+    debug!("auto_keywords from phrases = {auto_keywords:?}");
+    auto_keywords
 }
 
 fn chop3words(s: &str) -> &str {

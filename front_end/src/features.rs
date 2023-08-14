@@ -1,15 +1,15 @@
-use crate::SmolStr;
 use ahash::HashMap;
 use ahash::HashSet;
-use kitchen_sink::Index;
 use crate::base_urls_fallback;
 use crate::make_link_fixer;
 use crate::Page;
 use crate::render_maybe_markdown_paragraph;
 use crate::Renderer;
+use crate::SmolStr;
 use crate::templates;
 use crate::Urler;
 use kitchen_sink::DependencyKind;
+use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
 use log::error;
@@ -17,13 +17,13 @@ use manifest::is_no_std_feature;
 use render_readme::LinksContext;
 use rich_crate::Dependency;
 use rich_crate::DetailedFeatures;
-use rich_crate::FeaturesEnableItems;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
+use udedokei::synscrape::FeaturesEnableItems;
 use util::CowAscii;
 
 #[derive(Debug, Ord, PartialOrd, Eq, PartialEq, Copy, Clone)]

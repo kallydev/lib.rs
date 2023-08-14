@@ -1,10 +1,15 @@
+use util::smol_fmt;
+use ahash::HashMap;
+use ahash::HashMapExt;
 use ahash::HashSet;
-use parse_cfg::Cfg;
-use syn::{Expr, Attribute, Field, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
-use syn::visit::Visit;
-use syn::{File, ItemFn, Visibility};
 use log::{debug, warn};
+use parse_cfg::Cfg;
+use smartstring::alias::String as SmolStr;
+use syn::visit::Visit;
+use syn::{Expr, Attribute, Field, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
+use syn::{File, ItemFn, Visibility};
 use util::PushString;
+use serde::{Serialize, Deserialize};
 
 #[derive(Debug, Clone)]
 pub enum ItemKind {
@@ -18,17 +23,17 @@ pub enum ItemKind {
 }
 #[derive(Debug, Clone)]
 pub struct Item {
-    pub name: String,
+    pub name: SmolStr,
     pub doc: Option<String>,
     pub public: bool,
     pub is_test: bool,
     pub kind: ItemKind,
-    pub features: HashSet<String>,
+    pub features: HashSet<SmolStr>,
 }
 
 #[derive(Debug, Clone)]
 pub struct ModuleScrape {
-    pub file_stem: String,
+    pub file_stem: SmolStr,
     pub items: Vec<Item>,
 }
 
@@ -48,16 +53,16 @@ impl ModuleScraper<'_> {
         for at in attrs {
             match &at.meta {
                 Meta::List(v) if public => if v.path.get_ident().map_or(false, |id| id == "cfg") {
-                    fn capture_features(cfg: &Cfg<&str>, out: &mut HashSet<String>) {
+                    fn capture_features(cfg: Cfg<&str>, out: &mut HashSet<SmolStr>) {
                         match cfg {
-                            Cfg::Any(cfgs) | Cfg::All(cfgs) => cfgs.iter().for_each(move |c| capture_features(c, out)),
-                            Cfg::Equal("feature", v) => if !out.contains(*v) { out.insert(v.to_string()); },
+                            Cfg::Any(cfgs) | Cfg::All(cfgs) => cfgs.into_iter().for_each(move |c| capture_features(c, out)),
+                            Cfg::Equal("feature", v) => if !out.contains(v) { out.insert(v.into()); },
                             Cfg::Is(_) | Cfg::Not(_) | Cfg::Equal(_, _) => {},
                         }
                     }
                     let cfg_expr = v.tokens.to_string();
                     match Cfg::<&str>::parse_inner_expr(&cfg_expr) {
-                        Ok(cfg) => capture_features(&cfg, &mut features),
+                        Ok(cfg) => capture_features(cfg, &mut features),
                         Err(e) => {
                             warn!("invalid cfg({cfg_expr}) in {}: {e}", self.inner.file_stem);
                             continue;
@@ -89,7 +94,11 @@ impl ModuleScraper<'_> {
         self.inner.items.push(Item {
             public,
             is_test,
-            name: if let Some(parent) = self.in_parent_name.last() { format!("{parent}.{name}") } else { name.to_string() },
+            name: if let Some(parent) = self.in_parent_name.last() {
+                smol_fmt!("{parent}.{name}")
+            } else {
+                smol_fmt!("{name}")
+            },
             doc: Some(doc).filter(|d| !d.is_empty()),
             features,
             kind,
@@ -168,10 +177,20 @@ impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
     }
 }
 
+pub type FeaturesEnableItems = HashMap<SmolStr, Vec<String>>;
+
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct TextFromSourceCode {
+    pub idents: Vec<(u32, SmolStr)>,
+    pub doc: Vec<(u32, String)>,
+}
+
+
 impl ModuleScrape {
-    pub fn from_file(file_stem: String, source: &str) -> Result<Self, syn::Error> {
+    pub fn from_file(file_stem: &str, source: &str) -> Result<Self, syn::Error> {
         let syntax_tree: File = syn::parse_str(source)?;
-        let f = ModuleScrape { file_stem, items: vec![] };
+        let f = ModuleScrape { file_stem: file_stem.into(), items: vec![] };
         let mut tmp = ModuleScraper { inner: f, in_parent_vis: vec![], in_parent_name: vec![] };
         tmp.visit_file(&syntax_tree);
         for i in tmp.inner.items.iter().filter(|i| !i.features.is_empty()) {
@@ -179,6 +198,39 @@ impl ModuleScrape {
         }
         Ok(tmp.inner)
     }
+}
+
+
+pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
+    let mut features_enable_by_feature = HashMap::new();
+    let mut num_prefixes_by_feature = HashMap::new();
+    modules.iter().for_each(|m| m.items.iter().filter(|item| !item.is_test && !item.features.is_empty() && !item.name.starts_with('_')).for_each(|item| {
+        item.features.iter().for_each(|feature| {
+            let feature = feature.as_str();
+
+            // Ensure the features shown are interesting and diverse, not just CONST_1, CONST_2, CONST_3, x50.
+            let num_prefixes = num_prefixes_by_feature.entry((feature, item.public)).or_insert_with(HashMap::default);
+            let by_stem = num_prefixes.entry((m.file_stem.as_str(), item.public)).or_insert(0u16);
+            if *by_stem > 15 {
+                return;
+            }
+            *by_stem += 1;
+            let name_fragment = item.name.get(..item.name.len() * 2 / 3).unwrap_or(&item.name);
+            let by_name = num_prefixes.entry((name_fragment, item.public)).or_insert(0u16);
+            if *by_name > 5 {
+                return;
+            }
+            *by_name += 1;
+
+            let either = features_enable_by_feature.entry(SmolStr::from(feature)).or_insert_with(|| (vec![], vec![]));
+            // count separately public vs private
+            let f = if item.public { &mut either.0 } else { &mut either.1 };
+            if f.len() < 50 {
+                f.push(format!("{}::{}", m.file_stem, item.name));
+            }
+        });
+    }));
+    features_enable_by_feature.into_iter().map(|(k, (public, private))| (k, if !public.is_empty() { public } else { private })).collect()
 }
 
 #[test]
