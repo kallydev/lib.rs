@@ -32,7 +32,7 @@
     <div class="inner-col">
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
         <h2>No Cargo features</h2>
-        <p>@c.ver.capitalized_name() has no Cargo features.</p>
+        <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
       } else {
       @for (t, title, are_deps_only) in [(&c.features, "Cargo Features", false), (&c.only_dependencies, "Features from optional dependencies", true)] { @if !t.is_empty() {
         <h2>@title</h2>
@@ -133,7 +133,7 @@
     <div class="inner-col">
         <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
           including comments. @if !c.items_enabled_by_features.is_empty() {
-          Enabled code identifiers are only an approximation and a sample.
+          Affected code identifiers are only an approximation and a sample.
         }</p>
         <p>Back to <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
     </div>
