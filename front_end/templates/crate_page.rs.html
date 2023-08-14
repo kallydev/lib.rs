@@ -87,14 +87,14 @@
       </span>
 
     </h2>
-    @if !c.blocklist_matches_all {
+    @if !c.blocklist_must_remove_data {
       @if let Some(desc) = c.ver.description() {
         @if !c.has_no_readme_or_lib() {
           <p class=desc>@c.render_maybe_markdown_str(desc)</p>
         }
       }
     }
-    @if !c.blocklist_matches_all {
+    @if !c.blocklist_must_remove_data {
     <p class=byline>
       @if let Some(Contributors {authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team}) = Some(c.all_contributors()) {
         @if c.ver.is_yanked() {
@@ -103,7 +103,7 @@
         @if !authors.is_empty() { by }
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(l) = c.author_link(url, a) {
-            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner"} else {class="contributor" title="contributor"}
+            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor"}
               property="author" typeof="Person">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
               }<span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
@@ -124,7 +124,8 @@
           <span>@if co_owned {Co-owned} else {Owned}</span>
           by @for (last, a) in owners.iter().identify_last() {
             @if let Some(l) = c.author_link(url, a) {
-              <a href="@l.url" @l.rel property="author" typeof="Person"><span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {.}
+              <a href="@l.url" @if a.owner {class="owner" title="owner: @a.github_login().unwrap_or_default()"}
+                @l.rel property="author" typeof="Person"><span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {.}
             } else {
               @a.name()@if !last {,} else {.}
             }
@@ -139,14 +140,14 @@
         @if c.show_audit_link {
           <li><a href="@url.reviews(c.ver.origin())" class="button">Audit</a></li>
         }
-        @if !c.banned {
+        @if !c.blocklist_must_remove_data && !c.banned {
           <li><a href="@url.install(c.ver.origin())" class="button">Install</a></li>
           @if let Some(doc) = c.api_reference_url() {
             <li><a href="@doc">API reference</a></li>
           }
         }
       }
-      @if !c.banned {
+      @if !c.blocklist_must_remove_data {
         @for (l, detail) in c.repository_links(url) {
           <li>@if detail.is_some() {<span>}<a href="@l.url" @l.rel @if c.ver.homepage().is_none() {property="url"}>@limit_text_len(&l.label, 10, 40)</a>
             @if let Some(l) = detail { (<a @l.rel href="@l.url">@limit_text_len(&l.label, 10, 40)</a>)</span> }
@@ -164,7 +165,29 @@
   </header>
   <main>
     <div class="inner-col">
-      @if !c.blocklist_matches_all {
+      @if c.blocklist_must_remove_data || c.banned {
+        <aside>
+        @if c.banned {
+          <h3>⛔️ This crate has been hidden ⛔️</h3>
+        } else {
+          <h3>This page has been removed</h3>
+        }
+        @for r in &c.blocklist_actions {
+          @if let ABlockAction::Ban{why,login} = r {
+            <p>Owner of this crate (@login) is not welcome on lib.rs: <i>@why</i></p>
+          }
+          @if let ABlockAction::Block(reason, rurl) = r {
+            <blockquote>@reason@if let Some(rurl) = rurl {<a rel="noindex nofollow" href="@rurl">*</a>}</blockquote>
+            @if let Some(url) = url.crates_io_crate(c.ver.origin()) {
+              <hr>
+              <p><a href="@url">See this crate on crates.io</a></p>
+            }
+          }
+        }
+        </aside>
+      }
+      @if !c.blocklist_must_remove_data {
+        @if c.banned { <details class=reveal><summary>Show the crate…</summary> }
       <section id="readme-deps">
         <div>
           <section class="about-crate">
@@ -428,33 +451,13 @@
           }
         </section>
       </section>
-      } else {
-        <aside>
-        @if c.blocklist_actions.iter().any(|a| a.is_ban()) {
-          <h3>⛔️ This crate has been removed ⛔️</h3>
-        } else {
-          <h3>This page has been removed</h3>
-        }
-        @for r in &c.blocklist_actions {
-          @if let ABlockAction::Ban{why,login} = r {
-            <p>Owner of this crate (@login) is banned from lib.rs: <i>@why</i></p>
-          }
-          @if let ABlockAction::Block(reason, rurl) = r {
-            <blockquote>@reason@if let Some(rurl) = rurl {<a rel="noindex nofollow" href="@rurl">*</a>}</blockquote>
-            @if let Some(url) = url.crates_io_crate(c.ver.origin()) {
-              <hr>
-              <p><a href="@url">See this crate on crates.io</a></p>
-            }
-          }
-        }
-        </aside>
+        @if c.banned { </details> }
       }
     </div>
   </main>
   </div>
 
   <footer>
-
     <div class="inner-col">
       @if let Some(crates) = c.same_namespace_crates() {
           <nav class=seealso aria-label="Related">
@@ -472,7 +475,10 @@
             }
           </nav>
       }
-      <aside role="contentinfo"><p><a href="/"><b>Lib.rs</b></a> is an unofficial list of Rust/Cargo crates, created by <a href="https://github.com/kornelski">kornelski</a>. It contains data from <a href="/data-processing">multiple sources, including heuristics, and manually curated data</a>. Content of this page is not necessarily endorsed by the authors of the crate. This site is not affiliated with nor endorsed by the Rust Project. If something is missing or incorrect, please <a href="https://gitlab.com/lib.rs/main/issues/new">file a bug</a>. <nobr>This page was generated on @date_now().</nobr></p></aside>
+      <aside role="contentinfo"><p><a href="/"><b>Lib.rs</b></a> is an unofficial list of Rust/Cargo crates, created by <a href="https://github.com/kornelski">kornelski</a>. It contains data from <a href="/data-processing">multiple sources, including heuristics, and manually curated data</a>. Content of this page is not necessarily endorsed by the authors of the crate. This site is not affiliated with nor endorsed by the Rust Project.
+        @if c.blocklist_actions.is_empty() { If something is missing or incorrect} else {
+          Blocks and bans are applied manually. To report or appeal},
+        please <a href="https://gitlab.com/lib.rs/main/issues/new">file a bug</a>. <nobr>This page was generated on @date_now().</nobr></p></aside>
     </div>
   </footer>
 })

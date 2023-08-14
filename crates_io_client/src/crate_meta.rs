@@ -78,7 +78,8 @@ pub struct CrateMetaVersion {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateMetaUser {
-    pub id: usize, // crates-io ID, not GitHub
+    #[serde(rename = "id")]
+    pub crates_io_id: usize, // crates-io ID, not GitHub
     pub login: SmolStr,
     pub name: Option<SmolStr>,
     pub avatar: Option<Box<str>>, // leaks GitHub ID
@@ -92,7 +93,7 @@ impl CrateMetaUser {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditAction {
-    pub action: String,
+    pub action: SmolStr,
     pub user: CrateMetaUser,
     pub time: DateTime<Utc>,
 }

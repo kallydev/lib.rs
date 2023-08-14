@@ -3824,7 +3824,7 @@ impl KitchenSink {
                     // but we can't be sure about past ones
                     contributor_only: idx > 0,
                     not_a_person: false,
-                    crates_io_id: Some(a.user.id as u32),
+                    crates_io_id: Some(a.user.crates_io_id as u32),
                 });
             }
         }
@@ -4217,19 +4217,12 @@ impl KitchenSink {
             self.user_db.index_users(&users, None)?;
 
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
-                if let (Some(cio_id), Some(gh_id)) = (o.crates_io_id, o.github_id) {
-                    Some((cio_id, gh_id))
-                } else {
-                    None
-                }
+                Some((o.crates_io_id?, o.github_id?))
             }))?;
 
             self.crates_io_owners_cache.set_many(all_owners.into_iter().filter_map(|(origin, owners)| {
-                if let Origin::CratesIo(name) = origin {
-                    Some((String::from(name).into(), owners))
-                } else {
-                    None
-                }
+                let Origin::CratesIo(name) = origin else { return None };
+                Some((String::from(name).into(), owners))
             }))?;
             Ok(())
         })

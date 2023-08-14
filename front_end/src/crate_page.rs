@@ -88,7 +88,7 @@ pub struct CratePage<'a> {
     pub(crate) show_audit_link: bool,
     pub(crate) banned: bool,
     pub(crate) blocklist_actions: Vec<ABlockAction<'a>>,
-    pub(crate) blocklist_matches_all: bool,
+    pub(crate) blocklist_must_remove_data: bool,
     pub(crate) security_advisory_url: Option<String>,
     has_verified_repository_link: bool,
     downloads_per_month_cached: Option<usize>,
@@ -185,8 +185,10 @@ impl<'a> CratePage<'a> {
 
         let deps = kitchen_sink.all_dependencies_flattened(ver);
         let has_docs_rs = kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()).await;
-        let (blocklist_matches_all, blocklist_actions) = kitchen_sink.crate_blocklist_actions(all).await;
-        let banned = blocklist_matches_all && blocklist_actions.iter().any(|a| a.is_ban());
+        let (all_owners_match, blocklist_actions) = kitchen_sink.crate_blocklist_actions(all).await;
+
+        let blocklist_must_remove_data = all_owners_match && blocklist_actions.iter().any(|a| a.is_block() || a.is_redirect());
+        let banned = all_owners_match && blocklist_actions.iter().all(|a| a.is_ban());
 
         let api_reference_url = if has_docs_rs {
             Some(format!("https://docs.rs/{}", ver.short_name()))
@@ -229,7 +231,7 @@ impl<'a> CratePage<'a> {
             keywords_populated,
             parent_crate,
             show_audit_link: has_reviews || has_advisories,
-            blocklist_matches_all,
+            blocklist_must_remove_data,
             blocklist_actions,
             banned,
             top_versions: Vec::new(),
@@ -259,7 +261,7 @@ impl<'a> CratePage<'a> {
             item_description: self.ver.description().map(|d| d.to_string()),
             alternate: url.crates_io_crate(self.ver.origin()),
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
-            noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_matches_all,
+            noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_must_remove_data,
             search_meta: false,
             ..Default::default()
         }
