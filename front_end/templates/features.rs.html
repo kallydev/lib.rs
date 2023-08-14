@@ -103,17 +103,17 @@
                         <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@dep_feature</a>@if let Some(alt_feature) = alt_feature {
                           (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@alt_feature</a>)} else if dep_feature == "default" { features}}
 
-                      @if let Some(default_feature) = action.should_show_deps_with_example_feature() {
-                        of
-                        @for (list_sep, &(dep_key, conditional, ref dep)) in action.deps.iter().comma_list(true) {@list_sep
-                          @if conditional { <span class="feature label-optional" title="only if already set">optional</span> }
+                        @if !action.hide_deps {
+                          @if action.all_features().next().is_some() { of }
+                          @for (list_sep, &(dep_key, conditional, ref dep)) in action.deps.iter().comma_list(true) {@list_sep
+                            @if conditional { <span class="feature label-optional" title="only if already set">optional</span> }
 
-                          @if list_sep != "" {
-                            <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}
-                          else {
-                            <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}@if action.show_comment && !dep.comment.is_empty() {
-                            <blockquote>@c.render_comment(dep.comment)</blockquote>
-                          }}}}
+                            @if let Some(default_feature) = action.an_example_feature().filter(|_| list_sep != "") {
+                              <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}
+                            else {
+                              <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}@if action.show_comment && !dep.comment.is_empty() {
+                              <blockquote>@c.render_comment(dep.comment)</blockquote>
+                            }}}}
                   </p>
                 }
                 @if let Some(items) = c.items_enabled_by_feature(f.key) {

@@ -44,6 +44,8 @@ enum Order {
 pub(crate) struct DepAction<'a> {
     /// has ?
     pub is_conditional: bool,
+    /// has dep: or ?
+    pub is_dep_only: bool,
     /// text after slash (combined from multiple instances)
     pub dep_features: Vec<&'a str>,
 }
@@ -200,14 +202,18 @@ impl<'a> FeaturesPage<'a> {
                     let is_dep_prefix = if let Some(k) = atarget.strip_prefix("dep:") { atarget = k; true } else { false };
                     let is_conditional = if let Some(k) = atarget.strip_suffix('?') { atarget = k; true  } else { false };
 
-                    if is_dep_prefix || is_conditional || dep_feature.is_some() {
+                    // dep-feature is old, doesn't actually mean it's dep:only!
+                    let is_dep_only = is_dep_prefix || is_conditional;
+                    if is_dep_only || dep_feature.is_some() {
                         let action = enables_deps.entry(atarget).or_insert(DepAction {
                             is_conditional,
+                            is_dep_only,
                             dep_features: vec![],
                         });
                         if !is_conditional { action.is_conditional = false; }
                         if let Some(df) = dep_feature { action.dep_features.push(df); }
                     } else {
+                        // dep/foo can be both
                         enables_features.insert(atarget);
                     }
                 });
@@ -231,8 +237,8 @@ impl<'a> FeaturesPage<'a> {
 
         let mut referenced_as_dep = HashMap::default(); // features and deps mentioned in [features]
         all_features.values().for_each(|f| {
-            f.enables_deps.keys().copied().for_each(|dep_key| {
-                referenced_as_dep.insert(dep_key, true);
+            f.enables_deps.iter().for_each(|(&dep_key, a)| {
+                referenced_as_dep.insert(dep_key, a.is_dep_only);
             });
             f.enables_features.iter().copied().for_each(|feature_key| {
                 referenced_as_dep.entry(feature_key).or_insert(false); // don't overwrite dep
@@ -358,6 +364,7 @@ impl<'a> FeaturesPage<'a> {
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
                 items_enabled.get(f.key) == items_enabled.get(last.key) &&
+                // line length
                 last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>() < 38 {
                     last.merged_keys.push(last.key);
                     last.key = f.key;
@@ -556,6 +563,7 @@ impl<'a> FeaturesPage<'a> {
                     merged_keys: vec![],
                     enables_features: BTreeSet::default(),
                     enables_deps: BTreeMap::from_iter([(key, DepAction {
+                        is_dep_only: false,
                         is_conditional: false,
                         dep_features: vec![],
                     })]),
@@ -581,9 +589,8 @@ pub(crate) struct ActionsCombined<'a> {
 }
 
 impl<'a> ActionsCombined<'a> {
-    pub fn should_show_deps_with_example_feature(&self) -> Option<&'a str> {
-        if self.hide_deps { None }
-        else if self.default_features { Some("default") }
+    pub fn an_example_feature(&self) -> Option<&'a str> {
+        if self.default_features { Some("default") }
         else {
             self.dep_features.get(0).copied().or_else(|| {
                 self.extra_dep_features.get(0).map(|s| s.as_str())
@@ -687,13 +694,13 @@ impl<'a> FeaturesPage<'a> {
 
         if let [only] = out.as_mut_slice() {
             let all_boring = only.deps.iter().all(move |(key, is_conditional, s)| {
-                *key == feature.key && !is_conditional && s.package == feature.key && s.dep_kind == DependencyKind::Normal
+                !is_conditional && s.dep_kind == DependencyKind::Normal && *key == feature.key && s.package == feature.key
             });
             if all_boring {
-                let has_any_features_set = only.default_features || !only.dep_features.is_empty() || !only.extra_dep_features.is_empty();
-                if has_any_features_set {
-                    intro_text = "With";
-                } else if !only.show_comment {
+                let has_any_features_set = only.all_features().next().is_some();
+                intro_text = if has_any_features_set { "With" } else { "" };
+
+                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature.key).is_none() {
                     return None; // default values, no deps no comments, nothing to show
                 }
                 only.hide_deps = true;
