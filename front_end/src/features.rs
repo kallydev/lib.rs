@@ -411,11 +411,24 @@ impl<'a> FeaturesPage<'a> {
 
     /// Sort only items between comments, because comments sometimes say "features below are xxx"
     fn sort(features: &mut [Feat<'a>], is_test_related_crate: bool, is_profiling_related_crate: bool) {
-        let cmp = |a: &Feat, b: &Feat| a.order.cmp(&b.order).then_with(|| a.key.cmp(&b.key));
+        let cmp = |a: &Feat, b: &Feat| a.order.cmp(&b.order)
+            .then_with(|| a.enabled_by.len().cmp(&b.enabled_by.len()))
+            .then_with(|| b.enables_features.len().cmp(&a.enables_features.len()))
+            .then_with(|| a.key.cmp(&b.key));
         // sort first by best-known order
         features.sort_unstable_by(cmp);
 
+        // find de-facto "all" feature
         let mut changed = false;
+        let num_features = features.len()/2;
+        // rev because last max wins
+        if let Some(biggest) = features.iter_mut().rev().max_by_key(|f| f.enables_features.len()) {
+            if biggest.order >= Order::OtherExplicit && biggest.enables_features.len() > 5.max(num_features/2) {
+                biggest.order = Order::Full;
+                changed = true;
+            }
+        }
+
         features.iter_mut().filter(|f| f.comment.is_empty()).for_each(|f| {
             if let Some(o) = Self::order_for_feature_name(f.key, is_test_related_crate, is_profiling_related_crate) {
                 if f.order != o {
