@@ -618,9 +618,9 @@ impl CrateDb {
 2020-05-06 13:50:44
 */
     /// `github_id`, `created_at`, number of crates
-    pub async fn crate_all_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
+    pub async fn crate_all_current_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
         self.with_read("all_owners", |tx| {
-            let mut query = tx.prepare_cached("SELECT github_id, min(invited_at), count(*) FROM author_crates GROUP BY github_id")
+            let mut query = tx.prepare_cached("SELECT github_id, min(invited_at), count(*) FROM author_crates2 WHERE deleted_at IS NULL GROUP BY github_id")
                 .map_err(|e| Error::Db(e, "own"))?;
             let q = query.query_map([], |row| {
                 let s = row.get_ref(1)?.as_str()?;
@@ -644,25 +644,53 @@ impl CrateDb {
     /// Replaces entire `author_crates` table
     pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)]) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
-            let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1")
-                .map_err(|e| Error::Db(e, "aown"))?;
-            let mut insert = tx.prepare_cached("INSERT INTO author_crates(github_id, crate_id, invited_by_github_id, invited_at) VALUES(?1, ?2, ?3, ?4)")?;
-            let mut wipe = tx.prepare_cached("DELETE FROM author_crates")?;
-            wipe.execute([])?;
+            let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1")?;
+            let mut get_current = tx.prepare_cached("SELECT github_id, invited_by_github_id, invited_at
+                FROM author_crates2
+                WHERE crate_id = ?1
+                AND deleted_at IS NULL")?;
+            let mut upsert = tx.prepare_cached("INSERT OR REPLACE INTO author_crates2(github_id, crate_id, invited_by_github_id, invited_at, deleted_at) VALUES(?1, ?2, ?3, ?4, NULL)")?;
+            let mut mark_deleted = tx.prepare_cached("UPDATE author_crates2 SET deleted_at = ?1 WHERE github_id = ?2 AND crate_id = ?3")?;
 
             for (origin, owners) in all_owners {
                 let crate_id: u32 = match get_crate_id.query_row([&origin.to_str()], |row| row.get(0)) {
                     Ok(id) => id,
-                    Err(rusqlite::Error::QueryReturnedNoRows) => continue,
+                    Err(rusqlite::Error::QueryReturnedNoRows) => {
+                        warn!("got owners for unknown crate {origin:?}"); continue
+                    },
                     Err(e) => return Err(e.into()),
                 };
+                let mut current_owners = get_current.query_map([&crate_id], |row| {
+                    let github_id: u32 = row.get(0)?;
+                    let invited_by_github_id: Option<u32> = row.get(1)?;
+                    let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
+                    Ok((github_id, (invited_by_github_id, invited_at)))
+                })?.collect::<Result<HashMap<u32, _>>>()?;
+
                 for o in owners {
-                    if let Some(github_id) = o.github_id() {
-                        let invited_by_github_id = match o.invited_by_github_id {
-                            Some(id) if id != github_id => Some(id),
-                            _ => None,
-                        };
-                        insert.execute((github_id, crate_id, invited_by_github_id, o.invited_at.as_ref().map(|d| d.to_rfc3339())))?;
+                    let Some(github_id) = o.github_id() else { continue };
+                    let invited_by_github_id = o.invited_by_github_id.filter(|&id| id != github_id);
+                    match current_owners.remove(&github_id) {
+                        Some(old) if old == (invited_by_github_id, o.invited_at) => {}, // no change
+                        current => {
+                            // invited user can't ever become the original owner (maybe this shouldn't even allow updates at all?)
+                            let invited_by_github_id = invited_by_github_id
+                                .or(current.and_then(|(by, _)| by)).filter(|&id| id != github_id);
+
+                            let is_new_invite = current.is_none() && invited_by_github_id.is_some();
+                            let invited_at = o.invited_at
+                                .or(current.and_then(|(_, at)| at)) // don't allow clearing invite date, user can't become the first owner after the fact
+                                .or_else(move || if is_new_invite { Some(Utc::now()) } else { None }) // explicit invite without a date!?
+                                .map(|d| d.to_rfc3339());
+                            upsert.execute((github_id, crate_id, invited_by_github_id, invited_at))?;
+                        },
+                    }
+                }
+                if !current_owners.is_empty() {
+                    let deleted_at = Utc::now().to_rfc3339();
+                    for old_github_id in current_owners.keys() {
+                        info!("Noticed that ghid={old_github_id} was removed from {origin:?}");
+                        mark_deleted.execute((deleted_at.as_str(), old_github_id, crate_id))?;
                     }
                 }
             }
@@ -670,10 +698,10 @@ impl CrateDb {
         }).await
     }
 
-    pub async fn crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
+    pub async fn all_crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
         self.with_read("crates_of_author", move |conn| {
-            let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), min(cv.created), c.ranking
-                FROM author_crates ac
+            let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), min(cv.created), deleted_at, c.ranking
+                FROM author_crates2 ac
                 JOIN crate_versions cv USING(crate_id)
                 JOIN crates c ON c.id = ac.crate_id
                 WHERE ac.github_id = ?1
@@ -686,17 +714,19 @@ impl CrateDb {
                 let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
                 let latest_timestamp: u32 = row.get(3)?;
                 let oldest_timestamp: u32 = row.get(4)?;
-                let crate_ranking: Option<f64> = row.get(5)?;
+                let deleted_at = row.get_ref(5)?.as_str().ok().and_then(parse_invited_at);
+                let crate_ranking: Option<f64> = row.get(6)?;
                 Ok(CrateOwnerRow {
                     crate_ranking: crate_ranking.unwrap_or_else(|| { warn!("{origin:?} has no ranking (yet?)"); 0.3 }) as f32,
                     origin,
                     invited_by_github_id,
                     invited_at,
+                    deleted_at,
                     latest_release: Utc.timestamp_opt(i64::from(latest_timestamp), 0).unwrap(),
                     oldest_release: Utc.timestamp_opt(i64::from(oldest_timestamp), 0).unwrap(),
                 })
             })?;
-            Ok(q.filter_map(|x| x.map_err(|e| error!("by owner: {}", e)).ok()).collect())
+            Ok(q.filter_map(|x| x.map_err(|e| error!("by owner of ghid={github_id}: {e}")).ok()).collect())
         }).await
     }
 
@@ -1346,6 +1376,7 @@ pub struct CrateOwnerRow {
     pub crate_ranking: f32,
     pub invited_by_github_id: Option<u32>,
     pub invited_at: Option<DateTime<Utc>>,
+    pub deleted_at: Option<DateTime<Utc>>,
     pub latest_release: DateTime<Utc>,
     pub oldest_release: DateTime<Utc>,
 }

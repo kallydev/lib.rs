@@ -2108,7 +2108,7 @@ impl KitchenSink {
 
     #[inline]
     pub async fn crate_all_owners(&self) -> CResult<Vec<crate_db::CrateOwnerStat>> {
-        Ok(self.crate_db.crate_all_owners().await?)
+        Ok(self.crate_db.crate_all_current_owners().await?)
     }
 
     /// "See also"
@@ -2190,8 +2190,9 @@ impl KitchenSink {
 
         let owners = self.crate_owners(krate.origin(), CrateOwners::Strict).await?;
         for github_id in owners.iter().filter_map(|o| o.github_id).take(20) {
-            let crates = self.crate_db.crates_of_github_id(github_id).await?;
+            let crates = self.crate_db.all_crates_of_github_id(github_id).await?;
             candidates.extend(crates.into_iter().take(1000)
+                .filter(|c| c.deleted_at.is_none())
                 .filter(|c| !dedup.contains(&c.origin))
                 .filter(|c| {
                     let name = c.origin.short_crate_name();
@@ -3782,14 +3783,14 @@ impl KitchenSink {
         Ok(user)
     }
 
-    pub async fn crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
-        self.crates_of_github_id(aut.github.id).await
+    pub async fn all_crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
+        self.all_crates_of_github_id(aut.github.id).await
     }
 
     #[inline]
     #[tracing::instrument(level="debug",skip(self))]
-    pub async fn crates_of_github_id(&self, github_id: u32) -> CResult<Vec<CrateOwnerRow>> {
-        Ok(self.crate_db.crates_of_github_id(github_id).await?)
+    pub async fn all_crates_of_github_id(&self, github_id: u32) -> CResult<Vec<CrateOwnerRow>> {
+        Ok(self.crate_db.all_crates_of_github_id(github_id).await?)
     }
 
     fn owners_from_audit(current_owners: Vec<CrateOwner>, meta: CrateMetaFile) -> Vec<CrateOwner> {
@@ -3899,6 +3900,7 @@ impl KitchenSink {
                 } else {
                     let (current_owners, meta) = futures::try_join!(current_owners, self.crates_io_meta(crate_name))?;
                     let mut res = Self::owners_from_audit(current_owners, meta);
+                    // TODO: check the db if the user was removed
                     res.iter_mut().for_each(|o| if not_a_personal_login(&o.crates_io_login) { o.not_a_person = true; });
                     res
                 }

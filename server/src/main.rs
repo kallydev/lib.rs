@@ -895,7 +895,9 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }
     let crates = state.crates.load();
     let aut2 = aut.clone();
-    let rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.crates_of_author(&aut2).await }).await?;
+    let mut rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.all_crates_of_author(&aut2).await }).await?;
+    rows.retain(|c| c.deleted_at.is_none());
+
     if rows.is_empty() {
         debug!("author {login:?} has 0 crates");
         return Ok(HttpResponse::TemporaryRedirect()
@@ -978,7 +980,8 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     }
 
     let aut2 = aut.clone();
-    let rows = rt_run_timeout(&state.rt, "maintainer_dashboard1", 60, async move { crates.crates_of_author(&aut2).await }).await?;
+    let mut rows = rt_run_timeout(&state.rt, "maintainer_dashboard1", 60, async move { crates.all_crates_of_author(&aut2).await }).await?;
+    rows.retain(|c| c.deleted_at.is_none());
 
     if rows.is_empty() {
         if let Some(gh) = author_by_crate_name(login, state).await {
