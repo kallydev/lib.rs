@@ -644,19 +644,22 @@ impl CrateDb {
     /// Replaces entire `author_crates` table
     pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)]) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
-            let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1")?;
+            let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1 LIMIT 1")?;
             let mut get_current = tx.prepare_cached("SELECT github_id, invited_by_github_id, invited_at
                 FROM author_crates2
                 WHERE crate_id = ?1
                 AND deleted_at IS NULL")?;
-            let mut upsert = tx.prepare_cached("INSERT OR REPLACE INTO author_crates2(github_id, crate_id, invited_by_github_id, invited_at, deleted_at) VALUES(?1, ?2, ?3, ?4, NULL)")?;
-            let mut mark_deleted = tx.prepare_cached("UPDATE author_crates2 SET deleted_at = ?1 WHERE github_id = ?2 AND crate_id = ?3")?;
 
-            for (origin, owners) in all_owners {
+            let mut to_upsert = Vec::new();
+            let mut to_delete = Vec::new();
+
+            debug!("Diffing owners of {} crates", all_owners.len());
+            for (i, (origin, owners)) in all_owners.iter().enumerate() {
+                let owners = owners.as_slice();
                 let crate_id: u32 = match get_crate_id.query_row([&origin.to_str()], |row| row.get(0)) {
                     Ok(id) => id,
                     Err(rusqlite::Error::QueryReturnedNoRows) => {
-                        warn!("got owners for unknown crate {origin:?}"); continue
+                        warn!("got {} owners for unknown crate {origin:?} [{}/{}]", owners.len(), i, all_owners.len()); continue
                     },
                     Err(e) => return Err(e.into()),
                 };
@@ -668,7 +671,10 @@ impl CrateDb {
                 })?.collect::<Result<HashMap<u32, _>>>()?;
 
                 for o in owners {
-                    let Some(github_id) = o.github_id() else { continue };
+                    let Some(github_id) = o.github_id() else {
+                        debug!("discarded owner {o:?} of {origin:?}");
+                        continue
+                    };
                     let invited_by_github_id = o.invited_by_github_id.filter(|&id| id != github_id);
                     match current_owners.remove(&github_id) {
                         Some(old) if old == (invited_by_github_id, o.invited_at) => {}, // no change
@@ -682,17 +688,27 @@ impl CrateDb {
                                 .or(current.and_then(|(_, at)| at)) // don't allow clearing invite date, user can't become the first owner after the fact
                                 .or_else(move || if is_new_invite { Some(Utc::now()) } else { None }) // explicit invite without a date!?
                                 .map(|d| d.to_rfc3339());
-                            upsert.execute((github_id, crate_id, invited_by_github_id, invited_at))?;
+                            to_upsert.push((github_id, crate_id, invited_by_github_id, invited_at));
                         },
                     }
                 }
-                if !current_owners.is_empty() {
-                    let deleted_at = Utc::now().to_rfc3339();
-                    for old_github_id in current_owners.keys() {
-                        info!("Noticed that ghid={old_github_id} was removed from {origin:?}");
-                        mark_deleted.execute((deleted_at.as_str(), old_github_id, crate_id))?;
-                    }
+                for old_github_id in current_owners.into_keys() {
+                    to_delete.push((old_github_id, crate_id, origin.short_crate_name()));
                 }
+            }
+            if !to_delete.is_empty() {
+                info!("{} owner deletes", to_delete.len());
+                let mut mark_deleted = tx.prepare_cached("UPDATE author_crates2 SET deleted_at = ?1 WHERE github_id = ?2 AND crate_id = ?3")?;
+                let deleted_at = Utc::now().to_rfc3339();
+                for (old_github_id, crate_id, name) in to_delete {
+                    info!("Noticed that ghid={old_github_id} was removed from {name}");
+                    mark_deleted.execute((deleted_at.as_str(), old_github_id, crate_id))?;
+                }
+            }
+            let mut upsert = tx.prepare_cached("INSERT OR REPLACE INTO author_crates2(github_id, crate_id, invited_by_github_id, invited_at, deleted_at) VALUES(?1, ?2, ?3, ?4, NULL)")?;
+            info!("{} owner changes/additions", to_upsert.len());
+            for u in to_upsert {
+                upsert.execute(u)?;
             }
             Ok(true)
         }).await

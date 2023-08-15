@@ -107,6 +107,7 @@ pub struct FeaturesPage<'a> {
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
     pub(crate) has_long_keys: bool,
+    pub(crate) removed_underscore_features: bool,
 }
 
 pub(crate) struct DepMeta<'a> {
@@ -283,14 +284,13 @@ impl<'a> FeaturesPage<'a> {
                 });
         });
 
-        // TODO: "inline" features if using _hidden?
-
         // find __features
         let mut janky_features = HashSet::default();
         all_features.retain(|&k, f| if k.starts_with('_') && f.enables_deps.is_empty() && f.enables_features.is_empty() {
             janky_features.insert(k); false
         } else { true });
 
+        let removed_underscore_features = !janky_features.is_empty();
         // remove __features
         janky_features.into_iter().for_each(|bad_feature| {
             all_enabled_by.remove(bad_feature).into_iter().flat_map(|b| b).for_each(|affected| {
@@ -325,7 +325,6 @@ impl<'a> FeaturesPage<'a> {
             all_features.remove("default");
         }
 
-
         let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.explicit);
         Self::sort(&mut features_resolved, is_test_related_crate, is_profiling_related_crate);
         Self::sort(&mut only_dependencies, is_test_related_crate, is_profiling_related_crate);
@@ -354,6 +353,7 @@ impl<'a> FeaturesPage<'a> {
             items_enabled_by_features,
             all_deps,
             features_enabled_by_default,
+            removed_underscore_features,
         })
     }
 
