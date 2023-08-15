@@ -183,7 +183,7 @@ impl<'a> ReviewsPage<'a> {
                 if let Some(u) = gh_lookup {
                     let name = u.name.map(|n| n.to_string()).or(maybe_name).unwrap_or_else(|| u.login.to_string());
                     return (Some(if owners.contains(u.login.as_str()) {
-                        url.crates_io_user_by_github_login(&u.login)
+                        url.crate_owner_by_github_login(&u.login)
                     } else {
                         format!("https://github.com/{}", u.login)
                     }), name)

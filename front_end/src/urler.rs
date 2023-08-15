@@ -175,7 +175,7 @@ impl Urler {
     pub fn author<'a>(&self, author: &'a CrateAuthor) -> Option<Cow<'a, str>> {
         if let Some(gh) = &author.github {
             Some(match (gh.user_type, author.owner) {
-                (UserType::User, true) => self.crates_io_user_by_github_login(&gh.login).into(),
+                (UserType::User, true) => self.crate_owner_by_github_login(&gh.login).into(),
                 (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)).into(),
             })
         } else if let Some(info) = &author.info {
@@ -196,15 +196,15 @@ impl Urler {
         }
     }
 
-    pub fn crates_io_user_by_github_login(&self, login: &str) -> String {
+    pub fn crate_owner_by_github_login(&self, login: &str) -> String {
         format!("/~{}", Encoded(login))
     }
 
-    pub fn crates_io_user_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
+    pub fn crate_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
         format!("/~{}/dash", Encoded(login))
     }
 
-    pub fn crates_io_user_maintainer_dashboard_atom_by_github_login(&self, login: &str) -> String {
+    pub fn crate_maintainer_dashboard_github_login_atom_feed(&self, login: &str) -> String {
         format!("/~{}/dash.xml", Encoded(login))
     }
 

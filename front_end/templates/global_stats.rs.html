@@ -162,7 +162,7 @@ display: -webkit-box;
         <section id="crates-per-user">
             <h3>Number of crates per user</h3>
             <p>How many crates a single account (user or team) owns. Excluding all other people in the world who have 0 crates.</p>
-            @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crates_io_user_by_github_login)</section>
+            @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crate_owner_by_github_login)</section>
     </section>
 
     <section id="categories">

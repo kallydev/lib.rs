@@ -62,7 +62,7 @@
         <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len_mid(&label, 60))</a></li>
       }
       @if p.founder_total != 0 || p.member_total != 0 {
-        <li><a rel="nofollow" href="@url.crates_io_user_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
+        <li><a rel="nofollow" href="@url.crate_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
       }
       }
     </ul></nav>
@@ -102,7 +102,7 @@
           <section>
             <h3>Shares crates with</h3>
             @for (last, (login, on_crate)) in p.collab.iter().identify_last() {
-              <a href="@url.crates_io_user_by_github_login(login)" title="@on_crate">@limit_text_len(login, 30, 40)</a>@if !last {,}
+              <a href="@url.crate_owner_by_github_login(login)" title="@on_crate">@limit_text_len(login, 30, 40)</a>@if !last {,}
             }
           </section>
         }

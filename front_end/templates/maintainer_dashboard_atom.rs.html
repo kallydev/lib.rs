@@ -7,7 +7,7 @@
   <title>Lib.rs maintainer feed for @p.login()</title>
   <subtitle>Notifications about @p.login()'s crates</subtitle>
   <link href="https://lib.rs"/>
-  <link rel="self" href="https://lib.rs@url.crates_io_user_maintainer_dashboard_atom_by_github_login(p.login())"/>
+  <link rel="self" href="https://lib.rs@url.crate_maintainer_dashboard_github_login_atom_feed(p.login())"/>
   <updated>@p.now()</updated>
   <author>
     <name>lib.rs</name>
@@ -29,7 +29,7 @@
         @if let Some((label, url)) = &w.url {
           <link rel="related" title="@label" href="@url"/>
         }
-        <link rel="alternate" title="Dashboard" href="https://lib.rs@url.crates_io_user_maintainer_dashboard_by_github_login(p.login())#crate-@origin.short_crate_name()"/>
+        <link rel="alternate" title="Dashboard" href="https://lib.rs@url.crate_maintainer_dashboard_by_github_login(p.login())#crate-@origin.short_crate_name()"/>
         <category term="l@w.severity" scheme="https://lib.rs#dash" />
 
         <id>@p.atom_id_for(origin, w)</id>
