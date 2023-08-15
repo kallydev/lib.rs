@@ -26,6 +26,7 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::sync::MutexGuard;
 use tokio::time::timeout;
+use triomphe::Arc;
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 
@@ -54,7 +55,7 @@ use crate::stopwords::{COND_STOPWORDS, STOPWORDS};
 pub struct CrateDb {
     url: String,
     conn: Mutex<Option<Connection>>,
-    tag_synonyms: Synonyms,
+    tag_synonyms: Arc<Synonyms>,
     all_explicit_keywords_cache: OnceCell<HashMap<SmolStr, u32>>,
 }
 
@@ -88,7 +89,7 @@ pub struct CrateOwnerStat {
 }
 
 impl CrateDb {
-    pub fn new_with_synonyms(path: &Path, tag_synonyms: Synonyms) -> FResult<Self> {
+    pub fn new_with_synonyms(path: &Path, tag_synonyms: Arc<Synonyms>) -> FResult<Self> {
         Ok(Self {
             tag_synonyms,
             url: format!("file:{}?cache=shared", path.display()),
@@ -1413,7 +1414,7 @@ fn try_indexing() {
     let t = tempfile::NamedTempFile::new().unwrap();
 
     let sy = categories::Synonyms::new(Path::new("../data/")).unwrap();
-    let db = CrateDb::new_with_synonyms(t.as_ref(), sy).unwrap();
+    let db = CrateDb::new_with_synonyms(t.as_ref(), Arc::new(sy)).unwrap();
     let origin = Origin::from_crates_io_name("cratedbtest");
     let source_data = CrateVersionSourceData {
         capitalized_name: "captname".into(),

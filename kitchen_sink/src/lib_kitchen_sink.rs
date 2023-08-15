@@ -40,6 +40,7 @@ pub use crate::nonblock::*;
 mod rendctx;
 pub use crate::rendctx::*;
 
+pub use categories::Synonyms;
 pub use crate_db::builddb::Compat;
 pub use crate_db::builddb::CompatByCrateVersion;
 pub use crate_db::builddb::CompatRanges;
@@ -322,6 +323,7 @@ pub struct KitchenSink {
     ablocklist: ABlockList,
     event_log: EventLog<SharedEvent>,
     is_deprecated_crate: TempCache<String>,
+    synonyms: Arc<Synonyms>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -391,7 +393,7 @@ impl KitchenSink {
             }
         });
 
-        let synonyms = categories::Synonyms::new(data_path)?;
+        let synonyms = Arc::new(Synonyms::new(data_path)?);
 
         let prev = GLOBAL_INSTANCES.fetch_add(1, AcqRel);
         if prev > 0 {
@@ -409,7 +411,8 @@ impl KitchenSink {
             repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).context("docs")?,
-            crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, synonyms).context("db")?,
+            crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, Arc::clone(&synonyms)).context("db")?,
+            synonyms,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
             text_from_source_code_cache: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
@@ -4497,6 +4500,10 @@ impl KitchenSink {
         Ok(self.index.get_or_try_init(|| {
             Index::new(&self.data_path)
         })?)
+    }
+
+    pub fn synonyms(&self) -> &Synonyms {
+        &self.synonyms
     }
 }
 

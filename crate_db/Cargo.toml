@@ -28,6 +28,7 @@ once_cell = { version = "1.15.0", features = ["parking_lot"] }
 smartstring = { version = "1.0.1", features = ["serde"] }
 ahash = "0.8.0"
 parse_cfg = "4"
+triomphe = "0.1.9"
 
 [dev-dependencies]
 tempfile = "3.3.0"
