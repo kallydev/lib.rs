@@ -566,6 +566,38 @@ pub struct OwnerRankingInputs<'a> {
     pub login: &'a str,
 }
 
+/// 0-100
+fn trust_for_org(org: &str) -> Option<u8> {
+    Some(match org {
+        // if you use rust, you implicitly trust the rust org
+        "rust-lang" => 100,
+        "rust-lang-nursery" => 50,
+        "rust-lang-deprecated" => 10,
+
+        // bonus for early rust nostalgia
+        "mozilla" | "servo" => 25,
+
+        // they're supposed to know how to program… OTOH these are big orgs
+        "google" | "microsoft" | "cloudflare" | "epicgames" => 20,
+
+        // Some professional orgs that hopefully set inclusion bar higher than just "hey, can I join?".
+        // This intentionally doesn't include small crate-specific and community orgs.
+        "bytecodealliance" | "w3c" | "unicode-org" | "mozilla-standards" |
+        "whatwg" | "webassembly" | "llvm" | "rustsec" | "integer32llc" => 10,
+
+        // these may not be selective or that relevant to rust, but at least they may help
+        // differentiate between somewhat known people and drive-by anon accounts.
+        "rust-for-linux" | "rayon-rs" | "rust-community" | "sentry" | "actix" |
+        "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" | "diesel-rs" |
+        "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" | "bevyengine" | "rust-fuzz" |
+        "rust-ml" | "pistondevelopers" | "image-rs" | "materializeinc" | "gtk-rs" | "open-i18n" |
+        "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" => 5,
+        "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" |
+        "django" | "googlers" | "amethyst" | "rustasync" | "firefoxgraphics" => 3,
+        _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
+    })
+}
+
 pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     debug_assert!(f.github_id > 0);
 
@@ -574,34 +606,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     let score_from_orgs = f.lowercase_github_org_names.iter().chain(Some(&f.login.to_lowercase())).filter_map(|org| {
         let org = org.as_str();
         debug_assert!(org.as_ascii_lowercase() == org);
-        Some(match org {
-            // if you use rust, you implicitly trust the rust org
-            "rust-lang" => 100,
-            "rust-lang-nursery" => 50,
-            "rust-lang-deprecated" => 10,
-
-            // bonus for early rust nostalgia
-            "mozilla" | "servo" => 25,
-
-            // they're supposed to know how to program… OTOH these are big orgs
-            "google" | "microsoft" | "cloudflare" | "epicgames" => 20,
-
-            // Some professional orgs that hopefully set inclusion bar higher than just "hey, can I join?".
-            // This intentionally doesn't include small crate-specific and community orgs.
-            "bytecodealliance" | "w3c" | "unicode-org" | "mozilla-standards" |
-            "whatwg" | "webassembly" | "llvm" | "rustsec" | "integer32llc" => 10,
-
-            // these may not be selective or that relevant to rust, but at least they may help
-            // differentiate between somewhat known people and drive-by anon accounts.
-            "rust-for-linux" | "rayon-rs" | "rust-community" | "sentry" | "actix" |
-            "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" | "diesel-rs" |
-            "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" | "bevyengine" | "rust-fuzz" |
-            "rust-ml" | "pistondevelopers" | "image-rs" | "materializeinc" | "gtk-rs" | "open-i18n" |
-            "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" => 5,
-            "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" |
-            "django" | "googlers" | "amethyst" | "rustasync" | "firefoxgraphics" => 3,
-            _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
-        })
+        trust_for_org(org)
     })
     // orgs are not pokemon, so count only the best three
     .map(std::cmp::Reverse)
