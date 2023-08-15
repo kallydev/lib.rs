@@ -2921,16 +2921,15 @@ impl KitchenSink {
             anyhow::bail!("bad login {github_login}");
         }
         tokio::task::yield_now().await;
-        let db_fetched = block_in_place(|| self.user_db.user_by_github_login(github_login));
-        if let Ok(Some(gh)) = db_fetched.map_err(|e| error!("db user {github_login}: {e}")) {
-            if gh.created_at.is_some() { // unfortunately name is optional and can be None
+        match block_in_place(|| self.user_db.user_by_github_login(github_login)) {
+            Ok(Some(gh)) => if gh.created_at.is_some() { // unfortunately name is optional and can be None
                 return Ok(Some(gh));
             } else {
                 debug!("db gh user missing created_at {github_login}");
-            }
-        } else {
-            debug!("gh user cache miss {github_login}");
-        }
+            },
+            Ok(None) => debug!("gh user cache miss {github_login}"),
+            Err(e) => error!("db user {github_login}: {e}"),
+        };
         let u = Box::pin(self.gh.user_by_login(github_login)).await
             .map_err(|e| { error!("gh user {github_login}: {e}"); e })?; // errs on 404
         if let Some(u) = &u {
@@ -3849,7 +3848,7 @@ impl KitchenSink {
         for o in &owners {
             let (Some(id), Some(login)) = (o.github_id, o.github_login())  else { continue };
             block_in_place(|| {
-                let known_github_id = self.user_db.user_by_github_login(login)
+                let known_github_id = self.user_db.user_by_github_login_opt(login, true)
                     .map_err(|e| error!("find user {login}: {e}")).ok().flatten().map(|u| u.id);
                 if known_github_id == Some(id) {
                     return;
