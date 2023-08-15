@@ -111,7 +111,7 @@
                               <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>}
                             else {
                               <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>}@dep.package@if let Some(not_latest) = &dep.not_latest {
-                              <strong>@not_latest</strong>}</a>}}}
+                              <strong class="outdated">@not_latest</strong>}</a>}}}
                   </p>
                   @for action in actions.iter() {
                     @if action.show_comment {

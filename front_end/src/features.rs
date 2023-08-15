@@ -20,6 +20,7 @@ use rich_crate::DetailedFeatures;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
+use semver::Version as SemVer;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
@@ -123,7 +124,7 @@ struct DepMetaKind<'a> {
     pub dev: Option<DepMeta<'a>>,
     pub comment: &'a str,
     /// req matches old dep
-    pub not_latest: Option<&'a str>,
+    pub not_latest: Option<VersionReq>,
     pub target_crate_features: Option<HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
@@ -170,7 +171,7 @@ pub(crate) struct DepSummary<'a> {
     pub dep_kind: DependencyKind,
     pub comment: &'a str,
     /// If req matches old ver
-    pub not_latest: Option<&'a str>,
+    pub not_latest: Option<VersionReq>,
     pub target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
@@ -366,16 +367,30 @@ impl<'a> FeaturesPage<'a> {
 
     /// get actual features from the index (used later to remove irrelevant defaults)
     /// first arg is version if it wasn't latest
-    fn target_crate_features_for_dependency<'d>(dep: &'d Dependency, name: &str, index: &Index) -> Option<(Option<&'d str>, HashMap<SmolStr, Vec<SmolStr>>)> {
+    fn target_crate_features_for_dependency<'d>(dep: &'d Dependency, name: &str, index: &Index) -> Option<(Option<VersionReq>, HashMap<SmolStr, Vec<SmolStr>>)> {
         let dep_name_lc = dep.package().unwrap_or(name).as_ascii_lowercase();
         let krate = &*index.crates_io_crate_by_lowercase_name(&dep_name_lc).ok()?;
+
+        let mut latest_stable = None;
+        let mut latest_unstable = None;
         let req = VersionReq::parse(dep.req()).ok()?;
-        let (nth, ver) = krate.versions().iter().rev().enumerate() // from most recent
-            .find(move |(_, v)| {
-                v.version().parse().ok().map_or(false, |v| req.matches(&v))
-            })?;
+        let (matched_ver, ver) = krate.versions().iter().rev() // from most recent
+            .filter_map(|ver| {
+                let v = SemVer::parse(ver.version()).ok()?;
+                let latest = if v.pre.is_empty() {
+                    &mut latest_stable
+                } else {
+                    &mut latest_unstable
+                };
+                if latest.as_ref().map_or(true, |l| *l < v) {
+                    *latest = Some(v.clone());
+                }
+                if req.matches(&v) { Some((v, ver)) } else { None }
+            })
+            .max_by(|a,b| a.0.cmp(&b.0))?;
         let features = ver.features().iter().map(|(k, v)| (k.into(), v.iter().map(SmolStr::from).collect())).collect();
-        Some((if nth > 0 { Some(dep.req()) } else { None }, features))
+        let is_latest = latest_stable.map_or(false, |l| l == matched_ver) || latest_unstable.map_or(false, |l| l == matched_ver);
+        Some((if !is_latest { Some(req) } else { None }, features))
     }
 
     fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
