@@ -727,6 +727,22 @@ struct CrateVersionRow {
     yanked: char,
 }
 
+#[derive(Deserialize, Debug)]
+struct CrateVersionRowOld {
+    crate_id: CrateId,
+    crate_size: Option<u64>,
+    #[serde(deserialize_with = "date_fudge")]
+    created_at: DateTime<Utc>,
+    downloads: u64,
+    features: String, // json
+    id: CrateVersionId,
+    license: String,
+    num: String, // ver
+    published_by: Option<u32>,
+    updated_at: String,
+    yanked: char,
+}
+
 type VersionsMap = HashMap<CrateId, Vec<CrateVersionRow>>;
 
 #[inline(never)]
@@ -735,7 +751,25 @@ fn parse_versions(mut file: impl Read) -> Result<VersionsMap, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let row = r.deserialize::<CrateVersionRow>(None)?;
+        let row = r.deserialize::<CrateVersionRow>(None).with_context(|| format!("{r:?}")).or_else(|_| {
+            let n = r.deserialize::<CrateVersionRowOld>(None).with_context(|| format!("{r:?}"))?;
+            Ok::<_, BoxErr>(CrateVersionRow {
+             checksum: [0; 32],
+             crate_id: n.crate_id,
+             crate_size: n.crate_size,
+             created_at: n.created_at,
+             downloads: n.downloads,
+             features: n.features,
+             id: n.id,
+             license: n.license,
+             links: None,
+             num: n.num,
+             published_by: n.published_by,
+             updated_at: n.updated_at,
+             yanked: n.yanked,
+             rust_version: None,
+            })
+        })?;
         out.entry(row.crate_id).or_insert_with(Vec::new).push(row);
     }
     Ok(out)
