@@ -17,6 +17,7 @@ use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
+use util::pick_top_n_unstable_by;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::fmt::Write;
@@ -976,7 +977,7 @@ impl CrateDb {
                     group by k.keyword_id
                     having sum(k.weight) > 7 and count(*) >= 4
                     order by 1 desc
-                    limit 12
+                    limit 20
             "#).map_err(|e| Error::Db(e, "tkic"))?;
             let q = query.query_map([&slug], |row| row.get(1))?;
             let q = q.filter_map(|r| r.map_err(|e| error!("kw: {}", e)).ok());
@@ -1222,8 +1223,8 @@ impl CrateDb {
             *k > 0.05
         });
 
-        readme_keywords.sort_by(|a,b| b.0.total_cmp(&a.0));
-        readme_keywords.truncate(5 + readme_keywords.len()/2);
+        let num_kw = 5 + readme_keywords.len()/2;
+        pick_top_n_unstable_by(&mut readme_keywords, num_kw, |a,b| b.0.total_cmp(&a.0));
 
         eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.short_crate_name());
         readme_keywords

@@ -1,6 +1,7 @@
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use util::pick_top_n_unstable_by;
 use crate::Page;
 use crate::urler::Urler;
 use futures::stream::StreamExt;
@@ -47,8 +48,7 @@ pub struct StructuredWarning {
 
 impl<'a> MaintainerDashboard<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
-        rows.sort_unstable_by(|a, b| b.latest_release.cmp(&a.latest_release));
-        rows.truncate(400);
+        pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
         let deadline = Instant::now() + Duration::from_secs(12);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)

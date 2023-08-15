@@ -2,6 +2,7 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use chrono::prelude::*;
+use util::pick_top_n_unstable_by;
 use util::sort_top_n_unstable_by;
 use crate::Page;
 use crate::url_domain;
@@ -76,11 +77,8 @@ impl<'a> AuthorPage<'a> {
         let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter().partition(|c| c.invited_by_github_id.is_none());
         let founder_total = founder.len();
         let member_total = member.len();
-        founder.sort_unstable_by(|a, b| b.latest_release.cmp(&a.latest_release));
-        founder.truncate(300);
-
-        member.sort_unstable_by(|a, b| b.crate_ranking.partial_cmp(&a.crate_ranking).unwrap_or(Ordering::Equal));
-        member.truncate(300);
+        pick_top_n_unstable_by(&mut founder, 300, |a, b| b.latest_release.cmp(&a.latest_release));
+        pick_top_n_unstable_by(&mut member, 300, |a, b| b.crate_ranking.partial_cmp(&a.crate_ranking).unwrap_or(Ordering::Equal));
 
         let (mut founder_crates, member_crates) = futures::join!(
             Self::look_up(kitchen_sink, founder),
@@ -173,7 +171,7 @@ impl<'a> AuthorPage<'a> {
         }
         let keywords: Vec<_> = keywords.into_iter().map(|(k, _)| k.into()).collect();
 
-        let mut collab: Vec<_> = collab.into_values().collect();
+        let mut collab: Vec<_> = collab.into_values().take(200).collect();
         collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let collab: Vec<_> = collab.into_iter().take(100).map(|(_, login, _, krate)| (login.into(), krate.into())).collect();
 

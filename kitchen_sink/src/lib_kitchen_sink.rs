@@ -6,6 +6,7 @@ mod yearly;
 
 use anyhow::bail;
 use anyhow::Context;
+use util::pick_top_n_unstable_by;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
@@ -2150,8 +2151,7 @@ impl KitchenSink {
         }
 
         let mut scored: Vec<(&Origin, f32)> = scored.into_iter().collect();
-        scored.sort_unstable_by(|a,b| b.1.total_cmp(&a.1));
-        scored.truncate(25);
+        pick_top_n_unstable_by(&mut scored, 25, |a,b| b.1.total_cmp(&a.1));
 
         // -1 drops crates from single source
         let best_ranking = scored.get(0).map(|&(_, score)| score - 1.).unwrap_or(0.);
@@ -2217,8 +2217,7 @@ impl KitchenSink {
         let cut_off = (0.2f32).min(best_ranking / 3.);
         candidates.retain(|&(_, _, ranking)| ranking >= cut_off);
 
-        candidates.sort_unstable_by(|a, b| b.1.total_cmp(&a.1)); // needs stable sort to preserve original ranking
-        candidates.truncate(20);
+        pick_top_n_unstable_by(&mut candidates, 20, |a, b| b.1.total_cmp(&a.1)); // needs stable sort to preserve original ranking
 
         let origins: Vec<_> = repo_crates.into_iter().map(|o| (o,1.))
             .chain(candidates.into_iter().map(|(a,_,c)| (a,c))).collect();
@@ -3739,18 +3738,17 @@ impl KitchenSink {
                 a.nth_author.is_some() || a.contribution > 0.
             });
 
-        authors_or_owners.sort_unstable_by(|a, b| {
+        pick_top_n_unstable_by(&mut authors_or_owners, 15, |a, b| {
             fn score(a: &CrateAuthor) -> f64 {
                 let o = if a.owner { if !a.not_a_person { 200. } else { 10. } } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
             score(b).total_cmp(&score(a))
         });
-        passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
-
-        passive_owners.truncate(15); // long lists look spammy
-        authors_or_owners.truncate(15);
         authors_or_owners.extend(team_authors);
+
+        passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
+        passive_owners.truncate(15); // long lists look spammy
 
         Ok((authors_or_owners, passive_owners, contributors.min(100)))
     }
@@ -4010,8 +4008,7 @@ impl KitchenSink {
 
                         out.push((Origin::from_str(k), users, adjusted));
                         if out.len() == out.capacity() {
-                            out.sort_unstable_by(|a,b| b.2.total_cmp(&a.2));
-                            out.truncate(limit);
+                            pick_top_n_unstable_by(&mut out, limit, |a,b| b.2.total_cmp(&a.2));
                             let last = out.last().unwrap();
                             min_users = last.1;
                             min_users_adjusted = last.2;
@@ -4027,8 +4024,7 @@ impl KitchenSink {
         for (origin, _, popularity) in &mut out {
             *popularity *= self.downloads_per_month_cached(origin, now).unwrap_or_default().unwrap_or(0) as f64;
         }
-        out.sort_unstable_by(|a,b| b.2.total_cmp(&a.2));
-        out.truncate(limit);
+        pick_top_n_unstable_by(&mut out, limit, |a,b| b.2.total_cmp(&a.2));
         Ok(out.into_iter().map(|(o, _, p)| (o,p)).collect())
     }
 
@@ -4321,8 +4317,9 @@ impl KitchenSink {
             }
         }
         let mut top_keywords: Vec<_> = top_keywords.into_iter().collect();
-        top_keywords.sort_unstable_by(|a, b| b.1.cmp(&a.1));
-        let top_keywords: HashSet<_> = top_keywords.iter().copied().take((top_keywords.len() / 10).min(10).max(2)).map(|(k, _)| k.to_string()).collect();
+        let limit = (top_keywords.len() / 10).clamp(2, 10);
+        pick_top_n_unstable_by(&mut top_keywords, limit, |a, b| b.1.cmp(&a.1));
+        let top_keywords: HashSet<_> = top_keywords.iter().map(|(k, _)| k.as_str()).collect();
 
         crates.clear();
         let mut seen_owners = HashMap::new();

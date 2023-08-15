@@ -1,3 +1,4 @@
+use util::pick_top_n_unstable_by;
 use std::collections::BTreeMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
@@ -336,8 +337,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
 
     if has_anything_built_ok_yet {
         // biggest gap, then latest ver
-        candidates.sort_unstable_by(|a,b| b.score.cmp(&a.score).then(b.version.cmp(&a.version)));
-        candidates.truncate(6);
+        pick_top_n_unstable_by(&mut candidates, 6, |a,b| b.score.cmp(&a.score).then(b.version.cmp(&a.version)));
     } else {
         candidates.shuffle(&mut rng); // dunno which versions will build
         candidates.truncate(3); // don't waste time on broken crates

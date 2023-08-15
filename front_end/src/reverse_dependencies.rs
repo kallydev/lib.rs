@@ -1,6 +1,7 @@
 use ahash::HashMapExt;
 use ahash::HashMap;
 use util::CowAscii;
+use util::pick_top_n_unstable_by;
 use util::smol_fmt;
 use crate::SmolStr;
 use crate::Page;
@@ -158,7 +159,7 @@ impl<'a> CratePageRevDeps<'a> {
         };
 
         // sort by downloads if > 100, then by name
-        deps.sort_unstable_by(|a, b| {
+        pick_top_n_unstable_by(&mut deps, 1000, |a, b| {
             b.sort_value().max(100).cmp(&a.sort_value().max(100))
             .then_with(|| {
                 a.depender_name.cmp(&b.depender_name)
@@ -167,7 +168,6 @@ impl<'a> CratePageRevDeps<'a> {
         for d in &mut deps {
             d.rev_dep_count = all_deps_stats.counts.get(&d.depender_name).map_or(0, |s| s.counters.direct.all());
         }
-        deps.truncate(1000);
         let has_download_columns = deps.iter().any(|d| d.rev_dep_count > 0 || d.downloads > 100);
 
         let changes = kitchen_sink.depender_changes(ver.origin())?;

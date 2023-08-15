@@ -7,6 +7,7 @@ use itertools::Itertools;
 use levenshtein_automata::Distance;
 use levenshtein_automata::LevenshteinAutomatonBuilder;
 use rich_crate::Origin;
+use util::pick_top_n_unstable_by;
 use std::{fs, path::Path};
 use synscrape::TextFromSourceCode;
 use tantivy::collector::TopDocs;
@@ -326,8 +327,7 @@ impl CrateSearchIndex {
                 dym_scores.push((score / f32::from(dist), word));
             }
         }
-        dym_scores.sort_unstable_by(|a,b| b.0.total_cmp(&a.0));
-        dym_scores.truncate(3);
+        pick_top_n_unstable_by(&mut dym_scores, 3, |a,b| b.0.total_cmp(&a.0));
 
         Ok(dym_scores.into_iter().map(|(_, w)| w.to_string()).collect())
     }

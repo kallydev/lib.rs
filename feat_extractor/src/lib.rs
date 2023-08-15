@@ -13,7 +13,7 @@ use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use smartstring::alias::String as SmolStr;
-use std::cmp::Reverse;
+use util::pick_top_n_unstable_by;
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
@@ -237,9 +237,9 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     }
 
     let mut names = names.into_iter().map(|(k, v)| (v, k)).collect::<Vec<_>>();
-    names.sort_unstable_by_key(|&(v, _)| Reverse(v));
     let limit = names.len()/2 + 150;
-    names.truncate(limit);
+    pick_top_n_unstable_by(&mut names, limit, |a, b| b.0.cmp(&a.0));
+
     TextFromSourceCode {
         idents: names,
         doc: texts,

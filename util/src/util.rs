@@ -32,7 +32,12 @@ impl CowAscii for str {
     }
 }
 
-#[inline(never)]
+#[inline(always)]
+pub fn pick_top_n_unstable_by<T>(vec: &mut Vec<T>, top_n_count: usize, cmp: fn(&T, &T) -> std::cmp::Ordering) {
+    sort_top_n_unstable_by(vec, top_n_count, cmp);
+    vec.truncate(top_n_count);
+}
+
 pub fn sort_top_n_unstable_by<T>(mut slice: &mut [T], top_n_count: usize, cmp: fn(&T, &T) -> std::cmp::Ordering) {
     if top_n_count > 0 {
         if slice.len()/2 >= top_n_count {
