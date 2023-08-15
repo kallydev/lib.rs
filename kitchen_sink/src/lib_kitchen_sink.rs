@@ -1128,6 +1128,7 @@ impl KitchenSink {
             let mut cache = self.loaded_rich_crate_version_cache.write();
             if cache.len() > 6000 {
                 cache.clear();
+                cache.shrink_to(200);
             }
             cache.insert(origin.clone(), krate.clone());
         }
@@ -2982,6 +2983,7 @@ impl KitchenSink {
         let mut w = self.crate_rustc_compat_cache.write();
         if w.len() > 5000 {
             w.clear();
+            w.shrink_to(200);
         }
         w.insert(origin, val);
     }
@@ -4472,6 +4474,18 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     pub fn cleanup(&self) {
         debug!("starting cleanup");
+        {
+            let mut c = self.crate_rustc_compat_cache.write();
+            c.clear();
+            c.shrink_to(0);
+        }
+        self.crates_io.cleanup();
+        {
+            let mut c = self.loaded_rich_crate_version_cache.write();
+            c.clear();
+            c.shrink_to(0);
+        }
+        self.crev.cleanup();
         let _ = self.crates_io_owners_cache.save();
         let _ = self.depender_changes.save();
         let _ = self.stats_histograms.save();
@@ -4480,12 +4494,11 @@ impl KitchenSink {
         let _ = self.repo_checkout_cache.save();
         let _ = self.yearly.save();
         self.gh.cleanup();
-        self.crev.cleanup();
-        self.crate_rustc_compat_cache.write().clear();
-        self.crates_io.cleanup();
-        self.loaded_rich_crate_version_cache.write().clear();
         let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
-        let _ = self.top_crates_cached.lock().map(|mut c| c.clear());
+        let _ = self.top_crates_cached.lock().map(|mut c| {
+            c.clear();
+            c.shrink_to(0);
+        });
         if let Some(idx) = self.index.get() {
             idx.clear_cache();
         }

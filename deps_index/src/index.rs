@@ -470,6 +470,7 @@ impl Index {
     pub fn clear_cache(&self) {
         let mut interner = self.inter.write();
         self.cache.clear();
+        self.cache.shrink_to_fit();
         *interner = StringInterner::new();
     }
 

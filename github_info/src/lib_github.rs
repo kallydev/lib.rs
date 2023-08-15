@@ -1,4 +1,4 @@
-use util::CowAscii;
+use util::{CowAscii, SmolStr};
 use std::sync::Arc;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -45,6 +45,9 @@ quick_error! {
             from()
             source(err)
         }
+        Poison {
+            display("poisoned lock")
+        }
     }
 }
 
@@ -70,7 +73,7 @@ pub struct GitHub {
     all_repos: TempCache<(String, Option<Vec<GitHubRepo>>)>,
     emails: TempCache<(String, Option<Vec<User>>)>,
     social: TempCache<(String, Option<Vec<SocialAccount>>)>,
-    wip: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
+    wip: Mutex<HashMap<SmolStr, Arc<AsyncMutex<()>>>>,
 }
 
 impl GitHub {
@@ -93,6 +96,7 @@ impl GitHub {
     }
 
     pub fn cleanup(&self) {
+        let _ = self.wip.lock().map(|mut l| { l.clear(); l.shrink_to(0); });
         let _ = self.user_orgs.save();
         let _ = self.user_following.save();
         let _ = self.orgs.save();
@@ -104,7 +108,6 @@ impl GitHub {
         let _ = self.all_repos.save();
         let _ = self.emails.save();
         let _ = self.social.save();
-        let _ = self.wip.lock().map(|mut l| l.clear());
     }
 
     pub async fn user_by_email(&self, email: &str) -> CResult<Option<Vec<User>>> {
@@ -228,7 +231,14 @@ impl GitHub {
         R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
     {
         // don't fetch the same thing multiple times
-        let async_lock = self.wip.lock().unwrap().entry(key.0.to_owned()).or_default().clone();
+        let async_lock = {
+            let mut l = self.wip.lock().map_err(|_| Error::Poison)?;
+            if l.len() > 100 {
+                l.retain(|_, e| Arc::strong_count(e) > 1);
+                l.shrink_to_fit();
+            }
+            l.entry(key.0.into()).or_default().clone()
+        };
         let _guard = async_lock.lock().await;
 
         if let Some((ver, payload)) = cache.get(key.0)? {
