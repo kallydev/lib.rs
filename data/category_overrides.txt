@@ -497,6 +497,7 @@ binance-pay-rs: cryptography::cryptocurrencies
 binance: cryptography::cryptocurrencies
 binance_api_async: cryptography::cryptocurrencies
 binaryen-sys: wasm
+bindata: development-tools::build-utils
 binggpt-cli: web-programming
 binny: parser-implementations, multimedia
 binomial_tree: finance, algorithms
@@ -991,6 +992,8 @@ ck3save: game-development
 ckb-allocator: cryptography::cryptocurrencies
 ckb-always-success-script: cryptography::cryptocurrencies
 ckb-analyzer: cryptography::cryptocurrencies
+ckb-build-info: hidden, cryptography::cryptocurrencies
+ckb-channel: hidden, cryptography::cryptocurrencies
 ckb-cli-plugin-protocol: cryptography::cryptocurrencies
 ckb-cli: cryptography::cryptocurrencies
 ckb-contract-std: cryptography::cryptocurrencies
@@ -998,31 +1001,41 @@ ckb-db-migration: hidden, cryptography::cryptocurrencies
 ckb-db-schema: cryptography::cryptocurrencies
 ckb-db: cryptography::cryptocurrencies
 ckb-dev: cryptography::cryptocurrencies
+ckb-fixed-hash-core: hidden, cryptography::cryptocurrencies
 ckb-fixed-hash-macros: hidden, cryptography::cryptocurrencies
 ckb-freezer: cryptography::cryptocurrencies
 ckb-index: cryptography::cryptocurrencies
 ckb-instrument: cryptography::cryptocurrencies
 ckb-librocksdb-sys: hidden
 ckb-light-client: cryptography::cryptocurrencies
+ckb-logger: hidden, cryptography::cryptocurrencies
+ckb-merkle-mountain-range: hidden, cryptography::cryptocurrencies
 ckb-migration-template: hidden, cryptography::cryptocurrencies
 ckb-network-alert: cryptography::cryptocurrencies
 ckb-occupied-capacity-macros: cryptography::cryptocurrencies
 ckb-rocksdb: hidden
 ckb-rpc: cryptography::cryptocurrencies
+ckb-rust-unstable-port: hidden, cryptography::cryptocurrencies
 ckb-sdk-types: cryptography::cryptocurrencies
 ckb-sdk: cryptography::cryptocurrencies
 ckb-sentry-anyhow: hidden, cryptography::cryptocurrencies
 ckb-sentry-backtrace: hidden, cryptography::cryptocurrencies
 ckb-sentry-contexts: hidden, cryptography::cryptocurrencies
 ckb-sentry-core: hidden, cryptography::cryptocurrencies
+ckb-sentry-debug-images: hidden, cryptography::cryptocurrencies
+ckb-sentry-error-chain: hidden, cryptography::cryptocurrencies
+ckb-sentry-failure: hidden, cryptography::cryptocurrencies
 ckb-sentry-log: hidden, cryptography::cryptocurrencies
+ckb-sentry-panic: hidden, cryptography::cryptocurrencies
 ckb-sentry-slog: hidden, cryptography::cryptocurrencies
+ckb-sentry-types: hidden, cryptography::cryptocurrencies
 ckb-sentry: hidden, cryptography::cryptocurrencies
 ckb-spawn: hidden, cryptography::cryptocurrencies
 ckb-standalone-debugger: cryptography::cryptocurrencies
 ckb-standalone-types: cryptography::cryptocurrencies
 ckb-std: cryptography::cryptocurrencies
 ckb-system-scripts: cryptography::cryptocurrencies
+ckb-systemtime: hidden, cryptography::cryptocurrencies
 ckb-tool: cryptography::cryptocurrencies
 ckb-vm-aot: cryptography::cryptocurrencies
 ckb-vm-contrib: cryptography::cryptocurrencies
@@ -1114,6 +1127,7 @@ collectives-polkadot-it: hidden
 collider: science::math, game-development
 collisions: algorithms
 colloquy: command-line-interface
+cologen: config
 color-core: multimedia, rust-patterns
 color-eyre: rust-patterns
 color-parser: parser-implementations, web-programming
@@ -1207,6 +1221,7 @@ copo: command-line-utilities, date-and-time
 coppers: development-tools::testing
 coprosize: science::bio
 copyless: rust-patterns
+copypasta: os
 coral-lang: cryptography::cryptocurrencies
 coral-spl: cryptography::cryptocurrencies
 core-approval-voting: cryptography::cryptocurrencies
@@ -1346,6 +1361,7 @@ css3: web-programming
 csscolorparser: web-programming, parser-implementations
 cssifier: parser-implementations, web-programming
 cssparser: parser-implementations, web-programming
+csta: science::math
 cstr_core: no-std
 cstree: parsing
 csv2xls: text-processing, parser-implementations
@@ -1627,6 +1643,7 @@ dmg-oxide: os::macos-apis, filesystem
 dmg: os::macos-apis, filesystem
 dmgwiz: os::macos-apis, filesystem
 dns-lookup: network-programming
+dns-resolver: network-programming
 dnspod-ddns: network-programming
 dnssector: network-programming, parser-implementations
 doc_9: finance, parser-implementations
@@ -2521,6 +2538,7 @@ ghr: development-tools
 gif: multimedia::images, multimedia::video
 gifriend: multimedia::images
 giit_rbpf: os::unix-apis, compilers
+gildlab-cli: hidden, cryptography::cryptocurrencies
 giphy-api-lite: multimedia::images, web-programming
 giphy: web-programming
 girage: cryptography, gui
@@ -2753,6 +2771,7 @@ hbbft: cryptography::cryptocurrencies
 hc_roles_mixin: cryptography::cryptocurrencies
 hc_seed_bundle: hidden, cryptography::cryptocurrencies
 hc_utils: cryptography::cryptocurrencies
+hcid: hidden
 hcloud: web-programming
 hdf5-types: parser-implementations
 hdf5: data-structures
@@ -2824,6 +2843,7 @@ holochain_persistence_mem: cryptography::cryptocurrencies
 holochain_persistence_pickle: cryptography::cryptocurrencies
 holochain_serialized_bytes: cryptography::cryptocurrencies
 holochain_serialized_bytes_derive: cryptography::cryptocurrencies
+holochain_sodium: hidden, cryptography
 holochain_state: cryptography::cryptocurrencies
 holochain_tracing: hidden, cryptography::cryptocurrencies
 holochain_wasm_test_utils: cryptography::cryptocurrencies
@@ -2854,6 +2874,7 @@ http-cache: web-programming, caching
 http-file-headers: web-programming::http-server, filesystem
 http-handler-data: web-programming
 http-request-uri: web-programming
+http-sense: web-programming
 http1-spec: web-programming
 http_stub: development-tools::testing, web-programming
 httparse: web-programming, parser-implementations
@@ -3036,6 +3057,7 @@ inkpad-support: cryptography::cryptocurrencies
 inline-c: development-tools::ffi, rust-patterns
 inline-python: compilers, rust-patterns
 inline-vbs: compilers
+inlyne: rendering
 inoutflow-bsc: cryptography::cryptocurrencies
 inoutflow: cryptography::cryptocurrencies
 input-stream: rust-patterns, parsing
@@ -3274,6 +3296,7 @@ key_set: data-structures
 keychain-services: authentication, os::macos-apis, hardware-support, cryptography
 keychain: cryptography, command-line-utilities
 keyframe: game-development, multimedia
+keymap: command-line-interface
 keyring_node: cryptography::cryptocurrencies
 keystore: cryptography, hardware-support
 keyvi: data-structures
@@ -3412,7 +3435,7 @@ leviathan: cryptography::cryptocurrencies
 lf2_parse: games, parser-implementations
 lib-ruby-parser: parser-implementations
 lib3h: cryptography::cryptocurrencies
-lib3h_crypto_api: cryptography::cryptocurrencies
+lib3h_crypto_api: cryptography::cryptocurrencies, hidden, cryptography
 lib3h_p2p_protocol: cryptography::cryptocurrencies
 lib3h_persistence_api: cryptography::cryptocurrencies
 lib3h_persistence_file: cryptography::cryptocurrencies
@@ -3520,6 +3543,7 @@ liminal-ark-pnbr-poseidon-paramgen: hidden, cryptography::cryptocurrencies
 liminal-ark-pnbr-poseidon-permutation: hidden, cryptography::cryptocurrencies
 liminal-ark-poseidon: hidden, cryptography::cryptocurrencies
 liminal-ark-relations: hidden, cryptography::cryptocurrencies
+lincoln: compilers
 line: text-editors
 line_drawing: game-development, algorithms
 link-cplusplus: development-tools::build-utils, development-tools::ffi
@@ -4472,6 +4496,7 @@ oxygengine-core: game-development, wasm
 oxymcts: rust-patterns
 p0w: cryptography::cryptocurrencies
 p12: cryptography
+p2wsh-utxo: cryptography::cryptocurrencies
 package-lock-json-parser: web-programming, parser-implementations
 packapp: os::macos-apis, command-line-utilities
 packetcrypt: cryptography::cryptocurrencies
@@ -4495,7 +4520,7 @@ pallet-contracts: cryptography::cryptocurrencies
 pallet-evm: cryptography::cryptocurrencies
 pallet-gear-debug: hidden, cryptography::cryptocurrencies
 pallet-gear-gas: cryptography::cryptocurrencies
-pallet-gear-messenger : hidden, cryptography::cryptocurrencies
+pallet-gear-messenger: hidden, cryptography::cryptocurrencies
 pallet-gear-payment: cryptography::cryptocurrencies
 pallet-gear-program: hidden, cryptography::cryptocurrencies
 pallet-gear-rpc-runtime-api: hidden, cryptography::cryptocurrencies
@@ -4805,6 +4830,7 @@ psyche-core: game-development, science::ml
 pt: web-programming
 ptr_eq: rust-patterns
 ptx-builder: development-tools::build-utils, rendering::graphics-api
+pub-sub-client: asynchronous, web-programming
 public-api: development-tools
 public_items: development-tools, rust-patterns
 publicsuffix: web-programming
@@ -4902,6 +4928,9 @@ raiden: web-programming
 rail-lang: compilers
 railroad_dsl: visualization, development-tools
 railwind: web-programming
+rain_cli: hidden, cryptography::cryptocurrencies
+rain_cli_meta: hidden, cryptography::cryptocurrencies
+rain_cli_ob: hidden, cryptography::cryptocurrencies
 rainbowcoat: command-line-interface
 rair: command-line-utilities, development-tools
 rake: text-processing, algorithms
@@ -5024,6 +5053,7 @@ repackage: development-tools
 repay: command-line-utilities, finance
 repeatrrrr: command-line-utilities
 replacing-buf-stream: web-programming::http-server, text-processing
+repng: multimedia::images
 repo-backup: development-tools, command-line-utilities
 repos: database
 repoutil: development-tools
@@ -5259,6 +5289,7 @@ russian_numbers: value-formatting, internationalization
 rust-apple-photos: database, os::macos-apis
 rust-base58: encoding, cryptography::cryptocurrencies
 rust-beam: visualization, text-processing
+rust-bigint: algorithms
 rust-bio-tools: science::bio, command-line-utilities
 rust-bison-skeleton: parsing
 rust-cli-messager: web-programming
@@ -5293,7 +5324,7 @@ rust_iso4217: finance
 rust_mpi: os
 rust_project: spam
 rust_qt_binding_generator: gui, development-tools::ffi
-rust_sodium_holochain_fork-sys: cryptography::cryptocurrencies
+rust_sodium_holochain_fork-sys: cryptography::cryptocurrencies, hidden
 rust_xlsxwriter: encoding
 rusta: games, parser-implementations
 rustabi: cryptography::cryptocurrencies
@@ -5413,6 +5444,7 @@ sauron-parse: parser-implementations
 savannah: os::macos-apis
 savory-core: gui
 sawp-file: network-programming, parser-implementations
+sawtooth-intkey: cryptography::cryptocurrencies
 sawtooth-sabre: cryptography::cryptocurrencies
 sbert: text-processing
 sbloom: hidden
@@ -5443,6 +5475,7 @@ scdlang: parser-implementations
 sce: science::bio
 scfg: parser-implementations
 scientist: science::ml
+scintilla-sys: text-editors
 sciter-serde: gui, encoding
 scoped-env: config
 scoped-pool: concurrency
@@ -5485,6 +5518,7 @@ seer: compilers
 segment: web-programming
 sei-integration-tests: cryptography::cryptocurrencies
 sekai: science
+select-next-any: asynchronous, rust-patterns
 selene-lib: development-tools
 self_update: development-tools, command-line-utilities
 selfe-config: config
@@ -6100,6 +6134,7 @@ syncat-stylesheet: parser-implementations
 synchronicity: cryptography::cryptocurrencies
 synnax: cryptography::cryptocurrencies
 synstructure: development-tools::procedural-macro-helpers
+syntastica: text-editors, parser-implementations
 synthetify-exchange: cryptography::cryptocurrencies
 sys-info: os, filesystem
 sys_util: os
@@ -6529,6 +6564,7 @@ twitch_app_api: web-programming
 twitter-api-v2: authentication
 twitter-stream: web-programming
 twitter-text: text-processing, web-programming
+tx5-signal: hidden
 txf: cryptography::cryptocurrencies
 txlog_client: cryptography::cryptocurrencies
 txt-viewer: gui
@@ -6740,6 +6776,7 @@ vtd_xml: parser-implementations
 vte: parser-implementations, command-line-interface
 vte_generate_state_changes: parser-implementations, command-line-interface
 vujio_application: web-programming
+vulpo: authentication
 vvm: cryptography::cryptocurrencies
 vvmbin: cryptography::cryptocurrencies
 w3s: web-programming::http-client, cryptography::cryptocurrencies
@@ -7113,8 +7150,8 @@ zincati: os::unix-apis
 zine: web-programming, text-processing
 zip_structs: compression
 zipped: rust-patterns
-zipwith: rust-patterns
 zipWith: rust-patterns
+zipwith: rust-patterns
 zkink: cryptography::cryptocurrencies
 zkp-stark: cryptography
 zlib_stream: compression, web-programming::websocket
@@ -7134,6 +7171,7 @@ zoomies: development-tools::profiling
 zorya: cryptography::cryptocurrencies
 zram-generator: os::unix-apis
 zstring: development-tools::ffi
+zte: text-editors
 zub: compilers
 zui-widgets: gui
 zummi: text-processing

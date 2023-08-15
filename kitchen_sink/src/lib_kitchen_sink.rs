@@ -3379,6 +3379,7 @@ impl KitchenSink {
             || desc.starts_with("An internal crate")
             || desc.starts_with("You should not use this crate")
             || desc.starts_with("This crate should not be used directly")
+            || desc.starts_with("Implementation detail for ")
             || desc.contains("Not intended for direct use")
             || desc.contains("not intended for general use") {
             return true;
@@ -4541,6 +4542,9 @@ fn not_a_personal_login(login: &str) -> bool {
     login.eq_ignore_ascii_case("actions-user") ||
     login.eq_ignore_ascii_case("wasmtime-publish") ||
     login.eq_ignore_ascii_case("bgeron-typosquatting-protect") ||
+    login.contains("release-automation") ||
+    login.ends_with("-release-bot") ||
+    login.ends_with("-publish-bot") || // could it always be -bot?
     login.starts_with("github:rust-lang:") ||
     login.starts_with("github:rust-bus:")
 }

@@ -15,7 +15,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["no-std", "no_std"]), &[("no-std", 1.4, 0.15), ("command-line-utilities", 0.5, 0.), ("cryptography::cryptocurrencies", 0.9, 0.)]),
         // derived from features
         (Cond::Any(&["feature:no_std", "feature:no-std", "heapless", "no-alloc"]), &[("no-std", 1.2, 0.05)]),
-        (Cond::Any(&["feature:std"]), &[("no-std", 1., 0.)]),
+        (Cond::Any(&["feature:std", "feature:no-stdlib", "feature:alloc"]), &[("no-std", 1.5, 0.1)]),
         (Cond::Any(&["print", "font", "parsing", "hashmap", "money", "flags", "data-structure", "cache", "macros", "wasm", "emulator", "hash"]), &[("no-std", 0.6, 0.)]),
 
         (Cond::Any(&["winsdk", "winrt", "directx", "dll", "win32", "ntfs", "winutil", "msdos", "winapi", "gdiplus", "ntapi", "mscorlib"]),
@@ -159,7 +159,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
         (Cond::Any(&["finance", "financial", "quantitative-finance", "financial-market", "personal-finance", "backtesting", "finhub", "fintech", "market-data",
             "quantaxis", "arbitrage", "accounting", "high-frequency-trading", "income-tax", "vanguard", "passive-investing", "taxservice", "taxes", "tax-rate",
-            "iso-4217", "currency-converter", "accounting-software", "billing", "card-processing",
+            "iso-4217", "currency-converter", "accounting-software", "plain-text-accounting", "plaintext-accounting", "billing", "card-processing",
             "payment-gateway", "bookkeeping", "robinhood", "banking", "invoice", "invoicing", "payroll", "wages", "mortgage", "mortgages",
             "credit-card", "credit-cards", "ledger-cli", "stripe-api", "portfolio-optimization", "option-pricing",
             "blackscholes", "stocks", "financial", "money", "equity", "stock-exchange", "budgeting", "beancount",
@@ -168,7 +168,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("text-processing", 0.75, 0.), ("caching", 0.5, 0.), ("emulators", 0.5, 0.), ("development-tools::build-utils", 0.8, 0.), ("multimedia::audio", 0.5, 0.),
             ("parsing", 0.1, 0.), ("database-implementations", 0.9, 0.), ("multimedia", 0.9, 0.), ("multimedia::video", 0.9, 0.)]),
 
-        (Cond::Any(&["bonds", "stocks", "monetary", "financing", "tax-service", "orderbook", "order-book", "hft", "investing", "pricing", "portfolio", "stripe"]),
+        (Cond::Any(&["bonds", "stocks", "monetary", "financing", "tax-service", "payee", "orderbook", "order-book", "hft", "investing", "pricing", "portfolio", "stripe"]),
             &[("finance", 1.1, 0.), ("science::math", 0.9, 0.), ("date-and-time", 0.7, 0.), ("asynchronous", 0.8, 0.), ("wasm", 0.9, 0.), ("command-line-utilities", 0.8, 0.),
             ("parsing", 0.7, 0.), ("command-line-interface", 0.7, 0.)]),
 
@@ -405,7 +405,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("algorithms", 1.2, 0.1), ("command-line-utilities", 0.8, 0.), ("command-line-interface", 0.4, 0.)]),
         (Cond::Any(&["blas", "tensorflow", "tensor-flow", "word2vec", "word-embeddings", "deep-learning-framework", "torch", "decision-tree", "genetic-algorithm",
             "mnist", "deep-learning", "stable-diffusion", "neuralnetworks", "neuralnetwork", "machine-learning"]),
-            &[("science::ml", 1.25, 0.3), ("science::math", 0.8, 0.), ("parsing", 0.8, 0.), ("embedded", 0.75, 0.), ("development-tools", 0.8, 0.), ("science", 0.7, 0.), ("web-programming::http-client", 0.8, 0.), ("parsing", 0.8, 0.), ("games", 0.5, 0.), ("os", 0.8, 0.), ("game-development", 0.75, 0.), ("algorithms", 1.2, 0.), ("command-line-utilities", 0.8, 0.), ("command-line-interface", 0.4, 0.)]),
+            &[("science::ml", 1.25, 0.3), ("science::math", 0.8, 0.), ("parsing", 0.8, 0.), ("embedded", 0.75, 0.),  ("rust-patterns", 0.75, 0.), ("development-tools", 0.8, 0.), ("science", 0.7, 0.), ("web-programming::http-client", 0.8, 0.), ("parsing", 0.8, 0.), ("games", 0.5, 0.), ("os", 0.8, 0.), ("game-development", 0.75, 0.), ("algorithms", 1.2, 0.), ("command-line-utilities", 0.8, 0.), ("command-line-interface", 0.4, 0.)]),
         (Cond::Any(&["neural-network", "machinelearning", "hyperparameter", "hyperparameter-optimization", "pytorch", "backpropagation", "cudnn", "randomforest", "neural-networks", "deep-neural-networks", "reinforcement", "perceptron"]),
             &[("science::ml", 1.25, 0.3), ("science::math", 0.8, 0.), ("science", 0.7, 0.), ("web-programming::http-client", 0.8, 0.), ("games", 0.5, 0.), ("os", 0.8, 0.),
             ("game-development", 0.75, 0.), ("compilers", 0.5, 0.), ("algorithms", 1.2, 0.), ("command-line-utilities", 0.8, 0.), ("command-line-interface", 0.4, 0.), ("development-tools::build-utils", 0.6, 0.)]),
@@ -434,6 +434,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["optimization", "floating-point"]),
             &[("science::math", 0.9, 0.), ("science::ml", 0.9, 0.), ("science", 0.9, 0.), ("algorithms", 1.2, 0.1)]),
         (Cond::Any(&["huggingface"]), &[("science::ml", 1.2, 0.1)]),
+        (Cond::Any(&["training"]), &[("science::ml", 1.1, 0.05)]),
         (Cond::All(&["computer", "vision"]),
             &[("science::ml", 1.2, 0.1), ("science", 1.1, 0.), ("no-std", 0.9, 0.), ("algorithms", 1.1, 0.), ("multimedia::images", 1.1, 0.), ("development-tools::build-utils", 0.8, 0.)]),
         (Cond::Any(&["computer-vision"]),
@@ -615,12 +616,12 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["test", "framework"]), &[("development-tools::testing", 1.3, 0.2), ("config", 0.9, 0.), ("os::unix-apis", 0.5, 0.), ("database-implementations", 0.6, 0.)]),
         (Cond::All(&["github", "actions"]), &[("development-tools::testing", 1.2, 0.1)]),
         (Cond::Any(&["fuzzing", "fuzzer"]), &[("development-tools::testing", 1.3, 0.2), ("config", 0.9, 0.)]),
-        (Cond::Any(&["black-box"]), &[("development-tools::testing", 1.2, 0.)]),
+        (Cond::Any(&["tests", "black-box"]), &[("development-tools::testing", 1.2, 0.)]),
         (Cond::Any(&["black-box-benchmarking", "black-box-optimization"]), &[("development-tools::testing", 0.7, 0.)]),
         (Cond::Any(&["automation"]), &[("compression", 0.75, 0.)]),
-        (Cond::Any(&["tests", "unittesting", "unit-testing", "integration-testing", "american-fuzzy-lop", "afl"]), &[
+        (Cond::Any(&["testing-framework", "test-runner", "unittesting", "unit-testing", "integration-testing", "american-fuzzy-lop", "afl"]), &[
             ("development-tools::testing", 1.2, 0.2), ("development-tools::profiling", 0.5, 0.), ("development-tools::debugging", 0.7, 0.),
-            ("development-tools", 0.9, 0.), ("development-tools::cargo-plugins", 0.9, 0.)]),
+            ("development-tools", 0.9, 0.), ("filesystem", 0.9, 0.), ("development-tools::cargo-plugins", 0.9, 0.)]),
         (Cond::All(&["integration", "test"]), &[("development-tools::testing", 1.2, 0.1), ("rust-patterns", 0.9, 0.), ("date-and-time", 0.6, 0.)]),
         (Cond::All(&["integration", "tests"]), &[("development-tools::testing", 1.2, 0.1), ("date-and-time", 0.6, 0.)]),
         (Cond::All(&["unit", "tests"]), &[("development-tools::testing", 1.2, 0.1), ("date-and-time", 0.6, 0.)]),
@@ -697,7 +698,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["fft", "audio"]), &[("multimedia::audio", 1.2, 0.1), ("science::math", 0.6, 0.)]),
         (Cond::All(&["gain", "microphone"]), &[("multimedia::audio", 1.2, 0.1), ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.)]),
         (Cond::All(&["mod", "tracker"]), &[("multimedia::audio", 1.1, 0.)]),
-        (Cond::Any(&["pulseaudio", "alsa", "openal"]), &[("os::unix-apis", 1.1, 0.1), ("science::math", 0.6, 0.), ("command-line-utilities", 0.75, 0.)]),
+        (Cond::Any(&["pulseaudio", "alsa", "openal", "opensles"]), &[("os::unix-apis", 1.1, 0.1), ("multimedia::audio", 1.1, 0.1), ("science::math", 0.6, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::Any(&["waveform", "wave"]), &[("multimedia::audio", 1.1, 0.), ("science::math", 1.1, 0.)]),
         (Cond::Any(&["perspective", "graphics", "cam", "signal-handling"]), &[("multimedia::audio", 0.4, 0.)]),
         (Cond::Any(&["ffi", "sys", "daemon"]), &[("development-tools::build-utils", 0.8, 0.), ("science::math", 0.6, 0.), ("multimedia::audio", 0.9, 0.)]),
@@ -1185,7 +1186,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["thread", "parallel-processing", "parallel-execution"]), &[("concurrency", 1.2, 0.1), ("algorithms", 0.9, 0.), ("data-structures", 0.9, 0.)]),
         (Cond::Any(&["persistent", "immutable", "persistent-datastructures"]), &[("algorithms", 1.15, 0.1), ("data-structures", 1.3, 0.2), ("database-implementations", 1.1, 0.05), ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.)]),
 
-        (Cond::Any(&["statistics", "statistic", "order-statistics", "svd", "markov", "cognitive"]),
+        (Cond::Any(&["statistics", "statistic", "order-statistics", "svd", "markov", "cognitive", "monte-carlo"]),
             &[("science", 1.2, 0.1), ("science::ml", 1.25, 0.), ("algorithms", 1.2, 0.1), ("command-line-interface", 0.3, 0.), ("simulation", 0.75, 0.),("command-line-utilities", 0.75, 0.),
             ("games", 0.3, 0.), ("no-std", 0.95, 0.), ("caching", 0.8, 0.), ("rendering::graphics-api", 0.9, 0.), ("development-tools::profiling", 0.6, 0.), ("internationalization", 0.7, 0.)]),
         (Cond::Any(&["variance", "units", "subsequences", "lazy", "linear", "distribution"]),
@@ -1465,7 +1466,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["self-driving", "drone"]), &[("science::robotics", 1.2, 0.2), ("finance", 0.5, 0.), ("hardware-support", 1.1, 0.)]),
         (Cond::Any(&["aerospace"]), &[("science::robotics", 1.2, 0.2), ("science", 1.2, 0.1)]),
         (Cond::Any(&["scientific-computing"]), &[("science", 1.2, 0.1)]),
-        (Cond::Any(&["autonomous", "autonomos", "robots", "robot", "robotic", "photogrammetry", "slam"]), &[("science::robotics", 1.1, 0.05), ("parsing", 0.5, 0.)]),
+        (Cond::Any(&["autonomous", "autonomos", "robots", "robot", "robotic", "photogrammetry", "slam"]), &[("science::robotics", 1.1, 0.1), ("parsing", 0.5, 0.)]),
         (Cond::Any(&["kinematics", "kalman"]), &[("science::robotics", 1.1, 0.05), ("simulation", 1.1, 0.05), ("science::math", 1.1, 0.1),  ("algorithms", 1.1, 0.1), ("parsing", 0.7, 0.), ("compilers", 0.5, 0.)]),
         (Cond::Any(&["adafruit", "servomotor", "servo-motor", "motor", "cnc", "stepper", "motor-controller"]), &[("science::robotics", 1.1, 0.), ("hardware-support", 1.1, 0.05), ("parsing", 0.5, 0.)]),
 
@@ -1480,15 +1481,15 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["iot"]), &[("embedded", 1.2, 0.1), ("network-programming", 1.1, 0.), ("hardware-support", 1.2, 0.), ("web-programming::websocket", 0.9, 0.)]),
         (Cond::All(&["pid", "control"]), &[("embedded", 1.2, 0.1), ("hardware-support", 1.2, 0.1), ("no-std", 0.9, 0.)]),
         (Cond::All(&["pid", "controler"]), &[("embedded", 1.2, 0.1), ("hardware-support", 1.2, 0.1)]),
-        (Cond::All(&["pid", "processes"]), &[("os::unix_ppid", 1.1, 0.1), ("multimedia::audio", 0.5, 0.)]),
-        (Cond::All(&["pid", "process"]), &[("os::unix_ppid", 1.1, 0.1), ("multimedia::audio", 0.5, 0.)]),
+        (Cond::All(&["pid", "processes"]), &[("os::unix-apis", 1.1, 0.1), ("multimedia::audio", 0.5, 0.)]),
+        (Cond::All(&["pid", "process"]), &[("os::unix-apis", 1.1, 0.1), ("multimedia::audio", 0.5, 0.)]),
 
         (Cond::Any(&["game", "json", "simulation", "turtle"]), &[("rendering::engine", 0.7, 0.), ("multimedia", 0.8, 0.), ("database", 0.9, 0.), ("internationalization", 0.8, 0.), ("asynchronous", 0.9, 0.)]),
         (Cond::Any(&["game", "games", "videogame", "videogames", "video-game", "video-games"]),
             &[("games", 1.25, 0.2), ("science::math", 0.6, 0.), ("wasm", 0.8, 0.), ("encoding", 0.9, 0.), ("science::ml", 0.7, 0.), ("development-tools::cargo-plugins", 0.7, 0.),
             ("rendering::engine", 0.8, 0.), ("embedded", 0.75, 0.), ("filesystem", 0.5, 0.), ("database-implementations", 0.75, 0.), ("web-programming::http-client", 0.5, 0.),
             ("internationalization", 0.7, 0.), ("multimedia::video", 0.8, 0.), ("date-and-time", 0.3, 0.), ("text-editors", 0.6, 0.), ("development-tools::procedural-macro-helpers", 0.6, 0.)]),
-        (Cond::Any(&["rocket-league", "league-of-legends", "riot-games", "runeterra", "nintendo", "conway", "pokemon", "starcraft", "quake2", "quake3", "deathmatch", "speedrun",
+        (Cond::Any(&["rocket-league", "league-of-legends", "leagueoflegends", "riot-games", "runeterra", "nintendo", "conway", "pokemon", "starcraft", "quake2", "quake3", "deathmatch", "speedrun",
             "roguelike", "roguelikes", "runescape", "rimworld", "minecraft-server", "kerbal-space-program", "minecraft", "oblivion", "morrowind", "fallout-4", "skyrim", "roblox", "tic-tac-toe", "sudoku"]),
             &[("games", 1.25, 0.3), ("rendering::engine", 0.8, 0.), ("wasm", 0.8, 0.), ("data-structures", 0.6, 0.), ("algorithms", 0.6, 0.), ("os::windows-apis", 0.6, 0.), ("simulation", 0.9, 0.),
             ("science::robotics", 0.9, 0.), ("internationalization", 0.8, 0.), ("parser-implementations", 0.8, 0.), ("compilers", 0.8, 0.), ("development-tools::build-utils", 0.6, 0.),
@@ -2020,6 +2021,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "value-formatting", "data-structures");
     if_this_then_not_that(&mut candidates, "games", "science::geo");
     if_this_then_not_that(&mut candidates, "games", "parsing");
+    if_this_then_not_that(&mut candidates, "games", "parser-implementations");
     if_this_then_not_that(&mut candidates, "game-development", "science::geo");
     if_this_then_not_that(&mut candidates, "gui", "rendering::engine");
 

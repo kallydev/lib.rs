@@ -152,8 +152,8 @@ adobe-air,air,3
 adobe-flash,flash,4
 adsb,ads-b,4
 adts,adt,2
-advanced-research,advancedresearch,5
 advancedalgorithms,algorithms,4
+advancedresearch,advanced-research,5
 adventofcode,advent-of-code,4
 advisorylocks,advisory-locks,4
 aerospike-ce,aerospike,3
@@ -2329,7 +2329,6 @@ key-binding,key-bindings,1
 key-value-pair,key-value,5
 key-value-pairs,key-value,5
 keybinding,keybindings,3
-keyboards,keyboard,4
 keyboards,keyboard,5
 keycodes,keycode,5
 keyexchange,key-exchange,1
@@ -2374,6 +2373,7 @@ lazy-eval,lazy-evaluation,5
 lazy-load,lazy-loading,2
 lazyload,lazy-loading,2
 lc-3,lc3,5
+leagueoflegends,league-of-legends,5
 ledlight,led-light,1
 leds,led,4
 leet-code,leetcode,5
@@ -2392,6 +2392,7 @@ li-dar,lidar,1
 libbpf,ebpf,3
 libjpegturbo,libjpeg-turbo,5
 libjxl,jpegxl,2
+libp2p,p2p,1
 libreadline,readline,1
 libreoffice,libre-office,5
 libucl,ucl,2
