@@ -4334,18 +4334,18 @@ impl KitchenSink {
                 weight_sum += 2;
                 *n += 2;
             }
-            let primary_owner_id = owners.get(0).map_or("", |o| o.crates_io_login.as_str());
+            let primary_owner_id = owners.get(0).and_then(|o| o.github_id).unwrap_or(0);
             for keyword in keywords.iter().take(5) {
                 // obvious keywords are too repetitive and affect innocent crates
                 if !top_keywords.contains(keyword.as_str()) {
-                    let n = seen_keywords.entry(keyword.clone()).or_insert(0u32);
+                    let n = seen_keywords.entry(keyword.as_str()).or_insert(0u32);
                     score_sum += f64::from((*n).saturating_sub(4)); // keywords are expected to repeat a bit
                     weight_sum += 1;
                     *n += 1;
                 }
 
                 // but same owner AND same keyword needs extra bonus for being extra boring
-                let n = seen_owner_keywords.entry((primary_owner_id, keyword)).or_insert(0);
+                let n = seen_owner_keywords.entry((primary_owner_id, keyword.as_str())).or_insert(0);
                 score_sum += f64::from(*n);
                 weight_sum += 2;
                 *n += 3;
