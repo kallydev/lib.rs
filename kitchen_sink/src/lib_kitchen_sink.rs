@@ -4485,16 +4485,6 @@ impl KitchenSink {
             c.clear();
             c.shrink_to(0);
         }
-        self.crev.cleanup();
-        let _ = self.crates_io_owners_cache.save();
-        let _ = self.depender_changes.save();
-        let _ = self.stats_histograms.save();
-        let _ = self.url_check_cache.save();
-        let _ = self.readme_check_cache.save();
-        let _ = self.repo_checkout_cache.save();
-        let _ = self.yearly.save();
-        self.gh.cleanup();
-        let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
         let _ = self.top_crates_cached.lock().map(|mut c| {
             c.clear();
             c.shrink_to(0);
@@ -4502,6 +4492,27 @@ impl KitchenSink {
         if let Some(idx) = self.index.get() {
             idx.clear_cache();
         }
+        let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
+        self.crev.cleanup();
+        // kv save is streamed, so doesn't increase memory use, so it's safe to run all saves in parallel
+        rayon::scope(|s| {
+            s.spawn(move |_| {
+                self.gh.cleanup();
+            });
+            s.spawn(move |_| {
+                let _ = self.crates_io_owners_cache.save();
+                let _ = self.depender_changes.save();
+            });
+            s.spawn(move |_| {
+                let _ = self.stats_histograms.save();
+                let _ = self.url_check_cache.save();
+                let _ = self.yearly.save();
+            });
+            s.spawn(move |_| {
+                let _ = self.readme_check_cache.save();
+                let _ = self.repo_checkout_cache.save();
+            });
+        });
     }
 
     #[tracing::instrument(level="debug",skip_all)]

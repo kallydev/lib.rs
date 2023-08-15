@@ -3,6 +3,7 @@ use std::time::Duration;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::atomic::AtomicU64;
 use std::path::Path;
+use std::time::Instant;
 use std::time::SystemTime;
 use crate::error::Error;
 use fetcher::Fetcher;
@@ -42,6 +43,7 @@ struct Inner<K> {
     data: Option<FxHashMap<K, RawEntry>>,
     writes: usize,
     next_autosave: usize,
+    next_save_time: Instant,
     expected_size: AtomicU64,
 }
 
@@ -83,8 +85,9 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             inner: RwLock::new(Inner {
                 data,
                 writes: 0,
-                next_autosave: 10,
+                next_autosave: 20,
                 expected_size: AtomicU64::new(0),
+                next_save_time: Instant::now() + Duration::from_secs(30),
             }),
             _ty: PhantomData,
             cache_only: false,
@@ -111,7 +114,8 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
                 inner.expected_size = AtomicU64::new(size);
                 inner.data = Some(data);
                 inner.writes = 0;
-                inner.next_autosave = 10;
+                inner.next_autosave = 20;
+                inner.next_save_time = Instant::now() + Duration::from_secs(30);
             }
             Ok(inner)
         })
@@ -209,21 +213,27 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     fn save_if_needed(&self, mut w: RwLockWriteGuard<'_, Inner<K>>) -> Result<(), Error> {
-        if w.writes >= w.next_autosave {
-            w.writes = 0;
-            w.next_autosave *= 2;
-            drop(w); // unlock writes
-            tokio::task::block_in_place(|| {
-                let d = self.lock_for_read()?;
-                if !self.save_unlocked(&d)? {
-                    warn!("Data write race; discarding {}", self.path.display());
-                    let mut w = self.lock_for_write()?;
-                    w.data = None;
-                }
-                Ok::<_, Error>(())
-            })?;
+        if w.writes < w.next_autosave || w.data.is_none() {
+            return Ok(());
         }
-        Ok(())
+        let now = Instant::now();
+        if w.next_save_time < now {
+            return Ok(());
+        }
+
+        w.writes = 0;
+        w.next_autosave *= 2;
+        w.next_save_time = now + Duration::from_secs(20);
+        drop(w); // unlock writes
+        tokio::task::block_in_place(move || {
+            let d = self.lock_for_read()?;
+            if !self.save_unlocked(&d)? {
+                let mut w = self.inner.try_write_for(Duration::from_secs(20)).ok_or(Error::Timeout)?;
+                w.writes = 0;
+                w.data = None;
+            }
+            Ok::<_, Error>(())
+        })
     }
 
     #[track_caller]
@@ -300,22 +310,23 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     fn save_unlocked(&self, d: &Inner<K>) -> Result<bool, Error> {
         if let Some(data) = d.data.as_ref() {
-            debug!("saving {} {} rows {}{} next", self.path.display(), data.len(), d.writes, d.next_autosave);
+            debug!("saving {} {} rows [{}/{}] next", self.path.display(), data.len(), d.writes, d.next_autosave);
             let tmp_path = NamedTempFile::new_in(self.path.parent().expect("tmp"))?;
-            let mut file = BufWriter::new(File::create(&tmp_path)?);
+            let mut file = BufWriter::with_capacity(1<<18, File::create(&tmp_path)?);
 
             rmp_serde::encode::write(&mut file, data)?;
             // checked after encode to minimize race condition time window
-            let on_disk_size = std::fs::metadata(&self.path).ok().map(|m| m.st_size());
             let expected_size = d.expected_size.load(SeqCst);
-            if expected_size > 0 && on_disk_size.map_or(false, |s| s != expected_size) {
+            let on_disk_size = std::fs::metadata(&self.path).ok().map(|m| m.st_size()).unwrap_or(0);
+            if on_disk_size != expected_size {
+                error!("Data write race; discarding {} (expected {expected_size}; got {on_disk_size})", self.path.display());
                 return Ok(false);
             }
             let new_size = file.into_inner()
                 .map_err(|e| Error::Other(format!("{} @ {}", e.error(), self.path.display())))? // uuuuugh
                 .metadata()?.st_size();
-            d.expected_size.store(new_size, SeqCst);
             tmp_path.persist(self.path.with_extension("mpbr")).map_err(|e| e.error)?;
+            d.expected_size.store(new_size, SeqCst);
         }
         Ok(true)
     }
