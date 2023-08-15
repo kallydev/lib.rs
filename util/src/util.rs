@@ -32,6 +32,17 @@ impl CowAscii for str {
     }
 }
 
+#[inline(never)]
+pub fn sort_top_n_unstable_by<T>(mut slice: &mut [T], top_n_count: usize, cmp: fn(&T, &T) -> std::cmp::Ordering) {
+    if top_n_count > 0 {
+        if slice.len()/2 >= top_n_count {
+            let (unfinished_sort_before, _, _) = slice.select_nth_unstable_by(top_n_count, cmp);
+            slice = unfinished_sort_before;
+        }
+        slice.sort_unstable_by(cmp);
+    }
+}
+
 #[inline]
 #[cfg_attr(debug_assertions, track_caller)]
 fn as_ascii_normalized<'a, F>(s: &'a str, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8 {
