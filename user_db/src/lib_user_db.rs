@@ -156,17 +156,17 @@ impl UserDb {
         Ok(res?.map(|(_, u)| u))
     }
 
-    pub fn index_users(&self, users: &[User], fetched_at: Option<SystemTime>) -> Result<()> {
+    pub fn index_users(&self, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
-        Self::insert_users_inner(&tx, users, fetched_at)?;
+        Self::insert_users_inner(&tx, users, fetched_at, is_db_dump)?;
         tx.commit()?;
         Ok(())
     }
 
-    fn insert_users_inner(tx: &Transaction, users: &[User], fetched_at: Option<SystemTime>) -> Result<(), Error> {
-        // timestamp is missing on bulk updates from crates-io datadump, which may be stale
-        let mut insert_user = tx.prepare_cached(if fetched_at.is_some() {
+    fn insert_users_inner(tx: &Transaction, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<(), Error> {
+        // is_db_dump is for crates-io datadump, which may be stale, as well as other guessed data sources
+        let mut insert_user = tx.prepare_cached(if !is_db_dump {
             "INSERT INTO github_users (
                 id, login, name, avatar_url, gravatar_id, html_url, type, two_factor_authentication, created_at, blog, login_case, fetched_timestamp)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
@@ -182,16 +182,16 @@ impl UserDb {
                 created_at = COALESCE(excluded.created_at, created_at),
                 fetched_timestamp = excluded.fetched_timestamp,
                 blog = COALESCE(excluded.blog, blog)
+                WHERE excluded.fetched_timestamp > fetched_timestamp
                 "}
             else {
                 "INSERT OR IGNORE INTO github_users (
                 id, login, name, avatar_url, gravatar_id, html_url, type, two_factor_authentication, created_at, blog, login_case, fetched_timestamp)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
             "})?;
-        let timestamp = fetched_at.and_then(|f| f.duration_since(SystemTime::UNIX_EPOCH).ok()).unwrap_or_default().as_secs();
+        let timestamp = fetched_at.duration_since(SystemTime::UNIX_EPOCH).ok().unwrap_or_default().as_secs();
         for user in users {
-            let login_lowercase = user.login.as_ascii_lowercase();
-            let login_lowercase = &*login_lowercase;
+            let login_lowercase = &*user.login.as_ascii_lowercase();
             let args: &[&dyn ToSql] = &[
                 &user.id,
                 &login_lowercase,
@@ -215,11 +215,11 @@ impl UserDb {
         Ok(())
     }
 
-    pub fn index_user(&self, user: &User, email: Option<&str>, name: Option<&str>) -> Result<()> {
+    pub fn index_user(&self, user: &User, email: Option<&str>, name: Option<&str>, fetched_at: SystemTime, low_quality_data: bool) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         {
-            Self::insert_users_inner(&tx, std::slice::from_ref(user), Some(SystemTime::now()))?;
+            Self::insert_users_inner(&tx, std::slice::from_ref(user), fetched_at, low_quality_data)?;
             if let Some(e) = email {
                 let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
                     github_id, email, name) VALUES (?1, ?2, ?3)")?;
@@ -345,9 +345,9 @@ fn unplussed(email: &str) -> Option<String> {
 }
 
 #[test]
-fn userdb() {
-    let _ = std::fs::remove_dir("/tmp/userdbtest5.db");
-    let u = UserDb::new("/tmp/userdbtest5.db").unwrap();
+fn gh_userdb() {
+    let _ = std::fs::remove_file("/tmp/userdbtest6.db");
+    let u = UserDb::new("/tmp/userdbtest6.db").unwrap();
     u.index_users(&[User {
         id: 1,
         login: "HELLO".into(),
@@ -359,10 +359,24 @@ fn userdb() {
         two_factor_authentication: Some(false),
         user_type: UserType::Org,
         created_at: None,
-    }], Some(SystemTime::now())).unwrap();
+    }], SystemTime::now() - std::time::Duration::from_secs(3600), true).unwrap();
+    u.index_users(&[User {
+        id: 2345,
+        login: "second_user".into(),
+        name: None,
+        avatar_url: None,
+        gravatar_id: None,
+        html_url: "bla".into(),
+        blog: None,
+        two_factor_authentication: Some(false),
+        user_type: UserType::Org,
+        created_at: None,
+    }], SystemTime::now(), true).unwrap();
 
     assert_eq!("hello", u.login_by_github_id(1).unwrap());
     let res = u.user_by_github_login("HellO").unwrap().unwrap();
+    assert_eq!("second_user", u.login_by_github_id(2345).unwrap());
+    assert_eq!("second_user", u.user_by_github_login("second_user").unwrap().unwrap().login);
 
     assert_eq!(1, res.id);
     assert_eq!("bla", &*res.html_url);
@@ -380,7 +394,7 @@ fn userdb() {
         two_factor_authentication: None,
         user_type: UserType::User,
         created_at: Some("2020-02-20".into()),
-    }], Some(SystemTime::now())).unwrap();
+    }], SystemTime::now() - std::time::Duration::from_secs(60), false).unwrap();
     let res = u.user_by_github_login("HellO").unwrap().unwrap();
 
     assert_eq!(1, res.id);
@@ -389,6 +403,20 @@ fn userdb() {
     assert_eq!(Some(false), res.two_factor_authentication);
     assert_eq!("2020-02-20", res.created_at.as_deref().unwrap());
 
+    assert_eq!("hello", u.login_by_github_id(1).unwrap());
+
+    u.index_users(&[User {
+        id: 1,
+        login: "ruined login".into(),
+        name: None,
+        avatar_url: None,
+        gravatar_id: None,
+        html_url: "wrong".into(),
+        blog: None,
+        two_factor_authentication: None,
+        user_type: UserType::User,
+        created_at: Some("2030-02-20".into()),
+    }], SystemTime::now() - std::time::Duration::from_secs(3600 * 2), false).unwrap();
     assert_eq!("hello", u.login_by_github_id(1).unwrap());
 
     u.index_users(&[User {
@@ -402,6 +430,9 @@ fn userdb() {
         two_factor_authentication: None,
         user_type: UserType::User,
         created_at: Some("2020-02-20".into()),
-    }], Some(SystemTime::now())).unwrap();
+    }], SystemTime::now(), false).unwrap();
     assert_eq!("changed_login", u.login_by_github_id(1).unwrap());
+
+    assert_eq!("second_user", u.login_by_github_id(2345).unwrap());
+    assert_eq!(2345, u.user_by_github_login("second_user").unwrap().unwrap().id);
 }

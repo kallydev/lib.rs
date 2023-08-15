@@ -61,13 +61,13 @@ fn main() {
 
 
     let crates = rt.block_on(kitchen_sink::KitchenSink::new_default()).unwrap();
-    let deblist = DebcargoList::new(crates.main_cache_dir()).expect("deblist");
+    let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
     if everything {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
     }
     let r = Arc::new(Reindexer { crates, deblist });
-    let mut indexer = Indexer::new(CrateSearchIndex::new(r.crates.main_cache_dir()).expect("init search")).expect("init search indexer");
-    let lines = TempCache::new(r.crates.main_cache_dir().join("search-uniq-lines.dat"), Duration::ZERO).expect("init lines cache");
+    let mut indexer = Indexer::new(CrateSearchIndex::new(r.crates.main_data_dir()).expect("init search")).expect("init search indexer");
+    let lines = TempCache::new(r.crates.main_data_dir().join("search-uniq-lines.dat"), Duration::ZERO).expect("init lines cache");
     let (tx, mut rx) = mpsc::channel::<SearchIndexDataTmp>(64);
 
     let r2 = r.clone();

@@ -88,8 +88,8 @@ fn out_of_disk_space() -> bool {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let crates = Arc::new(kitchen_sink::KitchenSink::new_default().await?);
 
-    let db = BuildDb::new(crates.main_cache_dir().join("builds.db"))?;
-    let docker_root = crates.main_cache_dir().join("docker");
+    let db = BuildDb::new(crates.main_data_dir().join("builds.db"))?;
+    let docker_root = crates.main_data_dir().join("docker");
     eprintln!("starting…");
     prepare_docker(&docker_root)?;
 

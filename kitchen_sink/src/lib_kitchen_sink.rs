@@ -471,7 +471,7 @@ impl KitchenSink {
         }
     }
 
-    pub fn main_cache_dir(&self) -> &Path {
+    pub fn main_data_dir(&self) -> &Path {
         &self.data_path
     }
 
@@ -1731,7 +1731,9 @@ impl KitchenSink {
                                     two_factor_authentication: None,
                                     user_type: u.user_type,
                                     created_at: u.created_at.clone(),
-                                }, None, None).map_err(|e| warn!("user {id} index: {e}"));
+                                }, None, None,
+                                SystemTime::now() - Duration::from_secs(3600*24*28), true) // that's cache length of the gh.repo - don't use cached data to override later one
+                                .map_err(|e| warn!("user {id} index: {e}"));
                             }
                         }
                         Some(repo)
@@ -2280,12 +2282,12 @@ impl KitchenSink {
     /// Maintenance: add user to local db index
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub(crate) async fn index_user_m(&self, user: &MinimalUser, commit: &GitCommitAuthor) -> CResult<()> {
+    pub(crate) async fn index_user_m(&self, user: &MinimalUser, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
         running()?;
         let user = self.gh.user_by_login(&user.login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(user.login.clone()))?;
         if !self.user_db.email_has_github(&commit.email)? {
             info!("{} => {}", commit.email, user.login);
-            self.user_db.index_user(&user, Some(&commit.email), commit.name.as_deref())?;
+            self.user_db.index_user(&user, Some(&commit.email), commit.name.as_deref(), fetch_time, true)?;
         }
         Ok(())
     }
@@ -2293,11 +2295,11 @@ impl KitchenSink {
     /// Maintenance: add user to local db index
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub fn index_user(&self, user: &User, commit: &GitCommitAuthor) -> CResult<()> {
+    pub fn index_user(&self, user: &User, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
         running()?;
         if !self.user_db.email_has_github(&commit.email)? {
             info!("{} => {}", commit.email, user.login);
-            self.user_db.index_user(user, Some(&commit.email), commit.name.as_deref())?;
+            self.user_db.index_user(user, Some(&commit.email), commit.name.as_deref(), fetch_time, true)?;
         }
         Ok(())
     }
@@ -2305,14 +2307,14 @@ impl KitchenSink {
     /// Maintenance: add user to local db index
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn index_email(&self, email: &str, name: Option<&str>) -> CResult<()> {
+    pub async fn index_email(&self, email: &str, name: Option<&str>, fetch_time: SystemTime) -> CResult<()> {
         running()?;
         if !self.user_db.email_has_github(email)? {
             match self.gh.user_by_email(email).await {
                 Ok(Some(users)) => {
                     for user in users {
                         info!("{login} == {email} ({name:?})", login = user.login);
-                        self.user_db.index_user(&user, Some(email), name)?;
+                        self.user_db.index_user(&user, Some(email), name, fetch_time, true)?;
                     }
                 },
                 Ok(None) => warn!("{email} not found on github"),
@@ -2704,7 +2706,7 @@ impl KitchenSink {
             let w = *w as f32 / 24.;
             readme_sections.push((w.min(0.4) + (w/16.), text));
         }
-        let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_cache_dir())?;
+        let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_data_dir())?;
         if !other_text.is_empty() {
             readme_sections.push((0.15, &other_text));
         }
@@ -2830,12 +2832,13 @@ impl KitchenSink {
 
         if let Repo::GitHub(ref repo) = repo {
             if let Some(commits) = watch("commits", self.repo_commits(repo, as_of_version)).await? {
+                let fetch_time = SystemTime::now() - Duration::from_secs(3600*24*60); // cache length of gh.repo_commits
                 for c in commits {
                     if let Some(a) = c.author {
-                        self.index_user_m(&a, &c.commit.author).await?;
+                        self.index_user_m(&a, &c.commit.author, fetch_time).await?;
                     }
                     if let Some(a) = c.committer {
-                        self.index_user_m(&a, &c.commit.committer).await?;
+                        self.index_user_m(&a, &c.commit.committer, fetch_time).await?;
                     }
                 }
             }
@@ -2931,7 +2934,7 @@ impl KitchenSink {
             .map_err(|e| { error!("gh user {github_login}: {e}"); e })?; // errs on 404
         if let Some(u) = &u {
             block_in_place(|| {
-                let _ = self.user_db.index_user(u, None, None)
+                let _ = self.user_db.index_user(u, None, None, SystemTime::now() - Duration::from_secs(3600*24*14), false) // cache length of gh.user_by_login
                     .map_err(|e| error!("index user {github_login}: {e} {u:?}"));
             });
         }
@@ -3850,7 +3853,8 @@ impl KitchenSink {
                     return;
                 }
                 let Some(u) = Self::github_user_from_crate_owner(o) else { return };
-                let _ = self.user_db.index_user(&u, None, None)
+                // cachebuster length, although unsure if crates-io has up-to-date data…
+                let _ = self.user_db.index_user(&u, None, None, SystemTime::now() - Duration::from_secs(3600*12), true)
                     .map_err(|e| error!("index user {login}: {e} {u:?}"));
             });
         }
@@ -4189,9 +4193,9 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>) -> CResult<()> {
+    pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>, date_of_file: DateTime<Utc>) -> CResult<()> {
         running()?;
-        self.crate_db.index_crate_all_owners(&all_owners).await?;
+        self.crate_db.index_crate_all_owners(&all_owners, date_of_file).await?;
 
         block_in_place(move || {
             let users = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
@@ -4213,7 +4217,7 @@ impl KitchenSink {
             })).collect::<Vec<_>>();
 
             running()?;
-            self.user_db.index_users(&users, None)?;
+            self.user_db.index_users(&users, date_of_file.into(), true)?;
 
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
                 Some((o.crates_io_id?, o.github_id?))

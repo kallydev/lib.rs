@@ -1,5 +1,6 @@
 #![allow(unused)]
 #![allow(dead_code)]
+use reqwest::header;
 use serde::Deserialize;
 use serde::Deserializer;
 use ahash::HashSetExt;
@@ -100,19 +101,42 @@ async fn main() {
 
     async fn run() -> Result<(), BoxErr> {
         let path = std::env::args_os().nth(1);
+        let mut date_of_file = std::env::args().nth(2)
+            .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).unwrap(), Utc))
+            .unwrap_or_else(|| Utc::now());
         let handle = tokio::runtime::Handle::current();
         let ksink = KitchenSink::new_default().await?;
 
         handle.clone().spawn_blocking(move || {
+            let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
             let mut tmp1;
             let mut tmp2;
             let src: &mut dyn Read = if let Some(path) = path {
-                eprintln!("Loading local");
+                eprintln!("Loading local with date {date_of_file}");
                 tmp1 = std::fs::File::open(path)?;
                 &mut tmp1
             } else {
+                let last_fetch_job = std::fs::read_to_string(&last_fetch_timestamp_path).ok();
+
                 // I can't be bothered to make async stream adapter to make async body impl Read
                 tmp2 = reqwest::blocking::get("https://static.crates.io/db-dump.tar.gz")?;
+                if let Some(lastmod) = tmp2.headers().get(header::LAST_MODIFIED)
+                    .and_then(|h| h.to_str().ok())
+                    .and_then(|d| DateTime::parse_from_rfc2822(d).ok())
+                    .map(|d| d.with_timezone(&Utc)) {
+                    if lastmod > Utc::now() - chrono::Duration::seconds(48 * 3600) {
+                        date_of_file = lastmod;
+                    } else {
+                        Err("last-modified says {lastmod}; db dump became stale?")?;
+                    }
+                }
+                let date_of_file_str = date_of_file.to_string();
+                if last_fetch_job.as_ref().map_or(false, |j| j == &date_of_file_str) {
+                    eprintln!("Already fetched dump from {date_of_file_str}; skipping");
+                    return Ok(());
+                }
+
+                eprintln!("Fetching from net with date {date_of_file}");
                 &mut tmp2
             };
             let res = BufReader::with_capacity(8_000_000, src);
@@ -182,9 +206,9 @@ async fn main() {
                     if let (Some(crates), Some(versions), Some(crate_owners)) = (&crates, &versions, &crate_owners) {
                         if let Some(dependencies) = dependencies.take() {
                             eprintln!("Indexing dependencies for {} crates", dependencies.len());
-                            index_active_rev_dependencies(crates, versions, &dependencies, crate_owners, &ksink)?;
+                            index_active_rev_dependencies(crates, versions, &dependencies, crate_owners, &ksink, date_of_file)?;
                             eprintln!("Versions histogram");
-                            versions_histogram(crates, versions, &dependencies, &ksink)?;
+                            versions_histogram(crates, versions, &dependencies, &ksink, date_of_file)?;
                         }
                     }
 
@@ -206,10 +230,12 @@ async fn main() {
                         eprintln!("Indexing owners of {} crates", crate_owners.len());
                         let owners = process_owners(&crates, crate_owners, &teams, &users);
                         eprintln!("Upserting owners of {} crates", owners.len());
-                        ksink.index_crates_io_crate_all_owners(owners).await.unwrap();
+                        ksink.index_crates_io_crate_all_owners(owners, date_of_file).await.unwrap();
                     });
                 }
             }
+
+            std::fs::write(&last_fetch_timestamp_path, date_of_file.to_string())?;
             Ok(())
         }).await.unwrap()
     }
@@ -289,7 +315,7 @@ fn index_downloads(crates: &CratesMap, versions: &VersionsMap, downloads: &Versi
 
 const EXAMPLES_PER_BUCKET: usize = 5;
 
-fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, ksink: &KitchenSink) -> Result<(), BoxErr> {
+fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, ksink: &KitchenSink, now: DateTime<Utc>) -> Result<(), BoxErr> {
     let mut num_releases = HashMap::new();
     let mut crate_sizes = HashMap::new();
     let mut licenses = HashMap::new();
@@ -297,7 +323,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
     let mut age = HashMap::new();
     let mut maintenance = HashMap::new();
     let mut languish = HashMap::new();
-    let today = Utc::now().date_naive();
+    let today = now.date_naive();
 
     // hopefully the hashmap is randomizing examples
     for (crate_id, name) in crates {
@@ -383,7 +409,7 @@ pub struct DepChangeAggregator {
 
 /// Direct reverse dependencies, but with release dates (when first seen or last used)
 #[inline(never)]
-fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, owners: &CrateOwners, ksink: &KitchenSink) -> Result<(), BoxErr> {
+fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, owners: &CrateOwners, ksink: &KitchenSink, date_of_file: DateTime<Utc>) -> Result<(), BoxErr> {
     let mut deps_changes = HashMap::with_capacity(crates.len());
 
     for (crate_id, name) in crates {
@@ -456,7 +482,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         }
     }
 
-    let today = MiniDate::new(Utc::now().date_naive());
+    let today = MiniDate::new(date_of_file.date_naive());
     for (dep_crate_id, uses) in deps_changes {
         let mut by_day = HashMap::with_capacity(uses.len() * 2);
         for DepUse {start_date, end_date, expired, by_crate_id} in uses {

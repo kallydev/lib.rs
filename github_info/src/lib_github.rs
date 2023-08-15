@@ -80,7 +80,7 @@ impl GitHub {
             user_orgs: TempCache::new(cache_path.as_ref().with_file_name("github_user_orgs.bin"), Duration::from_secs(3600*24*30))?,
             user_following: TempCache::new(cache_path.as_ref().with_file_name("github_user_following.bin"), Duration::from_secs(3600*24*31*3))?,
             orgs: TempCache::new(cache_path.as_ref().with_file_name("github_orgs2.bin"), Duration::from_secs(3600*24*31))?,
-            users: TempCache::new(cache_path.as_ref().with_file_name("github_users3.bin"), Duration::from_secs(3600*24*31*2))?,
+            users: TempCache::new(cache_path.as_ref().with_file_name("github_users3.bin"), Duration::from_secs(3600*24*14))?,
             commits: TempCache::new(cache_path.as_ref().with_file_name("github_commits2.bin"), Duration::from_secs(3600*24*60))?,
             releases: TempCache::new(cache_path.as_ref().with_file_name("github_releases2.bin"), Duration::from_secs(3600*24*14))?,
             contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600*24*30*3))?,

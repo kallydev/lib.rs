@@ -1,3 +1,5 @@
+use util::SmolStr;
+use kitchen_sink::running;
 use rand::seq::SliceRandom;
 use tokio::task::JoinSet;
 use anyhow::bail;
@@ -70,18 +72,19 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
                     }
                 }
             }
-            for a in c.authors().iter().filter(|a| a.email.is_some()) {
-                if let Some(email) = a.email.as_ref() {
-                    {
-                        let mut seen = seen.lock().unwrap();
-                        if seen.contains(email) {
-                            continue;
-                        }
-                        seen.insert(email.clone());
-                    }
-                    if stopped() { bail!("stop"); }
 
-                    if let Err(err) = crates.index_email(email, a.name.as_deref()).await {
+            running()?;
+
+            let emails_to_index: Vec<_> = c.authors().iter().filter_map(|a| {
+                Some((a.email.as_deref()?, a.name.as_deref()))
+            }).filter(|&(email, _)| {
+                seen.lock().unwrap().insert(SmolStr::from(email))
+            }).collect();
+            if !emails_to_index.is_empty() {
+                let Ok(all) = crates.rich_crate_async(&o).await else { return Ok(()); };
+                let data_source_date = all.most_recent_release().into();
+                for (email, name) in emails_to_index {
+                    if let Err(err) = crates.index_email(email, name, data_source_date).await {
                         eprint!("•• {email}");
                         dump_error(&err);
                     }
@@ -90,10 +93,9 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             Ok::<_, anyhow::Error>(())
         });
     }
-    if !stopped() {
-        while let Some(res) = waiting.join_next().await {
-            res??;
-        }
+    running()?;
+    while let Some(res) = waiting.join_next().await {
+        res??;
     }
     waiting.shutdown().await;
     Ok(())

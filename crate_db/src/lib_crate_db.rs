@@ -644,7 +644,7 @@ impl CrateDb {
     }
 
     /// Replaces entire `author_crates` table
-    pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)]) -> FResult<bool> {
+    pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)], now: DateTime<Utc>) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
             let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1 LIMIT 1")?;
             let mut get_current = tx.prepare_cached("SELECT github_id, invited_by_github_id, invited_at
@@ -688,7 +688,7 @@ impl CrateDb {
                             let is_new_invite = current.is_none() && invited_by_github_id.is_some();
                             let invited_at = o.invited_at
                                 .or(current.and_then(|(_, at)| at)) // don't allow clearing invite date, user can't become the first owner after the fact
-                                .or_else(move || if is_new_invite { Some(Utc::now()) } else { None }) // explicit invite without a date!?
+                                .or_else(move || if is_new_invite { Some(now) } else { None }) // explicit invite without a date!?
                                 .map(|d| d.to_rfc3339());
                             to_upsert.push((github_id, crate_id, invited_by_github_id, invited_at));
                         },
@@ -701,7 +701,7 @@ impl CrateDb {
             if !to_delete.is_empty() {
                 info!("{} owner deletes", to_delete.len());
                 let mut mark_deleted = tx.prepare_cached("UPDATE author_crates2 SET deleted_at = ?1 WHERE github_id = ?2 AND crate_id = ?3")?;
-                let deleted_at = Utc::now().to_rfc3339();
+                let deleted_at = now.to_rfc3339();
                 for (old_github_id, crate_id, name) in to_delete {
                     info!("Noticed that ghid={old_github_id} was removed from {name}");
                     mark_deleted.execute((deleted_at.as_str(), old_github_id, crate_id))?;
