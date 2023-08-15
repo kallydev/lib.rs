@@ -54,7 +54,7 @@
     <nav><ul>
       <li><a rel="me ugc nofollow" href="@p.github_url()">GitHub</a></li>
       <li><a rel="ugc nofollow" href="https://crates.io/users/@p.aut.github.login">crates.io</a></li>
-      @if p.blocklist_reason.is_none() {
+      @if !p.must_hide_data {
       @if let Some((url, label)) = p.homepage_link() {
         <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 20, 60)</a></li>
       }
@@ -76,10 +76,10 @@
       @if let Some(reason) = p.blocklist_reason {
         <section>
         @if let ABlockReason::Banned(reason) = reason {
-            <h3>⛔️ Banned user ⛔️</h3>
-            <p>This user has been banned from lib.rs. Reason: <i>@reason</i>.</p>
+            <h3>⛔️ Flagged user ⛔️</h3>
+            <p>Crates of this user have been hidden or downranked on lib.rs. Reason: <i>@reason</i>.</p>
+            <p><small>If you're the banned user, you can appeal by opening an issue in <a href="https://gitlab.com/lib.rs/main">the project repo</a>.</small></p>
             <hr>
-            <p>If you're the banned user, you can appeal by opening an issue in <a href="https://gitlab.com/lib.rs/main">the project repo</a>.</p>
         }
         @if let ABlockReason::Hidden(reason, url) = reason {
           <aside>
@@ -90,7 +90,9 @@
           <aside>
         }
         </section>
-      } else {
+      }
+
+      @if !p.must_hide_data {
         @if !p.orgs.is_empty() {
           <section>
             <h3>Member of GitHub orgs</h3>
@@ -107,27 +109,30 @@
             }
           </section>
         }
+      }
       </div>
       <div class="author-cols">
-        <div class="inner-col">
-          @if p.founder_total > 0 {
-            <section>
-              <h3>@limit_text_len(p.aut.name(), 10, 40) created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
-              @:author_list_html(&p.founder_crates, url)
-            </section>
-          }
-          @if p.member_total > 0 {
-            <section>
-              <h3>Co-owns @p.member_total crate@if p.member_total != 1 {s}</h3>
-              @:author_list_html(&p.member_crates, url)
-            </section>
-          }
+        <div class="inner-col@if !p.banned { col-container}">
           @if p.founder_total == 0 && p.member_total == 0 {
             <p class=empty>This person doesn't own any crates on crates-io.</p>
+          } else if !p.must_hide_data {
+            @if p.banned { <details class=reveal><summary>Show the crate@if (p.founder_total + p.member_total) != 1 {s}…</summary><div class=col-container> }
+            @if p.founder_total > 0 {
+              <section>
+                <h3>@limit_text_len(p.aut.name(), 10, 40) created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
+                @:author_list_html(&p.founder_crates, url)
+              </section>
+            }
+            @if p.member_total > 0 {
+              <section>
+                <h3>Co-owns @p.member_total crate@if p.member_total != 1 {s}</h3>
+                @:author_list_html(&p.member_crates, url)
+              </section>
+            }
+            @if p.banned { <div></details> }
           }
         </div>
       </div>
-      }
   </main>
   </div>
 

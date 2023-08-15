@@ -1,42 +1,42 @@
+use ahash::HashMap;
 use ahash::HashMapExt;
-use kitchen_sink::ABlockReason;
-use url::Url;
-use crate::url_domain;
-use crate::Page;
 use chrono::prelude::*;
+use crate::Page;
+use crate::url_domain;
 use futures::future::join_all;
 use futures::stream::StreamExt;
+use kitchen_sink::ABlockReason;
 use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CResult;
+use kitchen_sink::CrateOwner;
 use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
+use kitchen_sink::CResult;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Org;
-use kitchen_sink::SocialAccount;
 use kitchen_sink::OwnerKind;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::Rustacean;
+use kitchen_sink::SocialAccount;
 use kitchen_sink::User;
 use kitchen_sink::UserType;
-use std::borrow::Cow;
-use std::cmp::Ordering;
-use ahash::HashMap;
 use log::error;
 use smartstring::alias::String as SmolStr;
+use std::borrow::Cow;
+use std::cmp::Ordering;
+use url::Url;
 
-pub struct OtherOwner {
-    github_id: u32,
-    crates_io_login: SmolStr,
-    invited_by_github_id: Option<u32>,
-    invited_at: DateTime<Utc>,
-    kind: OwnerKind,
+pub struct OwnedCrate {
+    pub krate: ArcRichCrateVersion,
+    pub dl: u32,
+    pub ownership: CrateOwnerRow,
+    pub all_owners: Vec<CrateOwner>,
 }
 
 /// Data sources used in `author.rs.html`
 pub struct AuthorPage<'a> {
     pub(crate) aut: &'a RichAuthor,
-    pub(crate) founder_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
-    pub(crate) member_crates: Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)>,
+    pub(crate) founder_crates: Vec<OwnedCrate>,
+    pub(crate) member_crates: Vec<OwnedCrate>,
     pub(crate) orgs: Vec<Org>,
     pub(crate) social: Vec<SocialAccount>,
     pub(crate) joined: Option<DateTime<Utc>>,
@@ -48,6 +48,8 @@ pub struct AuthorPage<'a> {
     // If Some, it's banned
     pub(crate) blocklist_reason: Option<&'a ABlockReason>,
     pub(crate) two_factor_authentication: Option<bool>,
+    pub(crate) banned: bool,
+    pub(crate) must_hide_data: bool,
 }
 
 impl<'a> AuthorPage<'a> {
@@ -86,29 +88,29 @@ impl<'a> AuthorPage<'a> {
         let now = Utc::now();
         // Most collaborated with
         let mut collab = HashMap::new();
-        for (c, _, row, all_owners) in founder_crates.iter().chain(member_crates.iter()) {
-            for (i, k) in c.keywords().iter().enumerate() {
+        for OwnedCrate { krate, ownership, all_owners, .. } in founder_crates.iter().chain(member_crates.iter()) {
+            for (i, k) in krate.keywords().iter().enumerate() {
                 // take first(-ish) keyword from each crate to avoid one crate taking most
-                *keywords.entry(k).or_insert(0.) += (row.crate_ranking + 0.5) / (i + 2) as f32;
+                *keywords.entry(k).or_insert(0.) += (ownership.crate_ranking + 0.5) / (i + 2) as f32;
             }
 
-            if let Some(own) = all_owners.iter().find(|o| o.github_id == aut.github.id) {
-                let oldest = all_owners.iter().map(|o| o.invited_at).min().unwrap();
+            if let Some(the_owner) = all_owners.iter().find(|o| o.github_id == Some(aut.github.id)) {
+                let owner_since = the_owner.invited_at.unwrap_or(ownership.oldest_release);
+                let oldest = all_owners.iter().filter_map(|o| o.invited_at).min()
+                    .unwrap_or(ownership.oldest_release).min(ownership.oldest_release);
                 // max discounts young crates
-                let max_days = now.signed_duration_since(oldest).num_days().max(30 * 6) as f32;
-                let own_days = now.signed_duration_since(own.invited_at).num_days();
-                for o in all_owners {
-                    if o.github_id == aut.github.id || o.kind != OwnerKind::User {
+                let crates_age = now.signed_duration_since(oldest).num_days().max(30 * 6) as f32;
+                let own_days = now.signed_duration_since(owner_since).num_days();
+                for other in all_owners {
+                    if other.not_a_person || other.kind != OwnerKind::User || other.github_id == Some(aut.github.id) {
                         continue;
                     }
-                    if o.crates_io_login.starts_with("rust-bus") {
-                        continue;
-                    }
+                    let Some(other_invited_at) = other.invited_at else { continue };
                     // How long co-owned together, relative to crate's age
-                    let overlap = now.signed_duration_since(o.invited_at).num_days().min(own_days) as f32 / max_days;
-                    let relationship = if own.invited_by_github_id == Some(o.github_id) {4.}
-                        else if o.invited_by_github_id == Some(own.github_id) {2.} else {1.};
-                    collab.entry(o.github_id).or_insert((0., &o.crates_io_login)).0 += (row.crate_ranking + 0.5) * overlap * relationship;
+                    let overlap = now.signed_duration_since(other_invited_at).num_days().min(own_days) as f32 / crates_age;
+                    let relationship = if the_owner.invited_by_github_id == other.github_id {4.}
+                        else if other.invited_by_github_id == the_owner.github_id {3.} else {1.};
+                    collab.entry(other.github_id).or_insert((0., &other.crates_io_login)).0 += (ownership.crate_ranking + 0.5) * overlap * relationship;
                 }
             }
         }
@@ -135,26 +137,21 @@ impl<'a> AuthorPage<'a> {
             keywords,
             collab,
             rustacean,
+            banned: blocklist_reason.map_or(false, |b| matches!(b, ABlockReason::Banned(..))),
+            must_hide_data: blocklist_reason.map_or(false, |b| matches!(b, ABlockReason::Hidden(..))),
             blocklist_reason,
             two_factor_authentication: aut.github.two_factor_authentication,
         })
     }
 
-    async fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>) -> Vec<(ArcRichCrateVersion, u32, CrateOwnerRow, Vec<OtherOwner>)> {
+    async fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>) -> Vec<OwnedCrate> {
         futures::stream::iter(rows.into_iter())
-            .map(|row| async move {
-                let c = kitchen_sink.rich_crate_version_async(&row.origin).await.map_err(|e| error!("{e}")).ok()?;
-                let dl = kitchen_sink.downloads_per_month(&row.origin).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
-                let owners = kitchen_sink.crate_owners(&row.origin, CrateOwners::All).await.map_err(|e| error!("o: {e}")).ok()?.into_iter().filter_map(|o| {
-                    Some(OtherOwner {
-                        invited_at: o.invited_at()?,
-                        github_id: o.github_id?,
-                        invited_by_github_id: o.invited_by_github_id,
-                        crates_io_login: o.crates_io_login,
-                        kind: o.kind,
-                    })
-                }).collect();
-                Some((c, dl, row, owners))
+            .map(|ownership| async move {
+                let krate = kitchen_sink.rich_crate_version_async(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?;
+                let dl = kitchen_sink.downloads_per_month(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
+                let all_owners = kitchen_sink.crate_owners(&ownership.origin, CrateOwners::All).await
+                    .map_err(|e| error!("author collab: {:?} {e}", ownership.origin)).unwrap_or_default();
+                Some(OwnedCrate {krate, dl, ownership, all_owners })
             })
             .buffered(8)
             .filter_map(|f| async move {f})
