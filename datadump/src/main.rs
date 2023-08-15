@@ -21,6 +21,7 @@ use std::convert::TryInto;
 use std::fs::File;
 use std::io::BufReader;
 use std::io::Read;
+use std::sync::Arc;
 use tar::Archive;
 use smartstring::alias::String as SmolStr;
 
@@ -82,7 +83,8 @@ const SOURCEGRAPH_SPAMMED: &[&str] = &[
 ];
 
 const NUM_CRATES: usize = 100_000;
-type BoxErr = Box<dyn std::error::Error + Sync + Send>;
+type BoxErr = anyhow::Error;
+use anyhow::Context;
 
 #[tokio::main]
 async fn main() {
@@ -92,7 +94,7 @@ async fn main() {
         eprintln!("datadump failed: {e}");
         let mut src = e.source();
         while let Some(e) = src {
-            eprintln!(" {e}");
+            eprintln!(" • {e}");
             src = e.source();
         }
         std::process::exit(1);
@@ -102,17 +104,22 @@ async fn main() {
     async fn run() -> Result<(), BoxErr> {
         let path = std::env::args_os().nth(1);
         let mut date_of_file = std::env::args().nth(2)
-            .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).unwrap(), Utc))
+            .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg"), Utc))
             .unwrap_or_else(|| Utc::now());
         let handle = tokio::runtime::Handle::current();
-        let ksink = KitchenSink::new_default().await?;
+        let ksink = Arc::new(KitchenSink::new_default().await?);
+        let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
 
-        handle.clone().spawn_blocking(move || {
-            let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
+        let process_res = handle.clone().spawn_blocking({
+            let last_fetch_timestamp_path = last_fetch_timestamp_path.clone();
+            let ksink = ksink.clone();
+            move || {
+            let date_of_file_str;
             let mut tmp1;
             let mut tmp2;
             let src: &mut dyn Read = if let Some(path) = path {
-                eprintln!("Loading local with date {date_of_file}");
+                date_of_file_str = date_of_file.to_string();
+                eprintln!("Loading local with date {date_of_file_str}");
                 tmp1 = std::fs::File::open(path)?;
                 &mut tmp1
             } else {
@@ -127,16 +134,16 @@ async fn main() {
                     if lastmod > Utc::now() - chrono::Duration::seconds(48 * 3600) {
                         date_of_file = lastmod;
                     } else {
-                        Err("last-modified says {lastmod}; db dump became stale?")?;
+                        anyhow::bail!("last-modified says {lastmod}; db dump became stale?");
                     }
                 }
-                let date_of_file_str = date_of_file.to_string();
+                date_of_file_str = date_of_file.to_string();
                 if last_fetch_job.as_ref().map_or(false, |j| j == &date_of_file_str) {
                     eprintln!("Already fetched dump from {date_of_file_str}; skipping");
-                    return Ok(());
+                    return Ok(None);
                 }
 
-                eprintln!("Fetching from net with date {date_of_file}");
+                eprintln!("Fetching from net with date {date_of_file_str}");
                 &mut tmp2
             };
             let res = BufReader::with_capacity(8_000_000, src);
@@ -160,35 +167,35 @@ async fn main() {
                     match path {
                         "crate_owners.csv" => {
                             eprintln!("parse_crate_owners…");
-                            crate_owners = Some(parse_crate_owners(file)?);
+                            crate_owners = Some(parse_crate_owners(file).context("crate_owners.csv")?);
                         },
                         "crates.csv" => {
                             eprintln!("parse_crates…");
-                            crates = Some(parse_crates(file)?);
+                            crates = Some(parse_crates(file).context("crates.csv")?);
                         },
                         "metadata.csv" => {
                             eprintln!("parse_metadata…");
-                            metadata = Some(parse_metadata(file)?);
+                            metadata = Some(parse_metadata(file).context("metadata.csv")?);
                         },
                         "teams.csv" => {
                             eprintln!("parse_teams…");
-                            teams = Some(parse_teams(file)?);
+                            teams = Some(parse_teams(file).context("teams.csv")?);
                         },
                         "users.csv" => {
                             eprintln!("parse_users…");
-                            users = Some(parse_users(file)?);
+                            users = Some(parse_users(file).context("users.csv")?);
                         },
                         "version_downloads.csv" => {
                             eprintln!("parse_version_downloads…");
-                            downloads = Some(parse_version_downloads(file)?);
+                            downloads = Some(parse_version_downloads(file).context("version_downloads.csv")?);
                         },
                         "versions.csv" => {
                             eprintln!("parse_versions…");
-                            versions = Some(parse_versions(file)?);
+                            versions = Some(parse_versions(file).context("versions.csv")?);
                         },
                         "dependencies.csv" => {
                             eprintln!("parse_dependencies");
-                            dependencies = Some(parse_dependencies(file)?);
+                            dependencies = Some(parse_dependencies(file).context("dependencies.csv")?);
                         },
                         // expected ignored
                         "reserved_crate_names.csv" | // not publishing any
@@ -206,9 +213,11 @@ async fn main() {
                     if let (Some(crates), Some(versions), Some(crate_owners)) = (&crates, &versions, &crate_owners) {
                         if let Some(dependencies) = dependencies.take() {
                             eprintln!("Indexing dependencies for {} crates", dependencies.len());
-                            index_active_rev_dependencies(crates, versions, &dependencies, crate_owners, &ksink, date_of_file)?;
+                            index_active_rev_dependencies(crates, versions, &dependencies, crate_owners, &ksink, date_of_file)
+                                .context("index_active_rev_dependencies")?;
                             eprintln!("Versions histogram");
-                            versions_histogram(crates, versions, &dependencies, &ksink, date_of_file)?;
+                            versions_histogram(crates, versions, &dependencies, &ksink, date_of_file)
+                                .context("versions_histogram")?;
                         }
                     }
 
@@ -224,21 +233,21 @@ async fn main() {
                 }
             }
 
-            if let (Some(crates), Some(teams), Some(users)) = (crates, teams, users) {
-                if let Some(crate_owners) = crate_owners.take() {
-                    handle.spawn(async move {
-                        eprintln!("Indexing owners of {} crates", crate_owners.len());
-                        let owners = process_owners(&crates, crate_owners, &teams, &users);
-                        eprintln!("Upserting owners of {} crates", owners.len());
-                        ksink.index_crates_io_crate_all_owners(owners, date_of_file).await.unwrap();
-                    });
-                }
-            }
+            let crate_owners = crate_owners.expect("crate_owners");
+            let teams = teams.as_ref().expect("teams");
+            let users = users.as_ref().expect("users");
+            let crates = crates.as_ref().expect("crates");
+            eprintln!("Indexing owners of {} crates", crate_owners.len());
+            Ok(Some((process_owners(crates, crate_owners, teams, users), date_of_file_str)))
+    }}).await??;
 
-            std::fs::write(&last_fetch_timestamp_path, date_of_file.to_string())?;
-            Ok(())
-        }).await.unwrap()
+    if let Some((owners, date_of_file_str)) = process_res {
+        eprintln!("Upserting owners of {} crates", owners.len());
+        ksink.index_crates_io_crate_all_owners(owners, date_of_file).await?;
+        std::fs::write(&last_fetch_timestamp_path, date_of_file_str)?;
     }
+    Ok(())
+}
 
 // Cap spammed download data to ~prev week's max during incident period
 #[inline(never)]
@@ -642,7 +651,7 @@ fn parse_crate_owners(file: impl Read) -> Result<CrateOwners, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let r = r.deserialize::<CrateOwnerRow>(None).map_err(|e| format!("wat? {r:#?} {e}"))?;
+        let r = r.deserialize::<CrateOwnerRow>(None).map_err(|e| anyhow::anyhow!("wat? {r:#?} {e}"))?;
         out.entry(r.crate_id).or_insert_with(|| Vec::with_capacity(1)).push(r);
     }
     Ok(out)
@@ -666,7 +675,7 @@ fn parse_teams(file: impl Read) -> Result<Teams, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let r = r.deserialize::<TeamRow>(None).map_err(|e| format!("{e}: {r:?}"))?;
+        let r = r.deserialize::<TeamRow>(None).map_err(|e| anyhow::anyhow!("{e}: {r:?}"))?;
         out.insert(r.id, r);
     }
     Ok(out)
@@ -690,7 +699,7 @@ fn parse_users(file: impl Read) -> Result<Users, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let row = r.deserialize::<UserRow>(None).map_err(|e| format!("{e}: {r:?}"))?;
+        let row = r.deserialize::<UserRow>(None).map_err(|e| anyhow::anyhow!("{e}: {r:?}"))?;
         out.insert(row.id, row);
     }
     Ok(out)
@@ -734,11 +743,11 @@ fn parse_versions(mut file: impl Read) -> Result<VersionsMap, BoxErr> {
 
 type VersionDownloads = HashMap<CrateVersionId, Vec<(NaiveDate, u32, bool)>>;
 
-fn date_from_str(date: &str) -> Result<NaiveDate, std::num::ParseIntError> {
-    let y = date[0..4].parse()?;
-    let m = date[5..7].parse()?;
-    let d = date[8..10].parse()?;
-    Ok(NaiveDate::from_ymd_opt(y, m, d).unwrap())
+fn date_from_str(date: &str) -> Option<NaiveDate> {
+    let y = date[0..4].parse().ok()?;
+    let m = date[5..7].parse().ok()?;
+    let d = date[8..10].parse().ok()?;
+    NaiveDate::from_ymd_opt(y, m, d)
 }
 
 #[inline(never)]
@@ -748,9 +757,9 @@ fn parse_version_downloads(mut file: impl Read) -> Result<VersionDownloads, BoxE
     for r in csv.records() {
         let r = r?;
         let mut r = r.iter();
-        let date = date_from_str(r.next().ok_or("no date")?)?;
-        let downloads = r.next().and_then(|s| s.parse().ok()).ok_or("bad dl1")?;
-        let version_id = r.next().and_then(|s| s.parse().ok()).ok_or("bad dl2")?;
+        let date = date_from_str(r.next().context("no date")?).context("date")?;
+        let downloads = r.next().and_then(|s| s.parse().ok()).context("bad dl1")?;
+        let version_id = r.next().and_then(|s| s.parse().ok()).context("bad dl2")?;
         out.entry(version_id).or_insert_with(|| Vec::with_capacity(365 * 4)).push((date, downloads, false));
     }
     Ok(out)
@@ -760,7 +769,7 @@ fn parse_version_downloads(mut file: impl Read) -> Result<VersionDownloads, BoxE
 fn parse_metadata(mut file: impl Read) -> Result<u64, BoxErr> {
     let mut s = String::with_capacity(60);
     file.read_to_string(&mut s)?;
-    Ok(s.split('\n').nth(1).and_then(|s| s.parse().ok()).ok_or("bad num")?)
+    Ok(s.split('\n').nth(1).and_then(|s| s.parse().ok()).context("bad num")?)
 }
 
 type CratesMap = HashMap<CrateId, SmolStr>;
@@ -771,8 +780,8 @@ fn parse_crates(file: impl Read) -> Result<CratesMap, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let id: CrateId = r.get(5).and_then(|s| s.parse().ok()).ok_or("bad record1")?;
-        let name = r.get(7).ok_or("bad record2")?;
+        let id: CrateId = r.get(5).and_then(|s| s.parse().ok()).context("bad record1")?;
+        let name = r.get(7).context("bad record2")?;
         out.insert(id, name.into());
     }
     Ok(out)
@@ -789,8 +798,8 @@ fn parse_dependencies(file: impl Read) -> Result<CrateDepsMap, BoxErr> {
     for r in csv.records() {
         let r = r?;
         // 0crate_id,1default_features,2explicit_name,3features,4id,5kind,6optional,7req,8target,9version_id
-        let crate_id: CrateId = r.get(0).and_then(|s| s.parse().ok()).ok_or("bad record3")?;
-        let version_id: u32 = r.get(9).and_then(|s| s.parse().ok()).ok_or("bad record4")?;
+        let crate_id: CrateId = r.get(0).and_then(|s| s.parse().ok()).with_context(|| format!("{r:?} bad record3"))?;
+        let version_id: u32 = r.get(9).or_else(|| r.get(8)).and_then(|s| s.parse().ok()).with_context(|| format!("{r:?} bad record4"))?;
         out.entry(version_id).or_insert_with(Vec::new).push(crate_id);
     }
     Ok(out)
