@@ -288,23 +288,7 @@ impl<'a> FeaturesPage<'a> {
                     all_enabled_by.entry(action_key).or_insert_with(BTreeSet::new).insert(*feature_key);
                 });
         });
-
-        // find __features
-        let mut janky_features = HashSet::default();
-        all_features.retain(|&k, f| if k.starts_with('_') && f.enables_deps.is_empty() && f.enables_features.is_empty() {
-            janky_features.insert(k); false
-        } else { true });
-
-        let removed_underscore_features = !janky_features.is_empty();
-        // remove __features
-        janky_features.into_iter().for_each(|bad_feature| {
-            all_enabled_by.remove(bad_feature).into_iter().flat_map(|b| b).for_each(|affected| {
-                if let Some(f) = all_features.get_mut(affected) {
-                    f.enables_features.remove(bad_feature);
-                    f.enables_deps.remove(bad_feature);
-                }
-            });
-        });
+        log::debug!("all_enabled_by = {all_enabled_by:#?}");
 
         // TODO: resolve features recursively? ["enables_foo", "foo?/x"] may happen
         all_enabled_by.into_iter().for_each(|(key, enabled_by)| {
@@ -315,6 +299,34 @@ impl<'a> FeaturesPage<'a> {
                     f.order = Order::OtherImplicitLast;
                 }
             }
+        });
+
+        // find __features
+        let mut janky_features = HashMap::default();
+        all_features.retain(|&k, f| if k.starts_with('_') &&
+            f.enables_deps.is_empty() && // can't be bothered to merge actions properly
+            !items_enabled_by_features.contains_key(k) && // that is useful info
+            !f.enables_features.iter().any(|k| k.starts_with('_')) // recursive bad features are too annoying to remove
+            {
+                janky_features.insert(k, (std::mem::take(&mut f.enables_features), std::mem::take(&mut f.enabled_by))); false
+            } else { true });
+
+        let removed_underscore_features = !janky_features.is_empty();
+        // remove __features
+        janky_features.into_iter().for_each(|(bad_feature, (bad_enables_features, bad_enabled_by))| {
+            bad_enabled_by.iter().for_each(|&affected| {
+                if let Some(f) = all_features.get_mut(affected) {
+                    f.enables_features.remove(bad_feature);
+                    f.enables_features.extend(&bad_enables_features);
+                    f.enables_deps.remove(bad_feature);
+                }
+            });
+            bad_enables_features.into_iter().for_each(|target| {
+                if let Some(f) = all_features.get_mut(target) {
+                    f.enabled_by.remove(bad_feature);
+                    f.enabled_by.extend(&bad_enabled_by);
+                }
+            });
         });
 
         if let Some(d) = krate.detailed_features() {
