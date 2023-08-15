@@ -122,6 +122,8 @@ struct DepMetaKind<'a> {
     pub build: Option<DepMeta<'a>>,
     pub dev: Option<DepMeta<'a>>,
     pub comment: &'a str,
+    /// req matches old dep
+    pub not_latest: Option<&'a str>,
     pub target_crate_features: Option<HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
@@ -167,6 +169,8 @@ pub(crate) struct DepSummary<'a> {
     pub m: &'a DepMeta<'a>,
     pub dep_kind: DependencyKind,
     pub comment: &'a str,
+    /// If req matches old ver
+    pub not_latest: Option<&'a str>,
     pub target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
@@ -337,7 +341,10 @@ impl<'a> FeaturesPage<'a> {
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
             if let Some((dep, _)) = dep_meta.best(false) {
-                dep_meta.target_crate_features = Self::target_crate_features_for_dependency(&dep.dep, dep_key, index);
+                if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(&dep.dep, dep_key, index) {
+                    dep_meta.target_crate_features = Some(target_crate_features);
+                    dep_meta.not_latest = not_latest;
+                }
             }
         });
 
@@ -358,15 +365,17 @@ impl<'a> FeaturesPage<'a> {
     }
 
     /// get actual features from the index (used later to remove irrelevant defaults)
-    fn target_crate_features_for_dependency(dep: &Dependency, name: &str, index: &Index) -> Option<HashMap<SmolStr, Vec<SmolStr>>> {
+    /// first arg is version if it wasn't latest
+    fn target_crate_features_for_dependency<'d>(dep: &'d Dependency, name: &str, index: &Index) -> Option<(Option<&'d str>, HashMap<SmolStr, Vec<SmolStr>>)> {
         let dep_name_lc = dep.package().unwrap_or(name).as_ascii_lowercase();
         let krate = &*index.crates_io_crate_by_lowercase_name(&dep_name_lc).ok()?;
         let req = VersionReq::parse(dep.req()).ok()?;
-        let ver = krate.versions().iter().rev() // from most recent
-            .find(move |v| {
+        let (nth, ver) = krate.versions().iter().rev().enumerate() // from most recent
+            .find(move |(_, v)| {
                 v.version().parse().ok().map_or(false, |v| req.matches(&v))
             })?;
-        Some(ver.features().iter().map(|(k, v)| (k.into(), v.iter().map(SmolStr::from).collect())).collect())
+        let features = ver.features().iter().map(|(k, v)| (k.into(), v.iter().map(SmolStr::from).collect())).collect();
+        Some((if nth > 0 { Some(dep.req()) } else { None }, features))
     }
 
     fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
@@ -509,6 +518,7 @@ impl<'a> FeaturesPage<'a> {
             m, dep_kind,
             comment: d.comment,
             target_crate_features: d.target_crate_features.as_ref(),
+            not_latest: d.not_latest.clone(),
         })
     }
 
@@ -736,7 +746,9 @@ impl<'a> FeaturesPage<'a> {
 
         if let [only] = out.as_mut_slice() {
             let all_boring = only.deps.iter().all(move |(key, is_conditional, s)| {
-                !is_conditional && s.dep_kind == DependencyKind::Normal && *key == feature.key && s.package == feature.key
+                s.not_latest.is_none() &&
+                !is_conditional && s.dep_kind == DependencyKind::Normal &&
+                *key == feature.key && s.package == feature.key
             });
             if all_boring {
                 let has_any_features_set = only.all_features().next().is_some();

@@ -32,7 +32,6 @@
   <main id=deps-features>
     <div class="inner-col">
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
-        <h2>No Cargo features</h2>
         <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
       } else {
       @for (t, title, are_deps_only) in [(&c.features, "Cargo Features", false), (&c.only_dependencies, "Features from optional dependencies", true)] { @if !t.is_empty() {
@@ -90,12 +89,11 @@
               <dd>
                 @if !f.comment.is_empty() { <blockquote>@c.render_comment(f.comment)</blockquote> } else if f.key == "default" && !c.default_feature_is_empty {
                   <p>@if f.enables_deps.is_empty() && f.enables_features.len()==1 {
-
                     The <code>@for s in &f.enables_features {@s}</code> feature is set <a href="https://doc.rust-lang.org/cargo/reference/features.html#the-default-feature">by default</a>
                   } else {
                     These <a href="https://doc.rust-lang.org/cargo/reference/features.html#the-default-feature">default features</a> are set
                   }
-                  whenever <code>@c.ver.short_name()</code> is added without <code>default-features = false</code> somewhere in the dependency tree.</p>
+                  whenever <code>@c.ver.short_name()</code> is added without <code><nobr>default-features = false</nobr></code> somewhere in the dependency tree.</p>
                 }
                 @if let Some((text, actions)) = c.enables_deps_merged(f) {
                   <p>@text
@@ -110,12 +108,20 @@
                             @if conditional { <span class="feature label-optional" title="only if already set">optional</span> }
 
                             @if let Some(default_feature) = action.an_example_feature().filter(|_| list_sep != "") {
-                              <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}
+                              <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>}
                             else {
-                              <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>@dep.package</a>}@if action.show_comment && !dep.comment.is_empty() {
-                              <blockquote>@c.render_comment(dep.comment)</blockquote>
-                            }}}}
+                              <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>}@dep.package@if let Some(not_latest) = &dep.not_latest {
+                              <strong>@not_latest</strong>}</a>}}}
                   </p>
+                  @for action in actions.iter() {
+                    @if action.show_comment {
+                      @for (_, _, dep) in action.deps.iter() {
+                        @if !dep.comment.is_empty() {
+                          <blockquote>@c.render_comment(dep.comment)</blockquote>
+                        }
+                      }
+                    }
+                  }
                 }
                 @if let Some(items) = c.items_enabled_by_feature(f.key) {
                   <p>Affects @for (last, i) in items.iter().take(20).identify_last() {
