@@ -1,7 +1,8 @@
 @use kitchen_sink::Cfg;
+@use util::SmolStr;
 @use crate::limit_text_len;
 
-@(cfg: &Cfg)
+@(cfg: &Cfg<SmolStr>)
 
 
 @if let Cfg::Is(k) = cfg {

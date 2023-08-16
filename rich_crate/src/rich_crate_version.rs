@@ -438,71 +438,78 @@ impl ManifestExt for Manifest {
 
     /// run dev build
     fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
-        fn to_dep((name, dep): (&String, &Dependency)) -> (String, RichDep) {
-            let package = dep.package().unwrap_or(name);
-            (package.into(), RichDep {
-                package: package.into(),
-                user_alias: name.as_str().into(),
+        fn to_dep(dep_key: &str, dep: &Dependency) -> RichDep {
+            RichDep {
+                package: dep.package().unwrap_or(dep_key).into(),
+                user_alias: dep_key.into(),
                 dep: dep.clone(),
                 only_for_features: BTreeMap::new(),
                 only_for_targets: Vec::new(),
                 with_features: Vec::new(),
-            })
+            }
         }
-        let mut normal: BTreeMap<String, RichDep> = self.dependencies.iter().map(to_dep).collect();
-        let mut build: BTreeMap<String, RichDep> = self.build_dependencies.iter().map(to_dep).collect();
-        let mut dev: BTreeMap<String, RichDep> = self.dev_dependencies.iter().map(to_dep).collect();
+        let mut normal: BTreeMap<SmolStr, RichDep> = self.dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
+        let mut build: BTreeMap<SmolStr, RichDep> = self.build_dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
+        let mut dev: BTreeMap<SmolStr, RichDep> = self.dev_dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
 
-        fn add_targets(dest: &mut BTreeMap<String, RichDep>, src: &DepsSet, target: &str) {
-            for (name, dep) in src {
-                use std::collections::btree_map::Entry::Vacant;
-                let package = dep.package().unwrap_or(name);
-                if let Vacant(e) = dest.entry(package.to_string()) {
-                    let mut only_for_targets = Vec::new();
-                    if let Ok(target) = target.parse().map_err(|e| log::warn!("Bad target '{}': {}", target, e)) {
-                        only_for_targets.push(target);
-                    }
-                    e.insert(RichDep {
-                        package: package.into(),
-                        user_alias: name.as_str().into(),
-                        dep: dep.clone(),
-                        only_for_targets,
-                        only_for_features: BTreeMap::new(),
-                        with_features: Vec::new(),
-                    });
-                    // otherwise don't add platform info to existing cross-platform deps
+        fn add_targets(dest: &mut BTreeMap<SmolStr, RichDep>, src: &DepsSet, target: &str) {
+            let target = Target::<SmolStr>::parse_generic(target).unwrap_or_else(|_| {
+                Target::Cfg(Cfg::Equal("target".into(), target.into()))
+            });
+
+            for (dep_key, dep) in src {
+                use std::collections::btree_map::Entry::*;
+                match dest.entry(dep_key.as_str().into()) {
+                    Vacant(e) => {
+                        let mut d = to_dep(dep_key, dep);
+                        d.only_for_targets = vec![target.clone()];
+                        e.insert(d);
+                    },
+                    Occupied(mut e) => {
+                        let d = e.get_mut();
+                        // otherwise don't add platform info to existing cross-platform deps
+                        if !d.only_for_targets.is_empty() {
+                            d.only_for_targets.push(target.clone());
+                        }
+                    },
                 }
             }
         }
-        for (target, plat) in &self.target {
-            add_targets(&mut normal, &plat.dependencies, target);
-            add_targets(&mut build, &plat.build_dependencies, target);
-            add_targets(&mut dev, &plat.dev_dependencies, target);
+        for (target_str, plat) in &self.target {
+            add_targets(&mut normal, &plat.dependencies, target_str);
+            add_targets(&mut build, &plat.build_dependencies, target_str);
+            add_targets(&mut dev, &plat.dev_dependencies, target_str);
         }
 
         // Don't display deps twice if they're required anyway
-        for dep in normal.keys() {
-            dev.remove(dep);
-            build.remove(dep);
+        for (dep_key, _) in normal.iter().filter(|(_, d)| !d.dep.optional()) {
+            dev.remove(dep_key.as_str());
+            build.remove(dep_key.as_str());
         }
-        for dep in build.keys() {
-            dev.remove(dep);
+        for (dep_key, _) in build.iter().filter(|(_, d)| !d.dep.optional()) {
+            dev.remove(dep_key.as_str());
+        }
+
+        fn parse_action(action: &str) -> (&str, Option<&str>) {
+            let mut depstr = action.splitn(2, '/');
+            let mut dep_key = depstr.next().unwrap_or_default();
+            let with_feature = depstr.next();
+            dep_key = dep_key.strip_prefix("dep:").unwrap_or(dep_key);
+            dep_key = dep_key.strip_suffix('?').unwrap_or(dep_key);
+            (dep_key, with_feature)
         }
 
         let default_features = self.features.get("default")
-            .map(|d| d.iter().collect::<HashSet<_>>())
+            .map(|d| d.iter().map(|s| parse_action(s).0).collect::<HashSet<_>>())
             .unwrap_or_default();
 
-        for (for_feature, wants) in self.features.iter().filter(|(n, _)| *n != "default") {
-            for depstr in wants {
-                let mut depstr = depstr.splitn(2, '/');
-                let name = depstr.next().expect("name should be there")
-                    .trim_start_matches("dep:").trim_end_matches('?');
-                let with_feature = depstr.next();
-
-                if let Some(dep) = normal.get_mut(name).or_else(|| build.get_mut(name)) {
-                    let enabled = default_features.get(for_feature).is_some();
-                    if enabled {
+        for (for_feature, actions) in self.features.iter().filter(|&(n, _)| n != "default") {
+            let for_feature = for_feature.as_str();
+            for action in actions {
+                let (dep_key, with_feature) = parse_action(&action);
+                if let Some(dep) = normal.get_mut(dep_key).or_else(|| build.get_mut(dep_key)) {
+                    let default_enabled = default_features.get(for_feature).is_some();
+                    if default_enabled {
                         if let Some(with_feature) = with_feature {
                             if !dep.dep.req_features().iter().any(|f| f == with_feature)
                                 && !dep.with_features.iter().any(|f| &**f == with_feature)
@@ -511,11 +518,11 @@ impl ManifestExt for Manifest {
                             }
                         }
                     }
-                    *dep.only_for_features.entry(for_feature.as_str().into()).or_insert(false) |= enabled;
+                    *dep.only_for_features.entry(for_feature.into()).or_insert(false) |= default_enabled;
                 }
             }
         }
-        fn convsort(dep: BTreeMap<String, RichDep>) -> Vec<RichDep> {
+        fn convsort(dep: BTreeMap<SmolStr, RichDep>) -> Vec<RichDep> {
             let mut dep: Vec<_> = dep.into_values().map(|mut dep| {
                     if dep.only_for_features.is_empty() && dep.user_alias != dep.package {
                         dep.only_for_features.insert(dep.user_alias.clone(), false);
@@ -536,15 +543,15 @@ impl ManifestExt for Manifest {
 }
 
 pub struct RichDep {
-    pub package: Box<str>,
-    pub user_alias: Box<str>,
+    pub package: SmolStr,
+    pub user_alias: SmolStr,
     pub dep: Dependency,
     /// it's optional, used only for a platform
-    pub only_for_targets: Vec<Target>,
+    pub only_for_targets: Vec<Target<SmolStr>>,
     /// it's optional, used only if parent crate's feature is enabled
-    pub only_for_features: BTreeMap<Box<str>, bool>,
+    pub only_for_features: BTreeMap<SmolStr, bool>,
     /// When used, these features of this dependency are enabled
-    pub with_features: Vec<String>,
+    pub with_features: Vec<SmolStr>,
 }
 
 impl RichDep {
@@ -554,14 +561,6 @@ impl RichDep {
 
     #[must_use] pub fn is_optional(&self) -> bool {
         !self.only_for_features.is_empty()
-    }
-
-    pub fn add_target(&mut self, target: &str) {
-        self.only_for_targets.push(
-            target.parse().unwrap_or_else(|_| {
-                Target::Cfg(Cfg::Equal("target".to_string(), target.to_string()))
-            }),
-        );
     }
 }
 

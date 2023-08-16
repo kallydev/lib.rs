@@ -1,19 +1,21 @@
-use crate::index::*;
+use std::time::Instant;
+
+use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
 use crate::DepsErr;
 use crate::Origin;
+use log::info;
 use rayon::prelude::*;
 use string_interner::symbol::SymbolU32 as Sym;
 use smartstring::alias::String as SmolStr;
 use util::PushString;
+use ahash::HashMap;
+use ahash::HashSet;
 
-type FxHashMap<K, V> = std::collections::HashMap<K, V, ahash::RandomState>;
-type FxHashSet<V> = std::collections::HashSet<V, ahash::RandomState>;
-
-pub type DepInfMap = FxHashMap<SmolStr, (DepInf, MiniVer)>;
+pub type DepInfMap = HashMap<SmolStr, (DepInf, MiniVer)>;
 
 pub struct DepsStats {
     pub total: usize,
-    pub counts: FxHashMap<SmolStr, RevDependencies>,
+    pub counts: HashMap<SmolStr, RevDependencies>,
 }
 
 #[derive(Debug, Copy, Clone, Default)]
@@ -53,7 +55,7 @@ pub struct RevDependenciesCounters {
 #[derive(Debug, Clone, Default)]
 pub struct RevDependencies {
     pub counters: RevDependenciesCounters,
-    pub versions: FxHashMap<MiniVer, u32>,
+    pub versions: HashMap<MiniVer, u32>,
     pub rev_dep_names_default: CompactStringSet,
     pub rev_dep_names_optional: CompactStringSet,
     pub rev_dep_names_dev: CompactStringSet,
@@ -69,27 +71,27 @@ pub enum DepTy {
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct DepInf {
     pub direct: bool,
-    pub default: bool,
+    pub enabled_by_default: bool,
     pub ty: DepTy,
 }
 
 pub struct DepVisitor {
-    node_visited: FxHashSet<(DepInf, *const DepSet)>,
+    node_visited: HashSet<(DepInf, *const DepSet)>,
 }
 
 impl DepVisitor {
     pub(crate) fn new() -> Self {
         Self {
-            node_visited: FxHashSet::with_capacity_and_hasher(120, Default::default()),
+            node_visited: HashSet::with_capacity_and_hasher(120, Default::default()),
         }
     }
 
-    pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: DepInf, mut cb: impl FnMut(&mut Self, &DepName, &Dep)) {
-        let target_addr: &FxHashMap<DepName, Dep> = depset;
+    pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: DepInf, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
+        let target_addr: &HashMap<DepName, Dep> = depset;
         if self.node_visited.insert((depinf, target_addr as *const _)) {
-            for (name, dep) in depset.iter() {
-                cb(self, name, dep);
-            }
+            depset.iter().for_each(move |(name, dep)| {
+                cb(self, *name, dep);
+            })
         }
     }
 
@@ -113,46 +115,54 @@ impl DepVisitor {
 
 impl Index {
     pub fn all_dependencies_flattened(&self, c: &impl ICrate) -> Result<DepInfMap, DepsErr> {
-        let mut collected = FxHashMap::with_capacity_and_hasher(120, Default::default());
+        let mut collected = HashMap::with_capacity_and_hasher(120, Default::default());
         let mut visitor = DepVisitor::new();
 
-        flatten(&self.deps_of_crate(c, DepQuery {
-            default: true,
-            all_optional: false,
+        let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
+        let key = {
+            use crate::index::IVersion;
+            use util::CowAscii;
+            let mut inter = self.inter.write();
+            (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
+        };
+
+        flatten(&self.deps_of_crate_version(key, latest, &mut None, DepQuery {
+            default_features: true,
+            enable_all_features_and_targets: false,
             dev: false,
         })?, DepInf {
-            default: true,
+            enabled_by_default: true,
             direct: true,
             ty: DepTy::Runtime,
         }, &mut collected, &mut visitor);
 
-        flatten(&self.deps_of_crate(c, DepQuery {
-            default: true,
-            all_optional: true,
+        flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
+            default_features: true,
+            enable_all_features_and_targets: true,
             dev: false,
         })?, DepInf {
-            default: false, // false, because real defaults have already been set
+            enabled_by_default: false, // false, because real defaults have already been set
             direct: true,
             ty: DepTy::Runtime,
         }, &mut collected, &mut visitor);
 
-        flatten(&self.deps_of_crate(c, DepQuery {
-                default: true,
-                all_optional: true,
+        flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
+                default_features: true,
+                enable_all_features_and_targets: true,
                 dev: true,
             })?, DepInf {
-            default: false,  // false, because real defaults have already been set
+            enabled_by_default: false,  // false, because real defaults have already been set
             direct: true,
             ty: DepTy::Dev,
         }, &mut collected, &mut visitor);
+        drop(non_default_feature_keys);
 
         if collected.is_empty() {
-            return Ok(FxHashMap::default());
+            return Ok(HashMap::default());
         }
 
-
         let inter = self.inter.read();
-        let mut converted = FxHashMap::with_capacity_and_hasher(collected.len(), Default::default());
+        let mut converted = HashMap::with_capacity_and_hasher(collected.len(), Default::default());
         converted.extend(collected.into_iter().map(|(k, v)| {
             let name = inter.resolve(k).expect("resolve");
             debug_assert_eq!(name, name.to_ascii_lowercase());
@@ -163,22 +173,23 @@ impl Index {
     }
 
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
+        let start = Instant::now();
         let crates = self.crates_io_crates();
-        let crates: Vec<(SmolStr, FxHashMap<_,_>)> = crates
+        let crates: Vec<(&str, HashMap<_,_>)> = crates
             .par_iter()
             .filter_map(|(name_lowercase, c)| {
                 self.all_dependencies_flattened(c)
                 .ok()
                 .filter(|collected| !collected.is_empty())
                 .map(|deps| {
-                    (name_lowercase.clone(), deps)
+                    (name_lowercase.as_str(), deps)
                 })
             }).collect();
 
         self.clear_cache();
 
         let total = crates.len();
-        let mut counts = FxHashMap::with_capacity_and_hasher(total, Default::default());
+        let mut counts = HashMap::with_capacity_and_hasher(total, Default::default());
         for (parent_name, deps) in crates {
             for (name, (depinf, semver)) in deps {
                 let n = counts.entry(name).or_insert_with(RevDependencies::default);
@@ -188,10 +199,10 @@ impl Index {
                 match depinf.ty {
                     DepTy::Runtime => {
                         if depinf.direct {
-                            if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
+                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
                             n.counters.direct.runtime = n.counters.direct.runtime.saturating_add(1);
                         }
-                        if depinf.default {
+                        if depinf.enabled_by_default {
                             n.counters.runtime.def += 1;
                         } else {
                             n.counters.runtime.opt += 1;
@@ -199,10 +210,10 @@ impl Index {
                     },
                     DepTy::Build => {
                         if depinf.direct {
-                            if depinf.default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
+                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
                             n.counters.direct.build = n.counters.direct.build.saturating_add(1);
                         }
-                        if depinf.default {
+                        if depinf.enabled_by_default {
                             n.counters.build.def += 1;
                         } else {
                             n.counters.build.opt += 1;
@@ -218,23 +229,33 @@ impl Index {
                 }
             }
         }
-
+        info!("Deps stats took {}ms", start.elapsed().as_millis() as u32);
         DepsStats { total, counts }
     }
 }
 
-fn flatten(dep: &Dep, depinf: DepInf, collected: &mut FxHashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten(dep: &Dep, depinf: DepInf, collected: &mut HashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.start(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
 }
 
-fn flatten_set(depset: &ArcDepSet, depinf: DepInf, collected: &mut FxHashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten_set(depset: &ArcDepSet, depinf: DepInf, collected: &mut HashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.visit(depset, depinf, |vis, (name, _), dep| {
-        collected.entry(*name)
-            .and_modify(|(old, semver)| {
-                if depinf.default {old.default = true;}
+        // let semver_major_approx = if dep.semver.major == 0 {
+        //     -(dep.semver.minor as i32)
+        // } else {
+        //     dep.semver.major
+        // }
+        collected.entry(name)
+            .and_modify(|(old, old_semver)| {
+                if depinf.enabled_by_default {
+                    old.enabled_by_default = true;
+                }
                 if depinf.direct {
-                    old.direct = true;
-                    *semver = dep.semver.clone(); // direct version is most important; used for estimating out-of-date versions
+                    // direct version is most important; used for estimating out-of-date versions
+                    if !old.direct || *old_semver < dep.semver {
+                        old.direct = true;
+                        *old_semver = dep.semver.clone();
+                    }
                 }
                 match (old.ty, depinf.ty) {
                     (_, DepTy::Runtime) => {old.ty = DepTy::Runtime;},
@@ -242,7 +263,7 @@ fn flatten_set(depset: &ArcDepSet, depinf: DepInf, collected: &mut FxHashMap<Sym
                     _ => {},
                 }
             })
-            .or_insert((depinf, dep.semver.clone()));
+            .or_insert_with(move || (depinf, dep.semver.clone()));
         vis.recurse(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
     })
 }

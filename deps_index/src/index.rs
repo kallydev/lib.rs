@@ -6,6 +6,7 @@ use old_semver::SemVerError;
 use rayon::prelude::*;
 pub use crates_index::DependencyKind;
 pub use crates_index::Version;
+use util::PushInCapacity;
 use crate::deps_stats::DepsStats;
 use crate::DepsErr;
 use crate::git_crates_index::GitIndex;
@@ -32,7 +33,7 @@ use ahash::{HashMap, HashSet};
 use feat_extractor::{is_deprecated_requirement, is_bad_dependency};
 use triomphe::Arc;
 
-#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default, PartialOrd)]
 pub struct MiniVer {
     pub major: u16,
     pub minor: u16,
@@ -63,16 +64,16 @@ impl MiniVer {
 }
 
 pub trait FeatureGetter {
-    fn get_feature_descriptors(&self, key: &str) -> Option<&Vec<String>>;
+    fn get_actions_for_feature_key(&self, key: &str) -> Option<&[String]>;
 }
 impl FeatureGetter for std::collections::HashMap<String, Vec<String>> {
-    fn get_feature_descriptors(&self, key: &str) -> Option<&Vec<String>> {
-        self.get(key)
+    fn get_actions_for_feature_key(&self, key: &str) -> Option<&[String]> {
+        self.get(key).map(|v| v.as_slice())
     }
 }
 impl FeatureGetter for std::collections::BTreeMap<String, Vec<String>> {
-    fn get_feature_descriptors(&self, key: &str) -> Option<&Vec<String>> {
-        self.get(key)
+    fn get_actions_for_feature_key(&self, key: &str) -> Option<&[String]> {
+        self.get(key).map(|v| v.as_slice())
     }
 }
 
@@ -96,23 +97,36 @@ impl IVersion for Version {
 
 pub trait ICrate {
     type Ver: IVersion;
-    fn latest_version_with_features(&self, all_optional: bool) -> (&Self::Ver, Box<[SmolStr]>);
+    /// Returns feature keys, not actions. Don't include default.
+    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>);
 }
 
 impl ICrate for Crate {
     type Ver = Version;
-    fn latest_version_with_features(&self, all_optional: bool) -> (&Self::Ver, Box<[SmolStr]>) {
+    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
         let latest = Index::highest_crates_io_version(self, true);
-        let mut features = Vec::with_capacity(if all_optional {
-            latest.features().len() + latest.dependencies().iter().filter(|d| d.is_optional()).count()
-        } else { 0 });
-        if all_optional {
-            features.extend(latest.features().iter().filter(|(_, v)| !v.is_empty()).map(|(c, _)| c.into()));
-            // optional dependencis make implicit features
-            features.extend(latest.dependencies().iter().filter(|d| d.is_optional()).map(|d| d.name().into()));
-        };
-        let features = features.into();
-        (latest, features)
+        let dependencies = latest.dependencies();
+        let features = latest.features();
+
+        let deps_iter = dependencies.iter().filter(|d| d.is_optional());
+        let feat_iter = features.iter().filter(|&(k, a)| &*k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')));
+        let num = deps_iter.clone().count() +
+            // features without / are either redundant or irrelevant for selecting optional deps
+            feat_iter.clone().count();
+        if num == 0 {
+            return (latest, None);
+        }
+
+        let mut enable_features = Vec::with_capacity(num);
+        // implicit features (this ignores the dep: nuance)
+        for d in deps_iter {
+            enable_features.push_in_cap(d.name().into());
+        }
+        for (k, _) in feat_iter {
+            enable_features.push_in_cap(k.as_str().into());
+        }
+        debug_assert_eq!(enable_features.capacity(), enable_features.len());
+        (latest, Some(enable_features.into_boxed_slice()))
     }
 }
 
@@ -132,13 +146,24 @@ impl IVersion for RichCrateVersion {
 
 impl ICrate for RichCrateVersion {
     type Ver = RichCrateVersion;
-    fn latest_version_with_features(&self, all_optional: bool) -> (&Self::Ver, Box<[SmolStr]>) {
-        let mut features = Vec::with_capacity(if all_optional { self.features().len() } else { 0 });
-        if all_optional {
-            features.extend(self.features().iter().filter(|(_, v)| !v.is_empty()).map(|(c, _)| c.into()));
-        };
-        let features = features.into();
-        (self, features)
+    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
+        let enable_deps = self.direct_dependencies_normal().iter()
+            .chain(self.direct_dependencies_build())
+            .chain(self.direct_dependencies_dev())
+            .chain(self.direct_dependencies_targets().values().flat_map(|t| {
+                t.dependencies.iter()
+                    .chain(t.dev_dependencies.iter())
+                    .chain(t.build_dependencies.iter())
+            }))
+            .filter(|(_, d)| d.optional())
+            .map(|(k, _)| k.as_str());
+
+        // features without / either enable other features (no change), or optional deps (already included)
+        let enable_features = self.features().iter().filter(|&(k, a)| &*k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')))
+            .map(|(k, _)| k.as_str());
+
+        let to_enable = enable_deps.chain(enable_features).map(SmolStr::from).collect::<Vec<_>>();
+        (self, if to_enable.is_empty() { None } else { Some(to_enable.into_boxed_slice()) })
     }
 }
 
@@ -151,7 +176,7 @@ pub struct Index {
     git_index: GitIndex,
 
     pub inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
-    pub cache: DashMap<(SmolStr, Features), ArcDepSet, ahash::RandomState>,
+    pub deps_set_cache: DashMap<DepName, HashMap<Features, ArcDepSet>, ahash::RandomState>,
     deps_stats: DoubleCheckedCell<DepsStats>,
 }
 
@@ -161,7 +186,7 @@ impl Index {
         let indexed_crates = Self::scan_crates_index(&crates_index_path, false)?;
         Ok(Self {
             git_index: GitIndex::new(data_dir)?,
-            cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
+            deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: RwLock::new(StringInterner::new()),
             deps_stats: DoubleCheckedCell::new(),
             indexed_crates: indexed_crates.into(),
@@ -271,89 +296,85 @@ impl Index {
     pub fn crate_highest_version(&self, name: &str, stable_only: bool) -> Result<MappedRwLockReadGuard<Version>, DepsErr> {
         debug_assert_eq!(name, name.as_ascii_lowercase());
         let krate = self.crates_io_crate_by_lowercase_name(name)?;
-        Ok(MappedRwLockReadGuard::map(krate, |krate| Self::highest_crates_io_version(krate, stable_only)))
+        Ok(MappedRwLockReadGuard::map(krate, move |krate| Self::highest_crates_io_version(krate, stable_only)))
     }
 
     fn highest_crates_io_version(krate: &Crate, stable_only: bool) -> &Version {
         krate.versions()
             .iter()
-            .max_by_key(|a| {
+            .max_by_key(move |a| {
                 let ver = SemVer::parse(a.version())
                     .map_err(|e| info!("{} has invalid version {}: {}", krate.name(), a.version(), e))
                     .ok();
-                let bad = a.is_yanked() || ver.is_none() || (stable_only && !ver.as_ref().map_or(false, |v| v.pre.is_empty()));
+                let bad = a.is_yanked() || ver.as_ref().map_or(true, move |v| !stable_only || v.pre.is_empty());
                 (!bad, ver)
             })
-            .unwrap_or_else(|| krate.most_recent_version()) // latest_version = most recently published version
+            .unwrap_or_else(move || krate.most_recent_version()) // latest_version = most recently published version
     }
 
-    pub(crate) fn deps_of_crate(&self, krate: &impl ICrate, query: DepQuery) -> Result<Dep, DepsErr> {
-        let (latest, features) = krate.latest_version_with_features(query.all_optional);
-        self.deps_of_crate_int(latest, features, query)
-    }
-
-    fn deps_of_crate_int(&self, latest: &impl IVersion, features: Box<[SmolStr]>, DepQuery { default, all_optional, dev }: DepQuery) -> Result<Dep, DepsErr> {
+    /// It temporarily borrows non_default_feature_keys and returns it back
+    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { default_features, enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
+        let semver = latest.version().try_into()
+                .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
+        let mut features = Features {
+            enable_all_features_and_targets,
+            default_features,
+            build: false,
+            dev,
+            non_default_feature_keys: non_default_feature_keys.take(),
+        };
+        let runtime = self.deps_of_ver(key, latest, &features);
+        features.build = true;
+        let build = self.deps_of_ver(key, latest, &features);
+        *non_default_feature_keys = features.non_default_feature_keys.take();
         Ok(Dep {
-            semver: latest.version().try_into()
-                .map_err(|_| DepsErr::SemverParsingError(format!("{}: {}", latest.name(), latest.version())))?,
-            runtime: self.deps_of_ver(latest, Features {
-                all_targets: all_optional,
-                default,
-                build: false,
-                dev,
-                features: features.clone(),
-            })?,
-            build: self.deps_of_ver(latest, Features {
-                all_targets: all_optional,
-                default,
-                build: true,
-                dev,
-                features,
-            })?,
+            semver,
+            runtime: runtime?,
+            build: build?,
         })
     }
 
-    pub(crate) fn deps_of_ver(&self, ver: &impl IVersion, wants: Features) -> Result<ArcDepSet, DepsErr> {
-        let mut key = SmolStr::new();
-        key.push_str(ver.name());
-        key.push_str(ver.version().split('+').next().unwrap());
-        let key = (key, wants);
-
-        if let Some(cached) = self.cache.get(&key) {
-            return Ok(Arc::clone(&cached));
+    pub(crate) fn deps_of_ver(&self, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<ArcDepSet, DepsErr> {
+        let cache_lock_on_the_dep = self.deps_set_cache.get_mut(&key_id_part);
+        if let Some(feature_variants) = cache_lock_on_the_dep.as_deref() {
+            if let Some(cached) = feature_variants.get(wants) {
+                return Ok(Arc::clone(&cached));
+            }
         }
-        let (key_id_part, wants) = key;
 
         let ver_features = ver.features(); // available features
-        let mut to_enable = HashMap::with_capacity_and_hasher(wants.features.len(), Default::default());
-        let all_wanted_features = wants.features.iter().map(|s| s.as_str())
-                        .chain(if wants.default { Some("default") } else { None });
-        for feat in all_wanted_features {
-            if let Some(feature_descriptors) = ver_features.get_feature_descriptors(feat) {
-                for feat_des in feature_descriptors {
-                    let mut t = feat_des.splitn(2, '/');
-                    let dep_descriptor = t.next().unwrap();
-                    let subfeatures = t.next();
-                    let dep_name = dep_descriptor.trim_start_matches("dep:").trim_end_matches('?');
-                    let enabled = to_enable.entry(dep_name)
+        let wants_feature_keys = wants.non_default_feature_keys.as_ref().map(|f| &**f).unwrap_or_default();
+        let mut feature_keys_to_enable = HashMap::with_capacity_and_hasher(wants_feature_keys.len() + if wants.default_features { 1 } else { 0 }, Default::default());
+        let all_wanted_features = wants_feature_keys.iter().map(|s| s.as_str())
+                        .chain(if wants.default_features { Some("default") } else { None });
+        for feat_key in all_wanted_features {
+            if let Some(actions) = ver_features.get_actions_for_feature_key(feat_key) {
+                for action in actions {
+                    let mut part = action.splitn(2, '/');
+                    let mut dep_key = part.next().unwrap_or_default();
+                    let with_feature = part.next();
+                    dep_key = dep_key.strip_prefix("dep:").unwrap_or(dep_key);
+                    dep_key = dep_key.strip_suffix('?').unwrap_or(dep_key);
+                    let e = feature_keys_to_enable.entry(dep_key)
                         .or_insert_with(HashSet::default);
-                    if let Some(subfeatures) = subfeatures {
-                        enabled.insert(subfeatures);
+                    if let Some(with_feature) = with_feature {
+                        e.insert(with_feature);
                     }
                 }
-            } else {
-                to_enable.entry(feat).or_insert_with(HashSet::default);
+            } else if feat_key != "default" {
+                // bool is later set if the feature is used
+                feature_keys_to_enable.entry(feat_key).or_insert_with(HashSet::default);
             }
         }
 
         let deps = ver.dependencies();
-        let mut set: HashMap<DepName, (_, _, HashSet<&str>)> = HashMap::with_capacity_and_hasher(60, Default::default());
+        let mut all_enabled_dependencies: HashMap<&str, (bool, _, _, HashSet<&str>)> = HashMap::with_capacity_and_hasher(feature_keys_to_enable.len(), Default::default());
         let mut iter1;
         let mut iter2;
         let deps: &mut dyn Iterator<Item = _> = match deps {
             Fudge::CratesIo(dep) => {
                 iter1 = dep.iter().map(|d| {
-                    (d.crate_name(), d.kind(), d.target().is_some(), d.is_optional(), d.requirement(), d.has_default_features(), d.features())
+                    (d.name(), d.crate_name(), d.kind(), d.target().is_some(), d.is_optional(), d.requirement(), d.has_default_features(), d.features())
                 });
                 &mut iter1
             },
@@ -362,16 +383,16 @@ impl Index {
                 .chain(dev.iter().map(|r| (r, DependencyKind::Dev)))
                 .chain(build.iter().map(|r| (r, DependencyKind::Build)))
                 .map(|(r, kind)| {
-                    (&*r.package, kind, !r.only_for_targets.is_empty(), r.is_optional(), r.dep.req(), true, &r.with_features[..])
+                    (&*r.user_alias, &*r.package, kind, !r.only_for_targets.is_empty(), r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
                 });
                 &mut iter2
             },
         };
         let indexed_crates = self.indexed_crates.read();
-        for (crate_name, kind, target_specific, is_optional, requirement, has_default_features, features) in deps {
+        for (dep_key, crate_name, kind, target_specific, is_optional, requirement, with_default_features, dep_req_own_features) in deps {
             // people forget to include winapi conditionally
             let is_target_specific = target_specific || crate_name == "winapi";
-            if !wants.all_targets && is_target_specific {
+            if !wants.enable_all_features_and_targets && is_target_specific {
                 continue; // FIXME: allow common targets?
             }
             // hopefully nobody uses clippy at runtime, they just fail to make it dev dep
@@ -386,91 +407,90 @@ impl Index {
                 _ => continue,
             }
 
-
-            let enable_dep_features = to_enable.get(crate_name);
-            if is_optional && enable_dep_features.is_none() {
+            let features_for_dep = feature_keys_to_enable.get_mut(dep_key);
+            if is_optional && features_for_dep.is_none() {
                 continue;
             }
 
-            let req = VersionReq::parse(requirement)
-                .unwrap_or_else(|e| {
-                    warn!("{crate_name} = {requirement}: {e}");
-                    VersionReq::parse("*").unwrap()
-                });
-
-            let crate_name = crate_name.as_ascii_lowercase();
-            let crate_name = &*crate_name;
-            let krate = match indexed_crates.get(crate_name) {
-                Some(k) => k,
-                None => {
-                    info!("{}@{} depends on missing crate {} (@{})", ver.name(), ver.version(), crate_name, req);
-                    continue;
-                },
-            };
-            let (matched, _) = krate.versions().iter().rev()
-                .filter(|v| !v.is_yanked())
-                .filter_map(|v| Some((v, SemVer::parse(v.version()).ok()?)))
-                .find(|(_, semver)| {
-                    req.matches(semver)
+            let (_, _, _, all_dep_req_features) = all_enabled_dependencies.entry(dep_key)
+                .and_modify(|(default_features, ..) | {
+                    *default_features |= with_default_features;
                 })
-                .unwrap_or_else(|| {
-                    let fallback = krate.most_recent_version(); // bad version, but it shouldn't happen anyway
-                    let semver = semver_parse(fallback.version());
-                    (fallback, semver)
-                });
-
-            let key = {
-                let mut inter = self.inter.write();
-                (inter.get_or_intern(crate_name), inter.get_or_intern(matched.version()))
-            };
-
-            let (_, _, all_features) = set.entry(key)
-                .or_insert_with(|| (has_default_features, matched, HashSet::default()));
-            all_features.extend(features.iter().map(|s| s.as_str()));
-            if let Some(s) = enable_dep_features {
-                all_features.extend(s.iter().copied());
+                .or_insert_with(|| (with_default_features, crate_name, requirement, HashSet::default()));
+            all_dep_req_features.extend(dep_req_own_features.iter().map(|s| s.as_str()));
+            if let Some(enable_dep_features) = features_for_dep {
+                all_dep_req_features.extend(enable_dep_features.iter().copied());
             }
         }
+        drop(feature_keys_to_enable);
 
         // break infinite recursion. Must be inserted first, since depth-first search
         // may end up requesting it.
-        let key = (key_id_part.clone(), wants.clone());
-        self.cache.insert(key, Default::default());
+        let mut by_feature_set = match cache_lock_on_the_dep {
+            Some(already_locked) => already_locked,
+            None => self.deps_set_cache.entry(key_id_part.clone()).or_insert_with(Default::default),
+        };
+        by_feature_set.entry(wants.clone()).or_insert_with(Arc::default);
+        drop(by_feature_set); // unlock before recursing
 
-        let set: Result<_,_> = set.into_iter().map(|(k, (has_default_features, matched, all_features))| {
-            let all_features = all_features.into_iter().map(Into::into).collect::<Vec<_>>().into_boxed_slice();
-            let runtime = self.deps_of_ver(matched, Features {
-                all_targets: wants.all_targets,
+        let set: Result<_,_> = all_enabled_dependencies.into_values().map(|(mut default_features, crate_name, requirement, all_features)| {
+            let non_default_feature_keys = if all_features.is_empty() { drop(all_features); None } else {
+                Some(all_features.into_iter()
+                    .filter(|&f| if f != "default" { true } else { default_features = true; false })
+                    .map(Into::into).collect::<Vec<_>>().into_boxed_slice())
+            };
+            let crate_name_lc = &*crate_name.as_ascii_lowercase();
+            let krate = indexed_crates.get(crate_name_lc).ok_or_else(|| {
+                DepsErr::Crates(format!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version()))
+            })?;
+            let req = VersionReq::parse(requirement)
+                .unwrap_or_else(|e| { warn!("{crate_name} = {requirement}: {e}"); VersionReq::STAR });
+
+            let matched_version = krate.versions().iter().rev()
+                .filter(|v| !v.is_yanked())
+                .find_map(|v| {
+                    let semver = SemVer::parse(v.version()).ok()?;
+                    if req.matches(&semver) { Some(v) } else { None }
+                })
+                .unwrap_or_else(|| {
+                    // bad version, but it shouldn't happen anyway
+                    krate.most_recent_version()
+                });
+
+            let semver = MiniVer::try_from(matched_version.version()).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
+            let deps_external_cache_key = {
+                let mut inter = self.inter.write();
+                (inter.get_or_intern(crate_name_lc), inter.get_or_intern(matched_version.version()))
+            };
+
+            let mut wants_features = Features {
+                enable_all_features_and_targets: wants.enable_all_features_and_targets,
                 build: false,
                 dev: false, // dev is only for top-level
-                default: has_default_features,
-                features: all_features.clone(),
-            })?;
-            let build = self.deps_of_ver(matched, Features {
-                all_targets: wants.all_targets,
-                build: true,
-                dev: false, // dev is only for top-level
-                default: has_default_features,
-                features: all_features,
-            })?;
-            Ok((k, Dep {
-                semver: matched.version().try_into().unwrap(),
+                default_features,
+                non_default_feature_keys,
+            };
+            let runtime = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+            wants_features.build = true;
+            let build = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+            Ok((deps_external_cache_key, Dep {
+                semver,
                 runtime,
                 build,
             }))
         }).collect();
 
         let result: ArcDepSet = Arc::new(set?);
-        let key = (key_id_part, wants);
-        self.cache.insert(key, Arc::clone(&result));
+        *self.deps_set_cache.get_mut(&key_id_part).ok_or(DepsErr::IndexBroken)?
+            .get_mut(&wants).ok_or(DepsErr::IndexBroken)? = Arc::clone(&result);
 
         Ok(result)
     }
 
     pub fn clear_cache(&self) {
         let mut interner = self.inter.write();
-        self.cache.clear();
-        self.cache.shrink_to_fit();
+        self.deps_set_cache.clear();
+        self.deps_set_cache.shrink_to_fit();
         *interner = StringInterner::new();
     }
 
@@ -588,10 +608,6 @@ impl fmt::Debug for Dep {
     }
 }
 
-fn semver_parse(ver: &str) -> SemVer {
-    SemVer::parse(ver).unwrap_or_else(|_| SemVer::parse("0.0.0").expect("must parse"))
-}
-
 impl From<SemVer> for MiniVer {
     fn from(s: SemVer) -> Self {
         Self::try_from(s.to_string().as_str()).unwrap_or_default()
@@ -620,11 +636,11 @@ impl fmt::Display for MiniVer {
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Features {
-    pub all_targets: bool,
-    pub default: bool,
+    pub enable_all_features_and_targets: bool,
+    pub default_features: bool,
     pub build: bool,
     pub dev: bool,
-    pub features: Box<[SmolStr]>,
+    pub non_default_feature_keys: Option<Box<[SmolStr]>>,
 }
 
 pub type DepName = (Sym, Sym);
@@ -639,7 +655,7 @@ pub struct Dep {
 
 #[derive(Debug, Copy, Clone)]
 pub struct DepQuery {
-    pub default: bool,
-    pub all_optional: bool,
+    pub default_features: bool,
+    pub enable_all_features_and_targets: bool,
     pub dev: bool,
 }

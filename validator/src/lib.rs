@@ -163,7 +163,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
     for richdep in dependencies {
         let req_str = richdep.dep.req().trim();
         if req_str == "*" || !richdep.dep.is_crates_io() {
-            warnings.insert(Warning::BadRequirement(richdep.package.clone(), req_str.into()));
+            warnings.insert(Warning::BadRequirement(richdep.package.as_str().into(), req_str.into()));
             continue;
         }
 
@@ -181,7 +181,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
             }
 
             if !its_fine {
-                warnings.insert(Warning::LaxRequirement(richdep.package.clone(), req_str.into(), is_breaking));
+                warnings.insert(Warning::LaxRequirement(richdep.package.as_str().into(), req_str.into(), is_breaking));
             }
         }
 
@@ -197,12 +197,12 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
                     }
                     // app-only crates get a free pass (outdated reqs are handled separately)
                     if k.has_lib() {
-                        warnings.insert(Warning::ExactRequirement(richdep.package.clone(), req_str.into()));
+                        warnings.insert(Warning::ExactRequirement(richdep.package.as_str().into(), req_str.into()));
                     }
                 }
             },
             Err(err) => {
-                warnings.insert(Warning::BadRequirement(richdep.package.clone(), err.to_string().into()));
+                warnings.insert(Warning::BadRequirement(richdep.package.as_str().into(), err.to_string().into()));
             }
         }
     }
@@ -212,20 +212,20 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse() {
             if is_deprecated_requirement(&richdep.package, &req) {
-                warnings.insert(Warning::DeprecatedDependency(richdep.package.clone(), richdep.dep.req().into()));
+                warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
                 continue;
             }
             let origin = Origin::from_crates_io_name(&richdep.package);
             if let Ok(Some(pop)) = c.version_popularity(&origin, &req).await {
                 if pop.deprecated || (pop.lost_popularity && pop.pop < 0.2) {
-                    warnings.insert(Warning::DeprecatedDependency(richdep.package.clone(), richdep.dep.req().into()));
+                    warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
                     continue;
                 }
                 if pop.matches_latest {
                     continue;
                 }
                 let outdated_percent = ((1. - pop.pop) * 100.).round() as u8;
-                warnings.insert(Warning::OutdatedDependency(richdep.package.clone(), richdep.dep.req().into(), outdated_percent));
+                warnings.insert(Warning::OutdatedDependency(richdep.package.as_str().into(), richdep.dep.req().into(), outdated_percent));
             }
         }
     }

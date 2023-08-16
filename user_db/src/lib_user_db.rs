@@ -255,7 +255,7 @@ impl UserDb {
         Ok(())
     }
 
-    pub fn set_user_dependency_trust(&self, github_id: u32, deps: &HashMap<Box<str>, f64>) -> Result<()> {
+    pub fn set_user_dependency_trust(&self, github_id: u32, deps: &HashMap<SmolStr, f64>) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         {

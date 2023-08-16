@@ -952,7 +952,7 @@ impl<'a> CratePage<'a> {
                 if depinf.ty == DepTy::Dev {
                     return None;
                 }
-                if &*name == "clippy" && !depinf.default {
+                if &*name == "clippy" && !depinf.enabled_by_default {
                     return None; // nobody will enable it
                 }
 
@@ -965,10 +965,10 @@ impl<'a> CratePage<'a> {
                 };
 
                 let commonality = self.kitchen_sink.index().unwrap().version_global_popularity(&name, &semver).await.expect("depsstats").unwrap_or(0.);
-                let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.default); // you deserve full weight of it
+                let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.enabled_by_default); // you deserve full weight of it
 
                 // if optional, make it look less problematic (indirect - who knows, maybe platform-specific?)
-                let weight = if depinf.default {1.} else if depinf.direct {0.25} else {0.15} *
+                let weight = if depinf.enabled_by_default {1.} else if depinf.direct {0.25} else {0.15} *
                 // if it's common, it's more likelty to be installed anyway,
                 // so it's likely to be less costly to add it
                 (1. - commonality) *
@@ -978,7 +978,7 @@ impl<'a> CratePage<'a> {
                 if depinf.ty == DepTy::Runtime || is_heavy_build_dep {1.} else {0.1};
 
                 // count only default ones
-                let weight_minimal = if depinf.default {1.} else {0.} *
+                let weight_minimal = if depinf.enabled_by_default {1.} else {0.} *
                 // overestimate commonality
                 (1. - commonality).powi(2) *
                 if krate.is_proc_macro() {0.} else {1.} *
@@ -1003,7 +1003,7 @@ impl<'a> CratePage<'a> {
                     let prev_license = viral_license.as_ref().map(|c| &*c.license);
                     let virality = compare_virality(dep_license, prev_license);
                     let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
-                    let new_is_optional = !depinf.default || depinf.ty == DepTy::Build;
+                    let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
                     // Prefer showing non-optional, direct dependency
                     if virality
                         .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})

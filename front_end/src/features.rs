@@ -400,6 +400,7 @@ impl<'a> FeaturesPage<'a> {
         let mut latest_unstable = None;
         let req = VersionReq::parse(dep.req()).ok()?;
         let (matched_ver, ver) = krate.versions().iter().rev() // from most recent
+            .filter(|ver| !ver.is_yanked())
             .filter_map(|ver| {
                 let v = SemVer::parse(ver.version()).ok()?;
                 let latest = if v.pre.is_empty() {

@@ -2344,7 +2344,7 @@ impl KitchenSink {
     // TODO: move it elsewhere
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub async fn relative_trust_in_coauthors_and_crates(&self, crates: &[CrateOwnerRow], login: &str, github_id: u32) -> CResult<(HashMap<Origin, f64>, HashMap<Box<str>, f64>, HashMap<u32, f64>)> {
+    pub async fn relative_trust_in_coauthors_and_crates(&self, crates: &[CrateOwnerRow], login: &str, github_id: u32) -> CResult<(HashMap<Origin, f64>, HashMap<SmolStr, f64>, HashMap<u32, f64>)> {
         let mut dependency_weights = HashMap::with_capacity(crates.len() * 2);
         let mut crate_weights = HashMap::with_capacity(crates.len());
         let mut crate_weights_total = 0.;
@@ -2556,9 +2556,9 @@ impl KitchenSink {
         let raw_deps_stats = timeout("raw-r-deps", 25, index.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
         let mut weighed_deps = Vec::<(&str, f32)>::new();
         let all_deps = manifest.direct_dependencies();
-        let all_deps = [(all_deps.0, 1.0), (all_deps.2, 0.33)];
+        let all_deps = [(all_deps.0.as_slice(), 1.0), (all_deps.2.as_slice(), 0.33)];
         // runtime and (lesser) build-time deps
-        for (deps, overall_weight) in &all_deps {
+        for &(deps, overall_weight) in &all_deps {
             for dep in deps {
                 if let Some(rev) = raw_deps_stats.counts.get(&*dep.package) {
                     let right_popularity = rev.counters.direct.all() > 2 && rev.counters.direct.all() < 200 && rev.counters.runtime.def < 500 && rev.counters.runtime.opt < 800;
