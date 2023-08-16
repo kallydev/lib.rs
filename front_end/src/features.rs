@@ -108,7 +108,10 @@ pub struct FeaturesPage<'a> {
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
     pub(crate) has_long_keys: bool,
+    pub(crate) all_features_are_boring: bool,
     pub(crate) removed_underscore_features: bool,
+    pub(crate) preface: String,
+    pub(crate) deps_preface: String,
 }
 
 pub(crate) struct DepMeta<'a> {
@@ -152,7 +155,7 @@ impl<'a> DepMetaKind<'a> {
             return;
         }
         let trimmed_comment = comment.trim();
-        if trimmed_comment == key || is_commented_out_toml(trimmed_comment) {
+        if trimmed_comment == key {
             return;
         }
         // skip trivial repetition
@@ -163,10 +166,6 @@ impl<'a> DepMetaKind<'a> {
         }
         self.comment = comment;
     }
-}
-
-fn is_commented_out_toml(s: &str) -> bool {
-    s.starts_with("features = [") || s.lines().all(|l| l.contains(" = { version"))
 }
 
 pub(crate) struct DepSummary<'a> {
@@ -292,7 +291,6 @@ impl<'a> FeaturesPage<'a> {
                     all_enabled_by.entry(action_key).or_insert_with(BTreeSet::new).insert(*feature_key);
                 });
         });
-        log::debug!("all_enabled_by = {all_enabled_by:#?}");
 
         // TODO: resolve features recursively? ["enables_foo", "foo?/x"] may happen
         all_enabled_by.into_iter().for_each(|(key, enabled_by)| {
@@ -333,8 +331,10 @@ impl<'a> FeaturesPage<'a> {
             });
         });
 
+        let mut preface = String::new();
+        let mut deps_preface = String::new();
         if let Some(d) = krate.detailed_features() {
-            Self::add_sort_order_and_comments(d, &mut all_features, &mut all_deps)
+            Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut all_features, &mut all_deps)
         }
 
         let default_feature = all_features.get("default");
@@ -346,14 +346,20 @@ impl<'a> FeaturesPage<'a> {
             all_features.remove("default");
         }
 
+
         let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.explicit);
         Self::sort(&mut features_resolved, is_test_related_crate, is_profiling_related_crate);
         Self::sort(&mut only_dependencies, is_test_related_crate, is_profiling_related_crate);
+
 
         let has_long_keys = features_resolved.iter().any(|f| f.key.len() > 30 || f.merged_keys.iter().any(|f| f.len() > 25));
         if features_resolved.len() >= 5 {
             Self::merge(&mut features_resolved, items_enabled_by_features, has_long_keys);
         }
+
+        let all_features_are_boring = only_dependencies.is_empty() && items_enabled_by_features.is_empty() &&
+            features_resolved.iter().all(|f| f.comment.is_empty() && f.required_by.is_empty())
+            && all_deps.values().all(|d| d.comment.is_empty());
 
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
@@ -365,7 +371,9 @@ impl<'a> FeaturesPage<'a> {
             }
         });
 
+
         Ok(Self {
+            preface, deps_preface,
             has_long_keys,
             default_feature_is_empty,
             kitchen_sink,
@@ -377,6 +385,7 @@ impl<'a> FeaturesPage<'a> {
             items_enabled_by_features,
             all_deps,
             features_enabled_by_default,
+            all_features_are_boring,
             removed_underscore_features,
         })
     }
@@ -499,13 +508,21 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    fn add_sort_order_and_comments(details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, Feat<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
+    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, Feat<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
         // Apply manual order and comments to [features] section
         for (i, det) in details.features.iter().enumerate() {
-            if let Some(f) = all_features.get_mut(&*det.key) {
-                f.order = Order::Manual(i as _);
-                f.set_comment(&det.comment);
+            if det.key != "" {
+                if let Some(f) = all_features.get_mut(&*det.key) {
+                    f.order = Order::Manual(i as _);
+                    f.set_comment(&det.comment);
+                }
+            } else {
+                *preface = det.comment.clone();
             }
+        }
+
+        if let Some(det) = details.normal.iter().find(|d| d.key == "") {
+            *deps_preface = det.comment.clone();
         }
 
         // Apply manual order and comments to [dependencies] sections
@@ -515,6 +532,8 @@ impl<'a> FeaturesPage<'a> {
             details.dev.as_slice(),
         ];
         for (i, src) in deps_comments.into_iter().flat_map(|d| d).enumerate() {
+            if src.key == "" { continue; }
+
             if !src.comment.is_empty() {
                 if let Some(dep) = all_deps.get_mut(&*src.key) {
                     // TODO: don't use dev dep comment, unless only dep one is optional?
@@ -716,7 +735,7 @@ impl<'a> FeaturesPage<'a> {
                 continue;
             };
 
-            if !s.comment.is_empty() && (s.comment == feature.comment || s.comment == dep_key || is_commented_out_toml(&s.comment)) {
+            if !s.comment.is_empty() && (s.comment == feature.comment || s.comment == dep_key) {
                 s.comment = "";
             }
             let show_comment = !s.comment.is_empty() && unique_comments.insert(s.comment);

@@ -34,7 +34,7 @@
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
         <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
       } else {
-      @for (t, title, are_deps_only) in [(&c.features, "Cargo Features", false), (&c.only_dependencies, "Features from optional dependencies", true)] { @if !t.is_empty() {
+      @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() && preface.is_empty() {
         <h2>@title</h2>
         @if are_deps_only {
           @if t.iter().any(|d| !d.explicit && !d.enabled_by_default()) {
@@ -49,6 +49,10 @@
 <tt class="ent-n ent-n-tag">@c.ver.short_name()</tt> = @{ <tt class="ent-n ent-n-tag">version</tt> = <tt class="str-q str-q-dbl">"@c.ver.version()"</tt>@if !c.features_enabled_by_default.is_empty() {, <tt class="ent-n ent-n-tag">default-features</tt> = <tt class="str-q str-q-dbl">false</tt>}, <tt class="ent-n ent-n-tag">features</tt> = <tt class="m-arr m-arr-toml">[@for (last, f) in c.features.iter().chain(&c.only_dependencies).filter(|f| f.explicit || f.non_default_enabled_by().next().is_none()).map(|f| f.key).filter(|&k| k != "default" && !k.starts_with('_')).identify_last() {<tt class="str-q str-q-dbl">"<a href="#feature-@f">@f</a>"</tt>@if !last {, }}]</tt> @}</tt></tt></code></pre>
 
         }
+        @if !preface.is_empty() {
+          <blockquote>@c.render_comment(preface)</blockquote>
+        }
+
         <dl@if c.has_long_keys { class="long"}>
           @for (f, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
             <dt id="feature-@f.key">
@@ -126,8 +130,12 @@
                   <p>Required by @if f.required_by.len()==1 {the} @for (sep, name) in f.required_by.iter().comma_list(false) {@sep @name} @if f.required_by.len()==1 {binary} else {binaries}</p>
                 }
               </dd>
-          } }
-        </dl>
+          }
+          </dl>
+        }
+        @if !are_deps_only && c.all_features_are_boring && !t.is_empty() {
+          <p>@c.ver.capitalized_name() has @t.len() feature@if t.len()!=1 {s} without comment@if t.len()!=1 {s}.</p>
+        }
       } }
     </div>
   </main>
@@ -135,7 +143,7 @@
   <footer>
     <div class="inner-col">
         <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
-          including comments. @if !c.items_enabled_by_features.is_empty() {
+          including TOML comments@if c.all_features_are_boring { (if present)}. @if !c.items_enabled_by_features.is_empty() {
           Affected code identifiers are only an approximation and a sample.
         }
         @if c.removed_underscore_features { Features starting with underscore were inlined and hidden. }
