@@ -97,7 +97,7 @@
                 }
                 @if let Some((text, actions)) = c.enables_deps_merged(f) {
                   <p>@text
-                    @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {,}
+                    @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {@if action.show_comment {@text} else {,}}
                       @for (list_sep1, ((dep_feature, alt_feature), package)) in action.all_features().comma_list(false) {@list_sep1
                         <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@limit_text_len_mid(dep_feature, 35)</a>@if let Some(alt_feature) = alt_feature {
                           (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@limit_text_len_mid(alt_feature, 35)</a>)} else if dep_feature == "default" { features}}
@@ -111,17 +111,10 @@
                               <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>}
                             else {
                               <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>}@dep.package@if let Some(not_latest) = &dep.not_latest {
-                              <strong class="outdated">@not_latest</strong>}</a>}}}
+                              <strong class="outdated">@not_latest</strong>}</a>@if action.show_comment && !dep.comment.is_empty() {
+                                </p><blockquote>@c.render_comment(dep.comment)</blockquote><p>
+                              }}}}
                   </p>
-                  @for action in actions.iter() {
-                    @if action.show_comment {
-                      @for (_, _, dep) in action.deps.iter() {
-                        @if !dep.comment.is_empty() {
-                          <blockquote>@c.render_comment(dep.comment)</blockquote>
-                        }
-                      }
-                    }
-                  }
                 }
                 @if let Some(items) = c.items_enabled_by_feature(f.key) {
                   <p>Affects @for (last, i) in items.iter().take(20).identify_last() {
