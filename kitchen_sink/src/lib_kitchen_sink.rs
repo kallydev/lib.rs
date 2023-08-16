@@ -4592,7 +4592,7 @@ pub struct RichAuthor {
 impl RichAuthor {
     #[must_use] pub fn name(&self) -> &str {
         match &self.github.name {
-            Some(n) if !n.is_empty() => n,
+            Some(n) if !n.is_empty() => n.trim(),
             _ => &self.github.login,
         }
     }

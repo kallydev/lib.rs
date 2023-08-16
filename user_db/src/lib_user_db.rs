@@ -51,7 +51,7 @@ impl UserDb {
                 u.two_factor_authentication,
                 u.created_at,
                 u.blog,
-                u.login_case,
+                COALESCE(u.login_case, u.login),
                 u.fetched_timestamp
             FROM github_users u
             WHERE login = ?1
@@ -81,9 +81,10 @@ impl UserDb {
         let mut login = row.get_ref_unwrap(10).as_str_or_null()?.map(Ok)
             .unwrap_or_else(|| row.get_ref_unwrap(1).as_str())?;
         let name = row.get_ref_unwrap(2).as_str_or_null()?
+            .map(|n| n.trim())
             .filter(|n| !n.is_empty());
         if let Some(name) = name {
-            if name.eq_ignore_ascii_case(login) {
+            if name.eq_ignore_ascii_case(login) && login.bytes().all(|b| b.is_ascii_lowercase()) {
                 login = name;
             }
         }
@@ -108,7 +109,7 @@ impl UserDb {
     /// Not possible via GitHub API any more
     pub fn login_by_github_id(&self, id: u64) -> Result<SmolStr> {
         let conn = self.conn.lock();
-        let mut get_user = conn.prepare_cached(r"SELECT login FROM github_users WHERE id = ?1
+        let mut get_user = conn.prepare_cached(r"SELECT COALESCE(login_case, login) FROM github_users WHERE id = ?1
             ORDER BY fetched_timestamp DESC, created_at DESC
             LIMIT 1")?;
         get_user.query_row([&id], |row| Ok(SmolStr::from(row.get_ref(0)?.as_str()?)))
@@ -145,7 +146,7 @@ impl UserDb {
                 u.two_factor_authentication,
                 u.created_at,
                 u.blog,
-                u.login_case,
+                COALESCE(u.login_case, u.login),
                 u.fetched_timestamp
             FROM github_emails e
             JOIN github_users u ON e.github_id = u.id
@@ -195,7 +196,7 @@ impl UserDb {
             let args: &[&dyn ToSql] = &[
                 &user.id,
                 &login_lowercase,
-                &user.name.as_deref().filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
+                &user.name.as_deref().map(|n| n.trim()).filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
                 &user.avatar_url.as_deref().filter(|n| !n.is_empty()),
                 &user.gravatar_id.as_deref().filter(|n| !n.is_empty()),
                 &user.html_url,
@@ -223,7 +224,7 @@ impl UserDb {
             if let Some(e) = email {
                 let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
                     github_id, email, name) VALUES (?1, ?2, ?3)")?;
-                let name = name.filter(|n| !n.trim_start().is_empty() && !n.eq_ignore_ascii_case(&user.login));
+                let name = name.map(|n| n.trim()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&user.login));
                 let email = e.as_ascii_lowercase();
                 let email = &*email;
                 let args: &[&dyn ToSql] = &[&user.id, &email, &name];
@@ -373,7 +374,7 @@ fn gh_userdb() {
         created_at: None,
     }], SystemTime::now(), true).unwrap();
 
-    assert_eq!("hello", u.login_by_github_id(1).unwrap());
+    assert_eq!("HELLO", u.login_by_github_id(1).unwrap());
     let res = u.user_by_github_login("HellO").unwrap().unwrap();
     assert_eq!("second_user", u.login_by_github_id(2345).unwrap());
     assert_eq!("second_user", u.user_by_github_login("second_user").unwrap().unwrap().login);
@@ -403,7 +404,7 @@ fn gh_userdb() {
     assert_eq!(Some(false), res.two_factor_authentication);
     assert_eq!("2020-02-20", res.created_at.as_deref().unwrap());
 
-    assert_eq!("hello", u.login_by_github_id(1).unwrap());
+    assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
 
     u.index_users(&[User {
         id: 1,
@@ -417,7 +418,7 @@ fn gh_userdb() {
         user_type: UserType::User,
         created_at: Some("2030-02-20".into()),
     }], SystemTime::now() - std::time::Duration::from_secs(3600 * 2), false).unwrap();
-    assert_eq!("hello", u.login_by_github_id(1).unwrap());
+    assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
 
     u.index_users(&[User {
         id: 1,
