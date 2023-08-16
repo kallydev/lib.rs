@@ -587,7 +587,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             invited_at: Some(o.created_at),
                             github_id: Some(u.github_id),
                             invited_by_github_id,
-                            name: if u.name != u.login.split(':').next().unwrap() { Some(u.name.clone()) } else { None },
+                            name: if u.name != u.login.split(':').next().unwrap_or_default() { Some(u.name.clone()) } else { None },
                             avatar: None,
                             url: None,
                             kind: OwnerKind::Team,

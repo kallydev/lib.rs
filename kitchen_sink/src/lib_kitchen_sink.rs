@@ -3467,6 +3467,7 @@ impl KitchenSink {
                                     warn!("github contributors gave no ID for {}", author.login);
                                     if let Ok(Some(github)) = self.user_by_github_login(&author.login).await {
                                         author.id = Some(github.id);
+                                        author.user_type = github.user_type;
                                     } else {
                                         error!("github contributors gave no ID for {}", author.login);
                                         continue;
@@ -3552,7 +3553,7 @@ impl KitchenSink {
             }
             if let Some(ref url) = author.url {
                 if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
-                    let login = rest.split(|c: char| c == '/' || c == ':').next().expect("can't happen"); // ':' because user_by_github_login panics on it
+                    let login = rest.split(|c: char| c == '/' || c == ':').next().unwrap_or_default(); // ':' because user_by_github_login panics on it
                     if let Ok(Some(gh)) = self.user_by_github_login(login).await {
                         let id = gh.id;
                         ca.github = Some(gh);
@@ -3639,6 +3640,9 @@ impl KitchenSink {
                     if gh.name.is_none() && owner.name().is_some() {
                         gh.name = owner.name().map(From::from);
                     }
+                    if gh.user_type == UserType::Bot {
+                        e.not_a_person = true;
+                    }
                     e.trust = trust;
                 },
                 Vacant(e) => {
@@ -3646,6 +3650,7 @@ impl KitchenSink {
                         contribution: 0.,
                         invited_at: owner.invited_at,
                         invited_by_github_id: owner.invited_by_github_id,
+                        not_a_person: owner.not_a_person || user.user_type == UserType::Bot,
                         github: Some(user),
                         info: Some(Author {
                             name: owner.name().map(String::from),
@@ -3654,7 +3659,6 @@ impl KitchenSink {
                         }),
                         nth_author: None,
                         owner: !owner.contributor_only,
-                        not_a_person: owner.not_a_person,
                         trust,
                     });
                 },
@@ -3683,9 +3687,9 @@ impl KitchenSink {
                         invited_by_github_id: None,
                         contribution,
                         info: None,
+                        not_a_person: github.user_type == UserType::Bot,
                         github: Some(github),
                         owner: false,
-                        not_a_person: false,
                         trust: None,
                     });
                 },
@@ -4534,19 +4538,22 @@ impl KitchenSink {
 
 /// Any crate can get such owner. Takes crates_io_login with host prefix
 fn not_a_personal_login(login: &str) -> bool {
+    // crates-io convention
+    let login = login.strip_prefix("github:").and_then(|l| l.split(':').next()).unwrap_or(login);
+
     login.eq_ignore_ascii_case("rust-bus-owner") ||
     login.eq_ignore_ascii_case("rust-lang") ||
     login.eq_ignore_ascii_case("rust-lang-owner") ||
+    login.eq_ignore_ascii_case("rust-lang-nursery") ||
     login.eq_ignore_ascii_case("rust-bus") ||
-    login.eq_ignore_ascii_case("GodotRust") || // godot-rust automation
+    login.eq_ignore_ascii_case("godotrust") || // godot-rust automation
     login.eq_ignore_ascii_case("actions-user") ||
     login.eq_ignore_ascii_case("wasmtime-publish") ||
     login.eq_ignore_ascii_case("bgeron-typosquatting-protect") ||
     login.contains("release-automation") ||
+    login.ends_with("wasmcloud-automation") ||
     login.ends_with("-release-bot") ||
-    login.ends_with("-publish-bot") || // could it always be -bot?
-    login.starts_with("github:rust-lang:") ||
-    login.starts_with("github:rust-bus:")
+    login.ends_with("-publish-bot") // could it always be -bot?
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo
