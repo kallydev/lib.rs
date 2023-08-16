@@ -110,9 +110,13 @@ impl<'a> AuthorPage<'a> {
                 // ranking should not be important here, it counts what the owner chose to work on
                 *keywords.entry(k).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 2) as f32;
             }
+
             // crates have naming patterns
-            for (i, k) in krate.short_name().split(|c: char| c.is_ascii_punctuation()).enumerate() {
-                *keywords.entry(synonyms.normalize(k)).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 3) as f32;
+            let n = krate.short_name().trim_matches(|c: char| c.is_ascii_punctuation());
+            if n.chars().any(|c| c.is_ascii_punctuation()) {
+                for (i, k) in n.split(|c: char| c.is_ascii_punctuation()).filter(|w| !w.is_empty()).enumerate() {
+                    *keywords.entry(synonyms.normalize(k)).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 3) as f32;
+                }
             }
 
             if let Some(the_owner) = all_human_owners.iter().find(|o| o.github_id == Some(aut.github.id)) {
