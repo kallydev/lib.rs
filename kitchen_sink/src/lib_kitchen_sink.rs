@@ -3614,7 +3614,7 @@ impl KitchenSink {
                             email: None,
                         }),
                         github: None, // login was 404, so can't be trusted
-                        not_a_person: true,
+                        not_a_person: false,
                         trust: Some(0.),
                     });
                     continue;

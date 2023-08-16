@@ -103,8 +103,8 @@
         @if !authors.is_empty() { by }
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(l) = c.author_link(url, a) {
-            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor"}
-              property="author" typeof="Person">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
+            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner@if a.not_a_person {/team/bot}: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor"}
+              property="author" typeof="@if a.not_a_person {Organization} else {Person}">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
               }<span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
             @limit_text_len(a.name(), 10, 50)@if !last {,} else {@if period_after_authors {.}}
@@ -124,8 +124,8 @@
           <span>@if co_owned {Co-owned} else {Owned}</span>
           by @for (last, a) in owners.iter().identify_last() {
             @if let Some(l) = c.author_link(url, a) {
-              <a href="@l.url" @if a.owner {class="owner" title="owner: @a.github_login().unwrap_or_default()"}
-                @l.rel property="author" typeof="Person"><span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {.}
+              <a href="@l.url" @if a.owner {class="owner" title="owner@if a.not_a_person {/team/bot}: @a.github_login().unwrap_or_default()"}
+                @l.rel property="author" typeof="@if a.not_a_person {Organization} else {Person}"><span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {.}
             } else {
               @a.name()@if !last {,} else {.}
             }
