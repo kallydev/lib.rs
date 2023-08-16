@@ -1,17 +1,23 @@
+use once_cell::sync::Lazy;
+use regex::Regex;
 use toml_edit::Table;
 use serde::{Serialize, Deserialize};
 use itertools::Itertools;
 use toml_edit::Item;
 use toml_edit::Document;
 use smartstring::alias::String as SmolStr;
+use log::debug;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(debug_assertions, derive(PartialEq))]
 pub struct Detail {
+    /// key=="" means before all of them (hack to avoid reindexing everything again)
     pub key: SmolStr,
     pub comment: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(debug_assertions, derive(PartialEq))]
 pub struct DetailedFeatures {
     pub features: Vec<Detail>,
 
@@ -20,18 +26,27 @@ pub struct DetailedFeatures {
     pub dev: Vec<Detail>,
 }
 
+/// assume trimmed whitespace
+static LOOKS_LIKE_TOML: Lazy<Regex> = Lazy::new(|| Regex::new(r#"^[a-z_][a-z0-9_-]+\s*=\s*(?:\[[^];<]*\]|\{[^};<]*}|"[^"]+")(\s*#|$)"#).unwrap());
+static LOOKS_LIKE_TOML_DEP: Lazy<Regex> = Lazy::new(|| Regex::new(r#"^(?:\{\s*|,\s*)?(?:version|features|default-features|workspace|registry|git|path|optional|package)\s*=\s*[\["{tfi]"#).unwrap());
+static LOOKS_LIKE_LIST: Lazy<Regex> = Lazy::new(|| Regex::new(r#"^(?:,\s*)?(?:\[\s*)?"[^"]+"\s*(,\s*"[^"]+"\s*)*(?:,\s*)?\]($|\s*#)"#).unwrap());
+
 impl DetailedFeatures {
     pub fn from_toml(data: &str) -> Result<Self, toml_edit::TomlError> {
-
         let doc = data.parse::<Document>()?;
         let mut features = Vec::new();
+
         if let Some(Item::Table(f)) = doc.get("features") {
+            Self::get_preface(f, &mut features, false);
+
             for (k, v) in f.get_values() {
                 let mut comment = String::new();
                 for k in &k {
-                    Self::decor_to_comment(k.decor().prefix(), &mut comment);
+                    // TODO: stop at lines that look like commented-out TOML and reject all lines before
+                    Self::decor_to_comment(k.decor().prefix(), true, false, &mut comment);
                 }
-                Self::decor_to_comment(v.decor().suffix(), &mut comment);
+                // TODO: reject comments that look like commented-out values, like `features = []`
+                Self::decor_to_comment(v.decor().suffix(), false, false, &mut comment);
                 debug_assert_eq!(1, k.len());
                 for k in &k {
                     features.push(Detail { key: k.get().into(), comment });
@@ -39,13 +54,14 @@ impl DetailedFeatures {
                 }
             }
         }
+        let mut normal = Vec::new();
+        if let Some(Item::Table(f)) = doc.get("dependencies") {
+            Self::get_preface(f, &mut normal, true);
+            Self::read_deps_features_from(f, &mut normal);
+        }
         let mut build = Vec::new();
         if let Some(Item::Table(f)) = doc.get("build-dependencies") {
             Self::read_deps_features_from(f, &mut build);
-        }
-        let mut normal = Vec::new();
-        if let Some(Item::Table(f)) = doc.get("dependencies") {
-            Self::read_deps_features_from(f, &mut normal);
         }
         let mut dev = Vec::new();
         if let Some(Item::Table(f)) = doc.get("dev-dependencies") {
@@ -56,14 +72,23 @@ impl DetailedFeatures {
         })
     }
 
+    fn get_preface(f: &Table, out: &mut Vec<Detail>, is_dep: bool) {
+        let mut comment = String::new();
+        Self::decor_to_comment(f.decor().prefix(), true, is_dep, &mut comment);
+        Self::decor_to_comment(f.decor().suffix(), false, is_dep, &mut comment);
+        if !comment.is_empty() {
+            out.push(Detail { key: "".into(), comment });
+        }
+    }
+
     #[inline(never)]
     fn read_deps_features_from(table: &Table, out: &mut Vec<Detail>) {
         for (k, v) in table.get_values() {
             let mut comment = String::new();
             for k in &k {
-                Self::decor_to_comment(k.decor().prefix(), &mut comment);
+                Self::decor_to_comment(k.decor().prefix(), true, true, &mut comment);
             }
-            Self::decor_to_comment(v.decor().suffix(), &mut comment);
+            Self::decor_to_comment(v.decor().suffix(), false, true, &mut comment);
             for k in &k {
                 if k.get() == "workspace" { // workspace-inherited deps have a weird structure
                     continue;
@@ -74,11 +99,46 @@ impl DetailedFeatures {
         }
     }
 
+
     #[inline(never)]
-    fn decor_to_comment(decor: Option<&toml_edit::RawString>, comment: &mut String) {
-        let decor = decor.and_then(|s| s.as_str()).map(|s| s.trim()).unwrap_or_default();
+    fn decor_to_comment(decor: Option<&toml_edit::RawString>, is_prefix: bool, is_dep: bool, comment: &mut String) {
+        let mut decor = decor.and_then(|s| s.as_str()).map(|s| s.trim()).unwrap_or_default();
         if decor.is_empty() {
             return;
+        }
+
+        if is_prefix {
+            // crates are almost always lowercase, so don't bother with A-Z
+            let looks_like_toml = &*LOOKS_LIKE_TOML;
+            let mut to_skip = 0;
+            let mut len_seen_so_far = 0;
+            let mut in_code_block = false;
+            for line in decor.split_inclusive('\n') {
+                len_seen_so_far += line.len();
+                let line = line.trim().trim_start_matches('#').trim_start(); // uncomment
+                if line.starts_with("```") {
+                    in_code_block = !in_code_block; // 4-space indent is probably too ambiguous
+                }
+                if in_code_block {
+                    continue;
+                }
+                if line.starts_with(',') || looks_like_toml.is_match(line) {
+                    debug!("ignoring comment up to line {line}, because it looks like commented-out TOML");
+                    to_skip = len_seen_so_far;
+                }
+            }
+            if to_skip > 0 {
+                decor = decor.get(to_skip..).unwrap_or_default().trim_start();
+                if decor.is_empty() {
+                    return;
+                }
+            }
+        } else { // suffix
+            let line = decor.trim_start_matches('#').trim_start();
+            if line.starts_with(',') || LOOKS_LIKE_TOML.is_match(line) || (is_dep && LOOKS_LIKE_TOML_DEP.is_match(line)) || (!is_dep && LOOKS_LIKE_LIST.is_match(line)) {
+                debug!("ignoring comment suffix {line}, because it looks like commented-out TOML");
+                return;
+            }
         }
 
         if !comment.is_empty() {
@@ -108,4 +168,101 @@ pub fn is_no_std_keyword(c: &str) -> bool {
 
 pub fn is_no_std_feature(c: &str) -> bool {
     c == "std" || c == "alloc" || is_no_std_keyword(c)
+}
+
+
+#[test]
+fn toml_regexes() {
+    assert!(LOOKS_LIKE_TOML.is_match("feature = []"));
+    assert!(LOOKS_LIKE_TOML.is_match(r#"features=["x"]"#));
+
+    assert!(LOOKS_LIKE_TOML.is_match(r#"dep = "1.2""#));
+    assert!(LOOKS_LIKE_TOML.is_match(r#"_dep = "1.2" # x"#));
+    assert!(LOOKS_LIKE_TOML.is_match(r#"a_de-pend_dency = { path = "foo" }"#));
+    assert!(LOOKS_LIKE_TOML.is_match(r#"a_de-pend_dency = { path = "foo", version = "2" }"#));
+    assert!(!LOOKS_LIKE_TOML.is_match(r#"1 = { path = "foo" }"#));
+    assert!(!LOOKS_LIKE_TOML.is_match(r#"-a = "123""#));
+
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#"{ path = "foo" }"#));
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#"path = "foo" }"#));
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#", path = "foo" }"#));
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#",  path = "foo" } # xxxx"#));
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#"version = "2", path="" }"#));
+    assert!(LOOKS_LIKE_TOML_DEP.is_match(r#"git = "yellow" }"#));
+    assert!(!LOOKS_LIKE_TOML_DEP.is_match(r#"color = "yellow" }"#));
+
+    assert!(LOOKS_LIKE_LIST.is_match(r#""foo","bar",]"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#""foo","bar",] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#""foo", "bar"] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#", "foo", "bar"] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#","foo", "bar"] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#"["foo", "bar"] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#"["foo", "bar",] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#"["foo",   ] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#"[   "foo", "bar"] # baz"#));
+    assert!(LOOKS_LIKE_LIST.is_match(r#"[   "foo"]#"#));
+    assert!(!LOOKS_LIKE_LIST.is_match(r#"{   "foo"]#"#));
+    assert!(!LOOKS_LIKE_LIST.is_match(r#"foo""#));
+    assert!(!LOOKS_LIKE_LIST.is_match(r#"foo" #xxx "#));
+}
+
+#[test]
+fn detailedfeatures_test() {
+    let _ = env_logger::try_init();
+
+    let d = DetailedFeatures::from_toml(r#"
+    # Intro to features
+    [features] # they're cool
+
+    #### first feature ####
+    first = []
+
+    # not relevant
+    # commented-out = "123"
+
+    # yes relevant
+    second = ["first"] # second extra
+
+    third = [] # bad_comment = []
+    fourth = [] # ["nope"]
+
+    # ignore = []
+    [dependencies]
+    # nope = { version = "1" }
+    # yup
+    dep = "2"
+    "#).unwrap();
+
+    debug_assert_eq!(d, DetailedFeatures {
+    features: vec![
+        Detail {
+            key: "".into(),
+            comment: "Intro to features\nthey're cool".into(),
+        },
+        Detail {
+            key: "first".into(),
+            comment: "first feature ".into(),
+        },
+        Detail {
+            key: "second".into(),
+            comment: "yes relevant\nsecond extra".into(),
+        },
+        Detail {
+            key: "third".into(),
+            comment: "".into(),
+        },
+        Detail {
+            key: "fourth".into(),
+            comment: "".into(),
+        },
+    ],
+    normal: vec![
+        Detail {
+            key: "dep".into(),
+            comment: "yup".into(),
+        },
+    ],
+    build: vec![],
+    dev: vec![],
+    });
 }

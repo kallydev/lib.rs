@@ -11,3 +11,9 @@ itertools = "0.11.0"
 serde = { version = "1.0.183", features = ["derive"] }
 toml_edit = "0.19.14"
 smartstring = { version = "1.0.1", features = ["serde"] }
+regex = { version = "1.6.0", default-features = false, features = ["unicode-perl", "std"] }
+once_cell = "1.14.0"
+log = "0.4.20"
+
+[dev-dependencies]
+env_logger = { version = "0.10.0", default-features = false }
