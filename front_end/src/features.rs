@@ -152,7 +152,7 @@ impl<'a> DepMetaKind<'a> {
             return;
         }
         let trimmed_comment = comment.trim();
-        if trimmed_comment == key {
+        if trimmed_comment == key || is_commented_out_toml(trimmed_comment) {
             return;
         }
         // skip trivial repetition
@@ -163,6 +163,10 @@ impl<'a> DepMetaKind<'a> {
         }
         self.comment = comment;
     }
+}
+
+fn is_commented_out_toml(s: &str) -> bool {
+    s.starts_with("features = [") || s.lines().all(|l| l.contains(" = { version"))
 }
 
 pub(crate) struct DepSummary<'a> {
@@ -712,7 +716,7 @@ impl<'a> FeaturesPage<'a> {
                 continue;
             };
 
-            if !s.comment.is_empty() && s.comment == feature.comment {
+            if !s.comment.is_empty() && (s.comment == feature.comment || s.comment == dep_key || is_commented_out_toml(&s.comment)) {
                 s.comment = "";
             }
             let show_comment = !s.comment.is_empty() && unique_comments.insert(s.comment);
