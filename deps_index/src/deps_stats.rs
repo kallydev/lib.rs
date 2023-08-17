@@ -127,7 +127,6 @@ impl Index {
         };
 
         flatten(&self.deps_of_crate_version(key, latest, &mut None, DepQuery {
-            default_features: true,
             enable_all_features_and_targets: false,
             dev: false,
         })?, DepInf {
@@ -137,7 +136,6 @@ impl Index {
         }, &mut collected, &mut visitor);
 
         flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
-            default_features: true,
             enable_all_features_and_targets: true,
             dev: false,
         })?, DepInf {
@@ -147,7 +145,6 @@ impl Index {
         }, &mut collected, &mut visitor);
 
         flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
-                default_features: true,
                 enable_all_features_and_targets: true,
                 dev: true,
             })?, DepInf {
@@ -186,12 +183,17 @@ impl Index {
                 })
             }).collect();
 
+        let cache_entries = self.deps_set_cache.len();
+        let total = crates.len();
+        info!("Deps stats resolution took {}ms ({cache_entries} items, {total} crates)", start.elapsed().as_millis() as u32);
+        let start = Instant::now();
         self.clear_cache();
 
-        let total = crates.len();
+        let mut deps_count = 0;
         let mut counts = HashMap::with_capacity_and_hasher(total, Default::default());
         for (parent_name, deps) in crates {
             for (name, (depinf, semver)) in deps {
+                deps_count += 1;
                 let n = counts.entry(name).or_insert_with(RevDependencies::default);
                 let t = n.versions.entry(semver).or_insert(0);
                 *t = t.checked_add(1).expect("overflow");
@@ -229,7 +231,7 @@ impl Index {
                 }
             }
         }
-        info!("Deps stats took {}ms", start.elapsed().as_millis() as u32);
+        info!("Deps stats collection took {}ms ({deps_count} deps, {} counts)", start.elapsed().as_millis() as u32, counts.len());
         DepsStats { total, counts }
     }
 }

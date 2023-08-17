@@ -2544,7 +2544,7 @@ impl KitchenSink {
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
 
-        timeout("before-index", 5, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
+        timeout("before-index", 2, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
 
         let (source_data, mut manifest, mut warnings, cache_key) = self.fetch_rich_crate_version_data(origin).await?;
 

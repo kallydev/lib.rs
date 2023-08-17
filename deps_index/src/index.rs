@@ -313,12 +313,12 @@ impl Index {
     }
 
     /// It temporarily borrows non_default_feature_keys and returns it back
-    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { default_features, enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
+    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
         let semver = latest.version().try_into()
                 .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
         let mut features = Features {
             enable_all_features_and_targets,
-            default_features,
+            default_features: true,
             build: false,
             dev,
             non_default_feature_keys: non_default_feature_keys.take(),
@@ -373,38 +373,31 @@ impl Index {
         let mut iter2;
         let deps: &mut dyn Iterator<Item = _> = match deps {
             Fudge::CratesIo(dep) => {
-                iter1 = dep.iter().map(|d| {
-                    (d.name(), d.crate_name(), d.kind(), d.target().is_some(), d.is_optional(), d.requirement(), d.has_default_features(), d.features())
+                iter1 = dep.iter().filter(|d| match d.kind() {
+                    DependencyKind::Normal => true,
+                    DependencyKind::Build if wants.build => true,
+                    DependencyKind::Dev if wants.dev => true,
+                    _ => false,
+                }).map(|d| {
+                    (d.name(), d.crate_name(), d.target().is_some(), d.is_optional(), d.requirement(), d.has_default_features(), d.features())
                 });
                 &mut iter1
             },
             Fudge::Manifest((ref run, ref dev, ref build)) => {
-                iter2 = run.iter().map(|r| (r, DependencyKind::Normal))
-                .chain(dev.iter().map(|r| (r, DependencyKind::Dev)))
-                .chain(build.iter().map(|r| (r, DependencyKind::Build)))
-                .map(|(r, kind)| {
-                    (&*r.user_alias, &*r.package, kind, !r.only_for_targets.is_empty(), r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
+                iter2 = run.iter()
+                .chain(dev.iter().filter(|_| wants.dev))
+                .chain(build.iter().filter(|_| wants.build))
+                .map(|r| {
+                    (&*r.user_alias, &*r.package, !r.only_for_targets.is_empty(), r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
                 });
                 &mut iter2
             },
         };
-        let indexed_crates = self.indexed_crates.read();
-        for (dep_key, crate_name, kind, target_specific, is_optional, requirement, with_default_features, dep_req_own_features) in deps {
+        for (dep_key, crate_name, target_specific, is_optional, requirement, with_default_features, dep_req_own_features) in deps {
             // people forget to include winapi conditionally
             let is_target_specific = target_specific || crate_name == "winapi";
             if !wants.enable_all_features_and_targets && is_target_specific {
                 continue; // FIXME: allow common targets?
-            }
-            // hopefully nobody uses clippy at runtime, they just fail to make it dev dep
-            if !wants.dev && is_optional && crate_name == "clippy" {
-                continue;
-            }
-
-            match kind {
-                DependencyKind::Normal => (),
-                DependencyKind::Build if wants.build => (),
-                DependencyKind::Dev if wants.dev => (),
-                _ => continue,
             }
 
             let features_for_dep = feature_keys_to_enable.get_mut(dep_key);
@@ -428,17 +421,13 @@ impl Index {
         // may end up requesting it.
         let mut by_feature_set = match cache_lock_on_the_dep {
             Some(already_locked) => already_locked,
-            None => self.deps_set_cache.entry(key_id_part.clone()).or_insert_with(Default::default),
+            None => self.deps_set_cache.entry(key_id_part).or_insert_with(Default::default),
         };
         by_feature_set.entry(wants.clone()).or_insert_with(Arc::default);
         drop(by_feature_set); // unlock before recursing
 
-        let set: Result<_,_> = all_enabled_dependencies.into_values().map(|(mut default_features, crate_name, requirement, all_features)| {
-            let non_default_feature_keys = if all_features.is_empty() { drop(all_features); None } else {
-                Some(all_features.into_iter()
-                    .filter(|&f| if f != "default" { true } else { default_features = true; false })
-                    .map(Into::into).collect::<Vec<_>>().into_boxed_slice())
-            };
+        let indexed_crates = &*self.indexed_crates.read();
+        let set: Result<_,_> = all_enabled_dependencies.into_values().map(|(mut default_features, crate_name, requirement, mut all_features)| {
             let crate_name_lc = &*crate_name.as_ascii_lowercase();
             let krate = indexed_crates.get(crate_name_lc).ok_or_else(|| {
                 DepsErr::Crates(format!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version()))
@@ -456,6 +445,23 @@ impl Index {
                     // bad version, but it shouldn't happen anyway
                     krate.most_recent_version()
                 });
+
+            // Minimize the set of necessary non_default_feature_keys
+            if !all_features.is_empty() {
+                if all_features.remove("default") {
+                    default_features = true;
+                }
+                if let Some(crates_default_features) = matched_version.features().get("default") {
+                    crates_default_features.iter().for_each(|f| {
+                        let k = f.split('/').next().unwrap_or_default();
+                        all_features.remove(k);
+                    })
+                }
+            }
+
+            let non_default_feature_keys = if all_features.is_empty() { drop(all_features); None } else {
+                Some(all_features.into_iter().map(Into::into).collect::<Vec<_>>().into_boxed_slice())
+            };
 
             let semver = MiniVer::try_from(matched_version.version()).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
             let deps_external_cache_key = {
@@ -655,7 +661,7 @@ pub struct Dep {
 
 #[derive(Debug, Copy, Clone)]
 pub struct DepQuery {
-    pub default_features: bool,
+    // default features always included
     pub enable_all_features_and_targets: bool,
     pub dev: bool,
 }
