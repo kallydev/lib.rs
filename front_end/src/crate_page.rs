@@ -1,3 +1,4 @@
+use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -297,8 +298,15 @@ impl<'a> CratePage<'a> {
         };
         let name_capital = self.ver.capitalized_name();
 
-        if self.ver.is_yanked() || self.ver.is_spam() || self.former_glory < 0.3 {
-            format!("{name_capital} {} [deprecated]", self.ver.version())
+        let label = if self.ver.is_yanked() { "deleted" }
+            else if self.is_unmaintained { "unmaintained" }
+            else if self.ver.maintenance() == MaintenanceStatus::Deprecated { "deprecated" }
+            else if self.former_glory < 0.3 { "unpopular" }
+            else if self.ver.is_spam() || self.ver.is_hidden() { "not recommended" }
+            else { "" };
+
+        if !label.is_empty() {
+            format!("{name_capital} {} [{label}]", self.ver.version())
         } else {
             format!("{name_capital} — {kind}")
         }
