@@ -21,11 +21,14 @@ use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use semver::Version as SemVer;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
 use udedokei::synscrape::FeaturesEnableItems;
 use util::CowAscii;
+
+pub type FeaturesPageBorrow<'a> = &'a FeaturesPage<'a>;
 
 #[derive(Debug, Ord, PartialOrd, Eq, PartialEq, Copy, Clone)]
 enum Order {
@@ -112,6 +115,7 @@ pub struct FeaturesPage<'a> {
     pub(crate) removed_underscore_features: bool,
     pub(crate) preface: String,
     pub(crate) deps_preface: String,
+    dep_comment_once: RefCell<HashSet<(&'a str, &'a str)>>,
 }
 
 pub(crate) struct DepMeta<'a> {
@@ -387,6 +391,7 @@ impl<'a> FeaturesPage<'a> {
             features_enabled_by_default,
             all_features_are_boring,
             removed_underscore_features,
+            dep_comment_once: Default::default(),
         })
     }
 
@@ -727,7 +732,6 @@ impl<'a> FeaturesPage<'a> {
         }
 
         let mut unique_comments = HashSet::default();
-
         let mut out = Vec::<ActionsCombined>::with_capacity(feature.enables_deps.len());
         for (&dep_key, action) in feature.enables_deps.iter() {
 
@@ -739,7 +743,9 @@ impl<'a> FeaturesPage<'a> {
             if !s.comment.is_empty() && (s.comment == feature.comment || s.comment == dep_key) {
                 s.comment = "";
             }
-            let show_comment = !s.comment.is_empty() && unique_comments.insert(s.comment);
+            let show_comment = !s.comment.is_empty() &&
+                self.dep_comment_once.borrow_mut().insert((s.package, s.comment)) &&
+                unique_comments.insert(s.comment);
 
             // if it's an implicit feature from an optional dep, use optional dep's features
             let (extra_dep_features, default_features) = if !feature.explicit && action.dep_features.is_empty() {
