@@ -493,9 +493,9 @@ impl CrateDb {
                 SELECT repo
                 FROM repo_crates
                 WHERE repo LIKE ?1 AND crate_name = ?2
-                ORDER BY path, crate_name LIMIT 50
+                ORDER BY path, repo LIMIT 50
             ").map_err(|e| Error::Db(e, "repo2"))?;
-            let repo_url_prefix = format!("https://github.com/{login}/%");
+            let repo_url_prefix = format!("https://github.com/{}/%", &*login.as_ascii_lowercase());
             let q = q.query_map([repo_url_prefix.as_str(), crate_name], |r| r.get(0))?
                 .filter_map(|r: Result<String, _>| Repo::new(&r.ok()?).ok());
             Ok(q.collect())
@@ -505,9 +505,9 @@ impl CrateDb {
     pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url = repo.canonical_git_url();
         let mut paths = self.with_read("parent_crate", move |conn| {
-            let mut q = conn.prepare_cached("SELECT path, crate_name FROM repo_crates WHERE repo = ?1 LIMIT 100")
+            let mut q = conn.prepare_cached("SELECT path, crate_name FROM repo_crates WHERE repo = ?1 LIMIT 200")
                 .map_err(|e| Error::Db(e, "parent"))?;
-            let tmp = q.query_map([&repo_url], |r| Ok((r.get_unwrap(0), r.get_unwrap(1))))?;
+            let tmp = q.query_map([&repo_url], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(tmp.collect::<std::result::Result<HashMap<String, String>, _>>()?)
         }).await?;
 
@@ -532,25 +532,19 @@ impl CrateDb {
             }
         }
 
-        fn unprefix(s: &str) -> &str {
-            if s.starts_with("rust-") || s.starts_with("rust_") {
-                return &s[5..];
+        fn unprefixed(s: &str) -> &str {
+            if let Some(("rust", rest)) = s.split_once(['-','_']) {
+                return rest;
             }
-            if s.ends_with("-rs") || s.ends_with("_rs") {
-                return &s[..s.len() - 3];
+            if let Some((rest, "rs" | "cli")) = s.rsplit_once(['-','_']) {
+                return rest;
             }
-            if let Some(derusted) = s.strip_prefix("rust") {
-                return derusted;
-            }
-            if let Some(uncli) = s.strip_suffix("-cli").or(s.strip_suffix("_cli")) {
-                return uncli;
-            }
-            s
+            s.strip_prefix("rust").unwrap_or(s)
         }
 
-        Ok(if let Some(child) = repo.repo_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefix(n)))).filter(|c| *c != child_name) {
+        Ok(if let Some(child) = repo.repo_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefixed(n)))).filter(|&c| c != child_name) {
             Origin::try_from_crates_io_name(child)
-        } else if let Some(child) = repo.url_owner_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefix(n)))).filter(|c| *c != child_name) {
+        } else if let Some(child) = repo.url_owner_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefixed(n)))).filter(|&c| c != child_name) {
             Origin::try_from_crates_io_name(child)
         } else {
             None
