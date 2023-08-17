@@ -7,6 +7,7 @@ edition = "2021"
 path = "src/lib_manifest.rs"
 
 [dependencies]
+util = { path = "../util" }
 itertools = "0.11.0"
 serde = { version = "1.0.183", features = ["derive"] }
 toml_edit = "0.19.14"

@@ -1,3 +1,4 @@
+use util::PushString;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use toml_edit::Table;
@@ -115,7 +116,13 @@ impl DetailedFeatures {
             let mut in_code_block = false;
             for line in decor.split_inclusive('\n') {
                 len_seen_so_far += line.len();
-                let line = line.trim().trim_start_matches('#').trim_start(); // uncomment
+                // this isn't final parse, only for commented-out-code check
+                let mut line = line.trim();
+                if line.starts_with("#!") { // document-features crate
+                    continue;
+                }
+                line = line.trim_start_matches('#').trim_start(); // uncomment
+
                 if line.starts_with("```") {
                     in_code_block = !in_code_block; // 4-space indent is probably too ambiguous
                 }
@@ -141,20 +148,25 @@ impl DetailedFeatures {
             }
         }
 
+        comment.reserve(decor.len());
+
         if !comment.is_empty() {
-            comment.push('\n');
+            comment.push_in_cap('\n');
         }
         // empty first and last line already trimmed out in decor
         let lines = decor.lines()
             .map(|l| {
-                let line = l.trim_start().trim_matches('#');
+                let mut line = l.trim_start();
+                line = line.strip_prefix("#!") // document-features crate
+                    .unwrap_or_else(|| line.trim_matches('#'));
                 line.strip_prefix(' ').unwrap_or(line) // just one space, allow markdown code indent
             });
         comment.extend(Itertools::intersperse(lines, "\n"));
     }
 
+    // 1 feature means no useful sort order info
     pub fn is_empty(&self) -> bool {
-        self.features.len() < 2 && self.features.iter()
+        self.features.len() <= 1 && self.features.iter()
             .chain(&self.normal).chain(&self.build).chain(&self.dev)
             .all(|d| d.comment.is_empty())
     }
