@@ -531,16 +531,19 @@ pub(crate) fn date_now() -> impl std::fmt::Display {
     Utc::now().format("%Y-%m-%d")
 }
 
-fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
+fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
     let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
         s.contains("](") || // url
         s.contains(" **"); // bold
     let looks_like_html = s.contains("&amp;") || s.contains("&lt;") ||
         s.split('<').filter_map(|s| s.split_once('>')).any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || matches!(s, "b" | "em" | "strong" | "i"));
 
-    if !looks_like_markdown && !looks_like_html {
+    let has_links = s.contains("https://");
+
+     // markdown autolinks
+    if !looks_like_markdown && !looks_like_html && (!autolink || !has_links) {
         None
-    } else if looks_like_html {
+    } else if looks_like_html && (!autolink || !has_links) {
         Some(Cow::Borrowed(s))
     } else {
         // it might be markdown, but also may be just plaintext using things like `Vec<T>`, which shouldn't be a `<T>` HTML.
@@ -561,7 +564,7 @@ fn sniff_markdown(s: &str) -> Option<Cow<'_, str>> {
 
 /// Used to render descriptions
 pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
-    templates::Html(if let Some(markdown) = sniff_markdown(s) {
+    templates::Html(if let Some(markdown) = sniff_markdown(s, false) {
         let links = LinksContext { own_crate_name, base_url, nofollow: Links::Ugc, link_own_crate_to_crates_io: false, link_fixer: None };
         markup.markdown_str(&markdown, base_url.is_some(), &links)
     } else {
@@ -574,7 +577,7 @@ pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Op
 
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
 pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
-    templates::Html(if let Some(markdown) = sniff_markdown(s) {
+    templates::Html(if let Some(markdown) = sniff_markdown(s, true) {
         markup.page(&Markup::Markdown(markdown.into_owned()), links_context).0
     } else {
         use templates::ToHtml;
