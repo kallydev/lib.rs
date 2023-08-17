@@ -116,7 +116,7 @@
                             else {
                               <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>}@dep.package@if let Some(not_latest) = &dep.not_latest {
                               <strong class="outdated">@not_latest</strong>}</a>@if action.show_comment && !dep.comment.is_empty() {
-                                </p><blockquote>@c.render_comment(dep.comment)</blockquote><p>
+                                </p><blockquote>@if actions.len()>1 {<small>@dep.package:</small> }@c.render_comment(dep.comment)</blockquote><p>
                               }}}}
                   </p>
                 }
