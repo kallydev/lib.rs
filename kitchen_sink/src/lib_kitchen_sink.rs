@@ -615,7 +615,7 @@ impl KitchenSink {
         if score > 0.5 {
             return false;
         }
-        if score < 0.05 {
+        if score < 0.05 && score != 0. { // 0 = new unindexed crate
             return true;
         }
         let age_days = Utc::now().signed_duration_since(k.most_recent_release()).num_days();
