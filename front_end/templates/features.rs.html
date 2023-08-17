@@ -101,7 +101,7 @@
                 }
                 @if let Some((text, actions)) = c.enables_deps_merged(f) {
                   <p>@text
-                    @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {@if action.show_comment {@text} else {,}}
+                    @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {@if action.show_comment { and } else {,}}
                       @for (list_sep1, ((dep_feature, alt_feature), package)) in action.all_features().comma_list(false) {@list_sep1
                         <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@limit_text_len_mid(dep_feature, 35)</a>@if let Some(alt_feature) = alt_feature {
                           (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@limit_text_len_mid(alt_feature, 35)</a>)} else if dep_feature == "default" { features}}
