@@ -1,3 +1,4 @@
+use util::CowAscii;
 use std::time::Instant;
 
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
@@ -117,24 +118,42 @@ impl DepVisitor {
 
 impl Index {
     pub fn all_dependencies_flattened(&self, c: &impl ICrate) -> Result<DepInfMap, DepsErr> {
-        let mut collected = HashMap::with_capacity_and_hasher(120, Default::default());
-        let mut visitor = DepVisitor::new();
+        let collected = self.all_dependencies_flattened_internal(c)?;
 
+        if collected.is_empty() {
+            return Ok(HashMap::default());
+        }
+
+        let inter = self.inter.read();
+        let mut converted = HashMap::with_capacity_and_hasher(collected.len(), Default::default());
+        converted.extend(collected.into_iter().map(|(k, v)| {
+            let name = inter.resolve(k).unwrap_or_default();
+            debug_assert!(!name.is_empty());
+            debug_assert_eq!(name, name.as_ascii_lowercase());
+            (name.into(), v)
+        }));
+        Ok(converted)
+    }
+
+    fn all_dependencies_flattened_internal(&self, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
         let key = {
-            use util::CowAscii;
             let mut inter = self.inter.write();
             (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
         };
 
-        flatten(&self.deps_of_crate_version(key, latest, &mut None, DepQuery {
+        let normal = self.deps_of_crate_version(key, latest, &mut None, DepQuery {
             enable_all_targets: false,
             dev: false,
-        })?, AddDepsAs {
+        })?;
+        let mut collected = HashMap::with_capacity_and_hasher(2*normal.runtime.len().max(normal.build.as_ref().map_or(0, |b| b.len())), Default::default());
+        let mut visitor = DepVisitor::new();
+        flatten(&normal, AddDepsAs {
             enabled_by_default: true,
             direct: true,
             ty: DepTy::Runtime,
         }, &mut collected, &mut visitor);
+        drop(normal);
 
         flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
             enable_all_targets: true,
@@ -155,21 +174,7 @@ impl Index {
                 ty: DepTy::Dev,
             }, &mut collected, &mut visitor);
         }
-        drop(non_default_feature_keys);
-
-        if collected.is_empty() {
-            return Ok(HashMap::default());
-        }
-
-        let inter = self.inter.read();
-        let mut converted = HashMap::with_capacity_and_hasher(collected.len(), Default::default());
-        converted.extend(collected.into_iter().map(|(k, v)| {
-            let name = inter.resolve(k).unwrap_or_default();
-            debug_assert!(!name.is_empty());
-            debug_assert_eq!(name, name.to_ascii_lowercase());
-            (name.into(), v)
-        }));
-        Ok(converted)
+        Ok(collected)
     }
 
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
@@ -178,7 +183,7 @@ impl Index {
         let crates: Vec<(&str, HashMap<_,_>)> = crates
             .par_iter()
             .filter_map(|(name_lowercase, c)| {
-                self.all_dependencies_flattened(c)
+                self.all_dependencies_flattened_internal(c)
                 .ok()
                 .filter(|collected| !collected.is_empty())
                 .map(|deps| {
@@ -188,16 +193,19 @@ impl Index {
 
         let cache_entries = self.deps_set_cache.len();
         let total = crates.len();
+
+        self.deps_set_cache.clear();
+        self.deps_set_cache.shrink_to_fit();
+
         info!("Deps stats resolution took {}ms ({cache_entries} items, {total} crates)", start.elapsed().as_millis() as u32);
         let start = Instant::now();
-        self.clear_cache();
 
         let mut deps_count = 0;
-        let mut counts = HashMap::with_capacity_and_hasher(total, Default::default());
+        let mut counts = HashMap::with_capacity_and_hasher(total/2, Default::default());
         for (parent_name, deps) in crates {
-            for (name, (depinf, semver)) in deps {
+            for (sym, (depinf, semver)) in deps {
                 deps_count += 1;
-                let n = counts.entry(name).or_insert_with(RevDependencies::default);
+                let n = counts.entry(sym).or_insert_with(RevDependencies::default);
                 let t = n.versions.entry(semver).or_insert(0);
                 *t = t.checked_add(1).expect("overflow");
                 debug_assert!(Origin::is_valid_crate_name(&parent_name));
@@ -234,6 +242,17 @@ impl Index {
                 }
             }
         }
+
+
+        let counts: HashMap<_, _> = {
+            let inter = &*self.inter.read();
+            counts.into_iter().map(move |(k, v)| {
+                let name = inter.resolve(k).unwrap_or_default();
+                (name.into(), v)
+            }).collect()
+        };
+
+        self.clear_cache();
         info!("Deps stats collection took {}ms ({deps_count} deps, {} counts)", start.elapsed().as_millis() as u32, counts.len());
         DepsStats { total, counts }
     }
@@ -245,11 +264,6 @@ fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs
 
 fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.visit(depset, depinf, |vis, (name, _), dep| {
-        // let semver_major_approx = if dep.semver.major == 0 {
-        //     -(dep.semver.minor as i32)
-        // } else {
-        //     dep.semver.major
-        // }
         collected.entry(name)
             .and_modify(|(old, old_semver)| {
                 if depinf.enabled_by_default {
