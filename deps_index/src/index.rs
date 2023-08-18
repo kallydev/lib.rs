@@ -323,7 +323,7 @@ impl Index {
     }
 
     /// It temporarily borrows non_default_feature_keys and returns it back
-    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
+    pub(crate) fn deps_of_crate_version(&self, indexed_crates: &HashMap<SmolStr, Crate>, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
         let semver = latest.version().try_into()
                 .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
         let mut features = Features {
@@ -333,10 +333,10 @@ impl Index {
             dev,
             non_default_feature_keys: non_default_feature_keys.take(),
         };
-        let runtime = self.deps_of_ver(key, latest, &features);
+        let runtime = self.deps_of_ver(indexed_crates, key, latest, &features);
         let build = if let Ok(DepSetResult { has_any_relevant_direct_build_deps: true, ..}) = &runtime {
             features.build = true;
-            Some(self.deps_of_ver(key, latest, &features))
+            Some(self.deps_of_ver(indexed_crates, key, latest, &features))
         } else {
             None
         };
@@ -350,7 +350,7 @@ impl Index {
         })
     }
 
-    pub(crate) fn deps_of_ver(&self, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<DepSetResult, DepsErr> {
+    pub(crate) fn deps_of_ver(&self, indexed_crates: &HashMap<SmolStr, Crate>, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<DepSetResult, DepsErr> {
         // dev deps are not recursive, so there's zero chance of cache hit
         let cache_lock_on_the_dep = if wants.dev { None } else { self.deps_set_cache.get_mut(&key_id_part) };
         if let Some(feature_variants) = cache_lock_on_the_dep.as_deref() {
@@ -460,7 +460,6 @@ impl Index {
             drop(cache_lock_on_the_dep);
         }
 
-        let indexed_crates = &*self.indexed_crates.read();
         let set: Result<_,_> = all_enabled_dependencies.into_values().map(|(mut default_features, crate_name, requirement, mut all_features)| {
             let crate_name_lc = &*crate_name.as_ascii_lowercase();
             let krate = indexed_crates.get(crate_name_lc).ok_or_else(|| {
@@ -512,10 +511,10 @@ impl Index {
                 default_features,
                 non_default_feature_keys,
             };
-            let runtime = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+            let runtime = self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features)?;
             let build = if runtime.has_any_relevant_direct_build_deps {
                 wants_features.build = true;
-                let build = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+                let build = self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features)?;
                 Some(build.set)
             } else {
                 None

@@ -1,3 +1,4 @@
+use crates_index::Crate;
 use util::CowAscii;
 use std::time::Instant;
 
@@ -118,7 +119,7 @@ impl DepVisitor {
 
 impl Index {
     pub fn all_dependencies_flattened(&self, c: &impl ICrate) -> Result<DepInfMap, DepsErr> {
-        let collected = self.all_dependencies_flattened_internal(c)?;
+        let collected = self.all_dependencies_flattened_internal(&self.crates_io_crates(), c)?;
 
         if collected.is_empty() {
             return Ok(HashMap::default());
@@ -135,14 +136,14 @@ impl Index {
         Ok(converted)
     }
 
-    fn all_dependencies_flattened_internal(&self, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
+    fn all_dependencies_flattened_internal(&self, indexed_crates: &HashMap<SmolStr, Crate>, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
         let key = {
             let mut inter = self.inter.write();
             (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
         };
 
-        let normal = self.deps_of_crate_version(key, latest, &mut None, DepQuery {
+        let normal = self.deps_of_crate_version(indexed_crates, key, latest, &mut None, DepQuery {
             enable_all_targets: false,
             dev: false,
         })?;
@@ -155,7 +156,7 @@ impl Index {
         }, &mut collected, &mut visitor);
         drop(normal);
 
-        flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
+        flatten(&self.deps_of_crate_version(indexed_crates, key, latest, &mut non_default_feature_keys, DepQuery {
             enable_all_targets: true,
             dev: false,
         })?, AddDepsAs {
@@ -165,7 +166,7 @@ impl Index {
         }, &mut collected, &mut visitor);
 
         if latest.dependencies().has_any_dev_deps() {
-            flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
+            flatten(&self.deps_of_crate_version(indexed_crates, key, latest, &mut non_default_feature_keys, DepQuery {
                 enable_all_targets: true,
                 dev: true,
             })?, AddDepsAs {
@@ -179,14 +180,15 @@ impl Index {
 
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
         let start = Instant::now();
-        let crates = self.crates_io_crates();
+        let crates = &*self.crates_io_crates();
         let crates: Vec<(&str, HashMap<_,_>)> = crates
             .par_iter()
-            .filter_map(|(name_lowercase, c)| {
-                self.all_dependencies_flattened_internal(c)
+            .filter_map(move |(name_lowercase, c)| {
+                self.all_dependencies_flattened_internal(crates, c)
                 .ok()
                 .filter(|collected| !collected.is_empty())
-                .map(|deps| {
+                .map(move |deps| {
+                    debug_assert!(Origin::is_valid_crate_name(&name_lowercase));
                     (name_lowercase.as_str(), deps)
                 })
             }).collect();
@@ -208,12 +210,13 @@ impl Index {
                 let n = counts.entry(sym).or_insert_with(RevDependencies::default);
                 let t = n.versions.entry(semver).or_insert(0);
                 *t = t.checked_add(1).expect("overflow");
-                debug_assert!(Origin::is_valid_crate_name(&parent_name));
+
                 match depinf.ty {
                     DepTy::Runtime => {
                         if depinf.direct {
                             if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
                             n.counters.direct.runtime = n.counters.direct.runtime.saturating_add(1);
+                            debug_assert!(n.counters.direct.runtime < u16::MAX);
                         }
                         if depinf.enabled_by_default {
                             n.counters.runtime.def += 1;
@@ -242,7 +245,6 @@ impl Index {
                 }
             }
         }
-
 
         let counts: HashMap<_, _> = {
             let inter = &*self.inter.read();
