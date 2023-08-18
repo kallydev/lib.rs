@@ -451,11 +451,13 @@ impl Index {
                 if all_features.remove("default") {
                     default_features = true;
                 }
-                if let Some(crates_default_features) = matched_version.features().get("default") {
-                    crates_default_features.iter().for_each(|f| {
-                        let k = f.split('/').next().unwrap_or_default();
-                        all_features.remove(k);
-                    })
+                if default_features {
+                    if let Some(crates_default_features) = matched_version.features().get("default") {
+                        crates_default_features.iter().for_each(|f| {
+                            let k = f.split('/').next().unwrap_or_default();
+                            all_features.remove(k);
+                        })
+                    }
                 }
             }
 
