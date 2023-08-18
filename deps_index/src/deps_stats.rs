@@ -109,7 +109,9 @@ impl DepVisitor {
     fn recurse_inner(&mut self, dep: &Dep, depinf: DepInf, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSet, DepInf)) {
         cb(self, &dep.runtime, depinf);
         let ty = if depinf.ty == DepTy::Dev { DepTy::Dev } else { DepTy::Build };
-        cb(self, &dep.build, DepInf { ty, ..depinf });
+        if let Some(build) = &dep.build {
+            cb(self, &build, DepInf { ty, ..depinf });
+        }
     }
 }
 
