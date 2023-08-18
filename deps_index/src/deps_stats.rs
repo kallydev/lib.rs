@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
-use crate::DepsErr;
+use crate::{DepsErr, IVersion};
 use crate::Origin;
 use log::info;
 use rayon::prelude::*;
@@ -11,7 +11,7 @@ use util::PushString;
 use ahash::HashMap;
 use ahash::HashSet;
 
-pub type DepInfMap = HashMap<SmolStr, (DepInf, MiniVer)>;
+pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 
 pub struct DepsStats {
     pub total: usize,
@@ -69,14 +69,14 @@ pub enum DepTy {
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
-pub struct DepInf {
+pub struct AddDepsAs {
     pub direct: bool,
     pub enabled_by_default: bool,
     pub ty: DepTy,
 }
 
 pub struct DepVisitor {
-    node_visited: HashSet<(DepInf, *const DepSet)>,
+    node_visited: HashSet<(AddDepsAs, *const DepSet)>,
 }
 
 impl DepVisitor {
@@ -86,7 +86,7 @@ impl DepVisitor {
         }
     }
 
-    pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: DepInf, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
+    pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
         let target_addr: &HashMap<DepName, Dep> = depset;
         if self.node_visited.insert((depinf, target_addr as *const _)) {
             depset.iter().for_each(move |(name, dep)| {
@@ -96,21 +96,21 @@ impl DepVisitor {
     }
 
     #[inline]
-    pub(crate) fn start(&mut self, dep: &Dep, depinf: DepInf, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, DepInf)) {
-        self.recurse_inner(dep, DepInf { direct: true, ..depinf }, cb)
+    pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
+        self.recurse_inner(dep, AddDepsAs { direct: true, ..depinf }, cb)
     }
 
     #[inline]
-    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: DepInf, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, DepInf)) {
-        self.recurse_inner(dep, DepInf { direct: false, ..depinf }, cb)
+    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
+        self.recurse_inner(dep, AddDepsAs { direct: false, ..depinf }, cb)
     }
 
     #[inline]
-    fn recurse_inner(&mut self, dep: &Dep, depinf: DepInf, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSet, DepInf)) {
+    fn recurse_inner(&mut self, dep: &Dep, depinf: AddDepsAs, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
         cb(self, &dep.runtime, depinf);
         let ty = if depinf.ty == DepTy::Dev { DepTy::Dev } else { DepTy::Build };
         if let Some(build) = &dep.build {
-            cb(self, &build, DepInf { ty, ..depinf });
+            cb(self, &build, AddDepsAs { ty, ..depinf });
         }
     }
 }
@@ -122,38 +122,39 @@ impl Index {
 
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
         let key = {
-            use crate::index::IVersion;
             use util::CowAscii;
             let mut inter = self.inter.write();
             (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
         };
 
         flatten(&self.deps_of_crate_version(key, latest, &mut None, DepQuery {
-            enable_all_features_and_targets: false,
+            enable_all_targets: false,
             dev: false,
-        })?, DepInf {
+        })?, AddDepsAs {
             enabled_by_default: true,
             direct: true,
             ty: DepTy::Runtime,
         }, &mut collected, &mut visitor);
 
         flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
-            enable_all_features_and_targets: true,
+            enable_all_targets: true,
             dev: false,
-        })?, DepInf {
+        })?, AddDepsAs {
             enabled_by_default: false, // false, because real defaults have already been set
             direct: true,
             ty: DepTy::Runtime,
         }, &mut collected, &mut visitor);
 
-        flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
-                enable_all_features_and_targets: true,
+        if latest.dependencies().has_any_dev_deps() {
+            flatten(&self.deps_of_crate_version(key, latest, &mut non_default_feature_keys, DepQuery {
+                enable_all_targets: true,
                 dev: true,
-            })?, DepInf {
-            enabled_by_default: false,  // false, because real defaults have already been set
-            direct: true,
-            ty: DepTy::Dev,
-        }, &mut collected, &mut visitor);
+            })?, AddDepsAs {
+                enabled_by_default: false,  // false, because real defaults have already been set
+                direct: true,
+                ty: DepTy::Dev,
+            }, &mut collected, &mut visitor);
+        }
         drop(non_default_feature_keys);
 
         if collected.is_empty() {
@@ -163,9 +164,9 @@ impl Index {
         let inter = self.inter.read();
         let mut converted = HashMap::with_capacity_and_hasher(collected.len(), Default::default());
         converted.extend(collected.into_iter().map(|(k, v)| {
-            let name = inter.resolve(k).expect("resolve");
-            debug_assert_eq!(name, name.to_ascii_lowercase());
+            let name = inter.resolve(k).unwrap_or_default();
             debug_assert!(!name.is_empty());
+            debug_assert_eq!(name, name.to_ascii_lowercase());
             (name.into(), v)
         }));
         Ok(converted)
@@ -238,11 +239,11 @@ impl Index {
     }
 }
 
-fn flatten(dep: &Dep, depinf: DepInf, collected: &mut HashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.start(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
 }
 
-fn flatten_set(depset: &ArcDepSet, depinf: DepInf, collected: &mut HashMap<Sym, (DepInf, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.visit(depset, depinf, |vis, (name, _), dep| {
         // let semver_major_approx = if dep.semver.major == 0 {
         //     -(dep.semver.minor as i32)

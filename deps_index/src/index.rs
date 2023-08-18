@@ -132,7 +132,17 @@ impl ICrate for Crate {
 
 pub enum Fudge<'a> {
     CratesIo(&'a [Dependency]),
+    /// Run dev build
     Manifest((Vec<RichDep>, Vec<RichDep>, Vec<RichDep>)),
+}
+
+impl<'a> Fudge<'a> {
+    pub(crate) fn has_any_dev_deps(&self) -> bool {
+        match self {
+            Fudge::CratesIo(d) => d.iter().any(|d| d.kind() == DependencyKind::Dev),
+            Fudge::Manifest((_, dev, _)) => !dev.is_empty(),
+        }
+    }
 }
 
 impl IVersion for RichCrateVersion {
@@ -172,11 +182,11 @@ impl UnwindSafe for Index {}
 
 pub struct Index {
     indexed_crates: RwLock<HashMap<SmolStr, Crate>>,
-    pub crates_index_path: PathBuf,
+    crates_index_path: PathBuf,
     git_index: GitIndex,
 
-    pub inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
-    pub deps_set_cache: DashMap<DepName, HashMap<Features, (bool, ArcDepSet)>, ahash::RandomState>,
+    pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
+    pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, ahash::RandomState>,
     deps_stats: DoubleCheckedCell<DepsStats>,
 }
 
@@ -313,39 +323,42 @@ impl Index {
     }
 
     /// It temporarily borrows non_default_feature_keys and returns it back
-    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
+    pub(crate) fn deps_of_crate_version(&self, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
         let semver = latest.version().try_into()
                 .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
         let mut features = Features {
-            enable_all_features_and_targets,
+            enable_all_targets: enable_all_features_and_targets,
             default_features: true,
             build: false,
             dev,
             non_default_feature_keys: non_default_feature_keys.take(),
         };
         let runtime = self.deps_of_ver(key, latest, &features);
-        let build = if let Ok((true, _)) = &runtime {
+        let build = if let Ok(DepSetResult { has_any_relevant_direct_build_deps: true, ..}) = &runtime {
             features.build = true;
             Some(self.deps_of_ver(key, latest, &features))
         } else {
             None
         };
         *non_default_feature_keys = features.non_default_feature_keys.take();
+        let runtime = runtime?;
+        let build = build.transpose()?;
         Ok(Dep {
             semver,
-            runtime: runtime?.1,
-            build: build.transpose()?.map(|(_, set)| set),
+            runtime: runtime.set,
+            build: build.map(|res| res.set),
         })
     }
 
-    pub(crate) fn deps_of_ver(&self, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<(bool, ArcDepSet), DepsErr> {
+    pub(crate) fn deps_of_ver(&self, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<DepSetResult, DepsErr> {
         // dev deps are not recursive, so there's zero chance of cache hit
         let cache_lock_on_the_dep = if wants.dev { None } else { self.deps_set_cache.get_mut(&key_id_part) };
         if let Some(feature_variants) = cache_lock_on_the_dep.as_deref() {
-            if let Some((has_build_deps, cached)) = feature_variants.get(wants) {
-                return Ok((*has_build_deps, Arc::clone(&cached)));
+            if let Some(res) = feature_variants.get(wants) {
+                return Ok(res.clone());
             }
         }
+
 
         let ver_features = ver.features(); // available features
         let wants_feature_keys = wants.non_default_feature_keys.as_ref().map(|f| &**f).unwrap_or_default();
@@ -367,12 +380,11 @@ impl Index {
                     }
                 }
             } else if feat_key != "default" {
-                // bool is later set if the feature is used
                 feature_keys_to_enable.entry(feat_key).or_insert_with(HashSet::default);
             }
         }
 
-        let mut has_any_relevant_build_deps = false;
+        let mut has_any_relevant_direct_build_deps = false;
 
         let deps = ver.dependencies();
         let mut all_enabled_dependencies: HashMap<&str, (bool, _, _, HashSet<&str>)> = HashMap::with_capacity_and_hasher(feature_keys_to_enable.len(), Default::default());
@@ -381,11 +393,11 @@ impl Index {
         let deps: &mut dyn Iterator<Item = _> = match deps {
             Fudge::CratesIo(dep) => {
                 iter1 = dep.iter()
-                .filter(|d| wants.enable_all_features_and_targets || d.target().is_none())
+                .filter(|d| wants.enable_all_targets || d.target().is_none())
                 .filter(|d| match d.kind() {
                     DependencyKind::Normal => true,
                     DependencyKind::Build => {
-                        has_any_relevant_build_deps = true;
+                        has_any_relevant_direct_build_deps = true;
                         wants.build
                     },
                     DependencyKind::Dev => wants.dev,
@@ -397,12 +409,12 @@ impl Index {
             },
             Fudge::Manifest((ref run, ref dev, ref build)) => {
                 if !build.is_empty() {
-                    has_any_relevant_build_deps = true;
+                    has_any_relevant_direct_build_deps = true;
                 }
                 iter2 = run.iter()
                 .chain(dev.iter().filter(|_| wants.dev))
                 .chain(build.iter().filter(|_| wants.build))
-                .filter(|r| wants.enable_all_features_and_targets || r.only_for_targets.is_empty())
+                .filter(|r| wants.enable_all_targets || r.only_for_targets.is_empty())
                 .map(|r| {
                     (&*r.user_alias, &*r.package, r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
                 });
@@ -411,7 +423,7 @@ impl Index {
         };
         for (dep_key, crate_name, is_optional, requirement, with_default_features, dep_req_own_features) in deps {
             // people forget to include winapi conditionally
-            if !wants.enable_all_features_and_targets && crate_name == "winapi" {
+            if !wants.enable_all_targets && crate_name == "winapi" {
                 continue; // FIXME: allow common targets?
             }
 
@@ -439,7 +451,10 @@ impl Index {
                 Some(already_locked) => already_locked,
                 None => self.deps_set_cache.entry(key_id_part).or_insert_with(Default::default),
             };
-            by_feature_set.entry(wants.clone()).or_insert_with(|| (has_any_relevant_build_deps, Arc::default()));
+            by_feature_set.entry(wants.clone()).or_insert_with(|| DepSetResult {
+                has_any_relevant_direct_build_deps,
+                set: Arc::default(),
+            });
             drop(by_feature_set); // unlock before recursing
         } else {
             drop(cache_lock_on_the_dep);
@@ -491,33 +506,37 @@ impl Index {
             };
 
             let mut wants_features = Features {
-                enable_all_features_and_targets: wants.enable_all_features_and_targets,
+                enable_all_targets: wants.enable_all_targets,
                 build: false,
                 dev: false, // dev is only for top-level
                 default_features,
                 non_default_feature_keys,
             };
-            let (needs_build, runtime) = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
-            let build = if needs_build {
+            let runtime = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+            let build = if runtime.has_any_relevant_direct_build_deps {
                 wants_features.build = true;
-                Some(self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?.1)
+                let build = self.deps_of_ver(deps_external_cache_key, matched_version, &wants_features)?;
+                Some(build.set)
             } else {
                 None
             };
             Ok((deps_external_cache_key, Dep {
                 semver,
-                runtime,
+                runtime: runtime.set,
                 build,
             }))
         }).collect();
 
-        let result: ArcDepSet = Arc::new(set?);
+        let result = DepSetResult {
+            set: Arc::new(set?),
+            has_any_relevant_direct_build_deps,
+        };
         if !wants.dev {
             *self.deps_set_cache.get_mut(&key_id_part).ok_or(DepsErr::IndexBroken)?
-                .get_mut(&wants).ok_or(DepsErr::IndexBroken)? = (has_any_relevant_build_deps, Arc::clone(&result));
+                .get_mut(&wants).ok_or(DepsErr::IndexBroken)? = result.clone();
         }
 
-        Ok((has_any_relevant_build_deps, result))
+        Ok(result)
     }
 
     pub fn clear_cache(&self) {
@@ -669,7 +688,7 @@ impl fmt::Display for MiniVer {
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Features {
-    pub enable_all_features_and_targets: bool,
+    pub enable_all_targets: bool,
     pub default_features: bool,
     pub build: bool,
     pub dev: bool,
@@ -680,6 +699,12 @@ pub type DepName = (Sym, Sym);
 pub type DepSet = HashMap<DepName, Dep>;
 pub type ArcDepSet = Arc<DepSet>;
 
+#[derive(Clone)]
+pub(crate) struct DepSetResult {
+    has_any_relevant_direct_build_deps: bool,
+    set: Arc<DepSet>,
+}
+
 pub struct Dep {
     pub semver: MiniVer,
     pub runtime: ArcDepSet,
@@ -689,6 +714,6 @@ pub struct Dep {
 #[derive(Debug, Copy, Clone)]
 pub struct DepQuery {
     // default features always included
-    pub enable_all_features_and_targets: bool,
+    pub enable_all_targets: bool,
     pub dev: bool,
 }
