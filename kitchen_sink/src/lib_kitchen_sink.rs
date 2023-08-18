@@ -208,7 +208,7 @@ pub enum KitchenSinkErr {
     #[error("error getting GH data: {}", _0)]
     GitHub(String),
     #[error("crate {} not found in repo {}", _0, _1)]
-    CrateNotFoundInRepo(String, String),
+    CrateNotFoundInRepo(Box<str>, Box<str>),
     #[error("crate is not a package: {:?}", _0)]
     NotAPackage(Origin),
     #[error("data not found, wanted {}", _0)]
@@ -806,7 +806,7 @@ impl KitchenSink {
         tokio::task::yield_now().await;
         let mut crates = {
             let index = self.index()?;
-            let crates_io_crates = index.crates_io_crates();
+            let crates_io_crates = index.crates_io_crates()?;
             futures::stream::iter(crates_io_crates.keys())
                 .map(move |name| async move {
                     let origin = Origin::from_crates_io_name(name);
@@ -1196,7 +1196,7 @@ impl KitchenSink {
                     for h in has {
                         info!("has: {} -> {}", h.inner_path, h.manifest.package.as_ref().map_or("?", |p| p.name.as_str()));
                     }
-                    KitchenSinkErr::CrateNotFoundInRepo(package.to_string(), repo.canonical_git_url())
+                    KitchenSinkErr::CrateNotFoundInRepo(package.as_str().into(), repo.canonical_git_url().into())
                 })?;
 
 
@@ -4454,7 +4454,7 @@ impl KitchenSink {
             return Ok((500, 0.));
         }
         if slug == "std" {
-            return Ok((self.index()?.number_of_crates_io_crates() as u32, 0.));
+            return Ok((self.index()?.number_of_crates_io_crates()? as u32, 0.));
         }
         self.category_crate_counts
             .get_or_init(async {match self.crate_db.category_crate_counts().await {

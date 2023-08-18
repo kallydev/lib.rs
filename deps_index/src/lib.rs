@@ -14,7 +14,7 @@ pub enum DepsErr {
     #[error("crate not found: {0:?}")]
     CrateNotFound(Origin),
     #[error("crate {0} not found in repo {1}")]
-    CrateNotFoundInRepo(String, String),
+    CrateNotFoundInRepo(Box<str>, Box<str>),
     #[error("crate is not a package: {0:?}")]
     NotAPackage(Origin),
 
@@ -24,8 +24,10 @@ pub enum DepsErr {
     Stopped,
     #[error("Deps stats timeout")]
     DepsNotAvailable,
-    #[error("Crates index err")]
+    #[error("Crates index: {0}")]
     Crates(String),
+    #[error("Crates index err")]
+    CratesIndex(#[from] #[source] crates_index::Error),
     #[error("Index is empty or parsing failed")]
     IndexBroken,
     #[error("Error in git index file {0:?}: {1}")]

@@ -206,10 +206,9 @@ impl Index {
     fn scan_crates_index(crates_index_path: &Path, update: bool) -> Result<HashMap<SmolStr, Crate>, DepsErr> {
         debug!("Scanning crates index at {}…", crates_index_path.display());
         let start = Instant::now();
-        let mut crates_io_index = crates_index::Index::with_path(crates_index_path, "https://github.com/rust-lang/crates.io-index")
-            .map_err(|e| DepsErr::Crates(e.to_string()))?;
+        let mut crates_io_index = crates_index::Index::with_path(crates_index_path, "https://github.com/rust-lang/crates.io-index")?;
         if update {
-            crates_io_index.update().map_err(|e| DepsErr::Crates(e.to_string()))?;
+            crates_io_index.update()?;
         }
         let indexed_crates: HashMap<_,_> = crates_io_index.crates_parallel()
             .filter_map(|c| {
