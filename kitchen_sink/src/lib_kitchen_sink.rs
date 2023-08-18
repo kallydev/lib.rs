@@ -290,7 +290,7 @@ pub struct CachedCategory {
 
 /// This is a collection of various data sources. It mostly acts as a starting point and a factory for other objects.
 pub struct KitchenSink {
-    index: OnceCell<Index>,
+    index: Index,
     crates_io: crates_io_client::CratesIoClient,
     docs_rs: docs_rs_client::DocsRsClient,
     url_check_cache: TempCache<(bool, u8)>,
@@ -406,7 +406,7 @@ impl KitchenSink {
             vet: DoubleCheckedCell::new(),
             rustsec: Default::default(),
             crates_io: crates_io.context("crates_io")?,
-            index: OnceCell::new(),
+            index: Index::new(&data_path)?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
             repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
@@ -804,8 +804,8 @@ impl KitchenSink {
     pub async fn crates_to_reindex(&self, limit: u32) -> CResult<HashSet<Origin>> {
         let min_timestamp = self.crate_db.latest_crate_update_timestamp().await?.unwrap_or(0);
         tokio::task::yield_now().await;
+        let index = self.index()?;
         let mut crates = {
-            let index = self.index()?;
             let crates_io_crates = index.crates_io_crates()?;
             futures::stream::iter(crates_io_crates.keys())
                 .map(move |name| async move {
@@ -821,12 +821,7 @@ impl KitchenSink {
                         },
                         Err(e) => {
                             error!("to reindex {name}: {e}");
-                            if !self.crate_exists(&origin) {
-                                let _ = self.crate_db.delete_crate(&origin).await;
-                                None
-                            } else {
-                                Some(origin)
-                            }
+                            None
                         }
                     }
                 })
@@ -1993,8 +1988,11 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     pub fn update_crate_index(&self) {
-        let _ = self.index().unwrap().update_crate_index().map_err(|e| error!("index update: {e}"));
-        self.loaded_rich_crate_version_cache.write().clear();
+        let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
+        let index = self.index().unwrap();
+        locked.clear();
+        locked.shrink_to(0);
+        let _ = index.update_crate_index().map_err(|e| error!("index update: {e}"));
     }
 
     #[inline(never)]
@@ -2542,7 +2540,8 @@ impl KitchenSink {
         running()?;
         info!("Indexing {:?}", origin);
 
-        if !self.crate_exists(origin) {
+        let index = self.index()?;
+        if !index.crate_exists(origin) {
             let _ = self.crate_db.delete_crate(origin).await;
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
@@ -2555,7 +2554,6 @@ impl KitchenSink {
 
         // direct deps are used as extra keywords for similarity matching,
         // but we're taking only niche deps to group similar niche crates together
-        let index = self.index()?;
         let raw_deps_stats = timeout("raw-r-deps", 25, index.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
         let mut weighed_deps = Vec::<(&str, f32)>::new();
         let all_deps = manifest.direct_dependencies();
@@ -3403,7 +3401,7 @@ impl KitchenSink {
     async fn cachebust_string_for_repo(&self, crate_repo: &Repo) -> Result<String, KitchenSinkErr> {
         running()?;
 
-        let index = self.index().unwrap();
+        let index = self.index()?;
         Ok(self.crate_db.crates_in_repo(crate_repo).map_err(Arc::from).await?
             .into_iter()
             .filter_map(|origin| {
@@ -4498,9 +4496,7 @@ impl KitchenSink {
             c.clear();
             c.shrink_to(0);
         });
-        if let Some(idx) = self.index.get() {
-            idx.clear_cache();
-        }
+        self.index.clear_cache();
         let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
         self.crev.cleanup();
         // kv save is streamed, so doesn't increase memory use, so it's safe to run all saves in parallel
@@ -4532,9 +4528,7 @@ impl KitchenSink {
 
     pub fn index(&self) -> Result<&Index, KitchenSinkErr> {
         running()?;
-        Ok(self.index.get_or_try_init(|| {
-            Index::new(&self.data_path)
-        })?)
+        Ok(&self.index)
     }
 
     pub fn synonyms(&self) -> &Synonyms {

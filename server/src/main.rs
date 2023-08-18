@@ -106,16 +106,15 @@ fn main() -> ExitCode {
         .build()
         .unwrap();
 
-
     let res = sys.block_on(run_server(rt.handle().clone()));
 
+    kitchen_sink::stop();
     rt.shutdown_timeout(Duration::from_secs(2));
 
     if let Err(e) = res {
         for c in e.chain() {
             error!("Sever Error: {}", c);
         }
-        kitchen_sink::stop();
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS
@@ -336,7 +335,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                     state.background_job.available_permits(),
                     state.foreground_job.available_permits(),
                     ALLOCATOR.allocated()/1_000_000);
-                if rt_timestamp + 120 < expected {
+                if rt_timestamp + 90 < expected {
                     error!("tokio is dead");
                     kitchen_sink::stop();
                     std::thread::sleep(Duration::from_secs(2));
