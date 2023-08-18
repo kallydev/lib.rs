@@ -196,6 +196,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 .unwrap_or((None, item.name.as_str()));
             let prefix = prefix.as_deref().map(chop3words);
             let weight = if item.public { 4u32 } else { 2 } + match item.kind {
+                ItemKind::Macro => 1, // Dunno, these are guesses
                 ItemKind::Module => 1, // Dunno, these are guesses
                 ItemKind::Fn => 4,
                 ItemKind::Const => 2,

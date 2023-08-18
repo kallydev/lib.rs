@@ -1,3 +1,5 @@
+use syn::ItemMacro;
+use syn::MacroDelimiter;
 use util::smol_fmt;
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -19,6 +21,7 @@ pub enum ItemKind {
     Struct,
     Trait,
     Type,
+    Macro,
     Field,
 }
 #[derive(Debug, Clone)]
@@ -37,32 +40,42 @@ pub struct ModuleScrape {
     pub items: Vec<Item>,
 }
 
-struct ModuleScraper<'ast> {
-    inner: ModuleScrape,
+struct ModuleScraper<'ast, 's> {
+    inner: &'s mut ModuleScrape,
     in_parent_vis: Vec<&'ast Visibility>,
     in_parent_name: Vec<&'ast Ident>,
 }
 
-impl ModuleScraper<'_> {
+impl ModuleScraper<'_, '_> {
     fn scrape(&mut self, name: &Ident, attrs: &[Attribute], vis: &Visibility, kind: ItemKind) {
         let mut doc = String::new();
         let mut features = HashSet::default();
         let public = matches!(vis, Visibility::Public(_)) &&
             (self.in_parent_vis.is_empty() || self.in_parent_vis.iter().all(|vis| matches!(vis, Visibility::Public(_))));
+        let name = if let Some(parent) = self.in_parent_name.last() {
+            smol_fmt!("{parent}.{name}")
+        } else {
+            smol_fmt!("{name}")
+        };
         let mut is_test = false;
         for at in attrs {
             match &at.meta {
                 Meta::List(v) if public => if v.path.get_ident().map_or(false, |id| id == "cfg") {
-                    fn capture_features(cfg: Cfg<&str>, out: &mut HashSet<SmolStr>) {
+                    fn capture_features(cfg: Cfg<&str>, out: &mut HashSet<SmolStr>, is_test: &mut bool) {
                         match cfg {
-                            Cfg::Any(cfgs) | Cfg::All(cfgs) => cfgs.into_iter().for_each(move |c| capture_features(c, out)),
-                            Cfg::Equal("feature", v) => if !out.contains(v) { out.insert(v.into()); },
+                            Cfg::Any(cfgs) | Cfg::All(cfgs) => cfgs.into_iter().for_each(move |c| capture_features(c, out, is_test)),
+                            Cfg::Equal("feature", v) => { out.insert(v.into()); },
+                            Cfg::Is("test") => {
+                                *is_test = true;
+                            },
                             Cfg::Is(_) | Cfg::Not(_) | Cfg::Equal(_, _) => {},
                         }
                     }
                     let cfg_expr = v.tokens.to_string();
                     match Cfg::<&str>::parse_inner_expr(&cfg_expr) {
-                        Ok(cfg) => capture_features(cfg, &mut features),
+                        Ok(cfg) => {
+                            capture_features(cfg, &mut features, &mut is_test)
+                        },
                         Err(e) => {
                             warn!("invalid cfg({cfg_expr}) in {}: {e}", self.inner.file_stem);
                             continue;
@@ -94,11 +107,7 @@ impl ModuleScraper<'_> {
         self.inner.items.push(Item {
             public,
             is_test,
-            name: if let Some(parent) = self.in_parent_name.last() {
-                smol_fmt!("{parent}.{name}")
-            } else {
-                smol_fmt!("{name}")
-            },
+            name,
             doc: Some(doc).filter(|d| !d.is_empty()),
             features,
             kind,
@@ -106,7 +115,7 @@ impl ModuleScraper<'_> {
     }
 }
 
-impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
+impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
     fn visit_item_fn(&mut self, i: &'ast ItemFn) {
         self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn);
     }
@@ -118,6 +127,27 @@ impl<'ast> Visit<'ast> for ModuleScraper<'ast> {
                 syn::ForeignItem::Static(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Const),
                 syn::ForeignItem::Type(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Type),
                 _ => {}
+            }
+        }
+    }
+
+    fn visit_item_macro(&mut self, i: &'ast ItemMacro) {
+        if let Some(ident) = &i.ident {
+            // macro_rules def
+            let Some(vis) = self.in_parent_vis.last() else { return };
+            self.scrape(&ident, &i.attrs, vis, ItemKind::Macro);
+        } else if matches!(i.mac.delimiter, MacroDelimiter::Brace(_)) { // invoke mac!{}
+            let code = i.mac.tokens.to_string();
+            match syn::parse_str(&code) {
+                Ok(file) => {
+                    let mut child = ModuleScraper {
+                        inner: &mut *self.inner,
+                        in_parent_vis: self.in_parent_vis.clone(),
+                        in_parent_name: self.in_parent_name.clone(),
+                    };
+                    child.visit_file(&file);
+                },
+                Err(e) => log::debug!("Macro visit failed: {e}; code: {{ {code} }}"),
             }
         }
     }
@@ -190,13 +220,13 @@ pub struct TextFromSourceCode {
 impl ModuleScrape {
     pub fn from_file(file_stem: &str, source: &str) -> Result<Self, syn::Error> {
         let syntax_tree: File = syn::parse_str(source)?;
-        let f = ModuleScrape { file_stem: file_stem.into(), items: vec![] };
-        let mut tmp = ModuleScraper { inner: f, in_parent_vis: vec![], in_parent_name: vec![] };
+        let mut f = ModuleScrape { file_stem: file_stem.into(), items: vec![] };
+        let mut tmp = ModuleScraper { inner: &mut f, in_parent_vis: vec![], in_parent_name: vec![] };
         tmp.visit_file(&syntax_tree);
         for i in tmp.inner.items.iter().filter(|i| !i.features.is_empty()) {
             debug!("scraped features {} {i:#?}", tmp.inner.file_stem);
         }
-        Ok(tmp.inner)
+        Ok(f)
     }
 }
 
@@ -235,7 +265,18 @@ pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesE
 
 #[test]
 fn source_items() {
-    let s = ModuleScrape::from_file("hi".into(), "#[tokio::test] fn foo() {}\n/// Hello\npub trait Tr { #[cfg(feature = \"foo\")] fn tr(); }").unwrap();
+    let _ = env_logger::try_init();
+
+    let s = ModuleScrape::from_file("hi".into(), r#"
+        #[tokio::test] fn foo() {}
+        /// Hello
+        pub trait Tr { #[cfg(feature = "foo")] fn tr(); }
+
+        invoke! {
+            #[cfg(any(test, unix))]
+            pub mod inmacro;
+        }
+"#).unwrap();
     assert_eq!("hi", s.file_stem);
 
     assert_eq!(s.items[0].name, "foo");
@@ -252,4 +293,10 @@ fn source_items() {
     assert!(s.items[2].public);
     assert!(s.items[2].features.iter().eq(["foo"]));
     assert!(s.items[2].doc.is_none());
+
+    assert_eq!(s.items[3].name, "inmacro");
+    assert!(s.items[3].public);
+    assert!(s.items[3].is_test);
+    assert!(s.items[3].features.is_empty());
+    assert!(s.items[3].doc.is_none());
 }
