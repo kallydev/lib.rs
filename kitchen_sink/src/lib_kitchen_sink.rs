@@ -6,7 +6,9 @@ mod yearly;
 
 use anyhow::bail;
 use anyhow::Context;
+use util::PushInCapacity;
 use util::pick_top_n_unstable_by;
+use util::sort_top_n_unstable_by;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
@@ -659,7 +661,11 @@ impl KitchenSink {
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
         }
 
-        let mut ratios = self.index().unwrap().all_crates().par_bridge().filter_map(|origin| {
+        let all_crates = self.index().unwrap().all_crates();
+        let mut ratios = Vec::new();
+        ratios.reserve(all_crates.len());
+
+        ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
                     let d = self.summed_year_downloads(crate_name, curr_year).ok()?;
@@ -695,18 +701,19 @@ impl KitchenSink {
                 },
                 _ => None,
             }
-        }).collect::<Vec<_>>();
+        }));
 
         if ratios.is_empty() {
             warn!("no trending crates");
             return Vec::new();
         }
-        ratios.sort_unstable_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
-        let len = ratios.len();
-        let mut top: Vec<_> = ratios.drain(len.saturating_sub(top_n)..).map(|(o, s, _)| (o, f64::from(s))).collect();
-        ratios.sort_unstable_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(Ordering::Equal));
-        let len = ratios.len();
-        top.extend(ratios.drain(len.saturating_sub(top_n)..).map(|(o, _, s)| (o, f64::from(s))).take(top_n));
+        sort_top_n_unstable_by(&mut ratios, top_n, |a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
+        let split_pos = top_n.min(ratios.len());
+        let (top_ratios, rest_ratios) = ratios.split_at_mut(split_pos);
+        let mut top: Vec<_> = top_ratios.iter().map(|&(o, s, _)| (o.clone(), f64::from(s))).collect();
+        sort_top_n_unstable_by(rest_ratios, top_n, |a, b| b.2.partial_cmp(&a.2).unwrap_or(Ordering::Equal));
+        top.reserve(rest_ratios.len().min(top_n));
+        top.extend(rest_ratios.iter().take(top_n).map(|&(o, _, s)| (o.clone(), f64::from(s))));
         top
     }
 
@@ -794,45 +801,43 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn crates_to_reindex(&self) -> CResult<Vec<RichCrate>> {
+    pub async fn crates_to_reindex(&self, limit: u32) -> CResult<HashSet<Origin>> {
         let min_timestamp = self.crate_db.latest_crate_update_timestamp().await?.unwrap_or(0);
         tokio::task::yield_now().await;
-        let index = self.index()?;
-        let crates_io_crates = index.crates_io_crates();
-        let stream = futures::stream::iter(crates_io_crates.keys())
-            .map(move |name| async move {
-                self.rich_crate_async(&Origin::from_crates_io_name(name)).await.map_err(|e| error!("to reindex {}: {}", name, e)).ok()
-            })
-            .buffer_unordered(8)
-            .filter_map(|x| async {x});
-        let mut crates = stream.filter(move |k| {
-            let latest = k.versions().iter().map(|v| &v.created_at).max();
-            let res = if let Some(timestamp) = latest {
-                timestamp.timestamp() >= i64::from(min_timestamp)
-            } else {
-                true
-            };
-            async move { res }
-        })
-        .collect::<Vec<_>>().await;
-
-        let mut crates2 = futures::stream::iter(self.crate_db.crates_to_reindex().await?.into_iter())
-            .map(move |origin| async move {
-                self.force_crate_reindexing(&origin);
-                let _ = self.event_log.post(&SharedEvent::CrateUpdated(origin.to_str())).map_err(|e| error!("even {}", e));
-
-                self.rich_crate_async(&origin).await.map_err(|e| {
-                    error!("Can't reindex {:?}: {}", origin, e);
-                    for e in e.chain() {
-                        error!("• {}", e);
+        let mut crates = {
+            let index = self.index()?;
+            let crates_io_crates = index.crates_io_crates();
+            futures::stream::iter(crates_io_crates.keys())
+                .map(move |name| async move {
+                    let origin = Origin::from_crates_io_name(name);
+                    match self.rich_crate_async(&origin).await {
+                        Ok(k) => {
+                            let latest = k.versions().iter().map(|v| &v.created_at).max();
+                            if latest.map_or(true, |created| created.timestamp() >= i64::from(min_timestamp)) {
+                                Some(origin)
+                            } else {
+                                None
+                            }
+                        },
+                        Err(e) => {
+                            error!("to reindex {name}: {e}");
+                            if !self.crate_exists(&origin) {
+                                let _ = self.crate_db.delete_crate(&origin).await;
+                                None
+                            } else {
+                                Some(origin)
+                            }
+                        }
                     }
-                }).ok()
-            })
-            .buffer_unordered(8)
-            .filter_map(|x| async {x})
-            .collect::<Vec<_>>().await;
-
-        crates.append(&mut crates2);
+                })
+                .buffer_unordered(8)
+                .filter_map(|x| async {x})
+                .take(limit as usize)
+                .collect::<HashSet<_>>().await
+        };
+        let rest = self.crate_db.crates_to_reindex(limit).await?;
+        crates.reserve(rest.len());
+        crates.extend(rest);
         Ok(crates)
     }
 
@@ -4330,6 +4335,8 @@ impl KitchenSink {
         let top_keywords: HashSet<_> = top_keywords.iter().map(|(k, _)| k.as_str()).collect();
 
         crates.clear();
+        debug_assert!(crates.capacity() >= with_owners.len());
+
         let mut seen_owners = HashMap::new();
         let mut seen_keywords = HashMap::new();
         let mut seen_owner_keywords = HashMap::new();
@@ -4364,7 +4371,7 @@ impl KitchenSink {
             // +7 here allows some duplication, and penalizes harder only after a few crates
             // adding original score means it'll never get lower than 1/3rd
             let new_score = score * 0.5 + (score + 7.) / (7. + dupe_points);
-            crates.push((origin.clone(), new_score));
+            crates.push_in_cap((origin.clone(), new_score));
         }
         crates.sort_unstable_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
     }
@@ -4524,6 +4531,7 @@ impl KitchenSink {
     }
 
     pub fn index(&self) -> Result<&Index, KitchenSinkErr> {
+        running()?;
         Ok(self.index.get_or_try_init(|| {
             Index::new(&self.data_path)
         })?)

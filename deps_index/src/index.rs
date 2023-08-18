@@ -274,8 +274,8 @@ impl Index {
 
     /// All crates available in the crates.io index and our index
     ///
-    pub fn all_crates(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.git_index.crates().cloned().chain(self.crates_io_crates().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>().into_iter()
+    pub fn all_crates(&self) -> Vec<Origin> {
+        self.git_index.crates().cloned().chain(self.crates_io_crates().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>()
     }
 
     pub fn number_of_all_crates(&self) -> usize {

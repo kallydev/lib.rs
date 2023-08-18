@@ -955,7 +955,13 @@ impl<'a> CratePage<'a> {
     /// analyze dependencies checking their weight and their license
     async fn crate_size_and_viral_license(&self, deps: DepInfMap) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
         let mut viral_license: Option<CrateLicense> = None;
-        let tmp: Vec<_> = futures::stream::iter(deps)
+
+        let mut main_lang_stats = self.ver.language_stats().clone();
+        let mut main_crate_size = self.ver.crate_size();
+        let mut deps_size_typical = DepsSize::default();
+        let mut deps_size_minimal = DepsSize::default();
+
+        futures::stream::iter(deps)
             .map(|(name, (depinf, semver))| async move {
                 if depinf.ty == DepTy::Dev {
                     return None;
@@ -995,64 +1001,59 @@ impl<'a> CratePage<'a> {
                 Some((depinf, krate, weight, weight_minimal))
             })
             .buffer_unordered(8)
-            .filter_map(|x| async {x})
-            .collect::<Vec<_>>().await;
+            .for_each(|res| {
+                if let Some((depinf, krate, weight, weight_minimal)) = res {
+                    if let Some(dep_license) = krate.license() {
+                        // if the parent crate itself is copyleft
+                        // then there's no need to raise alerts about copyleft dependencies.
+                        if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
+                            let prev_license = viral_license.as_ref().map(|c| &*c.license);
+                            let virality = compare_virality(dep_license, prev_license);
+                            let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
+                            let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
+                            // Prefer showing non-optional, direct dependency
+                            if virality
+                                .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})
+                                .then(if depinf.direct {Ordering::Greater} else {Ordering::Equal})
+                                == Ordering::Greater {
+                                viral_license = Some(CrateLicense {
+                                    origin: krate.origin().clone(),
+                                    optional: new_is_optional,
+                                    license: dep_license.into(),
+                                });
+                            }
+                        }
+                    }
 
-        let mut main_lang_stats = self.ver.language_stats().clone();
-        let mut main_crate_size = self.ver.crate_size();
-        let mut deps_size_typical = DepsSize::default();
-        let mut deps_size_minimal = DepsSize::default();
+                    let crate_size = krate.crate_size();
+                    let tarball_weighed = (crate_size.0 as f32 * weight) as u64;
+                    let uncompr_weighed = (crate_size.1 as f32 * weight) as u64;
+                    let tarball_weighed_minimal = (crate_size.0 as f32 * weight_minimal) as u64;
+                    let uncompr_weighed_minimal = (crate_size.1 as f32 * weight_minimal) as u64;
+                    let crate_stats = krate.language_stats();
 
-        for (depinf, krate, weight, weight_minimal) in tmp {
-            if let Some(dep_license) = krate.license() {
-                // if the parent crate itself is copyleft
-                // then there's no need to raise alerts about copyleft dependencies.
-                if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
-                    let prev_license = viral_license.as_ref().map(|c| &*c.license);
-                    let virality = compare_virality(dep_license, prev_license);
-                    let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
-                    let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
-                    // Prefer showing non-optional, direct dependency
-                    if virality
-                        .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})
-                        .then(if depinf.direct {Ordering::Greater} else {Ordering::Equal})
-                        == Ordering::Greater {
-                        viral_license = Some(CrateLicense {
-                            origin: krate.origin().clone(),
-                            optional: new_is_optional,
-                            license: dep_license.into(),
-                        });
+                    if depinf.direct && Self::is_same_project(self.ver, &krate) {
+                        main_crate_size.0 += tarball_weighed;
+                        main_crate_size.1 += uncompr_weighed;
+
+                        for (&lang, val) in &crate_stats.langs {
+                            let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
+                            e.code += (val.code as f32 * weight) as u32;
+                            e.comments += (val.comments as f32 * weight) as u32;
+                        }
+                    } else {
+                        let sloc = crate_stats.langs.iter().filter(|(l, _)| l.is_code()).map(|(_, v)| v.code).sum::<u32>();
+
+                        deps_size_typical.tarball += tarball_weighed;
+                        deps_size_typical.uncompressed += uncompr_weighed;
+                        deps_size_typical.lines += (sloc as f32 * weight) as usize;
+                        deps_size_minimal.tarball += tarball_weighed_minimal;
+                        deps_size_minimal.uncompressed += uncompr_weighed_minimal;
+                        deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
                     }
                 }
-            }
-
-            let crate_size = krate.crate_size();
-            let tarball_weighed = (crate_size.0 as f32 * weight) as u64;
-            let uncompr_weighed = (crate_size.1 as f32 * weight) as u64;
-            let tarball_weighed_minimal = (crate_size.0 as f32 * weight_minimal) as u64;
-            let uncompr_weighed_minimal = (crate_size.1 as f32 * weight_minimal) as u64;
-            let crate_stats = krate.language_stats();
-
-            if depinf.direct && Self::is_same_project(self.ver, &krate) {
-                main_crate_size.0 += tarball_weighed;
-                main_crate_size.1 += uncompr_weighed;
-
-                for (&lang, val) in &crate_stats.langs {
-                    let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
-                    e.code += (val.code as f32 * weight) as u32;
-                    e.comments += (val.comments as f32 * weight) as u32;
-                }
-            } else {
-                let sloc = crate_stats.langs.iter().filter(|(l, _)| l.is_code()).map(|(_, v)| v.code).sum::<u32>();
-
-                deps_size_typical.tarball += tarball_weighed;
-                deps_size_typical.uncompressed += uncompr_weighed;
-                deps_size_typical.lines += (sloc as f32 * weight) as usize;
-                deps_size_minimal.tarball += tarball_weighed_minimal;
-                deps_size_minimal.uncompressed += uncompr_weighed_minimal;
-                deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
-            }
-        }
+                async {}
+            }).await;
 
         Ok((CrateSizes {
             tarball: main_crate_size.0,

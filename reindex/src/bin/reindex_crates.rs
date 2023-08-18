@@ -46,9 +46,11 @@ struct Reindexer {
 type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
 
 fn main() {
-    let everything = std::env::args().nth(1).map_or(false, |a| a == "--all");
-    let search_only = std::env::args().nth(1).map_or(false, |a| a == "--search");
-    let specific: Vec<_> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).map(|name| {
+    let (options, crate_filters) = std::env::args().skip(1).partition::<Vec<_>, _>(|a| a.starts_with('-'));
+
+    let everything = options.iter().any(|a| a == "--all");
+    let search_only = options.iter().any(|a| a == "--search");
+    let specific: Vec<_> = crate_filters.into_iter().map(|name| {
         Origin::try_from_crates_io_name(&name).unwrap_or_else(|| Origin::from_str(name))
     }).collect();
 
@@ -109,11 +111,14 @@ fn main() {
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter())
     } else if everything || search_only {
-        let mut c: Vec<_> = r.crates.index().unwrap().all_crates().collect::<Vec<_>>();
-        c.shuffle(&mut thread_rng());
-        Box::new(c.into_iter())
+        let mut urgent = rt.block_on(r.crates.crates_to_reindex(2000)).unwrap()
+            .into_iter().collect::<Vec<_>>();
+        urgent.shuffle(&mut thread_rng());
+        let mut all = r.crates.index().unwrap().all_crates();
+        all.shuffle(&mut thread_rng());
+        Box::new(urgent.into_iter().chain(all))
     } else {
-        Box::new(rt.block_on(r.crates.crates_to_reindex()).unwrap().into_iter().map(|c| c.origin().clone()))
+        Box::new(rt.block_on(r.crates.crates_to_reindex(500)).unwrap().into_iter())
     };
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
@@ -126,21 +131,21 @@ fn main() {
     let _ = async_cleanup_thread.join();
 }
 
-async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, reindexing_all_crates: bool) {
+async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
     let renderer = &Renderer::new(None);
     let seen_repos = &Mutex::new(HashSet::new());
     let repo_concurrency = &tokio::sync::Semaphore::new(4);
-    futures::stream::iter(crate_origins.enumerate()).map(move |(i, origin)| {
+    futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(16, move |(i, origin)| {
         let mut tx = tx.clone();
         async move {
         if stopped() {return;}
         println!("{i}…");
         if !search_only {
-            match run_timeout("hv", 62, r.crates.index_crate_highest_version(&origin, reindexing_all_crates)).await {
+            match run_timeout("hv", 62, r.crates.index_crate_highest_version(&origin, skip_heavy_indexing)).await {
                 Ok(()) => {},
                 err => {
                     print_res(err);
-                    if reindexing_all_crates { return; }
+                    if skip_heavy_indexing { return; }
                     // on hourly updates, try to continue and update score, search, etc.
                 },
             }
@@ -150,7 +155,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout("rc", 70, r.index_crate(&origin, renderer, &mut tx)).await {
+        match run_timeout("rc", 59, r.index_crate(&origin, renderer, &mut tx)).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -171,9 +176,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             },
             err => print_res(err),
         }
-    }})
-    .buffer_unordered(16)
-    .collect::<()>().await;
+    }}).await;
 }
 
 impl Reindexer {

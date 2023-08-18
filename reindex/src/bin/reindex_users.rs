@@ -30,7 +30,7 @@ fn dump_error(e: &anyhow::Error) {
 }
 
 async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
-    let mut all_crates = crates.index().unwrap().all_crates().collect::<Vec<_>>();
+    let mut all_crates = crates.index().unwrap().all_crates();
     all_crates.shuffle(&mut rand::thread_rng());
 
     let mut waiting = JoinSet::new();
