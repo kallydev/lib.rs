@@ -34,6 +34,8 @@ lib.rs often uses heuristics to complete and fix data. Most of the data quality 
 
  * If a crate is flagged as unmaintained by rustsec.org or cargo-crev reviwers, the crate page will show an unmaintained badge.
 
+ * cargo-vet diff reviews are displayed as full reviews if the safe-to-deploy diffs from the same source can be added together to cover all versions of the crate.
+
  * If a crate's repository is archived on GitHub, the crate page will reflect that.
 
  * Relationships between multiple crates are deduced based on directory structure of their repository (if they share a monorepo), naming schemes (e.g. a `_derive` suffix), and shared owners on crates-io.
