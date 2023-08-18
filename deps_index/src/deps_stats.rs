@@ -1,7 +1,6 @@
 use crates_index::Crate;
 use util::CowAscii;
 use std::time::Instant;
-
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
 use crate::{DepsErr, IVersion};
 use crate::Origin;
@@ -89,7 +88,7 @@ impl DepVisitor {
     }
 
     pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
-        let target_addr: &HashMap<DepName, Dep> = depset;
+        let target_addr: &DepSet = depset;
         if self.node_visited.insert((depinf, target_addr as *const _)) {
             depset.iter().for_each(move |(name, dep)| {
                 cb(self, *name, dep);

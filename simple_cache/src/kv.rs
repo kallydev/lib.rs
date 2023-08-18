@@ -12,6 +12,7 @@ use parking_lot::RwLockReadGuard;
 use parking_lot::RwLockWriteGuard;
 use std::sync::Arc;
 use log::{debug, info, warn, error};
+use ahash::HashMap;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -30,8 +31,6 @@ use std::os::macos::fs::MetadataExt;
 #[cfg(target_os = "linux")]
 use std::os::linux::fs::MetadataExt;
 
-type FxHashMap<K, V> = std::collections::HashMap<K, V, ahash::RandomState>;
-
 #[derive(Serialize, Deserialize, Clone)]
 struct RawEntry {
     compressed: Box<[u8]>,
@@ -40,7 +39,7 @@ struct RawEntry {
 }
 
 struct Inner<K> {
-    data: Option<FxHashMap<K, RawEntry>>,
+    data: Option<HashMap<K, RawEntry>>,
     writes: usize,
     next_autosave: usize,
     next_save_time: Instant,
@@ -77,7 +76,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         let data = if path.exists() {
             None
         } else {
-            Some(FxHashMap::default())
+            Some(HashMap::default())
         };
 
         Ok(Self {
@@ -141,16 +140,16 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         })
     }
 
-    fn load_data(&self) -> Result<(u64, FxHashMap<K, RawEntry>), Error> {
+    fn load_data(&self) -> Result<(u64, HashMap<K, RawEntry>), Error> {
         let f = File::open(&self.path)?;
         let file_size = f.metadata()?.st_size();
         let mut f = BufReader::new(f);
-        let data: FxHashMap<K, RawEntry> = match rmp_serde::from_read(&mut f) {
+        let data: HashMap<K, RawEntry> = match rmp_serde::from_read(&mut f) {
             Ok(data) => data,
             Err(e) => {
                 warn!("Trying to upgrade the file {}: {e}", self.path.display());
                 f.rewind()?;
-                let data2: FxHashMap<K, Box<[u8]>> = rmp_serde::from_read(&mut f).map_err(|e| {
+                let data2: HashMap<K, Box<[u8]>> = rmp_serde::from_read(&mut f).map_err(|e| {
                     error!("File {} is broken: {}", self.path.display(), e);
                     e
                 })?;

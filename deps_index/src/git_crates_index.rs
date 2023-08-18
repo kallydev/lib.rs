@@ -2,11 +2,10 @@ use crate::DepsErr;
 use crate::Origin;
 use std::fs;
 use std::path::Path;
-
-type FxHashSet<V> = std::collections::HashSet<V, ahash::RandomState>;
+use ahash::HashSet;
 
 pub struct GitIndex {
-    index: FxHashSet<Origin>,
+    index: HashSet<Origin>,
 }
 
 impl GitIndex {

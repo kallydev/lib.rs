@@ -445,7 +445,6 @@ fn find_category<'a>(slugs: impl Iterator<Item = &'a str>) -> Option<&'static Ca
 
 #[tracing::instrument(level = "debug", skip(state))]
 fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResponse>, ServerError> {
-    let path = &path[1..]; // remove leading /
     if !is_alnum(path) {
         return Ok(None);
     }
@@ -530,20 +529,28 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
-    assert!(path.starts_with('/'));
     if let Some(path_trimmed) = path.strip_suffix('/').or_else(|| if path.starts_with("//") { path.strip_prefix('/') } else { None }) {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path_trimmed)).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path_trimmed.trim_end_matches('/'))).finish());
     }
 
-    if let Some(cat) = find_category(path.split('/').skip(1)) {
+    let mut path = path.strip_prefix('/').unwrap_or(path);
+
+    if let Some(cat) = find_category(path.split('/')) {
         return Box::pin(handle_category(req, cat)).await;
     }
 
-    match handle_static_page(state, path) {
-        Ok(None) => {},
-        Ok(Some(page)) => return Ok(page),
-        Err(err) => return Err(err),
+    if let Some(page) = handle_static_page(state, path)? {
+        return Ok(page);
     }
+
+    let subpage_suffix = path.rsplit_once('/').and_then(|(rest, suffix)| {
+        if matches!(suffix, "features" | "versions" | "source" | "rev" | "reverse_dependencies" | "crev" | "audit") {
+            path = rest;
+            Some(suffix)
+        } else {
+            None
+        }
+    });
 
     let name = path.trim_matches('/').to_owned();
     let crates = state.crates.load();
@@ -592,7 +599,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             }).await.unwrap()
         };
         return Ok(if show_crate {
-            HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(k.name())))).finish()
+            let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
+            HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
         } else {
             HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish()
         })

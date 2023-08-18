@@ -124,8 +124,6 @@ use ahash::HashSetExt;
 
 pub type ArcRichCrateVersion = Arc<RichCrateVersion>;
 
-type FxHashMap<K, V> = std::collections::HashMap<K, V, ahash::RandomState>;
-
 pub type CError = anyhow::Error;
 pub type CResult<T> = Result<T, CError>;
 pub type KResult<T> = Result<T, KitchenSinkErr>;
@@ -302,9 +300,9 @@ pub struct KitchenSink {
     pub text_from_source_code_cache: SimpleCache,
     user_db: user_db::UserDb,
     pub gh: github_info::GitHub,
-    loaded_rich_crate_version_cache: RwLock<FxHashMap<Origin, ArcRichCrateVersion>>,
+    loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
-    top_crates_cached: Mutex<FxHashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
+    top_crates_cached: Mutex<HashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
@@ -418,10 +416,10 @@ impl KitchenSink {
             text_from_source_code_cache: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
             gh: gh.context("gh")?,
-            loaded_rich_crate_version_cache: RwLock::new(FxHashMap::default()),
+            loaded_rich_crate_version_cache: RwLock::new(HashMap::default()),
             git_checkout_path: data_path.join("git"),
             category_crate_counts: DoubleCheckedCell::new(),
-            top_crates_cached: Mutex::new(FxHashMap::default()),
+            top_crates_cached: Mutex::new(HashMap::default()),
             yearly: AllDownloads::new(data_path),
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).context("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv")).context("abl")?,

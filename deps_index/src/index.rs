@@ -186,7 +186,7 @@ pub struct Index {
     git_index: GitIndex,
 
     pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
-    pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, ahash::RandomState>,
+    pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
     deps_stats: DoubleCheckedCell<DepsStats>,
 }
 
@@ -306,7 +306,7 @@ impl Index {
     pub fn cache_key_for_crate(&self, name: &str) -> Result<u64, DepsErr> {
         use std::hash::Hash;
         use std::hash::Hasher;
-        let mut hasher = fxhash::FxHasher::default();
+        let mut hasher = util::FxHasher::default();
 
         let c = self.crates_io_crate_by_lowercase_name(name)?;
         for v in c.versions() {
@@ -708,7 +708,7 @@ pub struct Features {
 }
 
 pub type DepName = (Sym, Sym);
-pub type DepSet = HashMap<DepName, Dep>;
+pub type DepSet = util::FxHashMap<DepName, Dep>;
 pub type ArcDepSet = Arc<DepSet>;
 
 #[derive(Clone)]

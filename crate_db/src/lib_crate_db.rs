@@ -664,7 +664,7 @@ impl CrateDb {
                     let invited_by_github_id: Option<u32> = row.get(1)?;
                     let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
                     Ok((github_id, (invited_by_github_id, invited_at)))
-                })?.collect::<Result<HashMap<u32, _>>>()?;
+                })?.collect::<Result<util::FxHashMap<u32, _>>>()?;
 
                 for o in owners {
                     let Some(github_id) = o.github_id() else {
