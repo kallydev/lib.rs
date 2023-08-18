@@ -181,7 +181,7 @@ impl RefUnwindSafe for Index {}
 impl UnwindSafe for Index {}
 
 pub struct Index {
-    indexed_crates: RwLock<HashMap<SmolStr, Crate>>,
+    indexed_crates_lazy: RwLock<HashMap<SmolStr, Crate>>,
     crates_index_path: PathBuf,
     git_index: GitIndex,
 
@@ -193,13 +193,12 @@ pub struct Index {
 impl Index {
     pub fn new(data_dir: &Path) -> Result<Self, DepsErr> {
         let crates_index_path = data_dir.join("index");
-        let indexed_crates = Self::scan_crates_index(&crates_index_path, false)?;
         Ok(Self {
             git_index: GitIndex::new(data_dir)?,
             deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: RwLock::new(StringInterner::new()),
             deps_stats: DoubleCheckedCell::new(),
-            indexed_crates: indexed_crates.into(),
+            indexed_crates_lazy: Default::default(),
             crates_index_path,
         })
     }
@@ -234,7 +233,7 @@ impl Index {
 
     pub fn update_crate_index(&self) -> Result<(), DepsErr> {
         let new_index = Self::scan_crates_index(&self.crates_index_path, true)?;
-        let mut locked_index = self.indexed_crates.try_write_for(Duration::from_secs(60))
+        let mut locked_index = self.indexed_crates_lazy.try_write_for(Duration::from_secs(60))
             .expect("can't replace crates index copy due to a weirdly long-lived lock");
         *locked_index = new_index;
         Ok(())
@@ -245,11 +244,25 @@ impl Index {
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
     pub fn crates_io_crates(&self) -> RwLockReadGuard<HashMap<SmolStr, Crate>> {
-        self.indexed_crates.read()
+        loop {
+            let r = self.indexed_crates_lazy.read();
+            if !r.is_empty() {
+                return r;
+            } else {
+                drop(r);
+                let mut w = self.indexed_crates_lazy.write();
+                if w.is_empty() {
+                    let new_index = Self::scan_crates_index(&self.crates_index_path, false).expect("Lazy index read failure");
+                    assert!(!new_index.is_empty());
+                    *w = new_index;
+                }
+                drop(w);
+            }
+        }
     }
 
     pub fn number_of_crates_io_crates(&self) -> usize {
-        self.indexed_crates.read().len()
+        self.crates_io_crates().len()
     }
 
     pub fn crate_exists(&self, origin: &Origin) -> bool {
@@ -262,11 +275,11 @@ impl Index {
     /// All crates available in the crates.io index and our index
     ///
     pub fn all_crates(&self) -> impl Iterator<Item = Origin> + '_ {
-        self.git_index.crates().cloned().chain(self.indexed_crates.read().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>().into_iter()
+        self.git_index.crates().cloned().chain(self.crates_io_crates().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>().into_iter()
     }
 
     pub fn number_of_all_crates(&self) -> usize {
-        self.git_index.len() + self.indexed_crates.read().len()
+        self.git_index.len() + self.crates_io_crates().len()
     }
 
     #[tracing::instrument(skip_all)]
@@ -284,7 +297,7 @@ impl Index {
     #[inline]
     pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<MappedRwLockReadGuard<Crate>, DepsErr> {
         debug_assert_eq!(name, name.as_ascii_lowercase());
-        let indexed_crates = self.indexed_crates.read();
+        let indexed_crates = self.crates_io_crates();
         RwLockReadGuard::try_map(indexed_crates, |k| k.get(name))
             .map_err(|_| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
     }

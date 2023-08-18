@@ -179,8 +179,8 @@ impl Index {
     }
 
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
-        let start = Instant::now();
         let crates = &*self.crates_io_crates();
+        let start = Instant::now();
         let crates: Vec<(&str, HashMap<_,_>)> = crates
             .par_iter()
             .filter_map(move |(name_lowercase, c)| {
