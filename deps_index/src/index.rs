@@ -206,9 +206,10 @@ impl Index {
     fn scan_crates_index(crates_index_path: &Path, update: bool) -> Result<HashMap<SmolStr, Crate>, DepsErr> {
         debug!("Scanning crates index at {}…", crates_index_path.display());
         let start = Instant::now();
-        let mut crates_io_index = crates_index::Index::with_path(crates_index_path, "https://github.com/rust-lang/crates.io-index")?;
+        let mut crates_io_index = crates_index::Index::with_path(crates_index_path, "https://github.com/rust-lang/crates.io-index")
+            .map_err(|e| DepsErr::CratesIndex(Arc::new(e)))?;
         if update {
-            crates_io_index.update()?;
+            crates_io_index.update().map_err(|e| DepsErr::CratesIndex(Arc::new(e)))?;
         }
         let indexed_crates: HashMap<_,_> = crates_io_index.crates_parallel()
             .filter_map(|c| {
@@ -242,16 +243,16 @@ impl Index {
     ///
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
-    pub fn crates_io_crates(&self) -> RwLockReadGuard<HashMap<SmolStr, Crate>> {
+    pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<HashMap<SmolStr, Crate>>, DepsErr> {
         loop {
             let r = self.indexed_crates_lazy.read();
             if !r.is_empty() {
-                return r;
+                return Ok(r);
             } else {
                 drop(r);
                 let mut w = self.indexed_crates_lazy.write();
                 if w.is_empty() {
-                    let new_index = Self::scan_crates_index(&self.crates_index_path, false).expect("Lazy index read failure");
+                    let new_index = Self::scan_crates_index(&self.crates_index_path, false)?;
                     assert!(!new_index.is_empty());
                     *w = new_index;
                 }
@@ -260,8 +261,8 @@ impl Index {
         }
     }
 
-    pub fn number_of_crates_io_crates(&self) -> usize {
-        self.crates_io_crates().len()
+    pub fn number_of_crates_io_crates(&self) -> Result<usize, DepsErr> {
+        Ok(self.crates_io_crates()?.len())
     }
 
     pub fn crate_exists(&self, origin: &Origin) -> bool {
@@ -273,12 +274,12 @@ impl Index {
 
     /// All crates available in the crates.io index and our index
     ///
-    pub fn all_crates(&self) -> Vec<Origin> {
-        self.git_index.crates().cloned().chain(self.crates_io_crates().keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>()
+    pub fn all_crates(&self) -> Result<Vec<Origin>, DepsErr> {
+        Ok(self.git_index.crates().cloned().chain(self.crates_io_crates()?.keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>())
     }
 
-    pub fn number_of_all_crates(&self) -> usize {
-        self.git_index.len() + self.crates_io_crates().len()
+    pub fn number_of_all_crates(&self) -> Result<usize, DepsErr> {
+        Ok(self.git_index.len() + self.number_of_crates_io_crates()?)
     }
 
     #[tracing::instrument(skip_all)]
@@ -296,7 +297,7 @@ impl Index {
     #[inline]
     pub fn crates_io_crate_by_lowercase_name(&self, name: &str) -> Result<MappedRwLockReadGuard<Crate>, DepsErr> {
         debug_assert_eq!(name, name.as_ascii_lowercase());
-        let indexed_crates = self.crates_io_crates();
+        let indexed_crates = self.crates_io_crates()?;
         RwLockReadGuard::try_map(indexed_crates, |k| k.get(name))
             .map_err(|_| DepsErr::CrateNotFound(Origin::from_crates_io_name(name)))
     }

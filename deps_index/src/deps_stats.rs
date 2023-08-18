@@ -118,7 +118,7 @@ impl DepVisitor {
 
 impl Index {
     pub fn all_dependencies_flattened(&self, c: &impl ICrate) -> Result<DepInfMap, DepsErr> {
-        let collected = self.all_dependencies_flattened_internal(&self.crates_io_crates(), c)?;
+        let collected = self.all_dependencies_flattened_internal(&*self.crates_io_crates()?, c)?;
 
         if collected.is_empty() {
             return Ok(HashMap::default());
@@ -178,7 +178,7 @@ impl Index {
     }
 
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
-        let crates = &*self.crates_io_crates();
+        let crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();
         let crates: Vec<(&str, HashMap<_,_>)> = crates
             .par_iter()

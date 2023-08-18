@@ -549,15 +549,15 @@ impl KitchenSink {
 
     // Get top n crates-io crates with most sharply increasing downloads
     #[inline(never)]
-    pub async fn trending_crates(&self, top_n: usize, rend: &RendCtx) -> Vec<(Origin, f64)> {
+    pub async fn trending_crates(&self, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
         let mut top = block_in_place(|| {
             self.trending_crates_raw(top_n)
-        });
+        })?;
         let crates_present: HashSet<_> = top.iter().filter_map(|(o, _)| match o {
                 Origin::CratesIo(name) => Some(name.clone()),
                 _ => None,
         }).collect();
-        if let Ok(stats) = self.index().unwrap().deps_stats().await {
+        if let Ok(stats) = self.index()?.deps_stats().await {
             for (o, score) in &mut top {
                 if let Origin::CratesIo(name) = o {
                     if let Some(s) = stats.counts.get(&**name) {
@@ -597,7 +597,7 @@ impl KitchenSink {
 
         watch("knock_duplicates", self.knock_duplicates(&mut top, rend)).await;
         top.truncate(top_n);
-        top
+        Ok(top)
     }
 
 
@@ -633,7 +633,7 @@ impl KitchenSink {
     }
 
     // actually gives 2*top_n…
-    fn trending_crates_raw(&self, top_n: usize) -> Vec<(Origin, f64)> {
+    fn trending_crates_raw(&self, top_n: usize) -> KResult<Vec<(Origin, f64)>> {
         let mut now = Utc::now().date_naive();
         let mut day_of_year = now.ordinal0() as usize;
         if day_of_year < 7 {
@@ -661,7 +661,7 @@ impl KitchenSink {
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
         }
 
-        let all_crates = self.index().unwrap().all_crates();
+        let all_crates = self.index()?.all_crates()?;
         let mut ratios = Vec::new();
         ratios.reserve(all_crates.len());
 
@@ -705,7 +705,7 @@ impl KitchenSink {
 
         if ratios.is_empty() {
             warn!("no trending crates");
-            return Vec::new();
+            return Ok(Vec::new());
         }
         sort_top_n_unstable_by(&mut ratios, top_n, |a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
         let split_pos = top_n.min(ratios.len());
@@ -714,7 +714,7 @@ impl KitchenSink {
         sort_top_n_unstable_by(rest_ratios, top_n, |a, b| b.2.partial_cmp(&a.2).unwrap_or(Ordering::Equal));
         top.reserve(rest_ratios.len().min(top_n));
         top.extend(rest_ratios.iter().take(top_n).map(|&(o, _, s)| (o.clone(), f64::from(s))));
-        top
+        Ok(top)
     }
 
     // Monthly downloads, sampled from last few days or weeks

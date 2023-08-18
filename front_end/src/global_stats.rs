@@ -175,7 +175,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
 
-    let total_crate_num = kitchen_sink.index()?.number_of_all_crates() as u32;
+    let total_crate_num = kitchen_sink.index()?.number_of_all_crates()? as u32;
     let stats = GlobalStats {
         total_crate_num,
         total_owners_at_month,

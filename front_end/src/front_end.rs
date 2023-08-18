@@ -257,6 +257,7 @@ pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], ve
 pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (top, upd) = futures::join!(kitchen_sink.trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(70, rend)));
     let upd = upd?;
+    let top = top?;
 
     let mut seen = HashSet::new();
     let mut tmp1 = Vec::with_capacity(upd.len());

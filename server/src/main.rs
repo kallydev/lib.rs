@@ -459,8 +459,8 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .map(|c| if c == '-' {' '} else {c}).collect();
     let crates = state.crates.load();
     let index = crates.index().map_err(anyhow::Error::from)?;
-    let crate_num = index.number_of_crates_io_crates();
-    let total_crate_num = index.number_of_all_crates();
+    let crate_num = index.number_of_crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
+    let total_crate_num = index.number_of_all_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
 
     let md = std::fs::read_to_string(md_path).context("reading static page")?
         .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))

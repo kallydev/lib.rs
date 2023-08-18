@@ -1,6 +1,7 @@
 mod index;
 pub use index::*;
 use rich_crate::Origin;
+use triomphe::Arc;
 use std::path::PathBuf;
 
 mod deps_stats;
@@ -27,7 +28,7 @@ pub enum DepsErr {
     #[error("Crates index: {0}")]
     Crates(String),
     #[error("Crates index err")]
-    CratesIndex(#[from] #[source] crates_index::Error),
+    CratesIndex(#[source] Arc<crates_index::Error>),
     #[error("Index is empty or parsing failed")]
     IndexBroken,
     #[error("Error in git index file {0:?}: {1}")]

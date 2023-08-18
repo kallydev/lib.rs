@@ -30,7 +30,7 @@ fn dump_error(e: &anyhow::Error) {
 }
 
 async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
-    let mut all_crates = crates.index().unwrap().all_crates();
+    let mut all_crates = crates.index()?.all_crates()?;
     all_crates.shuffle(&mut rand::thread_rng());
 
     let mut waiting = JoinSet::new();
@@ -63,7 +63,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             };
             let owners = crates.crate_owners(&o, kitchen_sink::CrateOwners::All).await.unwrap_or_default();
             for owner in owners.iter().filter(|o| o.kind == OwnerKind::User && o.github_id.is_some()) {
-                let github_id = owner.github_id.unwrap();
+                let github_id = owner.github_id.unwrap_or(0);
                 if seen_owners.lock().unwrap().insert(github_id) {
                     print!("@{}… ", owner.crates_io_login);
                     if let Err(err) = index_owner(&crates, owner).await {

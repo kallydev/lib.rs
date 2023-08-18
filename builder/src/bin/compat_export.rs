@@ -38,7 +38,7 @@ async fn main() {
     println!("void !<=0.0.4");
     println!("winapi !<=0.1.17");
 
-    futures::stream::iter(crates.index().unwrap().crates_io_crates().iter())
+    futures::stream::iter(crates.index().unwrap().crates_io_crates().unwrap().iter())
     .for_each_concurrent(4, |(name, c)| async move {
         if stopped() {
             return;

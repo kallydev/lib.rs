@@ -31,6 +31,7 @@ use simple_cache::TempCache;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::convert::TryInto;
+use std::process::ExitCode;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use triomphe::Arc;
@@ -45,7 +46,19 @@ struct Reindexer {
 /// (ver, downloads_per_month, source_code_texts, score)
 type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
 
-fn main() {
+fn main() -> ExitCode {
+    if let Err(e) = run() {
+        eprintln!("Failed: {e}");
+        for c in e.chain() {
+            eprintln!("  {c}");
+        }
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run() -> anyhow::Result<()> {
     let (options, crate_filters) = std::env::args().skip(1).partition::<Vec<_>, _>(|a| a.starts_with('-'));
 
     let everything = options.iter().any(|a| a == "--all");
@@ -58,11 +71,10 @@ fn main() {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .thread_name("reindex")
-        .build()
-        .unwrap();
+        .build()?;
 
 
-    let crates = rt.block_on(kitchen_sink::KitchenSink::new_default()).unwrap();
+    let crates = rt.block_on(kitchen_sink::KitchenSink::new_default())?;
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
     if everything {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
@@ -111,24 +123,25 @@ fn main() {
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter())
     } else if everything || search_only {
-        let mut urgent = rt.block_on(r.crates.crates_to_reindex(2000)).unwrap()
+        let mut urgent = rt.block_on(r.crates.crates_to_reindex(2000))?
             .into_iter().collect::<Vec<_>>();
         urgent.shuffle(&mut thread_rng());
-        let mut all = r.crates.index().unwrap().all_crates();
+        let mut all = r.crates.index()?.all_crates()?;
         all.shuffle(&mut thread_rng());
         Box::new(urgent.into_iter().chain(all))
     } else {
-        Box::new(rt.block_on(r.crates.crates_to_reindex(500)).unwrap().into_iter())
+        Box::new(rt.block_on(r.crates.crates_to_reindex(500))?.into_iter())
     };
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
         main_indexing_loop(r, c, tx, repos, search_only, everything).await;
         if stopped() {return;}
         index_thread.await.unwrap().unwrap();
-    }))).unwrap();
+    })))?;
 
     stop();
     let _ = async_cleanup_thread.join();
+    Ok(())
 }
 
 async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
