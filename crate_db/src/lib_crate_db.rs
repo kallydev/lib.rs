@@ -191,12 +191,13 @@ impl CrateDb {
             let mut prev_categories = tx.prepare_cached("SELECT slug FROM categories WHERE crate_id = ?1")?;
             let mut clear_categories = tx.prepare_cached("DELETE FROM categories WHERE crate_id = ?1")?;
             let mut insert_category = tx.prepare_cached("INSERT OR IGNORE INTO categories (crate_id, slug, rank_weight, relevance_weight) VALUES (?1, ?2, ?3, ?4)")?;
-            let mut get_crate_id = tx.prepare_cached("SELECT id, recent_downloads FROM crates WHERE origin = ?1")?;
+            let mut get_crate_id = tx.prepare_cached("SELECT id, recent_downloads, ranking FROM crates WHERE origin = ?1")?;
 
             insert_crate.execute((&origin, 0i32, 0i32))?;
-            let (crate_id, downloads): (u32, u32) = get_crate_id.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1))))
+            let (crate_id, downloads, ranking): (u32, u32, Option<f32>) = get_crate_id.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1), row.get_unwrap(2))))
                 .map_err(|e| Error::Db(e, "crate id"))?;
-            let is_important_ish = downloads > 1500 && !c.is_spam_or_hidden;
+            let ranking = ranking.unwrap_or(0.);
+            let is_important_ish = (ranking > 0.5 || downloads > 1500) && !c.is_spam_or_hidden;
 
             if let Some(repo) = c.repository {
                 let url = repo.canonical_git_url();
@@ -256,7 +257,7 @@ impl CrateDb {
             // so knock all keywords' importance if it's yanked
             insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
 
-            let days = if is_important_ish { 31 } else if c.is_spam_or_hidden || c.source_data.is_yanked { 360 } else { 90 };
+            let days = if is_important_ish { 31 } else if c.is_spam_or_hidden || c.source_data.is_yanked || (ranking > 0. && ranking < 0.3) { 360 } else { 90 };
             let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * days) as u32;
 
             mark_updated.execute((crate_id, next_timestamp))?;
