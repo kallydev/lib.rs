@@ -1107,6 +1107,10 @@ impl KitchenSink {
         let mut data = match maybe_data {
             Some(data) => data,
             None => {
+                if !self.crate_exists(origin) {
+                    warn!("tried to fetch non-existent crate? {origin:?}");
+                    return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
+                }
                 if allow_stale {
                     self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str()))?;
                     return Err(KitchenSinkErr::CacheExpired.into());
