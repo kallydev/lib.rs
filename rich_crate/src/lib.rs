@@ -23,6 +23,7 @@ pub enum Origin {
 }
 
 impl fmt::Debug for Origin {
+    #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Origin::CratesIo(name) => write!(f, "Origin( lib.rs/{name} )"),
@@ -157,6 +158,8 @@ fn roundtrip() {
 
 #[test]
 fn roundtrip_gh() {
+    assert!(32 <= std::mem::size_of::<Origin>());
+
     let o1 = Origin::from_github(SimpleRepo { owner: "foo".into(), repo: "bar".into() }, "baz");
     let o3 = Origin::from_github(SimpleRepo { owner: "foo".into(), repo: "bar".into() }, "other_package");
     let o2 = Origin::from_str(o1.to_str());

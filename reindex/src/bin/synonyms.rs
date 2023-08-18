@@ -74,15 +74,15 @@ fn other<'a>(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSear
         }
     }
 
-    let mut rev_match: HashMap<String, String> = HashMap::new();
+    let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::new();
     for k in all_kw.keys() {
-        if let Some((other, _)) = top_other_keyword(index, k, &[k], &[]) {
+        if let Some((other, _)) = top_other_keyword(index, k, &[k]) {
             if let Some(reverse) = rev_match.get(&other) {
                 if reverse == k {
                     println!("{other},{k},2");
                 }
             } else {
-                rev_match.insert(k.to_string(), other);
+                rev_match.insert(k.clone(), other);
             }
         }
     }
@@ -135,17 +135,13 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
 }
 
 /// Most common + alterantive unrelated to most common
-fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str], skip_results: &[&str]) -> Option<(String, Vec<String>)> {
+fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
     let res = index.search(query, 300, true).ok()?.crates;
     if res.len() < 25 {
         return None; // noisy data?
     }
     let mut keyword_sets = res.iter().filter_map(|k| {
-        if k.keywords_normalized.iter().any(|k| skip_results.contains(&&**k)) {
-            return None;
-        }
-        let mut k: Vec<_> = k.keywords_normalized.iter()
-            .map(|k| k as &str)
+        let mut k: Vec<_> = k.keywords_normalized()
             .filter(|k| !skip_words.contains(k)).collect();
         k.sort_unstable();
         Some(k)
@@ -169,13 +165,13 @@ fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str], 
     Some((most_common, alt))
 }
 
-fn most_common_in_results(keyword_sets: &HashSet<Vec<&str>>) -> Option<String> {
+fn most_common_in_results(keyword_sets: &HashSet<Vec<&str>>) -> Option<SmolStr> {
     let mut counts: HashMap<&str, u32> = HashMap::new();
     for k in keyword_sets {
         for k in k {
             *counts.entry(k).or_default() += 1;
         }
     }
-    let most_common = counts.into_iter().max_by_key(|&(_, v)| v).map(|(k, _)| k.to_owned())?;
+    let most_common = counts.into_iter().max_by_key(|&(_, v)| v).map(|(k, _)| k.into())?;
     Some(most_common)
 }

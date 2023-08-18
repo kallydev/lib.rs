@@ -24,17 +24,17 @@ pub struct Categories {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Category {
-    pub name: String,
+    pub name: SmolStr,
     pub description: String,
     pub short_description: String,
-    pub standalone_name: Option<String>,
+    pub standalone_name: Option<SmolStr>,
     pub title: String,
     pub slug: String,
     // fudge factor for selecting primary category (how useful and specific it is)
     pub preference: f32,
     pub sub: CategoryMap,
-    pub siblings: Vec<String>,
-    pub obvious_keywords: Vec<String>,
+    pub siblings: Vec<SmolStr>,
+    pub obvious_keywords: Vec<SmolStr>,
 }
 
 pub type CategoryMap = BTreeMap<String, Category>;

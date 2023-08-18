@@ -44,6 +44,7 @@ pub enum GitError {
 impl std::error::Error for GitError {}
 
 impl std::fmt::Display for GitError {
+    #[cold]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
             GitError::IncompleteUrl => f.write_str("Incomplete URL"),

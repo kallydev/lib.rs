@@ -1721,6 +1721,7 @@ struct ServerError {
 }
 
 impl ServerError {
+    #[cold]
     pub fn new(err: anyhow::Error) -> Self {
         for cause in err.chain() {
             let mut s = cause.to_string();
@@ -1741,12 +1742,14 @@ impl ServerError {
 }
 
 impl From<anyhow::Error> for ServerError {
+    #[cold]
     fn from(err: anyhow::Error) -> Self {
         Self::new(err)
     }
 }
 
 impl From<tokio::task::JoinError> for ServerError {
+    #[cold]
     fn from(err: tokio::task::JoinError) -> Self {
         Self::new(err.into())
     }
@@ -1754,11 +1757,13 @@ impl From<tokio::task::JoinError> for ServerError {
 
 use std::fmt;
 impl fmt::Display for ServerError {
+    #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.err.fmt(f)
     }
 }
 impl fmt::Debug for ServerError {
+    #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.err.fmt(f)
     }

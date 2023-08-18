@@ -10,19 +10,20 @@ use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::MaintenanceStatus;
 use kitchen_sink::RendCtx;
+use log::error;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio::time::timeout_at;
-use log::error;
+use util::SmolStr;
 
 /// Data for category page template
 pub struct CatPage<'a> {
     pub cat: &'a Category,
-    pub keywords: Vec<String>,
+    pub keywords: Vec<SmolStr>,
     pub crates: Vec<(ArcRichCrateVersion, u32)>,
-    pub related: Vec<String>,
+    pub related_category_slugs: Vec<String>,
     pub markup: &'a Renderer,
     pub count: usize,
     pub main_page_nav: bool,
@@ -82,7 +83,7 @@ impl<'a> CatPage<'a> {
             crates,
             count: count?.0 as usize,
             keywords: keywords?,
-            related: related?,
+            related_category_slugs: related?,
             cat,
             markup,
         })
@@ -127,8 +128,8 @@ impl<'a> CatPage<'a> {
 
     /// "See also" feature
     pub(crate) fn related_categories(&self) -> Vec<Vec<&Category>> {
-        let mut seen = HashSet::with_capacity(self.related.len());
-        self.related.iter().map(|slug| CATEGORIES.from_slug(slug).0.into_iter().filter(|c| seen.insert(&c.slug)).collect()).filter(|v: &Vec<_>| !v.is_empty()).collect()
+        let mut seen = HashSet::with_capacity(self.related_category_slugs.len());
+        self.related_category_slugs.iter().map(|slug| CATEGORIES.from_slug(slug).0.into_iter().filter(|c| seen.insert(&c.slug)).collect()).filter(|v: &Vec<_>| !v.is_empty()).collect()
     }
 
     /// Metadata about the category
@@ -136,7 +137,7 @@ impl<'a> CatPage<'a> {
         Page {
             title: format!("{} — list of Rust libraries/crates", self.cat.standalone_name()),
             description: Some(self.cat.description.clone()),
-            item_name: Some(self.cat.name.clone()),
+            item_name: Some(self.cat.name.to_string()),
             item_description: Some(self.cat.short_description.clone()),
             keywords: Some(self.keywords.join(", ")),
             noindex: false,

@@ -962,7 +962,7 @@ impl CrateDb {
     }
 
     /// Find most relevant/popular keywords in the category
-    pub async fn top_keywords_in_category(&self, slug: &str) -> FResult<Vec<String>> {
+    pub async fn top_keywords_in_category(&self, slug: &str) -> FResult<Vec<SmolStr>> {
         self.with_read("top_keywords_in_category", |conn| {
             let mut query = conn.prepare_cached(r#"
                 select sum(k.weight * c.relevance_weight), kk.keyword from categories c
@@ -974,7 +974,7 @@ impl CrateDb {
                     order by 1 desc
                     limit 20
             "#).map_err(|e| Error::Db(e, "tkic"))?;
-            let q = query.query_map([&slug], |row| row.get(1))?;
+            let q = query.query_map([&slug], |row| Ok(row.get_ref(1)?.as_str()?.into()))?;
             let q = q.filter_map(|r| r.map_err(|e| error!("kw: {}", e)).ok());
             Ok(q.collect())
         }).await

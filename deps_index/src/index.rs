@@ -667,6 +667,7 @@ impl Index {
 
 use std::fmt;
 impl fmt::Debug for Dep {
+    #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Dep {{ {}, runtime: x{}, build: x{} }}", self.semver, self.runtime.len(), self.build.as_ref().map_or(0, |b| b.len()))
     }

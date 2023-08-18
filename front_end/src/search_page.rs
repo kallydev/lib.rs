@@ -1,12 +1,13 @@
-use std::fmt::Write;
+use ahash::HashMap;
 use ahash::HashMapExt;
-use util::PushString;
-use crate::templates;
 use crate::Page;
+use crate::templates;
 use crate::Urler;
 use render_readme::Renderer;
 use search_index::SearchResults;
-use ahash::HashMap;
+use std::fmt::Write;
+use util::PushString;
+use util::SmolStr;
 
 pub enum SearchKind<'a> {
     Query(&'a str),
@@ -18,8 +19,8 @@ pub struct SearchPage<'a> {
     pub good_results: &'a [search_index::CrateFound],
     pub bad_results: &'a [search_index::CrateFound],
     pub query: SearchKind<'a>,
-    dividing_keywords: &'a [String],
-    pub dym: &'a [String],
+    dividing_keywords: &'a [SmolStr],
+    pub dym: &'a [SmolStr],
     pub nothing_found_without_dym: bool,
 }
 
@@ -89,11 +90,11 @@ impl SearchPage<'_> {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
         let query_keywords: Vec<_> = query.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
-            .chain(Some(query)).collect();
+            .chain(Some(query)).take(20).collect();
         let mut counts = HashMap::with_capacity(64);
         for res in self.good_results.iter().chain(self.bad_results.iter()) {
-            for keyword in &res.keywords_normalized {
-                if query_keywords.iter().any(|&qk| qk == &**keyword) {
+            for keyword in res.keywords_normalized() {
+                if query_keywords.iter().any(|&qk| qk == keyword) {
                     continue;
                 }
                 let cnt = counts.entry(keyword as &str).or_insert((0u32, 0f32));

@@ -4376,9 +4376,9 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn top_keywords_in_category(&self, cat: &Category) -> CResult<Vec<String>> {
+    pub async fn top_keywords_in_category(&self, cat: &Category) -> CResult<Vec<SmolStr>> {
         let mut keywords = self.crate_db.top_keywords_in_category(&cat.slug).await?;
-        keywords.retain(|k| !cat.obvious_keywords.contains(k));
+        keywords.retain(|k| !cat.obvious_keywords.iter().any(|o| o == k));
         keywords.truncate(10);
         Ok(keywords)
     }
@@ -4526,6 +4526,7 @@ impl KitchenSink {
         Ok(RichAuthor { github })
     }
 
+    #[inline]
     pub fn index(&self) -> Result<&Index, KitchenSinkErr> {
         running()?;
         Ok(&self.index)

@@ -16,6 +16,8 @@ use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
 use render_readme::Renderer;
+use util::smol_fmt;
+use util::SmolStr;
 
 #[derive(Debug)]
 pub struct GlobalStats {
@@ -322,12 +324,12 @@ fn cat_slugs(sub: &'static CategoryMap) -> Vec<TreeBox> {
         }
         out.push(TreeBox {
             cat: c,
-            label: c.name.clone(),
-            title: c.name.clone(),
+            label: c.name.to_string(),
+            title: c.name.to_string(),
             count: 0,
             weight: 0.,
             bounds: treemap::Rect::new(),
-            color: String::new(),
+            color: SmolStr::new(),
             font_size: 12.,
             sub: cat_slugs(&c.sub),
         });
@@ -342,7 +344,7 @@ pub struct TreeBox {
     pub label: String,
     pub font_size: f64,
     /// SVG fill
-    pub color: String,
+    pub color: SmolStr,
     pub count: u32,
     pub weight: f64,
     pub bounds: treemap::Rect,
@@ -384,7 +386,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
             title: String::new(),
             label: String::new(),
             font_size: 0.,
-            color: String::new(),
+            color: SmolStr::new(),
             count: 0,
             weight: 0.,
             bounds: Rect::new(),
@@ -521,7 +523,7 @@ fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
         let mut l = lab::Lab::from_rgb(&c);
         l.l = (l.l + 90.) * 0.5; // fix my bad palette
         let c = l.to_rgb();
-        item.color = format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+        item.color = smol_fmt!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
 
         let ideal_max_width = (item.bounds.w * 1.2 / (item.font_size / 1.7)) as usize;
         let maybe_label = textwrap::wrap(&item.label, textwrap::Options::new(ideal_max_width).break_words(false));

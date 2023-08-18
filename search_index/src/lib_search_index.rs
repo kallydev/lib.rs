@@ -22,14 +22,15 @@ use tantivy::SegmentReader;
 use tantivy::TantivyError;
 use tantivy::{Index, IndexWriter};
 use util::CowAscii;
+use util::SmolStr;
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
     pub crates: Vec<CrateFound>,
     /// Did you mean? queries.
-    pub dym: Vec<String>,
+    pub dym: Vec<SmolStr>,
     pub nothing_found_without_dym: bool,
-    pub keywords: Vec<String>,
+    pub keywords: Vec<SmolStr>,
 }
 
 pub struct CrateSearchIndex {
@@ -57,15 +58,27 @@ pub struct CrateSearchIndex {
 #[derive(Debug, Clone)]
 pub struct CrateFound {
     pub origin: Origin,
-    pub crate_name: String,
+    pub crate_name: SmolStr,
     pub description: String,
-    pub keywords: Vec<Box<str>>,
-    pub keywords_normalized: Vec<Box<str>>,
+    /// space-separated
+    pub keywords_s: String,
+    /// space-separated
+    pub keywords_normalized_s: String,
     pub score: f32,
     pub relevance_score: f32,
     pub crate_base_score: f32,
-    pub version: String,
+    pub version: SmolStr,
     pub monthly_downloads: u64,
+}
+
+impl CrateFound {
+    pub fn keywords_normalized(&self) -> impl Iterator<Item=&str> {
+        self.keywords_normalized_s.split(' ')
+    }
+
+    pub fn keywords(&self) -> impl Iterator<Item=&str> {
+        self.keywords_s.split(' ')
+    }
 }
 
 pub struct Indexer {
@@ -164,34 +177,34 @@ impl CrateSearchIndex {
                     (f64::from(score) * crate_score) as f32
                 }
         }))?;
-        let mut docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
+
+        // Dedupe buggy index
+        let mut unique = HashSet::with_capacity(top_docs.len());
+
+        let docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
             let doc = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
-            let crate_name = take_string(doc.get_first(self.crate_name_field)).to_owned();
-            let origin = Origin::from_str(take_string(doc.get_first(self.origin_pkey)));
+            let crate_name = get_as_str(doc.get_first(self.crate_name_field)).into();
+            let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
 
-            let keywords: Vec<_> = take_string(doc.get_first(self.keywords_field)).split(' ').filter(|&k| !k.is_empty()).take(30).map(Box::from).collect();
+            let keywords_s = get_as_str(doc.get_first(self.keywords_field)).to_owned();
 
             Ok(CrateFound {
                 crate_base_score,
                 relevance_score,
                 score: 0.,
                 crate_name,
-                description: take_string(doc.get_first(self.description_field)).to_owned(),
-                keywords,
-                keywords_normalized: vec![],
-                version: take_string(doc.get_first(self.crate_version)).to_owned(),
+                description: get_as_str(doc.get_first(self.description_field)).into(),
+                keywords_s,
+                keywords_normalized_s: String::new(),
+                version: get_as_str(doc.get_first(self.crate_version)).into(),
                 monthly_downloads: if origin.is_crates_io() { take_int(doc.get_first(self.monthly_downloads)) } else { 0 },
                 origin,
             })
         })
+        .filter(|c| c.as_ref().map_or(true, |c| unique.insert(c.crate_name.clone())))
         .collect::<Result<Vec<CrateFound>, TantivyError>>()?;
 
-        // Dedupe buggy tantivy
-        let mut unique = HashSet::new();
-        docs.retain(|c| {
-            unique.insert(c.crate_name.clone())
-        });
         Ok(docs)
     }
 
@@ -233,7 +246,7 @@ impl CrateSearchIndex {
             .filter(move |&(_, addr)| addr != the_doc_addr)
             .map(move |(similarity, addr)| {
                 let doc = searcher.doc(addr)?;
-                let origin = Origin::from_str(take_string(doc.get_first(self.origin_pkey)));
+                let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
                 Ok((origin, similarity))
             }).collect()
     }
@@ -267,7 +280,7 @@ impl CrateSearchIndex {
         let crates = move_representative_crates_to_top(&dividing_keywords, docs, limit);
 
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
-        if normalized_query != query_text && !dym.contains(&normalized_query) { dym.push(normalized_query) };
+        if normalized_query != query_text && !dym.iter().any(|d| &*d == &*normalized_query) { dym.push(normalized_query.into()) };
 
         Ok(SearchResults {
             crates,
@@ -277,7 +290,7 @@ impl CrateSearchIndex {
         })
     }
 
-    fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<String>, TantivyError> {
+    fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
         // docs are still sorted by tantivy here, which is pure textual relevance, without quality ranking
         // so sometimes the first result is a pretty bad crate
         let top_results_score = docs.iter().take(3).fold(0f32, |a, b| a.max(b.crate_base_score));
@@ -287,7 +300,7 @@ impl CrateSearchIndex {
         }
 
         let max_dist = if query_text.len() > 8 && query_text.len() < 30 { 2 } else { 1 };
-        let crate_like_query = query_text.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }).collect::<String>();
+        let crate_like_query = query_text.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }).collect::<SmolStr>();
         let fuzzy_crate_name = FuzzyTermQuery::new(Term::from_field_text(self.crate_name_field, &crate_like_query), max_dist, true);
         let fuzzy_keyword = FuzzyTermQuery::new(Term::from_field_text(self.keywords_field, query_text), max_dist, true);
         let mut added = 0;
@@ -302,7 +315,7 @@ impl CrateSearchIndex {
             if doc.crate_base_score < 0.1 {
                 continue;
             }
-            for word in doc.keywords.iter().map(|k| &**k).chain([doc.crate_name.as_str()]) {
+            for word in doc.keywords().chain([doc.crate_name.as_str()]) {
                 *words.entry(unicase::Ascii::new(word)).or_insert(0.) += doc.relevance_score * doc.crate_base_score;
             }
         }
@@ -329,11 +342,11 @@ impl CrateSearchIndex {
         }
         pick_top_n_unstable_by(&mut dym_scores, 3, |a,b| b.0.total_cmp(&a.0));
 
-        Ok(dym_scores.into_iter().map(|(_, w)| w.to_string()).collect())
+        Ok(dym_scores.into_iter().map(|(_, w)| w.into_inner().into()).collect())
     }
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
-    fn get_dividing_keywords(&self, docs: &[CrateFound], query_text: &str, limit: usize) -> Vec<String> {
+    fn get_dividing_keywords(&self, docs: &[CrateFound], query_text: &str, limit: usize) -> Vec<SmolStr> {
         let query_lower = query_text.as_ascii_lowercase();
         let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-");
         // "foo bar" == "foo-bar"
@@ -380,23 +393,22 @@ impl CrateSearchIndex {
         let mut kw_dedupe = HashSet::new();
         for doc in docs {
             kw_dedupe.clear();
-            doc.keywords_normalized = doc.keywords.iter().filter_map(|k| {
+            doc.keywords_normalized_s = doc.keywords_s.split(' ').filter_map(|k| {
                 let normalized = self.synonyms.normalize(k);
-                kw_dedupe.insert(normalized).then(|| normalized.into())
-            }).collect();
+                kw_dedupe.insert(normalized).then(|| normalized)
+            }).join(" ");
         }
     }
 
-    fn dividing_keywords(results: &[CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<Vec<String>> {
+    fn dividing_keywords(results: &[CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<Vec<SmolStr>> {
         // divide keyword popularity by its global popularity tf-idf, because everything gets api, linux, cargo, parser
         // bonus if keyword pair exists
-        let mut dupes = HashSet::new();
+        let mut dupes = HashSet::with_capacity(results.len());
         let mut keyword_sets = results.iter().enumerate().filter_map(|(i, found)| {
-                if !dupes.insert(&found.keywords_normalized) { // some crate families have all the same keywords, which is spammy and biases the results
+                if !dupes.insert(found.keywords_normalized_s.as_str()) { // some crate families have all the same keywords, which is spammy and biases the results
                     return None;
                 }
-                let k_set: HashSet<_> = found.keywords_normalized.iter()
-                    .map(|k| k as &str)
+                let k_set: HashSet<_> = found.keywords_normalized()
                     .filter(|k| !query_keywords.contains(k))
                     .collect();
                 if skip_entire_results.iter().any(|&dealbreaker| k_set.contains(dealbreaker)) {
@@ -406,19 +418,18 @@ impl CrateSearchIndex {
             }).collect::<Vec<_>>();
         drop(dupes);
 
-
         // api/cli are boring and generic
         let most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["api", "cli"])?;
         // The most common co-occurrence may be a synonym, so skip it for now
         let second_most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &[most_common])?;
 
-        let mut dividing_keywords = Vec::<String>::with_capacity(10);
+        let mut dividing_keywords = Vec::<SmolStr>::with_capacity(10);
         let mut next_keyword = second_most_common;
         for _ in 0..10 {
             if dividing_keywords.iter().any(|k| k == next_keyword) {
                 break; // looped, so nothing interesting left?
             }
-            dividing_keywords.push(next_keyword.to_string());
+            dividing_keywords.push(next_keyword.into());
             for (k_set, w) in &mut keyword_sets {
                 if k_set.remove(&next_keyword) && *w > 0 { *w = -*w/2; }
             }
@@ -478,12 +489,12 @@ impl CrateSearchIndex {
     }
 }
 
-fn move_representative_crates_to_top(dividing_keywords: &[String], mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
+fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
     if docs.len() < 10 {
         return docs;
     }
     let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
-        docs.iter().position(|k| k.keywords_normalized.iter().any(|k| &**k == dk))
+        docs.iter().position(|k| k.keywords_normalized().any(|k| k == dk))
     }).collect::<Vec<_>>();
     // but keep top 3 results as they are
     interesting_crate_indices.extend(0..3);
@@ -535,7 +546,7 @@ fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query
 }
 
 #[track_caller]
-fn take_string(val: Option<&Value>) -> &str {
+fn get_as_str(val: Option<&Value>) -> &str {
     match val {
         Some(val) => match val {
             Value::Str(s) => s,
