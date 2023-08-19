@@ -34,7 +34,7 @@
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
         <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
       } else {
-      @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() && preface.is_empty() {
+      @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() || !preface.is_empty() {
         <h2>@title</h2>
         @if are_deps_only {
           @if t.iter().any(|d| !d.explicit && !d.enabled_by_default()) {
