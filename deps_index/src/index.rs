@@ -325,11 +325,13 @@ impl Index {
     fn highest_crates_io_version(krate: &Crate, stable_only: bool) -> &Version {
         krate.versions()
             .iter()
+            .rev()
             .max_by_key(move |a| {
                 let ver = SemVer::parse(a.version())
                     .map_err(|e| info!("{} has invalid version {}: {}", krate.name(), a.version(), e))
                     .ok();
-                let bad = a.is_yanked() || ver.as_ref().map_or(true, move |v| !stable_only || v.pre.is_empty());
+                let matches_stability = ver.as_ref().map_or(false, move |v| !stable_only || v.pre.is_empty());
+                let bad = a.is_yanked() || !matches_stability;
                 (!bad, ver)
             })
             .unwrap_or_else(move || krate.most_recent_version()) // latest_version = most recently published version
@@ -634,7 +636,7 @@ impl Index {
     }
 
     #[inline]
-    fn iter_crates_io_version_matching_requirement_by_lowercase_name<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl Iterator<Item=SemVer> + 'a, DepsErr> {
+    fn iter_crates_io_version_matching_requirement_by_lowercase_name<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl DoubleEndedIterator<Item=SemVer> + 'a, DepsErr> {
 
         let req = VersionReq::parse(req).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
         Ok(krate
@@ -652,7 +654,7 @@ impl Index {
         let krate = self.crates_io_crate_by_lowercase_name(crate_name)?;
 
         let max = self.iter_crates_io_version_matching_requirement_by_lowercase_name(&krate, req)?
-            .max();
+            .rev().max();
         max.ok_or(DepsErr::NoVersionsMatched)
     }
 

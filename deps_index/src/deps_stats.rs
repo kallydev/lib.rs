@@ -1,16 +1,17 @@
-use crates_index::Crate;
-use util::CowAscii;
-use std::time::Instant;
+use ahash::HashMap;
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
-use crate::{DepsErr, IVersion};
 use crate::Origin;
+use crate::{DepsErr, IVersion};
+use crates_index::Crate;
 use log::info;
 use rayon::prelude::*;
-use string_interner::symbol::SymbolU32 as Sym;
 use smartstring::alias::String as SmolStr;
+use std::time::Instant;
+use string_interner::symbol::SymbolU32 as Sym;
+use triomphe::Arc;
+use util::CowAscii;
+use util::FxHashSet;
 use util::PushString;
-use ahash::HashMap;
-use ahash::HashSet;
 
 pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 
@@ -77,19 +78,18 @@ pub struct AddDepsAs {
 }
 
 pub struct DepVisitor {
-    node_visited: HashSet<(AddDepsAs, *const DepSet)>,
+    node_visited: FxHashSet<(AddDepsAs, *const DepSet)>,
 }
 
 impl DepVisitor {
     pub(crate) fn new() -> Self {
         Self {
-            node_visited: HashSet::with_capacity_and_hasher(120, Default::default()),
+            node_visited: FxHashSet::with_capacity_and_hasher(120, Default::default()),
         }
     }
 
     pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
-        let target_addr: &DepSet = depset;
-        if self.node_visited.insert((depinf, target_addr as *const _)) {
+        if self.node_visited.insert((depinf, Arc::as_ptr(depset))) {
             depset.iter().for_each(move |(name, dep)| {
                 cb(self, *name, dep);
             })
@@ -264,23 +264,31 @@ fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs
 }
 
 fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
-    visitor.visit(depset, depinf, |vis, (name, _), dep| {
-        collected.entry(name)
+    visitor.visit(depset, depinf, |vis, (name_sym, _), dep| {
+        collected.entry(name_sym)
             .and_modify(|(old, old_semver)| {
-                if depinf.enabled_by_default {
+                let mut better = false;
+                if depinf.enabled_by_default && !old.enabled_by_default {
                     old.enabled_by_default = true;
+                    better = true;
                 }
-                if depinf.direct {
-                    // direct version is most important; used for estimating out-of-date versions
-                    if !old.direct || *old_semver < dep.semver {
-                        old.direct = true;
-                        *old_semver = dep.semver.clone();
-                    }
+                if depinf.direct && !old.direct {
+                    better = true;
+                    old.direct = true;
                 }
+                if old.ty == DepTy::Dev && depinf.ty != DepTy::Dev {
+                    better = true;
+                }
+                // build becoming runtime isn't necessarily better - for build-only deps used weirdly
                 match (old.ty, depinf.ty) {
-                    (_, DepTy::Runtime) => {old.ty = DepTy::Runtime;},
-                    (DepTy::Dev, DepTy::Build) => {old.ty = DepTy::Build;},
+                    (DepTy::Dev | DepTy::Build, DepTy::Runtime) => { old.ty = DepTy::Runtime; },
+                    (DepTy::Dev, DepTy::Build) => { old.ty = DepTy::Build; },
                     _ => {},
+                }
+                // the problem is this could be coming from multiple reverse dependencies using
+                // it optionally or in weird ways, and latest-latest isn't always the best
+                if better && dep.semver > *old_semver {
+                    *old_semver = dep.semver.clone();
                 }
             })
             .or_insert_with(move || (depinf, dep.semver.clone()));
