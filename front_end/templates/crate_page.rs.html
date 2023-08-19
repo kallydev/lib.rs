@@ -207,12 +207,12 @@
               }
               <table>
                 @for (i,gr) in c.top_versions.iter().enumerate() {
-                  <tr><th content="@gr.ver.num" property="@if i == 0 {softwareVersion}">
+                  <tr><th content="@gr.ver.num" @if i == 0 {property="softwareVersion"}>
                     @if c.is_version_new(&gr.ver, i) {
                       <span class=new vocab="" property="">new</span>
                     }
-                    @limit_text_len(gr.ver.num, 10, 30)
-                  </th><td property="@if i == 0 {datePublished}" class="date">
+                    @limit_text_len(gr.ver.num, 10, 25)
+                  </th><td @if i == 0 {property="datePublished"} class="date">
                     @if gr.ver.yanked {
                       <del>@CratePage::format(&gr.ver.created_at)</del>
                     } else {
@@ -257,14 +257,14 @@
                   <br>
                     @if d.direct == 1 && (d.deps == 1 || d.former_glory < 0.8) {
                       @if let Some(name) = d.name {
-                        Used in <a href="@url.crate_by_origin(&Origin::from_crates_io_name(name))">@name</a>
+                        Used in <a href="@url.crate_by_origin(&Origin::from_crates_io_name(name))">@limit_text_len(name, 10, 25)</a>
                       }
                     } else {
                       @if d.deps != d.direct && d.former_glory > 0.7 {
                           @if d.direct == 1 {
                             Used in <b>@c.format_number(d.deps)</b> crate@if d.deps != 1 {s}
                             @if let Some(name) = d.name {
-                              (via <a href="@url.crate_by_origin(&Origin::from_crates_io_name(name))">@name</a>)
+                              (via <a href="@url.crate_by_origin(&Origin::from_crates_io_name(name))">@limit_text_len(name, 10, 25)</a>)
                             }
                           } else {
                             @if let Some(link) = url.reverse_deps(c.ver.origin()) {
@@ -347,6 +347,14 @@
                     }
                   }
                 }
+              }
+              @if !c.suspicious_binary_files.is_empty() {
+                <p class=sus-files>Contains
+                  @for (last, f) in c.suspicious_binary_files.iter().take(10).identify_last() {
+                    (<b>@f.kind</b>, @c.format_kbytes(f.size)) <span>@f.path.display()</span>@if !last {,}
+                  }
+                  @if c.suspicious_binary_files.len() > 10 { and @(c.suspicious_binary_files.len()-10) more.}
+                </p>
               }
             </section>
           </section>

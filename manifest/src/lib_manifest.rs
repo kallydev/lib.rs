@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use util::PushString;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -180,6 +182,14 @@ pub fn is_no_std_keyword(c: &str) -> bool {
 
 pub fn is_no_std_feature(c: &str) -> bool {
     c == "std" || c == "alloc" || is_no_std_keyword(c)
+}
+
+// That belongs to tarball.rs, but I have no way of sharing it properly across crates ;(
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct IdentifiedBinFile {
+    pub path: PathBuf,
+    pub kind: Box<str>,
+    pub size: u64,
 }
 
 

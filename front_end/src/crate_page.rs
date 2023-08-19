@@ -1,3 +1,4 @@
+use manifest::IdentifiedBinFile;
 use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use ahash::HashMap;
@@ -12,6 +13,7 @@ use render_readme::LinksContext;
 use crate::base_urls_fallback;
 use crate::download_graph::DownloadsGraph;
 use crate::Page;
+use crate::limit_text_len_mid;
 use crate::make_link_fixer;
 use crate::parsed_url_domain;
 use crate::templates;
@@ -98,6 +100,8 @@ pub struct CratePage<'a> {
     up_to_date_class_cache: HashMap<String, &'static str>,
     nofollow: bool,
     pub(crate) is_unmaintained: bool,
+    // path - type
+    pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 /// Helper used to find most "interesting" versions
@@ -206,6 +210,18 @@ impl<'a> CratePage<'a> {
         let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
         let nofollow = looks_barely_used && !any_owner_is_trusted;
 
+        let mut suspicious_binary_files = kitchen_sink.get_suspicious_binary_files(origin, ver.version())?;
+        suspicious_binary_files.sort_unstable_by(|a,b| (b.size/65536).cmp(&(a.size/65536)).then_with(|| a.path.cmp(&b.path)));
+        suspicious_binary_files.iter_mut().take(10).for_each(|f| {
+            if let Some(path) = f.path.to_str() {
+                if path.len() > 40 {
+                    if let Some(fname) = f.path.file_name().and_then(|f| f.to_str()) {
+                        f.path = limit_text_len_mid(fname, 80).into_owned().into();
+                    }
+                }
+            }
+        });
+
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),
@@ -215,6 +231,7 @@ impl<'a> CratePage<'a> {
             security_advisory_url,
             top_keyword,
             crate_owners_and_contributors,
+            suspicious_binary_files,
             all,
             ver,
             kitchen_sink,

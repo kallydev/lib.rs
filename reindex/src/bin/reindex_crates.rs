@@ -223,7 +223,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
         run_timeout("rcv", 45, crates.rich_crate_version_async(origin)),
     )?;
 
-    let source_code_texts = crates.text_from_source_code_cache.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
+    let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
     let (downloads_per_month, score) = run_timeout("score", 41, self.crate_overall_score(&k, &v, renderer)).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");

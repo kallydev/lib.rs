@@ -1,7 +1,9 @@
 use cargo_toml::Manifest;
 use cargo_toml::Package;
-use libflate::gzip::Decoder;
-use log::{debug, error};
+use libflate::gzip;
+use libflate::deflate;
+use log::{debug, warn, error};
+use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use std::collections::HashSet;
 use std::io::Read;
@@ -9,6 +11,7 @@ use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
@@ -35,8 +38,8 @@ pub enum UnarchiverError {
     Timeout,
 }
 
-fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, Decoder<R>>) -> Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
-    let mut archive = Archive::new(Decoder::new(archive)?);
+fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, gzip::Decoder<R>>) -> Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
+    let mut archive = Archive::new(gzip::Decoder::new(archive)?);
     let entries = archive.entries()?;
     for entry in entries {
         cb(entry?)?
@@ -44,7 +47,7 @@ fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, Decoder<
     Ok(())
 }
 
-#[derive(Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 enum ReadAs {
     Toml,
     TomlOrig,
@@ -55,7 +58,8 @@ enum ReadAs {
     Bin,
     GetStatsOfFile(udedokei::Language),
     CargoVcsInfo,
-    Skip,
+    Irrelevant,
+    OtherFile,
 }
 
 const MAX_FILE_SIZE: u64 = 50_000_000;
@@ -63,11 +67,11 @@ const MAX_FILE_SIZE: u64 = 50_000_000;
 pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, crate_name: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
     let mut collect = Collector::new(crate_name, 0, false);
     crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, Some(path_in_tree), |path, _, name, blob| {
-        if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
+        if stop.load(Ordering::Relaxed) > 0 {
             panic!("stop");
         }
 
-        // FIXME: skip directories that contain other crates
+        // FIXME: skip subdirectories that contain other crates
         let mut blob_content = blob.content();
         collect.add(Path::new(path).join(name), blob_content.len() as u64, &mut blob_content)?;
         Ok(())
@@ -77,10 +81,10 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
 
 pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
-    debug!("untar {crate_name}-{ver}");
+    debug!("untar {crate_name}-{ver} {}B", archive.len());
 
     let prefix = PathBuf::from(format!("{crate_name}-{ver}"));
-    let mut collect = Collector::new(crate_name, archive.len(), true);
+    let mut collect = Collector::new(crate_name, archive.len() as _, true);
     let mut n = 0;
     read_archive_files(archive, |mut file| {
         if start.elapsed() > Duration::from_secs(60) || n > 1_000_000 {
@@ -120,8 +124,8 @@ pub struct CrateFilesSummary {
     pub files: Vec<PathBuf>,
     /// relative path, markdown, and true if it's a good match, false if a fallback
     pub readme: Option<Readme>,
-    pub compressed_size: usize,
-    pub decompressed_size: usize,
+    pub compressed_size: u64,
+    pub decompressed_size: u64,
     pub is_nightly: bool,
 
     /// From .cargo_vcs_info.json, or polyfilled from checkout
@@ -133,6 +137,7 @@ pub struct CrateFilesSummary {
     pub modules: Vec<ModuleScrape>,
 
     pub features_comments: Option<DetailedFeatures>,
+    pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 struct Collector {
@@ -144,9 +149,10 @@ struct Collector {
     lib_file: Option<String>,
     bin_file: Option<String>,
     files: Vec<PathBuf>,
+    suspicious_binary_files: Vec<(PathBuf, &'static str, u64)>,
     markup: Option<(String, Markup)>,
-    compressed_size: usize,
-    decompressed_size: usize,
+    compressed_size: u64,
+    decompressed_size: u64,
     is_nightly: bool,
 
     // From .cargo_vcs_info.json
@@ -158,7 +164,7 @@ struct Collector {
 }
 
 impl Collector {
-    pub fn new(crate_name: &str, compressed_size: usize, expect_cargo_toml_orig: bool) -> Self {
+    pub fn new(crate_name: &str, compressed_size: u64, expect_cargo_toml_orig: bool) -> Self {
         Self {
             expect_cargo_toml_orig,
             crate_name: crate_name.into(),
@@ -174,6 +180,7 @@ impl Collector {
             is_nightly: false,
             vcs_info_path: None,
             vcs_info_git_sha1: None,
+            suspicious_binary_files: Vec::new(),
         }
     }
 
@@ -196,88 +203,107 @@ impl Collector {
                         ReadAs::ReadmeMarkdown(path_prefix)
                     }
                 },
-                p => {
-                    // don't include test files in crate code size stats
-                    if p.starts_with("tests") || p.starts_with("benches") || p.starts_with("examples") {
-                        return Ok(());
-                    }
-
-                    if let Some(lang) = is_source_code_file(p) {
-                        if lang.is_code() {
-                            ReadAs::GetStatsOfFile(lang)
-                        } else {
-                            ReadAs::Skip
-                        }
+                // don't include test files in crate code size stats
+                p if p.starts_with("tests") || p.starts_with("benches") || p.starts_with("examples") => {
+                    ReadAs::Irrelevant
+                },
+                p if p.starts_with("assets") || may_be_executable_path(p) => {
+                    ReadAs::OtherFile
+                },
+                p => if let Some(lang) = is_source_code_file(p) {
+                    if lang.is_code() {
+                        ReadAs::GetStatsOfFile(lang)
                     } else {
-                        ReadAs::Skip
+                        ReadAs::Irrelevant
                     }
+                } else {
+                    ReadAs::Irrelevant
                 },
             }
         };
 
         self.files.push(relpath);
-        let last_file_path = self.files.last().unwrap();
+
+        let last_file_path = self.files.last().map(|p| p.as_path()).unwrap_or("".as_ref());
         let module_file_stem = if last_file_path.file_name().unwrap_or_default() == "mod.rs" { last_file_path.parent().and_then(|s| s.file_name()) } else { last_file_path.file_stem() };
         let module_file_stem = module_file_stem.and_then(|s| s.to_str()).unwrap_or("");
 
-        if path_match == ReadAs::Skip {
-            return Ok(());
+        let content_is_irrelevant = matches!(path_match, ReadAs::Irrelevant | ReadAs::OtherFile);
+
+        let size_limit = size.min(if content_is_irrelevant { 10_000 } else { MAX_FILE_SIZE });
+
+        // Only count seemingly relevant files towards decompressed size
+        if path_match != ReadAs::Irrelevant {
+            self.decompressed_size += size;
         }
 
         let mut data = Vec::new();
-        data.try_reserve(size.min(MAX_FILE_SIZE) as usize).unwrap();
-        file_data.take(MAX_FILE_SIZE).read_to_end(&mut data)?;
-        self.decompressed_size += data.len();
+        data.try_reserve(size_limit as usize).unwrap();
+        file_data.take(size_limit).read_to_end(&mut data)?;
 
-        let data = String::from_utf8(data).unwrap_or_else(|e| String::from_utf8_lossy(&e.into_bytes()).into_owned());
-        if data.trim_start().is_empty() {
-            debug!("Skipping empty tarball entry file");
+        let str_data = match String::from_utf8(data) {
+            Ok(s) => s,
+            Err(e) => {
+                let bytes = e.into_bytes();
+                if let Some(desc) = check_for_binaries(&bytes, last_file_path) {
+                    self.suspicious_binary_files.push((last_file_path.to_owned(), desc, size));
+                    warn!("Found suspicious binary {desc} ({size}B) in {path_match:?} {}", last_file_path.display());
+                    return Ok(());
+                }
+                if content_is_irrelevant {
+                    return Ok(());
+                }
+                debug!("{} ({size}B {path_match:?}) is improperly text-encoded", last_file_path.display());
+                String::from_utf8_lossy(&bytes).into_owned()
+            },
+        };
+
+        if str_data.trim_start().is_empty() {
             return Ok(());
         }
 
-
         match path_match {
             ReadAs::Lib => {
-                self.stats.add_to_stats(udedokei::from_path("lib.rs").unwrap(), &self.crate_name, &data);
-                if check_if_uses_nightly_features(&data) {
+                self.stats.add_to_stats(udedokei::from_path("lib.rs").unwrap(), &self.crate_name, &str_data);
+                if check_if_uses_nightly_features(&str_data) {
                     self.is_nightly = true;
                 }
-                self.lib_file = Some(data);
+                self.lib_file = Some(str_data);
             },
             ReadAs::Bin => {
-                self.stats.add_to_stats(udedokei::from_path("main.rs").unwrap(), &self.crate_name, &data);
-                if check_if_uses_nightly_features(&data) {
+                self.stats.add_to_stats(udedokei::from_path("main.rs").unwrap(), &self.crate_name, &str_data);
+                if check_if_uses_nightly_features(&str_data) {
                     self.is_nightly = true;
                 }
-                self.bin_file = Some(data);
+                self.bin_file = Some(str_data);
             },
             ReadAs::CargoVcsInfo => {
-                let vcs: CargoVcsInfo = serde_json::from_str(&data)?;
+                let vcs: CargoVcsInfo = serde_json::from_str(&str_data)?;
                 self.vcs_info_path = vcs.path_in_vcs;
                 self.vcs_info_git_sha1 = vcs.git.map(|g| g.sha1);
             },
             ReadAs::Toml => {
-                self.manifest = Some(Manifest::from_str(&data)?);
+                self.manifest = Some(Manifest::from_str(&str_data)?);
                 if !self.expect_cargo_toml_orig {
-                    self.read_features_comments(&data);
+                    self.read_features_comments(&str_data);
                 }
             },
             ReadAs::TomlOrig => {
-                self.read_features_comments(&data);
+                self.read_features_comments(&str_data);
             },
             ReadAs::ReadmeMarkdown(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::Markdown(data)));
+                self.markup = Some((path_prefix, Markup::Markdown(str_data)));
             },
             ReadAs::ReadmeAsciiDoc(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::AsciiDoc(data)));
+                self.markup = Some((path_prefix, Markup::AsciiDoc(str_data)));
             },
             ReadAs::ReadmeRst(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::Rst(data)));
+                self.markup = Some((path_prefix, Markup::Rst(str_data)));
             },
             ReadAs::GetStatsOfFile(lang) => {
-                self.stats.add_to_stats(lang, module_file_stem, &data);
+                self.stats.add_to_stats(lang, module_file_stem, &str_data);
             },
-            ReadAs::Skip => unreachable!(),
+            ReadAs::Irrelevant | ReadAs::OtherFile => {}
         }
         Ok(())
     }
@@ -319,6 +345,13 @@ impl Collector {
             path_in_repo: self.vcs_info_path,
             vcs_info_git_sha1: self.vcs_info_git_sha1,
             features_comments: self.features_comments,
+            suspicious_binary_files: self.suspicious_binary_files.into_iter().map(|(path, kind, size)| {
+                IdentifiedBinFile {
+                    path,
+                    size,
+                    kind: kind.into(),
+                }
+            }).collect(),
         })
     }
 }
@@ -339,7 +372,6 @@ struct FilesFs<'a>(&'a [PathBuf]);
 
 impl cargo_toml::AbstractFilesystem for FilesFs<'_> {
     fn file_names_in(&self, dir: &str) -> io::Result<HashSet<Box<str>>> {
-        debug!("there are {} paths to check for {dir}", self.0.len());
         Ok(self.0.iter().filter_map(|p| {
             p.strip_prefix(dir).ok()
         })
@@ -401,6 +433,22 @@ fn is_bin_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
     path == Path::new("src/main.rs")
 }
 
+/// Yes, this is flimsy. Malicious crate authors can run arbitrary executable code anyway
+fn may_be_executable_path(path: &Path) -> bool {
+    let Some(mut file_name) = path.file_name().and_then(|f| f.to_str()) else { return true };
+    if let Some((rest, ext)) = file_name.rsplit_once('.') {
+        if matches!(ext, "gz" | "bz2" | "xz" | "1" | "0") {
+            file_name = rest;
+        }
+    }
+    if let Some((_, ext)) = file_name.rsplit_once('.') {
+        matches!(ext, "so" | "dll" | "exe" | "lib" | "rlib" | "a" | "com" | "dylib" | "zip" | "cab" | "msi" | "deb")
+    } else {
+        // fragments of rust's triples
+        file_name.contains("x86_64") || file_name.contains("i686") || file_name.contains("aarch64")
+    }
+}
+
 /// Check if given filename is a README. If `package` is missing, guess.
 fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
     path.to_str().map_or(false, |pathstr| {
@@ -410,6 +458,80 @@ fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
         } else {
             render_readme::is_readme_filename(path)
         }
+    })
+}
+
+fn ungzip_fragment(data: &[u8]) -> Option<Vec<u8>> {
+    let decoder = gzip::Decoder::new(data).ok()?;
+    let mut decoded_data = Vec::new();
+    decoder.take(1000).read_to_end(&mut decoded_data).ok()?;
+    Some(decoded_data)
+}
+
+fn inflate_fragment(data: &[u8]) -> Option<Vec<u8>> {
+    let decoder = deflate::Decoder::new(data);
+    let mut decoded_data = Vec::new();
+    decoder.take(1000).read_to_end(&mut decoded_data).ok()?;
+    Some(decoded_data)
+}
+
+fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
+    if data.get(..2) == Some(b"\x1F\x8B") {
+        if let Some(d) = ungzip_fragment(data) {
+            if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
+                return ok;
+            }
+        }
+    }
+    if let ok @ Some(_) = check_for_binaries_inner(data, path) {
+        return ok;
+    }
+    if let Some(d) = inflate_fragment(data) {
+        if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
+            return ok;
+        }
+    }
+    None
+}
+
+fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    Some(match &data[..] {
+        [0xCE,0xFA,0xED,0xFE,..] |
+        [0xCF,0xFA,0xED,0xFE,..] |
+        [0xfe,0xca,0xbe,0xba,..] |
+        [0xfa,0xcf,0xfe,0xed,..] => match ext {
+            "dylib" => "Mach-o library",
+            _ => "Mach-o exe",
+        },
+        [0x7F,0x45,0x4C,0x46, ..] => match ext {
+            "so" | "0" | "1" | "solib" | "dylib" | "cdylib" => "ELF lib",
+            _ if path.starts_with("bin") || path.starts_with("bins") || path.starts_with("sbin") => "ELF exe",
+            _ => "ELF exe/lib",
+        },
+        [0x50,0x4B,3|5|7,4|6|8, ..] => match ext {
+            "xslx" | "pptx" | "docx" | "odt" | "ods" | "odp" | "odf" | "epub" | "cbz" => return None,
+            "jar" => "JAR file",
+            "apk" => "APK file",
+            "whl" => "Python package",
+            _ => "Zip file",
+        },
+        [0x4D,0x5A, ..] => {
+            if ext == "dll" || ext == "lib" {
+                "Windows DLL"
+            } else if data.windows(3).take(100).any(|w| w == [0x50,0x45,0]) {
+                "Windows exe"
+            } else {"DOS exe"}
+        },
+        // [0x00,0x61,0x73,0x6D, ..] => "WASM",
+        [0xD0,0xCF,0x11,0xE0, ..] => "MSI installer",
+        [b'!',b'<',b'a',b'r',b'c',b'h',b'>', ..] => match ext {
+            "a" | "lib" => "static library",
+            "rlib" => "rust library",
+            "deb" => "debian package",
+            _ => "ar library",
+        },
+        _ => return None,
     })
 }
 

@@ -11,8 +11,8 @@ use crate::Markup;
 use crate::Origin;
 use crate::Readme;
 use crate::SmolStr;
-use manifest::is_no_std_feature;
-use manifest::is_no_std_keyword;
+use manifest::IdentifiedBinFile;
+use manifest::{is_no_std_feature, is_no_std_keyword};
 use repo_url::Repo;
 use serde::{Serialize, Deserialize};
 use std::borrow::Cow;
@@ -629,6 +629,7 @@ pub struct CrateVersionSourceData {
 
     pub features_comments: Option<DetailedFeatures>,
     pub features_enable_items: FeaturesEnableItems,
+    pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 fn extract_doc_comments(code: &str) -> String {

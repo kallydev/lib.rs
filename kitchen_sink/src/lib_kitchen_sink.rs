@@ -6,9 +6,6 @@ mod yearly;
 
 use anyhow::bail;
 use anyhow::Context;
-use util::PushInCapacity;
-use util::pick_top_n_unstable_by;
-use util::sort_top_n_unstable_by;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
@@ -17,6 +14,7 @@ use event_log::EventLog;
 use feat_extractor::is_deprecated_requirement;
 use futures::TryFutureExt;
 use itertools::Itertools;
+use manifest::IdentifiedBinFile;
 use parking_lot::RwLockWriteGuard;
 use std::collections::hash_map::Entry;
 use std::panic::RefUnwindSafe;
@@ -27,6 +25,9 @@ use tokio::time::Instant;
 use udedokei::synscrape::extract_idents_enabled_by_features;
 use udedokei::synscrape::TextFromSourceCode;
 use util::CowAscii;
+use util::pick_top_n_unstable_by;
+use util::PushInCapacity;
+use util::sort_top_n_unstable_by;
 
 pub use crate::ablocklist::*;
 pub use crate::yearly::*;
@@ -299,7 +300,7 @@ pub struct KitchenSink {
     canonical_http_of_crate_at_version_cache: TempCache<String>,
     pub crate_db: CrateDb,
     derived_storage: SimpleCache,
-    pub text_from_source_code_cache: SimpleCache,
+    pub extra_derived_storage: SimpleCache,
     user_db: user_db::UserDb,
     pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
@@ -415,7 +416,7 @@ impl KitchenSink {
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, Arc::clone(&synonyms)).context("db")?,
             synonyms,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
-            text_from_source_code_cache: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
+            extra_derived_storage: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
             gh: gh.context("gh")?,
             loaded_rich_crate_version_cache: RwLock::new(HashMap::default()),
@@ -1344,12 +1345,12 @@ impl KitchenSink {
 
     ///// Fixing and faking the data
     #[inline(never)]
-    async fn rich_crate_version_data_common(&self, origin: Origin, mut meta: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
         running()?;
 
         let mut github_keywords = None;
 
-        let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+        let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
         // Guess keywords if none were specified
         // TODO: also ignore useless keywords that are unique db-wide
@@ -1392,8 +1393,8 @@ impl KitchenSink {
         let mut github_name = None;
         if let Some(ref crate_repo) = maybe_repo {
             if let Some(ghrepo) = self.github_repo(crate_repo).await? {
-                if ghrepo.archived && meta.manifest.badges.maintenance.status == MaintenanceStatus::None {
-                    meta.manifest.badges.maintenance.status = MaintenanceStatus::AsIs;
+                if ghrepo.archived && files.manifest.badges.maintenance.status == MaintenanceStatus::None {
+                    files.manifest.badges.maintenance.status = MaintenanceStatus::AsIs;
                 }
                 if package.homepage().is_none() {
                     if let Some(url) = ghrepo.homepage {
@@ -1424,16 +1425,16 @@ impl KitchenSink {
         let mut vcs_info_git_sha1_is_broken = false;
         let canonical_http_url_sha1_broken = match &maybe_repo {
             Some(repo) => {
-                let url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), meta.vcs_info_git_sha1);
+                let url = repo.canonical_http_url_sha1(files.path_in_repo.as_deref().unwrap_or_default(), files.vcs_info_git_sha1);
                 let result = self.check_url_is_valid(&url).await;
                 if !result {
                     vcs_info_git_sha1_is_broken = true;
                     warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
 
-                    let fallback_url = repo.canonical_http_url_sha1(meta.path_in_repo.as_deref().unwrap_or_default(), None);
+                    let fallback_url = repo.canonical_http_url_sha1(files.path_in_repo.as_deref().unwrap_or_default(), None);
                     if !self.check_url_is_valid(&fallback_url).await {
                         warnings.insert(Warning::BrokenLink("repository relative path".into(), fallback_url.into()));
-                        meta.path_in_repo = None;
+                        files.path_in_repo = None;
                     }
                 }
                 !result
@@ -1442,7 +1443,7 @@ impl KitchenSink {
         };
 
         catch_unwind(move || {
-            let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+            let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
 
         let capitalized_name = if package.name != package.name.as_ascii_lowercase() {
             // if the crate name isn't all-lowercase, then keep it as-is
@@ -1451,14 +1452,14 @@ impl KitchenSink {
             // Process crate's text to guess non-lowercased name
             let mut words = vec![package.name.as_str()];
             let readme_txt;
-            if let Some(ref r) = meta.readme {
+            if let Some(ref r) = files.readme {
                 readme_txt = render_readme::Renderer::new(None).visible_text_by_section(&r.markup);
                 for (s, txt) in &readme_txt {
                     words.push(s);
                     words.push(txt);
                 }
             }
-            if let Some(ref lib) = meta.lib_file {
+            if let Some(ref lib) = files.lib_file {
                 words.push(lib);
             }
             if let Some(s) = package.description() {words.push(s);}
@@ -1471,12 +1472,12 @@ impl KitchenSink {
             Self::capitalized_name(&package.name, words.into_iter())
         };
 
-        let has_buildrs = meta.has("build.rs");
-        let has_code_of_conduct = meta.has("CODE_OF_CONDUCT.md") || meta.has("docs/CODE_OF_CONDUCT.md") || meta.has(".github/CODE_OF_CONDUCT.md");
+        let has_buildrs = files.has("build.rs");
+        let has_code_of_conduct = files.has("CODE_OF_CONDUCT.md") || files.has("docs/CODE_OF_CONDUCT.md") || files.has(".github/CODE_OF_CONDUCT.md");
 
         let mut readme_was_missing = true;
-        let readme_is_short = self.is_readme_short(meta.readme.as_ref().map(|r| &r.markup));
-        let mut readme = meta.readme.map(|tarball::Readme {rel_path, markup, found_relevant, git_sha1}| {
+        let readme_is_short = self.is_readme_short(files.readme.as_ref().map(|r| &r.markup));
+        let mut readme = files.readme.map(|tarball::Readme {rel_path, markup, found_relevant, git_sha1}| {
             if found_relevant {
                 readme_was_missing = false;
             }
@@ -1484,9 +1485,9 @@ impl KitchenSink {
                 Some(repo) => {
                     // Not parsing github URL, because "aboslute" path should not be allowed to escape the repo path,
                     // but it needs to normalize ../readme paths
-                    let url = url::Url::parse(&format!("http://localhost/{}", meta.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&rel_path));
+                    let url = url::Url::parse(&format!("http://localhost/{}", files.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&rel_path));
                     let in_repo_url_path = url.as_ref().map_or("", |u| u.path().trim_start_matches('/'));
-                    let treeish_revision = if vcs_info_git_sha1_is_broken && git_sha1 == meta.vcs_info_git_sha1 { None } else { git_sha1.as_ref().map(hex::encode) };
+                    let treeish_revision = if vcs_info_git_sha1_is_broken && git_sha1 == files.vcs_info_git_sha1 { None } else { git_sha1.as_ref().map(hex::encode) };
                     (Some(repo.readme_base_url(in_repo_url_path, treeish_revision.as_deref())), Some(repo.readme_base_image_url(in_repo_url_path, treeish_revision.as_deref())))
                 },
                 None => (None, None),
@@ -1498,45 +1499,46 @@ impl KitchenSink {
             }
         });
 
-        let features_enable_by_feature = extract_idents_enabled_by_features(&meta.modules);
+        let features_enable_by_feature = extract_idents_enabled_by_features(&files.modules);
 
-        let text_from_source_code = feat_extractor::extract_text_from_source_code(meta.modules);
+        let text_from_source_code = feat_extractor::extract_text_from_source_code(files.modules);
 
         // lib file takes majority of space in cache, so remove it if it won't be used
         if !readme_was_missing && !readme_is_short {
-            meta.lib_file = None;
+            files.lib_file = None;
         }
 
         // a good lib.rs text is better than bad readme text
-        if readme_was_missing && meta.lib_file.as_ref().map_or(false, |txt| txt.len() > 1000) {
+        if readme_was_missing && files.lib_file.as_ref().map_or(false, |txt| txt.len() > 1000) {
             readme = None;
         }
 
-        let crate_compressed_size = meta.compressed_size.min(u32::MAX as _) as u32;
+        let crate_compressed_size = files.compressed_size.min(u32::MAX as _) as u32;
         let src = CrateVersionSourceData {
             capitalized_name,
-            language_stats: meta.language_stats,
+            language_stats: files.language_stats,
             crate_compressed_size,
             // sometimes uncompressed sources without junk are smaller than tarball with junk
-            crate_decompressed_size: (meta.decompressed_size as u32).max(crate_compressed_size),
-            is_nightly: meta.is_nightly,
+            crate_decompressed_size: (files.decompressed_size as u32).max(crate_compressed_size),
+            is_nightly: files.is_nightly,
             has_buildrs,
             has_code_of_conduct,
             readme,
-            lib_file: meta.lib_file,
-            bin_file: meta.bin_file,
+            lib_file: files.lib_file,
+            bin_file: files.bin_file,
             github_description,
             github_keywords,
-            path_in_repo: meta.path_in_repo,
+            path_in_repo: files.path_in_repo,
             is_yanked,
-            vcs_info_git_sha1: meta.vcs_info_git_sha1,
+            vcs_info_git_sha1: files.vcs_info_git_sha1,
             readme_was_missing,
             canonical_http_url_sha1_broken,
             text_from_source_code,
-            features_comments: meta.features_comments.filter(|f| !f.is_empty()),
+            features_comments: files.features_comments.filter(|f| !f.is_empty()),
             features_enable_items: features_enable_by_feature,
+            suspicious_binary_files: files.suspicious_binary_files,
         };
-        Ok((src, meta.manifest, warnings))
+        Ok((src, files.manifest, warnings))
 
         }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
     }
@@ -2655,6 +2657,7 @@ impl KitchenSink {
             debug!("{}: {}", package.name, w);
         }
 
+        let crate_version = manifest.package().version().to_string();
         let cached = CachedCrate {
             manifest,
             cache_key,
@@ -2683,14 +2686,27 @@ impl KitchenSink {
             },
             warnings,
         };
-        let key = origin.to_str();
-        self.derived_storage.set_serialize((key.as_str(), ""), &cached)?;
-        self.text_from_source_code_cache.set_serialize((key.as_str(), "1"), &source_data.text_from_source_code)?;
+        let origin_str = &*origin.to_str();
+        self.derived_storage.set_serialize((origin_str, ""), &cached)?;
+        self.extra_derived_storage.set_serialize((origin_str, "1"), &source_data.text_from_source_code)?;
+        if !source_data.suspicious_binary_files.is_empty() {
+            self.extra_derived_storage.set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
+        }
 
         if !maintenance_only_reindexing {
             self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;
         }
         Ok(())
+    }
+
+    /// path -> type
+    pub fn get_suspicious_binary_files(&self, origin: &Origin, crate_version: &str) -> KResult<Vec<IdentifiedBinFile>> {
+        let origin_str = &*origin.to_str();
+        if let Some(res) = self.extra_derived_storage.get_deserialized((&format!("{origin_str}!bins"), crate_version))? {
+            return Ok(res);
+        }
+        // temporary fallback to previous key
+        Ok(self.extra_derived_storage.get_deserialized((&format!("{origin_str}-bins"), crate_version))?.unwrap_or_default())
     }
 
     fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> std::io::Result<Vec<(f32, String)>> {
