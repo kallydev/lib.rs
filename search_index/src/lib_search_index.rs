@@ -8,6 +8,7 @@ use levenshtein_automata::Distance;
 use levenshtein_automata::LevenshteinAutomatonBuilder;
 use rich_crate::Origin;
 use util::pick_top_n_unstable_by;
+use util::smol_fmt;
 use std::{fs, path::Path};
 use synscrape::TextFromSourceCode;
 use tantivy::collector::TopDocs;
@@ -23,6 +24,7 @@ use tantivy::TantivyError;
 use tantivy::{Index, IndexWriter};
 use util::CowAscii;
 use util::SmolStr;
+use log::{warn, error};
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
@@ -178,9 +180,6 @@ impl CrateSearchIndex {
                 }
         }))?;
 
-        // Dedupe buggy index
-        let mut unique = HashSet::with_capacity(top_docs.len());
-
         let docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
             let doc = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
@@ -202,7 +201,6 @@ impl CrateSearchIndex {
                 origin,
             })
         })
-        .filter(|c| c.as_ref().map_or(true, |c| unique.insert(c.crate_name.clone())))
         .collect::<Result<Vec<CrateFound>, TantivyError>>()?;
 
         Ok(docs)
@@ -219,7 +217,7 @@ impl CrateSearchIndex {
             IndexRecordOption::Basic,
         );
         let mut the_doc = searcher.search(&query, &TopDocs::with_limit(1))?;
-        let Some((_, the_doc_addr)) = the_doc.pop() else { eprintln!("not found {crate_name}"); return Ok(vec![]) };
+        let Some((_, the_doc_addr)) = the_doc.pop() else { error!("not found {crate_name}"); return Ok(vec![]) };
         let the_doc = searcher.doc(the_doc_addr)?;
 
         let query = MoreLikeThisQuery::builder()
@@ -268,16 +266,57 @@ impl CrateSearchIndex {
         let nothing_found_without_dym = docs.is_empty();
         let mut dym = self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?;
 
-        sort_results_and_discard_irrelevant(&mut docs, sort_by_query_relevance, query_text);
+        assign_doc_score(&mut docs, sort_by_query_relevance, query_text);
+        sort_results_and_discard_irrelevant(&mut docs);
 
         self.normalize_keywords(&mut docs);
 
         let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
+        let mut keywords: Vec<_> = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
 
-        docs.truncate(limit); // truncate after getting all interesting keywords
+        // If the query is dominated by one keyword, it looks spammy and boring. Repeat with diverse results.
+        if let Some(too_common) = dividing_keywords.too_common {
+            warn!("Mixing query {query_text}, because keyword {too_common} is too common");
+            // TODO: use ast
+            if let Ok(query2) = self.parse_query(&format!("{query_text} -\"{too_common}\"")) {
+                let mut docs2 = self.fetch_docs(&searcher, &query2, limit/2)?;
+                assign_doc_score(&mut docs2, sort_by_query_relevance, query_text);
+
+                // -"keyword" makes scoring different? needs rescale
+                let old_max_score = docs.iter().map(|d| d.score).max_by(|a, b| a.total_cmp(b)).unwrap_or(1.);
+                let new_max_score = docs2.iter().map(|d| d.score).max_by(|a, b| a.total_cmp(b)).unwrap_or(1.);
+                for d in &mut docs2 {
+                    d.score = d.score / new_max_score * old_max_score;
+                }
+
+                let mut unique_keyword_sets = HashSet::new();
+                let too_common = &*SmolStr::from(too_common);
+                let mut i = 0;
+                for d in docs.iter_mut().skip(3) {
+                    if d.keywords_normalized().any(|k| k == too_common) {
+                        let factor = (0.9 - (i as f32 / 10 as f32)).max(0.33);
+                        i += 1;
+                        d.score *= factor;
+                        if !unique_keyword_sets.insert(d.keywords_normalized_s.as_str()) {
+                            d.score *= 0.5;
+                        }
+                    }
+                }
+                self.normalize_keywords(&mut docs2);
+                docs.append(&mut docs2);
+                sort_results_and_discard_irrelevant(&mut docs);
+                let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
+                keywords = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
+            }
+        }
+
+        // Dedupe
+        let mut unique_crates = HashSet::with_capacity(docs.len());
+        docs.retain(|d| unique_crates.insert(d.crate_name.clone()));
 
         // Make sure that there's at least one crate ranked high for each of the interesting keywords
-        let crates = move_representative_crates_to_top(&dividing_keywords, docs, limit);
+        // This truncates to the limit
+        let crates = move_representative_crates_to_top(&keywords, docs, limit);
 
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
         if normalized_query != query_text && !dym.iter().any(|d| &*d == &*normalized_query) { dym.push(normalized_query.into()) };
@@ -285,7 +324,7 @@ impl CrateSearchIndex {
         Ok(SearchResults {
             crates,
             dym,
-            keywords: dividing_keywords,
+            keywords,
             nothing_found_without_dym,
         })
     }
@@ -306,7 +345,9 @@ impl CrateSearchIndex {
         let mut added = 0;
         for q in [fuzzy_crate_name, fuzzy_keyword] {
             let mut tmp = self.fetch_docs(searcher, &q, 5)?;
-            tmp.iter_mut().for_each(|d| d.relevance_score *= 0.75); // reduce relevance, since they're fuzzy
+            self.normalize_keywords(&mut tmp);
+            // d.score is not set at this point
+            tmp.iter_mut().for_each(|d| { d.relevance_score *= 0.75; }); // reduce relevance, since they're fuzzy
             added += Self::add_extra_docs(docs, tmp);
         }
 
@@ -346,7 +387,7 @@ impl CrateSearchIndex {
     }
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
-    fn get_dividing_keywords(&self, docs: &[CrateFound], query_text: &str, limit: usize) -> Vec<SmolStr> {
+    fn get_dividing_keywords<'a>(&self, docs: &'a [CrateFound], query_text: &str, limit: usize) -> DividingKeywordSet<'a> {
         let query_lower = query_text.as_ascii_lowercase();
         let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-");
         // "foo bar" == "foo-bar"
@@ -371,7 +412,8 @@ impl CrateSearchIndex {
         }
 
         let exact_crate_query = self.parse_query(&format!("crate_name:\"{query_text}\""))?;
-        let extra_docs = self.fetch_docs(searcher, &exact_crate_query, 3)?;
+        let mut extra_docs = self.fetch_docs(searcher, &exact_crate_query, 3)?;
+        self.normalize_keywords(&mut extra_docs);
         Self::add_extra_docs(docs, extra_docs);
         Ok(())
     }
@@ -380,8 +422,8 @@ impl CrateSearchIndex {
         // it's probably quicker to loop once than make a hashtable
         for doc in &*docs {
             extra_docs.retain(|d| d.crate_name != doc.crate_name);
-            if extra_docs.len() <= 1 {
-                break;
+            if extra_docs.len() < 1 {
+                return 0;
             }
         }
         let added = extra_docs.len();
@@ -400,7 +442,7 @@ impl CrateSearchIndex {
         }
     }
 
-    fn dividing_keywords(results: &[CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<Vec<SmolStr>> {
+    fn dividing_keywords<'a>(results: &'a [CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<DividingKeywordSet<'a>> {
         // divide keyword popularity by its global popularity tf-idf, because everything gets api, linux, cargo, parser
         // bonus if keyword pair exists
         let mut dupes = HashSet::with_capacity(results.len());
@@ -408,9 +450,11 @@ impl CrateSearchIndex {
                 if !dupes.insert(found.keywords_normalized_s.as_str()) { // some crate families have all the same keywords, which is spammy and biases the results
                     return None;
                 }
-                let k_set: HashSet<_> = found.keywords_normalized()
-                    .filter(|k| !query_keywords.contains(k))
-                    .collect();
+                let mut k_set: HashSet<_> = found.keywords_normalized().collect();
+                for &q in query_keywords {
+                    k_set.remove(q);
+                }
+
                 if skip_entire_results.iter().any(|&dealbreaker| k_set.contains(dealbreaker)) {
                     return None;
                 }
@@ -419,57 +463,62 @@ impl CrateSearchIndex {
         drop(dupes);
 
         // api/cli are boring and generic
-        let most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["api", "cli"])?;
+        let d1 = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["api", "cli"]);
+        let too_common = d1.too_common;
+        let most_common = d1.dividing?;
         // The most common co-occurrence may be a synonym, so skip it for now
-        let second_most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &[most_common])?;
+        let second_most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &[most_common]).dividing?;
 
-        let mut dividing_keywords = Vec::<SmolStr>::with_capacity(10);
+        let mut dividing_keywords = Vec::<&'a str>::with_capacity(10);
         let mut next_keyword = second_most_common;
         for _ in 0..10 {
-            if dividing_keywords.iter().any(|k| k == next_keyword) {
+            if dividing_keywords.iter().any(|&k| k == next_keyword) {
                 break; // looped, so nothing interesting left?
             }
-            dividing_keywords.push(next_keyword.into());
+            dividing_keywords.push(next_keyword);
             for (k_set, w) in &mut keyword_sets {
                 if k_set.remove(&next_keyword) && *w > 0 { *w = -*w/2; }
             }
             if keyword_sets.iter().filter(|&(_, w)| *w > 0).count() < 25 {
                 break;
             }
-            next_keyword = match Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["reserved", next_keyword]) {
+            next_keyword = match Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["reserved", next_keyword]).dividing {
                 None => break,
                 Some(another) => another,
             };
         }
-        Some(dividing_keywords)
+        Some(DividingKeywordSet {
+            dividing: dividing_keywords,
+            too_common,
+        })
     }
 
     /// Find a keyword that splits the set into two distinctive groups
-    fn popular_dividing_keyword<'a>(keyword_sets: &[(HashSet<&'a str>, i32)], query_keyword: &str, ignore_keywords: &[&str]) -> Option<&'a str> {
+    fn popular_dividing_keyword<'a>(keyword_sets: &[(HashSet<&'a str>, i32)], query_keyword: &str, ignore_keywords: &[&str]) -> DividingKeywords<'a> {
         if keyword_sets.len() < 25 {
-            return None; // too few results will give odd niche keywords
+            return Default::default(); // too few results will give odd niche keywords
         }
-        let prefix = format!("{query_keyword}-");
-        let suffix = format!("-{query_keyword}");
+        let prefix = &*smol_fmt!("{query_keyword}-");
+        let suffix = &*smol_fmt!("-{query_keyword}");
         let mut counts: HashMap<&str, (u32, i32)> = HashMap::with_capacity(keyword_sets.len());
-        for (k_set, w) in keyword_sets {
-            for k in k_set {
+        for &(ref k_set, w) in keyword_sets {
+            for &k in k_set {
                 let n = counts.entry(k).or_default();
                 n.0 += 1;
-                n.1 += *w;
-                if *w > 0 {
+                n.1 += w;
+                if w > 0 {
                     // for a query like "http" make "http-client" count as "client" too
                     if let Some(rest) = k.strip_prefix(&prefix) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
-                            n.1 += *w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
+                            n.1 += w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
                         }
                     } else if let Some(rest) = k.strip_suffix(&suffix) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
-                            n.1 += *w * 2;
+                            n.1 += w * 2;
                         }
                     }
                 }
@@ -480,21 +529,50 @@ impl CrateSearchIndex {
         }
 
         let good_pop = (keyword_sets.len() / 3) as u32;
-        let too_common = (keyword_sets.len() * 3 / 4) as u32;
-        counts.into_iter()
-            .filter(|&(_, (pop, _))| pop > 2 && pop <= too_common)
+        let too_common_pop = (keyword_sets.len() * 5 / 8) as u32;
+        let mut too_common_word = None;
+        let mut too_common_word_score = 0;
+
+        let dividing = counts.into_iter()
+            .filter(|&(k, (pop, _))| {
+                if pop > too_common_pop {
+                    if pop > too_common_word_score {
+                        too_common_word_score = pop;
+                        too_common_word = Some(k);
+                    }
+                }
+                pop > 2 && pop <= too_common_pop
+            })
             .filter(|&(k, _)| !ignore_keywords.iter().any(|&ignore| ignore == k))
             .max_by_key(|&(_, (pop, weight))| if pop >= 10 && pop <= good_pop { weight * 2 } else { weight })
-            .map(|(k, _)| k)
+            .map(|(k, _)| k);
+
+        DividingKeywords {
+            dividing,
+            too_common: too_common_word,
+        }
     }
 }
 
+#[derive(Default)]
+struct DividingKeywords<'a> {
+    dividing: Option<&'a str>,
+    too_common: Option<&'a str>,
+}
+
+#[derive(Default)]
+struct DividingKeywordSet<'a> {
+    dividing: Vec<&'a str>,
+    too_common: Option<&'a str>,
+}
+
 fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
-    if docs.len() < 10 {
+    if docs.len() < 10 || dividing_keywords.is_empty() {
+        docs.truncate(limit);
         return docs;
     }
     let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
-        docs.iter().position(|k| k.keywords_normalized().any(|k| k == dk))
+        docs.iter().position(|k| k.keywords_normalized().any(|k| k == &*dk))
     }).collect::<Vec<_>>();
     // but keep top 3 results as they are
     interesting_crate_indices.extend(0..3);
@@ -502,21 +580,21 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     interesting_crate_indices.dedup();
     let mut top_crates = Vec::with_capacity(docs.len());
     for idx in interesting_crate_indices.into_iter().rev() {
-        let tmp = docs.remove(idx);
-        top_crates.push(tmp);
+        top_crates.push(docs.remove(idx));
     }
     top_crates.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
 
     docs.truncate(limit.saturating_sub(top_crates.len()));
     // search picked a few more results to cut out chaff using crate_score
-    let min_score = docs.first().map(|f| f.score).unwrap_or_default();
-    // keep score monotonic
-    top_crates.iter_mut().for_each(|f| if f.score < min_score { f.score = min_score; });
+    if let Some(min_score) = docs.first().map(|f| f.score) {
+        // keep score monotonic
+        top_crates.iter_mut().for_each(|f| if f.score < min_score { f.score = min_score; });
+    }
     top_crates.append(&mut docs);
     top_crates
 }
 
-fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query_relevance: bool, query_text: &str) {
+fn assign_doc_score(docs: &mut Vec<CrateFound>, sort_by_query_relevance: bool, query_text: &str) {
     let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
     for doc in docs.iter_mut() {
         doc.score = if sort_by_query_relevance {
@@ -530,7 +608,9 @@ fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>, sort_by_query
             doc.crate_base_score
         };
     }
+}
 
+fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>) {
     // re-sort using our base score
     docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
 
