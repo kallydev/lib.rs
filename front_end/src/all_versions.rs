@@ -85,9 +85,10 @@ impl<'a> AllVersions<'a> {
         let ver_dates = all.versions();
         let ver_dates: HashMap<_, _> = ver_dates.iter().map(|v| (v.num.as_str(), v)).collect();
 
-
-        let index = kitchen_sink.index()?;
-        let mut combined_meta: Vec<_> = all_versions.iter().filter_map(|version_meta| {
+        let mut combined_meta: Vec<_> = {
+            let index = kitchen_sink.index()?;
+            let crates_io_index = index.crates_io_crates()?;
+            all_versions.iter().filter_map(|version_meta| {
             let num = version_meta.version();
             let sem: SemVer = num.parse().ok()?;
             let audit = release_meta.remove(num)?;
@@ -102,7 +103,7 @@ impl<'a> AllVersions<'a> {
 
                 let dep_name_lc = &*req.crate_name().as_ascii_lowercase();
                 let ver_req = req.requirement();
-                let actual_version = match index.newest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
+                let actual_version = match crates_io_index.highest_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
                     Ok(semver) => semver,
                     Err(e) => {
                         log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name_lc, ver_req, e);
@@ -111,7 +112,7 @@ impl<'a> AllVersions<'a> {
                 };
 
                 let mapped_to_major = map_to_major(&actual_version);
-                let display_version = match index.lowest_crates_io_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
+                let display_version = match crates_io_index.lowest_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
                     Ok(semver) => if !semver_major_differs(&semver, &actual_version) {
                         semver
                     } else {
@@ -129,10 +130,10 @@ impl<'a> AllVersions<'a> {
             }
 
             Some((sem, version_meta, release_date, required_deps, audit))
-        }).collect();
+        }).collect() };
         combined_meta.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
 
-        let compat = kitchen_sink.rustc_compatibility(&all).await?;
+        let compat = crate::is_send(kitchen_sink.rustc_compatibility(&all)).await?;
 
         let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
         let mut prev_features = None::<HashSet<_>>;

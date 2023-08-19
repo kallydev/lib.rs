@@ -1027,8 +1027,8 @@ impl KitchenSink {
         running()?;
 
         let latest_in_index = {
-            let index = self.index()?;
-            let krate = index.crates_io_crate_by_lowercase_name(name)?;
+            let index = self.index()?.crates_io_crates()?;
+            let krate = index.get_res(name)?;
             krate.most_recent_version().version().to_string() // most recently published version
         };
         let meta = self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from).await?;
@@ -1938,10 +1938,12 @@ impl KitchenSink {
 
     pub fn all_dependencies_flattened(&self, krate: &RichCrateVersion) -> Result<DepInfMap, KitchenSinkErr> {
         let index = self.index()?;
+        let locked;
         match krate.origin() {
             Origin::CratesIo(name) => {
-                let krate = index.crates_io_crate_by_lowercase_name(name).map_err(KitchenSinkErr::Deps)?;
-                index.all_dependencies_flattened(&*krate).map_err(KitchenSinkErr::Deps)
+                locked = index.crates_io_crates()?;
+                let krate = locked.get_res(name)?;
+                index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps)
             },
             _ => index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps),
         }
@@ -1950,7 +1952,7 @@ impl KitchenSink {
     pub fn all_crates_io_versions(&self, origin: &Origin) -> Result<Vec<CratesIndexVersion>, KitchenSinkErr> {
         match origin {
             Origin::CratesIo(name) => {
-                Ok(self.index()?.crates_io_crate_by_lowercase_name(name).map_err(KitchenSinkErr::Deps)?.versions().to_vec())
+                Ok(self.index()?.crates_io_crates()?.get_res(name)?.versions().to_vec())
             },
             _ => Err(KitchenSinkErr::NoVersions),
         }
@@ -2725,8 +2727,9 @@ impl KitchenSink {
             Origin::CratesIo(ref name) => {
                 let (name, version, is_yanked, cache_key) = {
                     let index = self.index()?;
+                    let crates = index.crates_io_crates()?;
                     let cache_key = index.cache_key_for_crate(name)?;
-                    let ver = index.crate_highest_version(name, false).context("rich_crate_version2")?;
+                    let ver = crates.highest_version_by_lowercase_name(name, false).context("rich_crate_version2")?;
                     let name = ver.name().to_string();
                     let version = ver.version().to_string();
                     let is_yanked = ver.is_yanked();
@@ -3405,12 +3408,12 @@ impl KitchenSink {
     async fn cachebust_string_for_repo(&self, crate_repo: &Repo) -> Result<String, KitchenSinkErr> {
         running()?;
 
-        let index = self.index()?;
-        Ok(self.crate_db.crates_in_repo(crate_repo).map_err(Arc::from).await?
-            .into_iter()
+        let crates_in_db = self.crate_db.crates_in_repo(crate_repo).map_err(Arc::from).await?;
+        let index = self.index()?.crates_io_crates()?;
+        Ok(crates_in_db.into_iter()
             .filter_map(|origin| {
                 match origin {
-                    Origin::CratesIo(name) => index.crate_highest_version(&name, false).ok(),
+                    Origin::CratesIo(name) => index.get(&name)?.versions().last(), // Most recent
                     _ => None,
                 }
             })
@@ -4456,7 +4459,7 @@ impl KitchenSink {
             return Ok((500, 0.));
         }
         if slug == "std" {
-            return Ok((self.index()?.number_of_crates_io_crates()? as u32, 0.));
+            return Ok((self.index()?.crates_io_crates()?.len() as u32, 0.));
         }
         self.category_crate_counts
             .get_or_init(async {match self.crate_db.category_crate_counts().await {
@@ -4804,7 +4807,7 @@ fn fetch_uppercase_name_and_tarball() {
         let _ = k.rich_crate_async(&Origin::from_crates_io_name("inflector")).await.unwrap();
 
         let index = k.index().unwrap();
-        let testk = index.crates_io_crate_by_lowercase_name("dssim-core").unwrap().versions()[8].version().to_string();
+        let testk = index.crates_io_crates().unwrap().get("dssim-core").unwrap().versions()[8].version().to_string();
         let meta = k.crate_files_summary_from_crates_io_tarball("dssim-core", &testk).await.unwrap();
         assert_eq!(meta.path_in_repo.as_deref(), Some("dssim-core"), "{meta:#?}");
         assert_eq!(meta.vcs_info_git_sha1.as_ref().unwrap(), b"\xba\x0a\x40\xd1\x3b\x1d\x11\xb0\x19\xf6\xb6\x6a\x77\x2e\xbd\xa7\xd0\xf9\x45\x0c");

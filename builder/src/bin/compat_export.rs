@@ -39,7 +39,7 @@ async fn main() {
     println!("winapi !<=0.1.17");
 
     futures::stream::iter(crates.index().unwrap().crates_io_crates().unwrap().iter())
-    .for_each_concurrent(4, |(name, c)| async move {
+    .for_each_concurrent(4, |(lowercased_name, c)| async move {
         if stopped() {
             return;
         }
@@ -47,18 +47,19 @@ async fn main() {
             return;
         }
         if let Some(f) = filter {
-            if !name.contains(f) {
+            if !lowercased_name.contains(f) {
                 return;
             }
         }
-        if let Err(e) = crate_compat(crates, name).await {
-            eprintln!("•• {name}: {e}");
+        let origin = Origin::from_crates_io_name(lowercased_name);
+        if let Err(e) = crate_compat(crates, &origin).await {
+            eprintln!("•• {}: {e}", origin.short_crate_name());
         }
     }).await;
 }
 
-async fn crate_compat(crates: &KitchenSink, name: &str) -> kitchen_sink::CResult<()> {
-    let all = crates.rich_crate_async(&Origin::from_crates_io_name(name)).await?;
+async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CResult<()> {
+    let all = crates.rich_crate_async(&origin).await?;
     let compat = crates.rustc_compatibility(&all).await?;
 
     // if the raw ones are all missing, then it has never been tested with cargo check
@@ -111,7 +112,7 @@ async fn crate_compat(crates: &KitchenSink, name: &str) -> kitchen_sink::CResult
         // if the crate is super compatible, don't bother listing its ancient versions
         if max_rustc > 20 {
             let mut out = String::with_capacity(100);
-            out.push_str(name);
+            out.push_str(origin.short_crate_name());
             for (rustc_minor_ver, crate_ver) in by_rustc {
                 write!(&mut out, " 1.{rustc_minor_ver}<={}.{}.{}",
                     crate_ver.major, // don't print prerelease and +garbage

@@ -399,7 +399,8 @@ impl<'a> FeaturesPage<'a> {
     /// first arg is version if it wasn't latest
     fn target_crate_features_for_dependency<'d>(dep: &'d Dependency, name: &str, index: &Index) -> Option<(Option<VersionReq>, HashMap<SmolStr, Vec<SmolStr>>)> {
         let dep_name_lc = dep.package().unwrap_or(name).as_ascii_lowercase();
-        let krate = &*index.crates_io_crate_by_lowercase_name(&dep_name_lc).ok()?;
+        let crates_io_crates = index.crates_io_crates().ok()?;
+        let krate = crates_io_crates.get(&dep_name_lc)?;
 
         let mut latest_stable = None;
         let mut latest_unstable = None;

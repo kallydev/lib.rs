@@ -227,7 +227,7 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
         Err(KitchenSinkErr::NoVersions) => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    let c = crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler).await?;
+    let c = is_send(crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await?;
     templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
     Ok(())
 }
@@ -732,3 +732,6 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
         None
     }
 }
+
+#[inline(always)]
+fn is_send<T: Send>(t: T) -> T {t}

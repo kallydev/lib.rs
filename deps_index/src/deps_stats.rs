@@ -1,8 +1,8 @@
 use ahash::HashMap;
+use crate::CratesIoIndexLookup;
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
 use crate::Origin;
 use crate::{DepsErr, IVersion};
-use crates_index::Crate;
 use log::info;
 use rayon::prelude::*;
 use smartstring::alias::String as SmolStr;
@@ -135,7 +135,7 @@ impl Index {
         Ok(converted)
     }
 
-    fn all_dependencies_flattened_internal(&self, indexed_crates: &HashMap<SmolStr, Crate>, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
+    fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
         let key = {
             let mut inter = self.inter.write();
@@ -180,7 +180,7 @@ impl Index {
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
         let crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();
-        let crates: Vec<(&str, HashMap<_,_>)> = crates
+        let crates: Vec<(&str, HashMap<_,_>)> = crates.crates_by_lc
             .par_iter()
             .filter_map(move |(name_lowercase, c)| {
                 self.all_dependencies_flattened_internal(crates, c)

@@ -458,7 +458,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .map(|c| if c == '-' {' '} else {c}).collect();
     let crates = state.crates.load();
     let index = crates.index().map_err(anyhow::Error::from)?;
-    let crate_num = index.number_of_crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
+    let crate_num = index.crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?.len();
     let total_crate_num = index.number_of_all_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
 
     let md = std::fs::read_to_string(md_path).context("reading static page")?
@@ -1430,7 +1430,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
 
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
+        is_send(front_end::render_all_versions_page(&mut page, &all, &ver, &crates)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
@@ -1795,3 +1795,6 @@ fn minify_html(page: &mut Vec<u8>) {
         page.extend_from_slice(out);
     }
 }
+
+#[inline(always)]
+fn is_send<T: Send>(t: T) -> T {t}
