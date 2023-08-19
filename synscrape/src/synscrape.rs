@@ -263,7 +263,7 @@ pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesE
 
             let either = features_enable_by_feature.entry(SmolStr::from(feature)).or_insert_with(|| (vec![], vec![]));
             // count separately public vs private
-            let f = if item.public { &mut either.0 } else { &mut either.1 };
+            let f = if item.public && !item.name.starts_with('_') { &mut either.0 } else { &mut either.1 };
             if f.len() < 50 {
                 f.push(format!("{}::{}", file_stem, item.name));
             }
