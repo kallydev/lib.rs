@@ -168,6 +168,8 @@ pub struct GitHubRepo {
     pub name: String,
     pub description: Option<String>,
     #[serde(default)]
+    pub html_url: Option<String>,
+    #[serde(default)]
     pub fork: bool,
     pub created_at: String,
     pub updated_at: Option<String>,
@@ -194,9 +196,25 @@ pub struct GitHubRepo {
     pub owner: Option<MinimalUser>,
     #[serde(default)]
     pub topics: Vec<String>,
+}
 
-    /// My custom addition!
-    pub github_page_url: Option<String>,
+impl GitHubRepo {
+    pub fn html_url(&self) -> Option<String> {
+        if self.html_url.is_some() {
+            return self.html_url.clone();
+        }
+        let owner = self.owner.as_ref()?;
+        Some(format!("https://github.com/{}/{}", owner.login, self.name))
+    }
+
+    pub fn github_page_url(&self) -> Option<String> {
+        if self.has_pages {
+            let owner = self.owner.as_ref()?;
+            Some(format!("https://{}.github.io/{}/", owner.login, self.name))
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

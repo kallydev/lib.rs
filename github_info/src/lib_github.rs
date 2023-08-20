@@ -197,11 +197,6 @@ impl GitHub {
         self.get_cached(&self.repos, (&key, as_of_version), |client| client.get()
                 .path("repos").arg(&repo.owner).arg(&repo.repo)
                 .send(), |mut ghdata: GitHubRepo| {
-                    // Keep GH-specific logic in here
-                    if ghdata.has_pages {
-                        // Name is case-sensitive
-                        ghdata.github_page_url = Some(format!("https://{}.github.io/{}/", repo.owner, ghdata.name));
-                    }
                     // Some homepages are empty strings
                     if ghdata.homepage.as_ref().map_or(false, |h| !h.starts_with("http")) {
                         ghdata.homepage = None;

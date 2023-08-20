@@ -6,6 +6,7 @@ mod yearly;
 
 use anyhow::bail;
 use anyhow::Context;
+use util::smol_fmt;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
@@ -1014,7 +1015,8 @@ impl KitchenSink {
     pub async fn github_stargazers_and_watchers(&self, origin: &Origin) -> CResult<Option<(u32, u32)>> {
         if let Origin::GitHub(r) = origin {
             let repo = Repo::GitHub(r.repo.clone());
-            if let Some(gh) = self.github_repo(&repo).await? {
+            let k = self.rich_crate_version_stale_is_ok(origin).await?;
+            if let Some(gh) = self.github_repo(&repo, (origin, k.version())).await? {
                 return Ok(Some((gh.stargazers_count, gh.subscribers_count)));
             }
         }
@@ -1383,23 +1385,45 @@ impl KitchenSink {
 
         let mut github_description = None;
         let mut github_name = None;
-        if let Some(ref crate_repo) = maybe_repo {
-            if let Some(ghrepo) = self.github_repo(crate_repo).await? {
+        if let Some(ref crate_repo) = maybe_repo.as_ref() {
+            if let Some(mut ghrepo) = self.github_repo(crate_repo, (&origin, package.version())).await? {
+                // clean data against orig repo URL, because other metadata is as old,
+                // but do it after knowing the latest repo url, to fix to most up to date URLs
+                let github_page_url = ghrepo.github_page_url();
+
+                // Check if the repo is a redirect to new owner
+                if let Some(ghrepo_owner) = &ghrepo.owner {
+                    let old_owner_login = crate_repo.url_owner_name().expect("gh always has");
+                    if !old_owner_login.eq_ignore_ascii_case(&ghrepo_owner.login) {
+                        let new_repo_url = ghrepo.html_url();
+                        info!("Found change in repo owner {} -> {}", old_owner_login, ghrepo_owner.login);
+                        if let Some(id) = ghrepo_owner.id {
+                            self.user_db.index_outdated_login(old_owner_login, id.into())?;
+                        }
+                        if let Some(new_repo_url) = new_repo_url {
+                            // Fetch latest one via canonical URL, not the old redirect
+                            if let Some(latest) = self.github_repo(&Repo::new(&new_repo_url)?, (&origin, package.version())).await? {
+                                ghrepo = latest;
+                            }
+                            package.set_repository(Some(new_repo_url));
+                        }
+                    }
+                }
                 if ghrepo.archived && files.manifest.badges.maintenance.status == MaintenanceStatus::None {
                     files.manifest.badges.maintenance.status = MaintenanceStatus::AsIs;
                 }
                 if package.homepage().is_none() {
-                    if let Some(url) = ghrepo.homepage {
-                        let also_add_docs = package.documentation().is_none() && ghrepo.github_page_url.as_ref().map_or(false, |p| p != &url);
-                        package.set_homepage(Some(url));
+                    if let Some(url) = ghrepo.homepage.as_deref() {
+                        let also_add_docs = package.documentation().is_none() && github_page_url.as_deref().map_or(false, |p| p != url);
+                        package.set_homepage(Some(url.into()));
                         // github pages URLs are often bad, so don't even try to use them unless documentation property is missing
                         // (especially don't try to replace docs.rs with this gamble)
                         if also_add_docs && !explicit_documentation_link_existed {
-                            if let Some(url) = ghrepo.github_page_url {
+                            if let Some(url) = github_page_url {
                                 package.set_documentation(Some(url));
                             }
                         }
-                    } else if let Some(url) = ghrepo.github_page_url {
+                    } else if let Some(url) = github_page_url {
                         package.set_homepage(Some(url));
                     }
                     warnings.extend(self.remove_redundant_links(package, maybe_repo.as_ref()).await);
@@ -1705,11 +1729,12 @@ impl KitchenSink {
         }
     }
 
+    /// Cachebust is crate name + version
     #[inline(never)]
-    pub async fn github_repo(&self, crate_repo: &Repo) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
+    pub async fn github_repo(&self, crate_repo: &Repo, cachebust: (&Origin, &str)) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
         Ok(match crate_repo.host() {
             Repo::GitHub(ref repo) => {
-                let cachebust = self.cachebust_string_for_repo(crate_repo).await?;
+                let cachebust = &*smol_fmt!("{}-{}", cachebust.0.to_str(), cachebust.1);
                 let repo_fetch = self.gh.repo(repo, &cachebust)
                     .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
                 match timeout("gh2", 21, repo_fetch).await? {
@@ -2284,9 +2309,9 @@ impl KitchenSink {
     /// Maintenance: add user to local db index
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub(crate) async fn index_user_m(&self, user: &MinimalUser, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
+    pub(crate) async fn index_user_m(&self, orig_user: &MinimalUser, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
         running()?;
-        let user = self.gh.user_by_login(&user.login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(user.login.clone()))?;
+        let user = self.gh.user_by_login(&orig_user.login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(orig_user.login.clone()))?;
         if !self.user_db.email_has_github(&commit.email)? {
             info!("{} => {}", commit.email, user.login);
             self.user_db.index_user(&user, Some(&commit.email), commit.name.as_deref(), fetch_time, true)?;
@@ -2934,30 +2959,32 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub async fn user_by_github_login(&self, github_login: &str) -> CResult<Option<User>> {
-        if github_login.contains(':') {
-            warn!("bad login {github_login}");
-            anyhow::bail!("bad login {github_login}");
+    pub async fn user_by_github_login(&self, wanted_github_login: &str) -> CResult<Option<User>> {
+        if wanted_github_login.contains(':') {
+            anyhow::bail!("bad login {wanted_github_login}");
         }
         tokio::task::yield_now().await;
-        match block_in_place(|| self.user_db.user_by_github_login(github_login)) {
+        match block_in_place(|| self.user_db.user_by_github_login(wanted_github_login)) {
             Ok(Some(gh)) => if gh.created_at.is_some() { // unfortunately name is optional and can be None
                 return Ok(Some(gh));
             } else {
-                debug!("db gh user missing created_at {github_login}");
+                debug!("db gh user missing created_at {wanted_github_login}");
             },
-            Ok(None) => debug!("gh user cache miss {github_login}"),
-            Err(e) => error!("db user {github_login}: {e}"),
+            Ok(None) => debug!("gh user cache miss {wanted_github_login}"),
+            Err(e) => error!("db user {wanted_github_login}: {e}"),
         };
-        let u = Box::pin(self.gh.user_by_login(github_login)).await
-            .map_err(|e| { error!("gh user {github_login}: {e}"); e })?; // errs on 404
+        let u = Box::pin(self.gh.user_by_login(wanted_github_login)).await
+            .map_err(|e| { error!("gh user {wanted_github_login}: {e}"); e })?; // errs on 404
         if let Some(u) = &u {
             block_in_place(|| {
+                if !u.login.eq_ignore_ascii_case(wanted_github_login) {
+                    let _ = self.user_db.index_outdated_login(wanted_github_login, u.id.into());
+                }
                 let _ = self.user_db.index_user(u, None, None, SystemTime::now() - Duration::from_secs(3600*24*14), false) // cache length of gh.user_by_login
-                    .map_err(|e| error!("index user {github_login}: {e} {u:?}"));
+                    .map_err(|e| error!("index user {wanted_github_login}: {e} {u:?}"));
             });
         }
-        debug!("{github_login} fetched user {:?}", u);
+        debug!("{wanted_github_login} fetched user {:?}", u);
         Ok(u)
     }
 
@@ -3311,9 +3338,9 @@ impl KitchenSink {
 
         let mut commonalities = 0;
 
-        let a_repo_owner = a.repository().and_then(|r| r.github_host()).and_then(|gh| gh.url_owner_name());
+        let a_repo_owner = a.repository().and_then(|r| r.github_host()).map(|gh| &gh.owner);
         let have_same_repo_owner = {
-            let b_repo_owner = b.repository().and_then(|r| r.github_host()).and_then(|gh| gh.url_owner_name());
+            let b_repo_owner = b.repository().and_then(|r| r.github_host()).map(|gh| &gh.owner);
             match (a_repo_owner, b_repo_owner) {
                 (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => true,
                 _ => false
@@ -3512,23 +3539,24 @@ impl KitchenSink {
         if !k.origin().is_crates_io() {
             return true; // if it's not from crates.io, then it's from a repo, so surely it exists there
         }
-        let repo = match k.repository() {
-            Some(repo) => repo,
-            None => return false,
+        let Some(repo) = k.repository() else {
+            return false;
         };
         if let Ok(Some(_)) = self.crate_db.path_in_repo(repo, k.short_name()).await {
             return true;
         }
         // can't use the URL, because the URL could be using an old username.
         // can't support gitlab or others, because crates-io logins are GH-only.
-        if let Ok(Some(repo)) = self.github_repo(repo).await {
-            if let Some(repo_owner) = &repo.owner {
-                if let Ok(owners) = self.crate_owners(k.origin(), CrateOwners::Strict).await {
-                    return owners.iter()
-                        .filter_map(|o| o.github_id)
-                        .any(|gh_id| Some(gh_id) == repo_owner.id);
-                }
-            }
+        let Ok(owners) = self.crate_owners(k.origin(), CrateOwners::Strict).await else {
+            return false;
+        };
+        let Ok(Some(repo)) = self.github_repo(repo, (k.origin(), k.version())).await else {
+            return false;
+        };
+        if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
+            return owners.iter()
+                .filter_map(|o| o.github_id)
+                .any(|gh_id| gh_id == repo_owner_id);
         }
         false
     }
@@ -3790,7 +3818,7 @@ impl KitchenSink {
         });
         let login = orig_github_id.and_then(|id| {
             let found = block_in_place(move || self.login_by_github_id(id.into())).ok()?;
-            if owner.github_login() != Some(&found) {
+            if !owner.github_login().unwrap_or("").eq_ignore_ascii_case(&found) {
                 debug!("mapped {id} to {found}; orig was {:?}", owner.github_login());
             }
             Some(found)
@@ -3803,10 +3831,14 @@ impl KitchenSink {
         let mut user = self.user_by_github_login(login).await?
             .ok_or_else(|| KitchenSinkErr::OwnerWithoutLogin)?;
 
-        if let Some(id) = orig_github_id {
-            if user.id != id {
-                warn!("There is confusion about owner's github ID; {id} => {login} => {}", user.id);
-                user.id = id; // threat CrateOwner as authoritative about the ID
+        if let Some(orig_id) = orig_github_id {
+            if user.id != orig_id {
+                warn!("There is confusion about owner's github ID; {orig_id} => {login} => {}", user.id);
+                user.id = orig_id; // threat CrateOwner as authoritative about the ID
+                // this user is weird, so clear other fields that may be wrong too
+                user.avatar_url = None;
+                user.gravatar_id = None;
+                user.created_at = None;
             }
         }
         Ok(user)
@@ -3939,15 +3971,12 @@ impl KitchenSink {
             Origin::GitHub(r) => vec![
                 CrateOwner {
                     avatar: None,
-                    // FIXME: read from GH
                     url: Some(format!("https://github.com/{}", r.repo.owner).into()),
-                    // FIXME: read from GH
                     crates_io_login: r.repo.owner.clone(),
                     kind: OwnerKind::User, // FIXME: crates-io uses teams, and we'd need to find the right team? is "owners" a guaranteed thing?
                     name: None,
-
                     invited_at: None,
-                    github_id: None,
+                    github_id: None, // Fixed below
                     invited_by_github_id: None,
                     last_seen_at: None,
                     contributor_only: false,

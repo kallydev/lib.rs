@@ -1,10 +1,11 @@
 pub use futures::StreamExt;
-use reqwest::header::ACCEPT;
-use reqwest::header::AUTHORIZATION;
 pub use reqwest::header::HeaderMap;
 pub use reqwest::header::HeaderValue;
 pub use reqwest::StatusCode;
+pub use reqwest::Url;
 use futures::Stream;
+use reqwest::header::ACCEPT;
+use reqwest::header::AUTHORIZATION;
 use serde::de::DeserializeOwned;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
@@ -58,6 +59,11 @@ impl Response {
     /// Response status
     pub fn status(&self) -> StatusCode {
         self.res.status()
+    }
+
+    /// Final URL
+    pub fn url(&self) -> &Url {
+        self.res.url()
     }
 }
 

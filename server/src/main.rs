@@ -899,17 +899,18 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             return render_404_page(state, login, "user").await;
         }
     };
-    debug!("author page for {login:?}", );
-    if aut.github.login != login && aut.github.login.as_ascii_uppercase() != login { // FIXME: for transition lowercase urls are allowed
+    debug!("author page for {login:?}");
+    if !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
+
     let crates = state.crates.load();
     let aut2 = aut.clone();
     let mut rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.all_crates_of_author(&aut2).await }).await?;
     rows.retain(|c| c.deleted_at.is_none());
 
     if rows.is_empty() {
-        debug!("author {login:?} has 0 crates");
+        debug!("author {:?} has 0 crates", aut.github.login);
         return Ok(HttpResponse::TemporaryRedirect()
             .insert_header((header::CACHE_CONTROL, "no-cache"))
             .insert_header(("X-Robots-Tag", "noindex, nofollow"))
@@ -918,7 +919,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let stale = is_bot(&req);
     let cache_time = 3600;
     Ok(serve_page(
-        with_file_cache(state, &format!("@{login}.html"), cache_time, stale, {
+        with_file_cache(state, &format!("@{}.html", aut.github.login), cache_time, stale, {
             let state = state.clone();
             run_timeout("authorpage", 60, async move {
                 let crates = state.crates.load();
@@ -980,7 +981,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             return render_404_page(state, login, "user").await;
         }
     };
-    if aut.github.login != login && aut.github.login.as_ascii_lowercase() != login && !atom_feed {
+    if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
     }
 

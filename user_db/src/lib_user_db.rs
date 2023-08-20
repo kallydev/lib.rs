@@ -54,7 +54,7 @@ impl UserDb {
                 COALESCE(u.login_case, u.login),
                 u.fetched_timestamp
             FROM github_users u
-            WHERE login = ?1
+            WHERE u.id = (SELECT i.id FROM github_users i WHERE login = ?1 ORDER BY i.fetched_timestamp DESC, i.created_at DESC LIMIT 1)
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
             LIMIT 1", &login.as_ascii_lowercase());
         Ok(if let Some((fetched_at, user)) = res? {
@@ -76,25 +76,32 @@ impl UserDb {
 
     /// Timestamp + user
     fn read_user_row(row: &Row) -> Result<(u64, User), Error> {
-        let fetched_at = row.get_ref_unwrap(11)
+        let fetched_at = row.get_ref(11)?
             .as_i64_or_null()?.unwrap_or(0) as u64;
-        let mut login = row.get_ref_unwrap(10).as_str_or_null()?.map(Ok)
-            .unwrap_or_else(|| row.get_ref_unwrap(1).as_str())?;
-        let name = row.get_ref_unwrap(2).as_str_or_null()?
+        let mut login = row.get_ref(10)?.as_str_or_null()?.map(Ok::<_, Error>)
+            .unwrap_or_else(|| Ok(row.get_ref(1)?.as_str()?))?;
+        let name = row.get_ref(2)?.as_str_or_null()?
             .map(|n| n.trim())
             .filter(|n| !n.is_empty());
-        if let Some(name) = name {
-            if name.eq_ignore_ascii_case(login) && login.bytes().all(|b| b.is_ascii_lowercase()) {
-                login = name;
+        let html_url: Box<str> = row.get(5)?;
+        if login.bytes().all(|b| b.is_ascii_lowercase()) {
+            let url_login = html_url.strip_prefix("https://github.com/").and_then(|l| l.split('/').next())
+                .filter(|url_login| url_login.eq_ignore_ascii_case(login));
+            if let Some(url_login) = url_login {
+                login = url_login;
+            } else if let Some(name) = name {
+                if name.eq_ignore_ascii_case(login) {
+                    login = name;
+                }
             }
         }
         Ok((fetched_at, User {
-            id: row.get_unwrap(0),
+            id: row.get(0)?,
             login: login.into(),
             name: name.map(From::from),
             avatar_url: row.get_unwrap::<_, Option<Box<str>>>(3).filter(|n| !n.is_empty()),
             gravatar_id: row.get_unwrap::<_, Option<Box<str>>>(4).filter(|n| !n.is_empty()),
-            html_url: row.get_unwrap(5),
+            html_url,
             user_type: match row.get_ref_unwrap(6).as_str().unwrap() {
                 "org" => UserType::Org,
                 "bot" => UserType::Bot,
@@ -104,6 +111,13 @@ impl UserDb {
             created_at: row.get_unwrap::<_, Option<Box<str>>>(8).filter(|n| !n.is_empty()),
             blog: row.get_unwrap::<_, Option<Box<str>>>(9).filter(|n| !n.is_empty()),
         }))
+    }
+
+    pub fn index_outdated_login(&self, old_login: &str, current_id: u64) -> Result<(), Error> {
+        let conn = self.conn.lock();
+        let mut insert_bad = conn.prepare_cached("INSERT OR IGNORE INTO github_users(id, login, fetched_timestamp) VALUES(?1, ?2, 1)")?;
+        insert_bad.execute((current_id, &*old_login.as_ascii_lowercase()))?;
+        Ok(())
     }
 
     /// Not possible via GitHub API any more
@@ -208,7 +222,7 @@ impl UserDb {
                 &user.two_factor_authentication,
                 &user.created_at.as_deref().filter(|n| !n.is_empty()),
                 &user.blog.as_deref().filter(|n| !n.is_empty()),
-                &if user.login != login_lowercase { Some(user.login.as_str()) } else { None },
+                &(user.login != login_lowercase).then_some(user.login.as_str()),
                 &timestamp,
             ];
             insert_user.execute(args)?;

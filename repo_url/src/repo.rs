@@ -127,9 +127,9 @@ impl Repo {
     }
 
     /// Enum with details of git hosting service
-    #[must_use] pub fn github_host(&self) -> Option<&Repo> {
+    #[must_use] pub fn github_host(&self) -> Option<&SimpleRepo> {
         match self {
-            ok @ Self::GitHub(_) => Some(ok),
+            Self::GitHub(s) => Some(s),
             _ => None,
         }
     }
