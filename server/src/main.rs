@@ -918,7 +918,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let stale = is_bot(&req);
     let cache_time = 3600;
     Ok(serve_page(
-        with_file_cache(state, &format!("@{}.html", aut.github.login), cache_time, stale, {
+        with_file_cache(state, &format!("@{}.html", aut.github.login.as_ascii_lowercase()), cache_time, stale, {
             let state = state.clone();
             run_timeout("authorpage", 60, async move {
                 let crates = state.crates.load();
@@ -945,14 +945,14 @@ async fn handle_maintainer_dashboard_xml(req: HttpRequest) -> Result<HttpRespons
 
 /// did you put crate name by accident?
 #[tracing::instrument(level = "debug", skip(state))]
-async fn author_by_crate_name(login: &str, state: &ServerState) -> Option<String> {
-    let origin = Origin::try_from_crates_io_name(login)?;
-    let login = login.to_owned();
+async fn author_by_crate_name(crate_name: &str, state: &ServerState) -> Option<String> {
+    let origin = Origin::try_from_crates_io_name(crate_name)?;
+    let crate_name = crate_name.to_owned();
     let crates = state.crates.load();
     rt_run_timeout(&state.rt, "chk", 5, async move {
         let owners = crates.crate_owners(&origin, kitchen_sink::CrateOwners::Strict).await?;
         if let Some(gh) = owners.iter().find_map(|o| o.github_login()) {
-            if !gh.eq_ignore_ascii_case(&login) {
+            if !gh.eq_ignore_ascii_case(&crate_name) {
                 return Ok(gh.to_owned());
             }
         }

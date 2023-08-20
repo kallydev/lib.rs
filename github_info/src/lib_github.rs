@@ -175,7 +175,7 @@ impl GitHub {
     }
 
     pub async fn social(&self, login: &str) -> CResult<Option<Vec<SocialAccount>>> {
-        self.get_cached(&self.social, (login, ""), |client| client.get()
+        self.get_cached(&self.social, (&*login.as_ascii_lowercase(), ""), |client| client.get()
                            .path("users").arg(login).path("social_accounts")
                            .send(), id).await.map_err(|e| e.context("social"))
     }

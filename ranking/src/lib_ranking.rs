@@ -603,8 +603,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
 
     // unfortunately, the membership must be public. neither github nor crates-io disclose private orgs.
     // in github, orgs and usernames of orgs are the same thing, so behave as if org-named user belongs to its org
-    let score_from_orgs = f.lowercase_github_org_names.iter().chain(Some(&f.login.to_lowercase())).filter_map(|org| {
-        let org = org.as_str();
+    let score_from_orgs = f.lowercase_github_org_names.iter().map(|s| s.as_str()).chain(Some(&*f.login.as_ascii_lowercase())).filter_map(|org| {
         debug_assert!(org.as_ascii_lowercase() == org);
         trust_for_org(org)
     })

@@ -34,7 +34,7 @@
     </div>
 
     <h2>
-      @if p.orgs.iter().any(|o| o.login == "rust-lang") {<span class=labels><span title="Member of the rust-lang org">Rust team</span></span>}
+      @if p.orgs.iter().any(|o| o.login.eq_ignore_ascii_case("rust-lang")) {<span class=labels><span title="Member of the rust-lang org">Rust team</span></span>}
       @p.aut.github.login
     </h2>
     @if let Some(n) = p.name() {
