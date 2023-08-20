@@ -79,7 +79,7 @@ impl DetailedFeatures {
         let mut comment = String::new();
         Self::decor_to_comment(f.decor().prefix(), true, is_dep, &mut comment);
         Self::decor_to_comment(f.decor().suffix(), false, is_dep, &mut comment);
-        if !comment.is_empty() {
+        if !comment.is_empty() && !comment.starts_with("See more keys and their definitions at ") {
             out.push(Detail { key: "".into(), comment });
         }
     }
