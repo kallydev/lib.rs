@@ -327,6 +327,7 @@ impl Reindexer {
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
         );
+        let has_verified_repository_link = has_verified_repository_link?;
         let crev_reviews = crates.reviews_for_crate(origin);
         let ablocklist_banned = do_block && blocklist_actions.iter().any(|b| b.is_ban());
         let ablocklist_hidden = do_block && blocklist_actions.iter().any(|b| b.is_block());

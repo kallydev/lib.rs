@@ -3379,7 +3379,7 @@ impl KitchenSink {
             return Ok(Some((common+1) as f32 / (max_owners+1) as f32 * commonalities_frac));
         }
         // they're related if have same repo owner, but make sure the repo url isn't fake
-        if have_same_repo_owner && self.has_verified_repository_link(a).await && self.has_verified_repository_link(b).await {
+        if have_same_repo_owner && self.has_verified_repository_link(a).await.unwrap_or(false) && self.has_verified_repository_link(b).await.unwrap_or(false) {
             debug!("{} and {} are related not by owners, but by repo {} + {commonalities}", a.short_name(), b.short_name(), a_repo_owner.unwrap());
             return Ok(Some(0.1 * commonalities_frac));
         }
@@ -3535,30 +3535,26 @@ impl KitchenSink {
         }
     }
 
-    pub async fn has_verified_repository_link(&self, k: &RichCrateVersion) -> bool {
+    pub async fn has_verified_repository_link(&self, k: &RichCrateVersion) -> KResult<bool> {
         if !k.origin().is_crates_io() {
-            return true; // if it's not from crates.io, then it's from a repo, so surely it exists there
+            return Ok(true); // if it's not from crates.io, then it's from a repo, so surely it exists there
         }
-        let Some(repo) = k.repository() else {
-            return false;
-        };
+        let Some(repo) = k.repository() else {return Ok(false) };
+
         if let Ok(Some(_)) = self.crate_db.path_in_repo(repo, k.short_name()).await {
-            return true;
+            return Ok(true);
         }
         // can't use the URL, because the URL could be using an old username.
         // can't support gitlab or others, because crates-io logins are GH-only.
-        let Ok(owners) = self.crate_owners(k.origin(), CrateOwners::Strict).await else {
-            return false;
-        };
-        let Ok(Some(repo)) = self.github_repo(repo, (k.origin(), k.version())).await else {
-            return false;
-        };
+        let owners = self.crate_owners(k.origin(), CrateOwners::Strict).await?;
+        let Some(repo) = self.github_repo(repo, (k.origin(), k.version())).await? else { return Ok(false) };
+
         if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
-            return owners.iter()
+            return Ok(owners.iter()
                 .filter_map(|o| o.github_id)
-                .any(|gh_id| gh_id == repo_owner_id);
+                .any(|gh_id| gh_id == repo_owner_id));
         }
-        false
+        Ok(false)
     }
 
     /// Merge authors, owners, contributors
@@ -3568,7 +3564,7 @@ impl KitchenSink {
     pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await?;
 
-        let has_verified_repo = self.has_verified_repository_link(krate).await;
+        let has_verified_repo = self.has_verified_repository_link(krate).await?;
         let mut contributors_by_login = match krate.repository() {
             // Only get contributors from github if the crate has been found in the repo,
             // otherwise someone else's repo URL can be used to get fake contributor numbers
@@ -3945,7 +3941,7 @@ impl KitchenSink {
     /// true if it's verified current owner, false if may be a past owner (contributor now)
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn crate_owners(&self, origin: &Origin, set: CrateOwners) -> CResult<Vec<CrateOwner>> {
+    pub async fn crate_owners(&self, origin: &Origin, set: CrateOwners) -> KResult<Vec<CrateOwner>> {
         let mut owners: Vec<_> = match origin {
             Origin::CratesIo(crate_name) => {
                 let current_owners = async {

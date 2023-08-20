@@ -34,7 +34,6 @@ use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
-use util::CowAscii;
 use std::convert::TryInto;
 use std::env;
 use std::path::Path;

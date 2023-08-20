@@ -157,6 +157,8 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.has_verified_repository_link(ver),
         );
+        let has_verified_repository_link = has_verified_repository_link?;
+
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 
         let crev_reviews = kitchen_sink.reviews_for_crate(origin);
