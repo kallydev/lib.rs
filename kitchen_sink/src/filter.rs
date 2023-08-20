@@ -3,13 +3,15 @@ use futures::executor::block_on;
 use log::warn;
 use render_readme::FilteredImage;
 use render_readme::ImageFilter;
+use repo_url::github_blob_url_to_raw_url;
+use serde::{Serialize, Deserialize};
 use simple_cache::{Error, TempCacheJson};
-use std::time::Instant;
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 use tokio::time::timeout_at;
-use serde::{Serialize, Deserialize};
 
 #[derive(Clone, Copy, Deserialize, Serialize, Debug)]
 struct ImageOptimImageMeta {
@@ -39,17 +41,22 @@ impl ImageOptimAPIFilter {
 
 impl ImageFilter for ImageOptimAPIFilter {
     fn filter_url<'a>(&self, url: &'a str, wanted_width: Option<u32>, wanted_height: Option<u32>, container_max_width: u32, deadline: Instant) -> FilteredImage<'a> {
+        // Readmes with /blob/ URLs work on GitHub by magic, but these URLs aren't real image URLs.
+        let url = github_blob_url_to_raw_url(url).map(Cow::Owned).unwrap_or(Cow::Borrowed(url));
+
         // let some badges through, because they're SVG (don't need 2x scaling),
         // and show uncacheable info that needs to be up to date.
         // Can't let them all through, because of CSP.
         let no_proxying = url.starts_with("https://img.shields.io/") || url.starts_with("https://img.gs/");
+        // SVG badges don't have reliable dimensions and get blown up to full page size
+        let no_full_size = !no_proxying && url.contains(".svg") || url.contains("svg=true") || url.contains("t=svg");
 
         let container_max_width = container_max_width.min(wanted_width.unwrap_or(container_max_width));
 
-        let Some((width, height)) = self.image_size(url, deadline) else {
+        let Some((width, height)) = self.image_size(&url, deadline) else {
             return FilteredImage {
-                src: if no_proxying { url.into() }
-                    else if url.contains(".svg") || url.contains("svg=true") || url.contains("appveyor") { format!("{}full/{url}", self.img_prefix).into() }
+                src: if no_proxying { url }
+                    else if no_full_size { format!("{}full/{url}", self.img_prefix).into() }
                     else { format!("{}{container_max_width},2x/{url}", self.img_prefix).into() },
                 srcset: None,
                 width: None,
@@ -90,9 +97,8 @@ impl ImageOptimAPIFilter {
         let cache = Arc::clone(&self.cache);
         let cache_future = timeout_at(deadline.into(), self.handle.spawn(async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
         let ImageOptimImageMeta { width, height } = block_on(cache_future)
+            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}")).ok()?
             .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?
-            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}"))
-            .ok()?
             .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
             .ok()??;
         drop(rt);

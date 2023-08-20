@@ -276,6 +276,23 @@ impl Repo {
     }
 }
 
+/// `https://github.com/user/repo/blob/main/assets/img.png`
+/// to
+/// `https://raw.githubusercontent.com/user/repo/main/assets/img.png`
+pub fn github_blob_url_to_raw_url(url: &str) -> Option<String> {
+    let gh = url.strip_prefix("https://github.com/")?;
+    let after_user = gh.splitn(3, '/').nth(2)?;
+    let user_repo = gh.get(..gh.len() - after_user.len())?;
+    let path_suffix = after_user.strip_prefix("blob/")?;
+    Some(format!("https://raw.githubusercontent.com/{user_repo}{path_suffix}"))
+}
+
+#[test]
+fn image_fix() {
+    assert_eq!(github_blob_url_to_raw_url("https://github.com/uname/reponame/blob/main/assets/img.png").unwrap(),
+        "https://raw.githubusercontent.com/uname/reponame/main/assets/img.png");
+}
+
 #[test]
 fn repo_parse() {
     let repo = Repo::new("HTTPS://GITHUB.COM/FOO/BAR").unwrap();
@@ -283,6 +300,7 @@ fn repo_parse() {
     assert_eq!("https://github.com/foo/bar", repo.canonical_http_url("", None));
     assert_eq!("https://github.com/foo/bar/tree/HEAD/subdir", repo.canonical_http_url("subdir", None));
     assert_eq!("https://github.com/foo/bar/tree/HEAD/sub/dir", repo.canonical_http_url("sub/dir", None));
+    assert_eq!("https://raw.githubusercontent.com/foo/bar/HEAD/sub/dir/", repo.readme_base_image_url("sub/dir", None));
 
     let repo = Repo::new("https://gitlab.com/username/endsinslash/").unwrap();
     assert_eq!("https://gitlab.com/username/endsinslash.git", repo.canonical_git_url());
