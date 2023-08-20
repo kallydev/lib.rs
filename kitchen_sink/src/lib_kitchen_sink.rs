@@ -2542,6 +2542,10 @@ impl KitchenSink {
         }
     }
 
+    pub fn is_marked_deprecated_reason(&self, origin: &Origin) -> Option<String> {
+        self.is_deprecated_crate.get(origin.to_str().as_str()).ok().flatten()
+    }
+
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> CResult<()> {

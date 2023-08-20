@@ -309,12 +309,14 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
     let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap()).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
     let trusts = kitchen_sink.crate_owners_trust(&owners)?;
+    let deprecated = kitchen_sink.is_marked_deprecated_reason(origin);
 
     writeln!(out, "<pre>{t:#?}
 rank: {r}
 dl: {dl}
 pop: {pop:#?}
 {dep:#?}
+{deprecated:?}
 ")?;
     for (i, o) in owners.iter().enumerate() {
         writeln!(out, "tr={:0.2} {o:?} ", trusts.get(i).copied().unwrap_or(-1.))?;
