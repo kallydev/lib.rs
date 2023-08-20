@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+use itertools::Itertools;
 use chrono::DateTime;
 use chrono::Utc;
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
@@ -26,6 +28,13 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     let (tarball_byte_size, _) = k.crate_size();
     if tarball_byte_size > 10_000_000 {
         warnings.insert(Warning::Chonky(tarball_byte_size));
+    }
+
+    let sus_files = c.get_suspicious_binary_files(k.origin(), k.version())?;
+    if !sus_files.is_empty() {
+        let kinds = sus_files.iter().map(|f| &*f.kind).collect::<BTreeSet<_>>();
+        let kinds = kinds.into_iter().join(", ");
+        warnings.insert(Warning::ContainsBinaries(kinds.into()));
     }
 
     if let Some(reason) = is_squatspam(k) {

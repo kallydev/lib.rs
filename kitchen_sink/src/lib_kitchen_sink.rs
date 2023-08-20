@@ -188,6 +188,8 @@ pub enum Warning {
     LicenseSpdxSyntax,
     #[error("Reported security advisory: {}", _0)]
     Advisory(Box<str>, Box<str>),
+    #[error("Crate tarball contains binaries ({})", _0)]
+    ContainsBinaries(Box<str>),
     /// last arg is severity 1-n
     #[error("It's been {} days since the last {}release", _0, if *_1 {"stable "} else {"pre"})]
     StaleRelease(u32, bool, u8)

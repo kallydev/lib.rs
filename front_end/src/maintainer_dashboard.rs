@@ -350,6 +350,10 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some("Author of this site is firmly convinced that all cryptocurrencies have a net-negative effect on the society, and asks you to reconsider your choices.");
                     (3, "Cryptocurrency crate".into(), "This crate has been classified as related to the planet-incinerating mania. If you believe this categorization is a mistake, then review crate's categories and keywords, or file a bug. If it is related, then please yank it.".into(), None)
                 },
+                Warning::ContainsBinaries(kinds) => {
+                    (1, "Published crate contains binary files".into(), format!("The crate contains binary files ({kinds}). Crates are meant to be compiled from source. Please check that you haven't published temporary build files by accident. If you have test fixtures, consider excluding them from crates-io tarball, since Cargo doesn't run tests from crates-io packages.").into(),
+                    Some(("Audit page".into(), urler.reviews(&origin).into())))
+                },
                 Warning::Chonky(size) => {
                     extended_desc = Some("Check that large files weren't included by accident. Note that tarballs uploaded to crates.io can't be used to run examples or tests, so it's fine to exclude them and their data files. You can use the exclude property in Cargo.toml to minimize crate's download size. Crates.io keeps all versions of all crates forever, so this storage adds up.");
                     (1, "Big download".into(), format!("The crate is a {}MB download. You can use `cargo package` command to review crate's archive in target/package.", size/1000/1000).into(), None)
