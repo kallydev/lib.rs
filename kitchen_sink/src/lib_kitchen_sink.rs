@@ -2221,7 +2221,10 @@ impl KitchenSink {
         let mut dedup2 = HashSet::new();
 
         let owners = self.crate_owners(krate.origin(), CrateOwners::Strict).await?;
-        for github_id in owners.iter().filter_map(|o| o.github_id).take(20) {
+        for github_id in owners.iter()
+            .filter(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_none())
+            .filter_map(|o| o.github_id)
+            .take(20) {
             let crates = self.crate_db.all_crates_of_github_id(github_id).await?;
             candidates.extend(crates.into_iter().take(1000)
                 .filter(|c| c.deleted_at.is_none())
@@ -3389,8 +3392,11 @@ impl KitchenSink {
     /// (common, out of how many). A is considered more important, b is matched against it.
     async fn common_real_owners(&self, a: &Origin, b: &Origin) -> CResult<(usize, usize)> {
         let (a_owners, b_owners) = futures::try_join!(self.crate_owners(a, CrateOwners::Strict), self.crate_owners(b, CrateOwners::Strict))?;
-        let a_owners: HashSet<_> = a_owners.into_iter().filter(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_none()).filter_map(|o| o.github_id).collect();
-        let b_owners: HashSet<_> = b_owners.into_iter().filter(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_none()).filter_map(|o| o.github_id).collect();
+        if a_owners.iter().chain(&b_owners).any(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_some()) {
+            return Ok((0,0));
+        }
+        let a_owners: HashSet<_> = a_owners.into_iter().filter_map(|o| o.github_id).collect();
+        let b_owners: HashSet<_> = b_owners.into_iter().filter_map(|o| o.github_id).collect();
         let max = a_owners.len();
         let common_owners = a_owners.intersection(&b_owners).count();
         Ok((common_owners, max))
@@ -3987,11 +3993,16 @@ impl KitchenSink {
             } else if let Some(Some(id)) = owner.crates_io_id.and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok())) {
                 id
             } else if let Some(login) = owner.github_login() {
-                if let Ok(Some(u)) = self.user_by_github_login(login).await {
-                    u.id
-                } else {
-                    warn!("crate owner of {origin:?} without github id: {owner:?}");
-                    return;
+                match self.user_by_github_login(login).await {
+                    Ok(Some(u)) => u.id,
+                    Ok(None) => {
+                        warn!("crate owner of {origin:?} has login {login} without github id: {owner:?}");
+                        return;
+                    },
+                    Err(e) => {
+                        error!("can't get GH {login} id: {e}");
+                        return;
+                    },
                 }
             } else {
                 warn!("crate owner of {origin:?} without github login: {owner:?}");
