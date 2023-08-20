@@ -244,17 +244,22 @@ impl Collector {
         let str_data = match String::from_utf8(data) {
             Ok(s) => s,
             Err(e) => {
-                let bytes = e.into_bytes();
-                if let Some(desc) = check_for_binaries(&bytes, last_file_path) {
+                let bytes = &*e.into_bytes();
+                if let Some(desc) = check_for_binaries(bytes, last_file_path) {
                     self.suspicious_binary_files.push((last_file_path.to_owned(), desc, size));
                     warn!("Found suspicious binary {desc} ({size}B) in {path_match:?} {}", last_file_path.display());
                     return Ok(());
                 }
+                debug!("{} ({size}B {path_match:?}) is not UTF-8 encoded", last_file_path.display());
                 if content_is_irrelevant {
                     return Ok(());
                 }
-                debug!("{} ({size}B {path_match:?}) is improperly text-encoded", last_file_path.display());
-                String::from_utf8_lossy(&bytes).into_owned()
+
+                if let Some(s) = string_from_utf16(bytes) {
+                    s
+                } else {
+                    String::from_utf8_lossy(bytes).into_owned()
+                }
             },
         };
 
@@ -354,6 +359,25 @@ impl Collector {
             }).collect(),
         })
     }
+}
+
+fn string_from_utf16(bytes: &[u8]) -> Option<String> {
+    if bytes.len() < 6 {
+        return None;
+    }
+    let is_le = match bytes {
+        [0xff, 0xfe, 9..=255, ..] | [9..=127, 00, 9..=127, 00, 9..=127, 00, ..] => true,
+        [0xfe, 0xff, _, 9..=255, ..] | [00, 9..=127, 00, 9..=127, 00, 9..=127, ..] => false,
+        _ => return None,
+    };
+    let mut out = String::new();
+    out.try_reserve(bytes.len() / 2 + bytes.len() / 16).ok()?;
+    out.extend(std::char::decode_utf16(bytes.chunks_exact(2).map(|ch| {
+        let arr = ch.try_into().unwrap_or([0xff, 0xff]);
+        if is_le { u16::from_le_bytes(arr) } else { u16::from_be_bytes(arr) }
+    }))
+    .map(|r| r.unwrap_or(char::REPLACEMENT_CHARACTER)));
+    Some(out)
 }
 
 #[derive(Deserialize)]
