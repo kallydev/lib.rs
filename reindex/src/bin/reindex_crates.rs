@@ -470,10 +470,9 @@ impl Reindexer {
             let biggest = tmp.into_iter().max().unwrap_or(0);
             temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month.saturating_sub(biggest as u32);
         }
-
-        let is_deprecated = is_deprecated(k) || is_repo_archived || is_unmaintained;
-        if is_deprecated {
-            crates.mark_deprecated(k.origin(), if is_repo_archived {"archived"} else if is_unmaintained {"rustsec"} else {"meta"});
+        let is_deprecated = is_deprecated(k);
+        if let Some(reason) = is_deprecated {
+            crates.mark_deprecated(k.origin(), reason);
         }
 
         let temp_score = ranking::crate_score_temporal(&temp_inp);
@@ -484,16 +483,16 @@ impl Reindexer {
             is_sub_component,
             is_internal: crates.is_internal_crate(k) && !has_many_direct_rev_deps,
             is_autopublished: is_autopublished(k),
-            is_deprecated,
+            is_deprecated: is_deprecated.is_some(),
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
-            is_squatspam: is_squatspam(k) || ablocklist_banned,
+            is_squatspam: is_squatspam(k).is_some() || ablocklist_banned,
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_deadend: ablocklist_hidden || ablocklist_banned,
             ablocklist_redirect,
             traction_stats,
-            is_unmaintained,
+            is_unmaintained: is_unmaintained || is_repo_archived,
         };
 
         debug!("score {base_score:?} {temp_score:?} {overall:?}");

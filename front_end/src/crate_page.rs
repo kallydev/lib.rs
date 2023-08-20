@@ -102,6 +102,7 @@ pub struct CratePage<'a> {
     pub(crate) is_unmaintained: bool,
     // path - type
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
+    deprecation_reason: Option<String>,
 }
 
 /// Helper used to find most "interesting" versions
@@ -156,10 +157,12 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.has_verified_repository_link(ver),
         );
+        let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
+
         let crev_reviews = kitchen_sink.reviews_for_crate(origin);
         let advisories = kitchen_sink.advisories_for_crate(origin)?;
         let semver: SemVer = ver.version().parse()?;
-        let is_unmaintained = kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
+        let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
         let advisory = advisories.into_iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
             .max_by_key(|a| a.severity().unwrap_or(Severity::None));
@@ -256,6 +259,7 @@ impl<'a> CratePage<'a> {
             has_verified_repository_link,
             nofollow,
             is_unmaintained,
+            deprecation_reason,
         };
         page.top_versions = page.make_top_versions();
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?).await?;
@@ -315,11 +319,14 @@ impl<'a> CratePage<'a> {
         };
         let name_capital = self.ver.capitalized_name();
 
+        let deprecation_reason = self.deprecation_reason.as_deref();
+
         let label = if self.ver.is_yanked() { "deleted" }
             else if self.is_unmaintained { "unmaintained" }
-            else if self.ver.maintenance() == MaintenanceStatus::Deprecated { "deprecated" }
+            else if self.ver.maintenance() == MaintenanceStatus::Deprecated || deprecation_reason == Some("deprecated-repo") || deprecation_reason == Some("description-deprecated") { "deprecated" }
             else if self.former_glory < 0.3 { "unpopular" }
-            else if self.ver.is_spam() || self.ver.is_hidden() { "not recommended" }
+            else if self.ver.maintenance() == MaintenanceStatus::AsIs || deprecation_reason == Some("archived") { "archived" }
+            else if self.ver.is_spam() || self.ver.is_hidden() || self.banned || self.deprecation_reason.is_some() { "not recommended" }
             else { "" };
 
         if !label.is_empty() {

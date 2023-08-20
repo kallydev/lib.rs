@@ -11,7 +11,6 @@ use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
-use feat_extractor::is_deprecated_requirement;
 use futures::TryFutureExt;
 use itertools::Itertools;
 use manifest::IdentifiedBinFile;
@@ -183,8 +182,8 @@ pub enum Warning {
     Chonky(u64),
     #[error("A *-sys crates without links property")]
     SysNoLinks,
-    #[error("Squatted name")]
-    Reserved,
+    #[error("Squatted name (identified by: {})", _0)]
+    Reserved(Box<str>),
     #[error("License is not an SPDX expression")]
     LicenseSpdxSyntax,
     #[error("Reported security advisory: {}", _0)]
@@ -1156,15 +1155,6 @@ impl KitchenSink {
                     }
                     Some((**c).into())
                 }).collect();
-        }
-
-        // allow forced deprecations to take effect without reindexing
-        if data.manifest.badges.maintenance.status == MaintenanceStatus::None {
-            if let Ok(req) = package.version().parse() {
-                if is_deprecated_requirement(&package.name, &req) {
-                    data.manifest.badges.maintenance.status = MaintenanceStatus::Deprecated;
-                }
-            }
         }
     }
 
@@ -2527,10 +2517,8 @@ impl KitchenSink {
     }
 
     pub fn mark_deprecated(&self, origin: &Origin, reason: &str) {
-        if !self.is_marked_deprecated(origin) {
-            let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
-                .map_err(|e| error!("depr: {e}"));
-        }
+        let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
+            .map_err(|e| error!("depr: {e}"));
     }
 
     pub fn is_marked_deprecated(&self, origin: &Origin) -> bool {
@@ -2649,7 +2637,7 @@ impl KitchenSink {
             deps_stats: &weighed_deps,
             is_build, is_dev,
             // there's a better function for this, but it uses already-processed crate
-            is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()),
+            is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()).is_some(),
             manifest: &manifest,
             source_data: &source_data,
             extracted_auto_keywords: &extracted_auto_keywords,

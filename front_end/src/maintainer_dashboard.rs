@@ -358,10 +358,9 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some("This is also needed to protect your crate from duplicate older versions of itself. C symbols are global, and duplicate symbols can cause all sorts of breakage.");
                     (1, "*-sys crate without links property".into(), format!("If this crate uses C libraries with public symbols, consider adding links = \"{}\" to crate's Cargo.toml to avoid other libraries colliding with them. Note that the links property adds exclusivity to dependency resolution, but doesn't do any linking.", k.short_name().trim_end_matches("-sys").trim_start_matches("lib")).into(), None)
                 },
-                Warning::Reserved => {
+                Warning::Reserved(reason) => {
                     extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                    (1, "Crate is 'reserved'".into(), "Please be respectful of crates.io and don't squat crate names. You can ensure the crate can be given to someone else by co-owners, e.g. rust-bus org maintainers: cargo owner --add rust-bus-owner".to_string().into(),
-                    Some(("Rust-bus maintainers".into(), "https://users.rust-lang.org/t/bus-factor-1-for-crates/17046".into())))
+                    (1, "Crate is 'reserved'".into(), format!("(identified by: {reason}). Please be respectful of crates.io and don't squat crate names. You can ensure the crate can be given to someone else by co-owners, e.g. rust-bus org maintainers: cargo owner --add rust-bus-owner").into(), None)
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
                     if k.is_nightly() {

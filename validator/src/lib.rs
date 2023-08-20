@@ -28,9 +28,9 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         warnings.insert(Warning::Chonky(tarball_byte_size));
     }
 
-    if is_squatspam(k) {
+    if let Some(reason) = is_squatspam(k) {
         warnings.retain(|w| !matches!(w, Warning::NoKeywords | Warning::NoCategories | Warning::NoRepositoryProperty));
-        warnings.insert(Warning::Reserved);
+        warnings.insert(Warning::Reserved(reason.into()));
         return Ok(warnings);
     }
 

@@ -297,56 +297,70 @@ fn chop3words(s: &str) -> &str {
     s
 }
 
-#[must_use] pub fn is_deprecated(k: &RichCrateVersion) -> bool {
+/// Returns reason
+#[must_use]
+pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
     if k.version().contains("deprecated") || k.version() == "0.0.0" || k.version() == "0.0.1" {
-        return true;
+        return Some("version");
     }
     if k.maintenance() == MaintenanceStatus::Deprecated {
-        return true;
+        return Some("Cargo.toml badge");
     }
     if k.repository().and_then(|r| r.url_owner_name()).map_or(false, |r| r == "rust-lang-deprecated") {
-        return true;
+        return Some("deprecated-repo");
     }
 
     if let Some(orig_desc) = k.description() {
         let orig_desc = orig_desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
         let desc = orig_desc.as_ascii_lowercase();
         let desc = &*desc;
-        return
+        let is_described_as =
             orig_desc.starts_with("Please use `gix-") ||
-            desc.starts_with("unmaintained ") ||
-            desc.starts_with("unmaintained! ") ||
             desc.starts_with("deprecated") ||
             desc.starts_with("this crate was renamed") ||
             desc.starts_with("this crate is deprecated") ||
             desc.starts_with("this package was renamed") ||
             desc.starts_with("obsolete") ||
-            desc.starts_with("unfinished") ||
-            desc.starts_with("an unfinished") ||
             desc.starts_with("unsafe and deprecated") ||
             desc.starts_with("crate is abandoned") ||
             desc.starts_with("abandoned") ||
             desc.contains("this crate is abandoned") ||
             desc.contains("this crate has been abandoned") ||
-            desc.contains("do not use") ||
+            desc.starts_with("do not use") ||
             desc.contains("this is a dummy package") ||
             desc.starts_with("an empty crate") ||
             desc.starts_with("discontinued") ||
             desc.starts_with("very early wip") ||
             desc.starts_with("renamed to ") ||
             desc.starts_with("crate renamed to ") ||
-            desc.starts_with("temporary fork") ||
-            desc.contains("no longer maintained") ||
             desc.contains("this tool is abandoned") ||
             desc.ends_with("please dont use") ||
-            desc.ends_with("deprecated") || desc.contains("deprecated in favor") || desc.contains("project is deprecated");
+            desc.ends_with("deprecated") ||
+            desc.contains("deprecated in favor") ||
+            desc.contains("project is deprecated");
+        if is_described_as {
+            return Some("description-deprecated");
+        }
+        let is_unmaintained =
+            desc.starts_with("unmaintained ") ||
+            desc.contains("no longer maintained") ||
+            desc.starts_with("temporary fork") ||
+            desc.starts_with("unfinished") ||
+            desc.starts_with("an unfinished") ||
+            desc.starts_with("unmaintained! ");
+        if is_unmaintained {
+            return Some("description-unmaintained");
+        }
+    }
+    if let ok @ Some(_) = is_squatspam(k) {
+        return ok;
     }
     if let Ok(req) = k.version().parse() {
         if is_deprecated_requirement(k.short_name(), &req) {
-            return true;
+            return Some("known-bad-crate");
         }
     }
-    is_squatspam(k)
+    None
 }
 
 #[must_use]
@@ -399,32 +413,34 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     k.description().map_or(false, |d| d.starts_with("Automatically published ")) || k.short_name().starts_with("rustc-ap-")
 }
 
-#[must_use] pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> bool {
+#[must_use] pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> Option<&'static str> {
     if version.contains("reserved") || version.contains("placeholder") {
-        return true;
+        return Some("version");
     }
     if let Some(desc) = description {
         if is_reserved_boilerplate_text(desc) {
-            return true;
+            return Some("reserved-description");
         }
     }
-    false
+    None
 }
 
-#[must_use] pub fn is_squatspam(k: &RichCrateVersion) -> bool {
+/// Returns reason why
+#[must_use]
+pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     if k.is_spam() {
-        return true;
+        return Some("marked as spam");
     }
     if k.authors().len() == 1 && k.authors()[0].name.as_deref() == Some("...") {
-        return true; // spam by mahkoh
+        return Some("author"); // spam by mahkoh
     }
-    if is_squatspam_partial(k.version(), k.description()) {
-        return true;
+    if let Some(reason) = is_squatspam_partial(k.version(), k.description()) {
+        return Some(reason);
     }
     if let Some(readme) = k.readme() {
         match &readme.markup {
             Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
-                return true;
+                return Some("readme text");
             }
         }
     }
@@ -441,20 +457,18 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
             [0xbe,0xc2,0xe5,0xb4,0x19,0xef,0x46,0x60,0x6c,0xea,0x0a,0x74,0x57,0x7f,0x36,0x0c,0xaa,0xb5,0xb9,0x2d,0x23,0x59,0x71,0x60,0x41,0xe2,0x96,0x85,0xc4,0x92,0x20,0x23],
             [0xd5,0x94,0xd3,0x46,0x5d,0x20,0x3f,0x1d,0xc6,0x96,0x03,0x22,0xc9,0xf2,0xe9,0xa3,0xcc,0xdc,0x91,0xdf,0xc7,0x58,0xb2,0xc7,0x7d,0xa8,0xb7,0xa9,0xd6,0x16,0xb4,0xab],
         ].iter().any(move |h| hash.as_bytes() == h) {
-            debug!("lib file");
-            return true;
+            return Some("lib.rs junk");
         }
     }
 
     if let Some(l) = k.bin_file() {
         let hash = blake3::hash(l.as_bytes());
         if hash == [0xfb,0x5c,0xe9,0xdc,0xd7,0x94,0x90,0xba,0x25,0xa7,0x00,0x04,0x07,0x0b,0x11,0xe6,0x2e,0x7f,0xca,0x85,0xc1,0xf6,0x50,0xcb,0x44,0x3e,0x4d,0xd0,0x45,0xbc,0x9f,0xd9] {
-            debug!("bin file");
-            return true;
+            return Some("main.rs junk");
         }
     }
 
-    false
+    None
 }
 
 fn is_reserved_boilerplate_text(desc: &str) -> bool {

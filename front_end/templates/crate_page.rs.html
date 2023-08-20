@@ -67,7 +67,7 @@
       @:labels_html(&c.ver, c.is_build_or_dev(), c.is_unmaintained)
 
       <span property="name">
-      @if c.ver.is_yanked() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
+      @if c.ver.is_yanked() || c.ver.is_spam() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
         <del>@c.ver.short_name()</del>
       } else {
         @if let Some((repo, package)) = c.ver.origin().simple_repo() {
