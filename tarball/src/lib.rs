@@ -204,7 +204,7 @@ impl Collector {
                     }
                 },
                 // don't include test files in crate code size stats
-                p if p.starts_with("tests") || p.starts_with("benches") || p.starts_with("examples") => {
+                p if p.starts_with("tests") || p.starts_with("testing") || p.starts_with("test_assets") || p.starts_with("fixtures") || p.starts_with("benches") || p.starts_with("examples") => {
                     ReadAs::Irrelevant
                 },
                 p if p.starts_with("assets") || may_be_executable_path(p) => {
@@ -534,7 +534,9 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
             _ => "ELF exe/lib",
         },
         [0x50,0x4B,3|5|7,4|6|8, ..] => match ext {
-            "xslx" | "pptx" | "docx" | "odt" | "ods" | "odp" | "odf" | "epub" | "cbz" => return None,
+            "xlsx" | "xlsm" | "pptx" | "docx" | "odt" | "ods" | "odg" | "odp" | "odf" | "kmz" |
+            "epub" | "cbz" | "sketch" | "xmind" | "tdesktop-theme" | "npz" | "key" | "numbers" | "pages" |
+            "procreate" | "cdr" |"zip" => return None,
             "jar" => "JAR file",
             "apk" => "APK file",
             "whl" => "Python package",
@@ -547,8 +549,11 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
                 "Windows exe"
             } else {"DOS exe"}
         },
-        // [0x00,0x61,0x73,0x6D, ..] => "WASM",
-        [0xD0,0xCF,0x11,0xE0, ..] => "MSI installer",
+        [0xD0,0xCF,0x11,0xE0, ..] => match ext {
+            "db" | "doc" | "ppt" | "xls" => return None,
+            "msm" | "msi" => "MSI installer",
+            _ => "Cab file"
+        },
         [b'!',b'<',b'a',b'r',b'c',b'h',b'>', ..] => match ext {
             "a" | "lib" => "static library",
             "rlib" => "rust library",

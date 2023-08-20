@@ -624,6 +624,17 @@ pub(crate) fn format_downloads_verbose(num: u32) -> (String, &'static str) {
     }
 }
 
+
+pub(crate) fn format_kbytes(bytes: u64) -> String {
+    let (num, unit) = match bytes {
+        0..=100_000 => ((bytes + 999) / 1000, "KB"),
+        0..=800_000 => ((bytes + 3999) / 5000 * 5, "KB"),
+        0..=9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
+        _ => ((bytes + 500_000) / 1_000_000, "MB"),
+    };
+    format!("{}{unit}", locale::Numeric::english().format_int(num))
+}
+
 pub(crate) fn url_domain(url: &str) -> Option<SmolStr> {
     let url = Url::parse(url).ok()?;
     parsed_url_domain(&url).map(SmolStr::from)

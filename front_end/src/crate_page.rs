@@ -214,7 +214,6 @@ impl<'a> CratePage<'a> {
         let nofollow = looks_barely_used && !any_owner_is_trusted;
 
         let mut suspicious_binary_files = kitchen_sink.get_suspicious_binary_files(origin, ver.version())?;
-        suspicious_binary_files.sort_unstable_by(|a,b| (b.size/65536).cmp(&(a.size/65536)).then_with(|| a.path.cmp(&b.path)));
         suspicious_binary_files.iter_mut().take(10).for_each(|f| {
             if let Some(path) = f.path.to_str() {
                 if path.len() > 40 {
@@ -234,7 +233,6 @@ impl<'a> CratePage<'a> {
             security_advisory_url,
             top_keyword,
             crate_owners_and_contributors,
-            suspicious_binary_files,
             all,
             ver,
             kitchen_sink,
@@ -251,7 +249,7 @@ impl<'a> CratePage<'a> {
             ns_crates,
             keywords_populated,
             parent_crate,
-            show_audit_link: has_reviews || has_advisories,
+            show_audit_link: has_reviews || has_advisories || !suspicious_binary_files.is_empty(),
             blocklist_must_remove_data,
             blocklist_actions,
             banned,
@@ -260,6 +258,7 @@ impl<'a> CratePage<'a> {
             nofollow,
             is_unmaintained,
             deprecation_reason,
+            suspicious_binary_files,
         };
         page.top_versions = page.make_top_versions();
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?).await?;
@@ -462,13 +461,7 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn format_kbytes(&self, bytes: u64) -> String {
-        let (num, unit) = match bytes {
-            0..=100_000 => ((bytes + 999) / 1000, "KB"),
-            0..=800_000 => ((bytes + 3999) / 5000 * 5, "KB"),
-            0..=9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
-            _ => ((bytes + 500_000) / 1_000_000, "MB"),
-        };
-        format!("{}{unit}", Numeric::english().format_int(num))
+        crate::format_kbytes(bytes)
     }
 
     fn format_number_frac(num: f64) -> String {

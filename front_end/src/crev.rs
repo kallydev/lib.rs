@@ -3,6 +3,7 @@ pub use kitchen_sink::Rating;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use manifest::IdentifiedBinFile;
 use render_readme::LinksContext;
 use crate::Page;
 use crate::templates;
@@ -45,6 +46,7 @@ pub struct ReviewsPage<'a> {
     pub(crate) cargo_vet_origin: Origin,
     pub(crate) cargo_audit_origin: Origin,
     pub(crate) crate_tarball_download_url: Option<String>,
+    pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 pub(crate) struct Legend<'a> {
@@ -115,8 +117,10 @@ impl<'a> ReviewsPage<'a> {
         let cargo_audit_origin = Origin::from_crates_io_name("cargo-audit");
         let mut author_seen = HashSet::with_capacity(crev_reviews.len());
         let mut crev_reviews: Vec<_> = crev_reviews.iter().map(|r| {
-            (!author_seen.insert(&r.author_url), false, r)
+            (!author_seen.insert(r.author_url.as_deref()), false, r)
         }).collect();
+
+        let suspicious_binary_files = k.get_suspicious_binary_files(ver.origin(), ver.version()).unwrap_or_default();
 
         // Eliminate reviews that are repetitive (some authors copypaste same boilerplate for every version)
         let mut review_author_repetition = HashMap::default();
@@ -168,8 +172,8 @@ impl<'a> ReviewsPage<'a> {
             };
         });
 
-        let owners = k.crate_owners(ver.origin(), kitchen_sink::CrateOwners::All).await.unwrap_or_default();
-        let owners: HashSet<_> = owners.iter().filter_map(|o| o.github_login()).collect();
+        let owners_s = k.crate_owners(ver.origin(), kitchen_sink::CrateOwners::All).await.unwrap_or_default();
+        let owners: HashSet<_> = owners_s.iter().filter_map(|o| o.github_login()).collect();
 
         let mut legend = LegendAccumulator::default();
         let mut vet_reviews: Vec<_> = vet_reviews.iter().map(|r| {
@@ -200,6 +204,7 @@ impl<'a> ReviewsPage<'a> {
                 r
             }
         }).collect();
+        drop(owners_s);
 
         // stable sort
         vet_reviews.sort_by(|a,b| b.semver.cmp(&a.semver));
@@ -225,6 +230,7 @@ impl<'a> ReviewsPage<'a> {
         advisories.sort_unstable_by_key(|a| Reverse(a.severity()));
 
         Self {
+            suspicious_binary_files,
             advisories,
             vet_legend: legend.finish(&vet_reviews),
             crev_reviews,
