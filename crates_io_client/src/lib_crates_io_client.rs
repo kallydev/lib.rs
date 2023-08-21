@@ -142,8 +142,8 @@ impl CratesIoClient {
 }
 
 fn github_id_from_avatar_url(avatar: &str) -> Option<u32> {
-    let suffix = avatar.split(".githubusercontent.com/u/").next()?;
-    suffix.split('?').next().unwrap().parse().ok()
+    let suffix = avatar.split(".githubusercontent.com/u/").nth(1)?;
+    suffix.split('?').next()?.parse().ok()
 }
 
 fn fs_safe(name: &str) -> Cow<str> {
@@ -152,6 +152,25 @@ fn fs_safe(name: &str) -> Cow<str> {
     } else {
         name.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>().into()
     }
+}
+
+#[test]
+fn test_fallback() {
+    let o = CrateOwner {
+        crates_io_login: "uname".into(),
+        kind: OwnerKind::User,
+        url: Some("https://github.com/uname".into()),
+        name: Some("John Tompkins".into()),
+        avatar: Some("https://avatars.githubusercontent.com/u/42054836?v=4".into()),
+        github_id: None,
+        invited_at: None,
+        invited_by_github_id: None,
+        last_seen_at: None,
+        contributor_only: true,
+        not_a_person: false,
+        crates_io_id: Some(9947),
+    };
+    assert_eq!(42054836, o.github_id().unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread")]

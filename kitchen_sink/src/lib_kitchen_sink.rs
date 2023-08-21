@@ -3996,9 +3996,9 @@ impl KitchenSink {
             ],
         };
         let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(move |owner| async move {
-            owner.github_id = Some(if let Some(id) = owner.github_id() {
+            owner.github_id = Some(if let Some(Some(id)) = owner.crates_io_id.and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok())) {
                 id
-            } else if let Some(Some(id)) = owner.crates_io_id.and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok())) {
+            } else if let Some(id) = owner.github_id() {
                 id
             } else if let Some(login) = owner.github_login() {
                 match self.user_by_github_login(login).await {
