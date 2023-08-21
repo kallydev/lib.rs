@@ -15,10 +15,10 @@ use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
-use kitchen_sink::stop;
 use crate::writer::writer;
 use futures::future::Future;
 use futures::future::FutureExt;
+use futures::TryFutureExt;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
@@ -27,6 +27,7 @@ use kitchen_sink::RendCtx;
 use kitchen_sink::RichCrate;
 use kitchen_sink::running;
 use kitchen_sink::SpawnAbortOnDrop;
+use kitchen_sink::stop;
 use kitchen_sink::stopped;
 use locale::Numeric;
 use log::{debug, info, warn, error};
@@ -1385,9 +1386,9 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
 
 async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool, RichCrate, ArcRichCrateVersion), ServerError> {
     let ((bans, all), ver) = futures::try_join!(async move {
-        let all = crates.rich_crate_async(origin).await?;
+        let all = crates.rich_crate_async(origin).await.context("Loading crate versions")?;
         Ok((crates.crate_blocklist_actions(&all).await, all))
-    }, crates.rich_crate_version_async(origin))?;
+    }, crates.rich_crate_version_async(origin).map_err(|e| e.context("Loading crate details")))?;
 
     let (matches, actions) = bans;
     let redir = matches && actions.iter().all(|a| a.is_redirect());

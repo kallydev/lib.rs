@@ -22,18 +22,16 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
+use kitchen_sink::running;
 pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 
-use util::CowAscii;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::Context;
 use categories::Category;
 use chrono::prelude::*;
-use util::PushInCapacity;
-use util::PushString;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
 use crate::urler::Urler;
@@ -41,11 +39,11 @@ use futures::future::try_join_all;
 use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
+use kitchen_sink::KitchenSinkErr;
 use kitchen_sink::RendCtx;
 use kitchen_sink::Review;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::vet::Review as VetReview;
-use kitchen_sink::{stopped, KitchenSinkErr};
 use log::error;
 use maintainer_dashboard::MaintainerDashboard;
 use render_readme::Links;
@@ -61,6 +59,9 @@ use std::io::BufWriter;
 use std::io::Write;
 use url::Url;
 use urlencoding::Encoded;
+use util::CowAscii;
+use util::PushInCapacity;
+use util::PushString;
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
@@ -109,7 +110,7 @@ impl Page {
 /// See `cat_page.rs.html`
 pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = cat_page::CatPage::new(cat, crates, renderer, rend).await?;
+    let page = cat_page::CatPage::new(cat, crates, renderer, rend).await.context("Category page data loading")?;
     templates::cat_page_html(out, &page, &urler)?;
     Ok(())
 }
@@ -154,9 +155,7 @@ pub async fn render_sitemap<W: Write>(sitemap: &mut BufWriter<W>, crates: &Kitch
 
 /// See `author.rs.html`
 pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
 
     let urler = Urler::new(None);
     let c = AuthorPage::new(aut, rows, kitchen_sink).await.context("Can't load data for author page")?;
@@ -167,9 +166,7 @@ pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut
 /// See `maintainer_dashboard.rs.html`
 /// See `maintainer_dashboard_atom.rs.html`
 pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
 
     let urler = Urler::new(None);
     let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
@@ -183,9 +180,7 @@ pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, row
 
 /// See `crate_page.rs.html`
 pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
 
     let urler = Urler::new(Some(ver.origin().clone()));
     let c = CratePage::new(all, ver, kitchen_sink, similar, renderer, rend).await.context("Can't load data for crate page")?;
@@ -195,21 +190,17 @@ pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCra
 
 /// See `reverse_dependencies.rs.html`
 pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
     let urler = Urler::new(None);
     let index = kitchen_sink.index()?;
-    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index, renderer).await?;
+    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index, renderer).await.context("Rev deps data loading")?;
     templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }
 
 /// See `install.rs.html`
 pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let c = crate::install_page::InstallPage::new(ver, kitchen_sink, renderer).await;
     templates::install_html(out, &urler, &c).context("install page io")?;
@@ -218,36 +209,30 @@ pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitc
 
 /// See `all_versions.rs.html`
 pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let versions = match kitchen_sink.all_crates_io_versions(all.origin()) {
         Ok(v) => v,
         Err(KitchenSinkErr::NoVersions) => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    let c = is_send(crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await?;
+    let c = is_send(crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await.context("Versions data loading")?;
     templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
     Ok(())
 }
 
 /// See `deps.rs.html`
 pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::features::FeaturesPage::new(renderer, ver, kitchen_sink, &urler)?;
+    let c = crate::features::FeaturesPage::new(renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;
     Ok(())
 }
 
 /// See `crev.rs.html`
 pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let c = crate::crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
     templates::crev_html(out, &urler, &c).context("crev page io")?;
@@ -356,9 +341,7 @@ pub fn render_error(out: &mut Vec<u8>, err: &anyhow::Error) {
 
 /// See `crate_page.rs.html`
 pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, renderer: &Renderer) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
 
     let (html, warnings) = renderer.page(page, &LinksContext {
         base_url: Some(("https://lib.rs", "https://lib.rs")), nofollow: Links::Trusted,
@@ -381,9 +364,7 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
 
 /// See `crate_page.rs.html`
 pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String) -> Result<(), anyhow::Error> {
-    if stopped() {
-        return Err(KitchenSinkErr::Stopped.into());
-    }
+    running()?;
 
     templates::static_page_html(out, &Page {
         title,

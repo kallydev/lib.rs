@@ -2,6 +2,7 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use anyhow::Context;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::Duration;
@@ -175,7 +176,7 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let stats = kitchen_sink.index().unwrap().deps_stats().await?;
+        let stats = kitchen_sink.index()?.deps_stats().await.context("Dependency stats")?;
 
         let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
         let (mut is_build_or_dev, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews) = futures::try_join!(
@@ -264,13 +265,12 @@ impl<'a> CratePage<'a> {
             suspicious_binary_files,
         };
         page.top_versions = page.make_top_versions();
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?, stats).await?;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 
         let total = lang_stats.langs.iter().filter(|(lang, _)| lang.is_code()).map(|(_, lines)| lines.code).sum::<u32>();
         page.lang_stats = Some((total as usize, lang_stats));
-        let stats = kitchen_sink.index()?.deps_stats().await?;
         page.up_to_date_class_prefetch(stats).await;
         Ok(page)
     }
