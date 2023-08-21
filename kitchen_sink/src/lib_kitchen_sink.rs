@@ -3573,10 +3573,23 @@ impl KitchenSink {
         let Some(repo) = self.github_repo(repo).await? else { return Ok(false) };
 
         if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
-            return Ok(owners.iter()
+            if owners.iter()
                 .filter_map(|o| o.github_id)
-                .any(|gh_id| gh_id == repo_owner_id));
+                .any(|gh_id| gh_id == repo_owner_id) {
+                    return Ok(true);
+                }
+            // Owner may belong to an org, which owns the repo. That's close enough for link verification.
+            for login in owners.iter().filter_map(|o| o.github_login()).take(3) {
+                if let Ok(Some(orgs)) = self.user_github_orgs(login).await {
+                    for org_id in orgs.iter().filter_map(|o| o.id) {
+                        if org_id == repo_owner_id {
+                            return Ok(true);
+                        }
+                    }
+                }
+            }
         }
+
         Ok(false)
     }
 

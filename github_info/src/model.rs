@@ -244,6 +244,8 @@ pub struct Topics {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserOrg {
+    #[serde(default)]
+    pub id: Option<u32>,
     pub login: String, // "github",
 }
 
