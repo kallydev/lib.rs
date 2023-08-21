@@ -15,6 +15,7 @@ use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
+use kitchen_sink::stop;
 use crate::writer::writer;
 use futures::future::Future;
 use futures::future::FutureExt;
@@ -167,7 +168,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
 
     // event observer
     state.rt.spawn({
-        let state = state.clone();
+        let state = state.clone(); // not Arc
         async move {
             loop {
                 // must reload subscriber to avoid holding a reference to the old db after crates reload
@@ -216,7 +217,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
 
     // refresher thread
     let watchdog = state.rt.spawn({
-        let state = state.clone();
+        let state = Arc::clone(&state);
         let timestamp = timestamp.clone();
         let enabled = enabled.clone();
         async move {
@@ -355,7 +356,9 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         }
     }});
 
-    let server = HttpServer::new(move || {
+    let server = HttpServer::new({
+        let state = state.clone(); // not arc!
+        move || {
         App::new()
             .app_data(state.clone())
             .wrap(middleware::Compress::default())
@@ -407,10 +410,18 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             .route("/crates/{crate}/info/refs", web::get().to(handle_git_clone))
             .service(actix_files::Files::new("/", &public_document_root))
             .default_service(web::route().to(default_handler))
-    })
+    }})
     .bind("127.0.0.1:32531")
     .expect("Can not bind to 127.0.0.1:32531")
     .shutdown_timeout(1);
+
+    // handler installed late after actix hopefully is ready for it
+    let _stopme = SpawnAbortOnDrop(state.rt.spawn(async {
+        let _ = actix_web::rt::signal::ctrl_c().await;
+        info!("Actix got ctrl-c");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        stop();
+    }));
 
     info!("Starting HTTP server {} on http://127.0.0.1:32531", env!("CARGO_PKG_VERSION"));
     server.run().await?;
