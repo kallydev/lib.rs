@@ -1372,9 +1372,7 @@ impl KitchenSink {
                     if !old_owner_login.eq_ignore_ascii_case(&ghrepo_owner.login) {
                         let new_repo_url = ghrepo.html_url();
                         info!("Found change in repo owner {} -> {}", old_owner_login, ghrepo_owner.login);
-                        if let Some(id) = ghrepo_owner.id {
-                            self.user_db.index_outdated_login(old_owner_login, id.into())?;
-                        }
+                        // ownership of repos can be transferred, so redirect does not imply new login
                         if let Some(new_repo_url) = new_repo_url {
                             // Fetch latest one via canonical URL, not the old redirect
                             if let Some(latest) = self.github_repo(&Repo::new(&new_repo_url)?).await? {
