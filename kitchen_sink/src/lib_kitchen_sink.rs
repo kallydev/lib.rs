@@ -2164,14 +2164,28 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
     pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32, other_related: Vec<(Origin, f32)>) -> CResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
-        let (mut same_namespace, replacements, keyword_related) = futures::try_join!(
+        let (mut same_namespace, replacements, keyword_related, has_verified_repo) = futures::try_join!(
             self.related_namespace_crates(krate),
             self.crate_db.replacement_crates(krate.short_name()).map_err(From::from),
             self.crate_db.related_crates(krate.origin(), min_recent_downloads).map_err(From::from),
+            self.has_verified_repository_link(krate).map_err(From::from),
         )?;
 
         // 1+s, because multiple sources agreeing is more important than crate rank
         let mut scored: HashMap<&Origin, f32> = keyword_related.iter().map(|(o, s)| (o, 1. + s)).collect();
+
+        let in_repo;
+        if !has_verified_repo {
+            // it's a fork, find originals
+            if let Some(repo) = krate.repository() {
+                in_repo = self.crate_db.crates_in_repo(repo).await?;
+
+                for (i, o) in in_repo.iter().enumerate() {
+                    let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
+                    *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+                }
+            }
+        }
 
         for (i, o) in replacements.iter().enumerate() {
             let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
