@@ -332,8 +332,9 @@ pub async fn render_compat_page(out: &mut impl Write, all: RichCrate, kitchen_si
     Ok(())
 }
 
-pub fn render_error(out: &mut Vec<u8>, err: &anyhow::Error) {
-    templates::error_page_html(out, err, &Page {
+pub fn render_error(out: &mut Vec<u8>, title: String, headline: &str, err: &anyhow::Error) {
+    templates::error_page_html(out, err, headline, &Page {
+        title,
         noindex: true,
         ..Default::default()
     }).expect("error rendering error page");

@@ -46,6 +46,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::runtime::Handle;
+use tokio::time::timeout;
 use urlencoding::decode;
 use urlencoding::Encoded;
 use util::CowAscii;
@@ -1323,13 +1324,18 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
         debug!("Cache miss {} no file", cache_file.display());
     }
 
-    let mut rendered = SpawnAbortOnDrop(state.rt.spawn({
+    let generate_spawned = state.rt.spawn({
         let state = state.clone();
         async move {
             let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await?;
             running()?;
             generate.await
-        }})).await??;
+        }});
+
+    let mut rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
+        Ok(ran) => ran??,
+        Err(_) => return Err(WorkInProgressError.into()),
+    };
 
     let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
     if let Page::Html(ref mut page) = rendered.page {
@@ -1729,6 +1735,9 @@ where
     })
 }
 
+#[derive(Debug)]
+struct WorkInProgressError;
+
 struct ServerError {
     pub(crate) err: anyhow::Error,
 }
@@ -1784,16 +1793,34 @@ impl fmt::Debug for ServerError {
 impl std::error::Error for ServerError {
 }
 
+impl fmt::Display for WorkInProgressError {
+    #[cold]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("The page is being generated, and should be ready in a few seconds. Lib.rs must fetch and process new data. Please refresh the page.")
+    }
+}
+
+impl std::error::Error for WorkInProgressError {
+}
+
 impl actix_web::ResponseError for ServerError {
     fn status_code(&self) -> StatusCode {
         StatusCode::INTERNAL_SERVER_ERROR
     }
 
     fn error_response(&self) -> HttpResponse<BoxBody> {
+        let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
+            let mut r = HttpResponse::GatewayTimeout();
+            r.insert_header((header::REFRESH, "2"));
+            (r, "Please wait…", "Loading…")
+        } else {
+            (HttpResponse::InternalServerError(), "error[E0500]: lib.rs:1", "Sorry, something went wrong!")
+        };
+
         let mut page = Vec::with_capacity(20000);
-        front_end::render_error(&mut page, &self.err);
-        HttpResponse::InternalServerError()
-            .content_type("text/html;charset=UTF-8")
+        front_end::render_error(&mut page, title.into(), headline, &self.err);
+
+        res.content_type("text/html;charset=UTF-8")
             .no_chunking(page.len() as u64)
             .body(page)
     }
