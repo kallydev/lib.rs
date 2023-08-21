@@ -348,7 +348,7 @@ impl Reindexer {
             run_timeout("own", 20, crates.crate_owners(k.origin(), CrateOwners::All)),
             async {
                 if let Some(repo) = k.repository() {
-                    if let Some(github_repo) = crates.github_repo(repo, (k.origin(), k.version())).await? {
+                    if let Some(github_repo) = crates.github_repo(repo).await? {
                         return Ok(github_repo.archived);
                     }
                 }

@@ -6,7 +6,6 @@ mod yearly;
 
 use anyhow::bail;
 use anyhow::Context;
-use util::smol_fmt;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
@@ -1015,8 +1014,7 @@ impl KitchenSink {
     pub async fn github_stargazers_and_watchers(&self, origin: &Origin) -> CResult<Option<(u32, u32)>> {
         if let Origin::GitHub(r) = origin {
             let repo = Repo::GitHub(r.repo.clone());
-            let k = self.rich_crate_version_stale_is_ok(origin).await?;
-            if let Some(gh) = self.github_repo(&repo, (origin, k.version())).await? {
+            if let Some(gh) = self.github_repo(&repo).await? {
                 return Ok(Some((gh.stargazers_count, gh.subscribers_count)));
             }
         }
@@ -1342,34 +1340,9 @@ impl KitchenSink {
     async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
         running()?;
 
-        let mut github_keywords = None;
 
         let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
-        // Guess keywords if none were specified
-        // TODO: also ignore useless keywords that are unique db-wide
-        let gh = match maybe_repo.as_ref() {
-            Some(repo) => if let Repo::GitHub(ref gh) = repo.host() {
-                trace!("get gh topics");
-                self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?
-            } else {None},
-            _ => None,
-        };
-        if let Some(mut topics) = gh {
-            for t in &mut topics {
-                if t.starts_with("rust-") || t.ends_with("-rs") {
-                    *t = t.trim_start_matches("rust-").trim_end_matches("-rs").into();
-                }
-            }
-            topics.retain(|t| match t.as_str() {
-                "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
-                "built-with-rust" | "blazingly-fast" | "zlib-license" | "mit-license" => false,
-                _ => !t.contains("hacktober"),
-            });
-            if !topics.is_empty() {
-                github_keywords = Some(topics);
-            }
-        }
 
         let explicit_documentation_link_existed = package.documentation().is_some();
 
@@ -1383,10 +1356,11 @@ impl KitchenSink {
 
         warnings.extend(self.remove_redundant_links(package, maybe_repo.as_ref()).await);
 
+        let mut github_topics = None;
         let mut github_description = None;
         let mut github_name = None;
         if let Some(ref crate_repo) = maybe_repo.as_ref() {
-            if let Some(mut ghrepo) = self.github_repo(crate_repo, (&origin, package.version())).await? {
+            if let Some(mut ghrepo) = self.github_repo(crate_repo).await? {
                 // clean data against orig repo URL, because other metadata is as old,
                 // but do it after knowing the latest repo url, to fix to most up to date URLs
                 let github_page_url = ghrepo.github_page_url();
@@ -1402,7 +1376,7 @@ impl KitchenSink {
                         }
                         if let Some(new_repo_url) = new_repo_url {
                             // Fetch latest one via canonical URL, not the old redirect
-                            if let Some(latest) = self.github_repo(&Repo::new(&new_repo_url)?, (&origin, package.version())).await? {
+                            if let Some(latest) = self.github_repo(&Repo::new(&new_repo_url)?).await? {
                                 ghrepo = latest;
                             }
                             package.set_repository(Some(new_repo_url));
@@ -1434,8 +1408,37 @@ impl KitchenSink {
                     github_description = ghrepo.description;
                 }
                 github_name = Some(ghrepo.name);
+                github_topics = if !ghrepo.topics.is_empty() { Some(ghrepo.topics) } else { None };
             }
         }
+
+        let mut github_keywords = None;
+        // Guess keywords if none were specified
+        // TODO: also ignore useless keywords that are unique db-wide
+        if github_topics.is_none() {
+            if let Some(repo) = maybe_repo.as_ref() {
+                if let Repo::GitHub(gh) = repo.host() {
+                    trace!("get gh topics");
+                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?
+                }
+            }
+        }
+        if let Some(mut topics) = github_topics {
+            for t in &mut topics {
+                if t.starts_with("rust-") || t.ends_with("-rs") {
+                    *t = t.trim_start_matches("rust-").trim_end_matches("-rs").into();
+                }
+            }
+            topics.retain(|t| match t.as_str() {
+                "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
+                "built-with-rust" | "blazingly-fast" | "zlib-license" | "mit-license" => false,
+                _ => !t.contains("hacktober"),
+            });
+            if !topics.is_empty() {
+                github_keywords = Some(topics);
+            }
+        }
+
 
         // crates can be published with a repo sha1 that is never pushed
         let mut vcs_info_git_sha1_is_broken = false;
@@ -1731,11 +1734,11 @@ impl KitchenSink {
 
     /// Cachebust is crate name + version
     #[inline(never)]
-    pub async fn github_repo(&self, crate_repo: &Repo, cachebust: (&Origin, &str)) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
+    pub async fn github_repo(&self, crate_repo: &Repo) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
         Ok(match crate_repo.host() {
             Repo::GitHub(ref repo) => {
-                let cachebust = &*smol_fmt!("{}-{}", cachebust.0.to_str(), cachebust.1);
-                let repo_fetch = self.gh.repo(repo, &cachebust)
+                let cachebust = &self.cachebust_string_for_repo(crate_repo).await?; // must use this, not version, because there are multiple crates per repo
+                let repo_fetch = self.gh.repo(repo, cachebust)
                     .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
                 match timeout("gh2", 21, repo_fetch).await? {
                     Some(repo) => {
@@ -3453,20 +3456,19 @@ impl KitchenSink {
         running()?;
 
         let crates_in_db = self.crate_db.crates_in_repo(crate_repo).map_err(Arc::from).await?;
-        let index = self.index()?.crates_io_crates()?;
-        Ok(crates_in_db.into_iter()
-            .filter_map(|origin| {
-                match origin {
-                    Origin::CratesIo(name) => index.get(&name)?.versions().last(), // Most recent
-                    _ => None,
-                }
+        let index = &*self.index()?.crates_io_crates()?;
+        let v_joined: String = crates_in_db.into_iter()
+            .filter_map(move |origin| match origin {
+                Origin::CratesIo(name) => index.get(&name)?.versions().last(), // Most recent
+                _ => None,
             })
-            .max_by(|a,b| a.version().cmp(b.version())) // ugh, that's not great
-            .map(|c| c.version().to_string())
-            .unwrap_or_else(|| {
-                let fortnights = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 24 * 14);
-                format!("f{fortnights}")
-            }))
+            .map(|v| v.version())
+            .collect();
+        if !v_joined.is_empty() {
+            return Ok(v_joined);
+        }
+        let fortnights = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 24 * 14);
+        Ok(format!("f{fortnights}"))
     }
 
     #[inline]
@@ -3553,7 +3555,7 @@ impl KitchenSink {
         // can't use the URL, because the URL could be using an old username.
         // can't support gitlab or others, because crates-io logins are GH-only.
         let owners = self.crate_owners(k.origin(), CrateOwners::Strict).await?;
-        let Some(repo) = self.github_repo(repo, (k.origin(), k.version())).await? else { return Ok(false) };
+        let Some(repo) = self.github_repo(repo).await? else { return Ok(false) };
 
         if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
             return Ok(owners.iter()

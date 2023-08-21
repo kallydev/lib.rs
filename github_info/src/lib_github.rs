@@ -180,8 +180,8 @@ impl GitHub {
                            .send(), id).await.map_err(|e| e.context("social"))
     }
 
-    pub async fn topics(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<Vec<String>>> {
-        let repo = self.repo(repo, as_of_version).await?;
+    pub async fn topics(&self, repo: &SimpleRepo, cachebust: &str) -> CResult<Option<Vec<String>>> {
+        let repo = self.repo(repo, cachebust).await?;
         Ok(repo.map(|r| r.topics))
     }
 
@@ -192,9 +192,9 @@ impl GitHub {
                 .map_err(|e| e.context("repo"))
     }
 
-    pub async fn repo(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<GitHubRepo>> {
+    pub async fn repo(&self, repo: &SimpleRepo, cachebust: &str) -> CResult<Option<GitHubRepo>> {
         let key = format!("{}/{}", repo.owner, repo.repo);
-        self.get_cached(&self.repos, (&key, as_of_version), |client| client.get()
+        self.get_cached(&self.repos, (&key, cachebust), |client| client.get()
                 .path("repos").arg(&repo.owner).arg(&repo.repo)
                 .send(), |mut ghdata: GitHubRepo| {
                     // Some homepages are empty strings
