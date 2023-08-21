@@ -1359,6 +1359,7 @@ impl KitchenSink {
         let mut github_topics = None;
         let mut github_description = None;
         let mut github_name = None;
+        let mut github_default_branch = None;
         if let Some(ref crate_repo) = maybe_repo.as_ref() {
             if let Some(mut ghrepo) = self.github_repo(crate_repo).await? {
                 // clean data against orig repo URL, because other metadata is as old,
@@ -1407,6 +1408,7 @@ impl KitchenSink {
                 } else {
                     github_description = ghrepo.description;
                 }
+                github_default_branch = ghrepo.default_branch;
                 github_name = Some(ghrepo.name);
                 github_topics = if !ghrepo.topics.is_empty() { Some(ghrepo.topics) } else { None };
             }
@@ -1444,16 +1446,22 @@ impl KitchenSink {
         let mut vcs_info_git_sha1_is_broken = false;
         let canonical_http_url_sha1_broken = match &maybe_repo {
             Some(repo) => {
-                let url = repo.canonical_http_url_sha1(files.path_in_repo.as_deref().unwrap_or_default(), files.vcs_info_git_sha1);
+                let path_in_repo = files.path_in_repo.as_deref().unwrap_or_default();
+                let url = repo.canonical_http_url_sha1(path_in_repo, files.vcs_info_git_sha1);
                 let result = self.check_url_is_valid(&url).await;
                 if !result {
                     vcs_info_git_sha1_is_broken = true;
                     warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
 
-                    let fallback_url = repo.canonical_http_url_sha1(files.path_in_repo.as_deref().unwrap_or_default(), None);
+                    let fallback_url = if let branch @ Some(_) = github_default_branch.as_deref() {
+                        repo.canonical_http_url(path_in_repo, branch)
+                    } else {
+                        repo.canonical_http_url_sha1(path_in_repo, None)
+                    };
                     if !self.check_url_is_valid(&fallback_url).await {
                         warnings.insert(Warning::BrokenLink("repository relative path".into(), fallback_url.into()));
                         files.path_in_repo = None;
+                        github_default_branch = None;
                     }
                 }
                 !result
@@ -1506,7 +1514,7 @@ impl KitchenSink {
                     // but it needs to normalize ../readme paths
                     let url = url::Url::parse(&format!("http://localhost/{}", files.path_in_repo.as_deref().unwrap_or_default())).and_then(|u| u.join(&rel_path));
                     let in_repo_url_path = url.as_ref().map_or("", |u| u.path().trim_start_matches('/'));
-                    let treeish_revision = if vcs_info_git_sha1_is_broken && git_sha1 == files.vcs_info_git_sha1 { None } else { git_sha1.as_ref().map(hex::encode) };
+                    let treeish_revision = if vcs_info_git_sha1_is_broken && git_sha1 == files.vcs_info_git_sha1 { github_default_branch } else { git_sha1.as_ref().map(hex::encode) };
                     (Some(repo.readme_base_url(in_repo_url_path, treeish_revision.as_deref())), Some(repo.readme_base_image_url(in_repo_url_path, treeish_revision.as_deref())))
                 },
                 None => (None, None),
