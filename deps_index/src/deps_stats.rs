@@ -3,8 +3,11 @@ use crate::CratesIoIndexLookup;
 use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
 use crate::Origin;
 use crate::{DepsErr, IVersion};
+use crates_index::Crate;
+use crates_index::Version;
 use log::info;
 use rayon::prelude::*;
+use semver::VersionReq;
 use smartstring::alias::String as SmolStr;
 use std::time::Instant;
 use string_interner::symbol::SymbolU32 as Sym;
@@ -18,6 +21,93 @@ pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 pub struct DepsStats {
     pub total: usize,
     pub counts: HashMap<SmolStr, RevDependencies>,
+}
+
+impl DepsStats {
+    /// For crate being outdated. Returns (is_latest, popularity)
+    /// 0 = not used/deprecated/undesirable
+    /// 1 = everyone uses it
+    pub fn version_popularity_raw(&self, krate: &Crate, requirement: &VersionReq) -> Result<Option<(bool, f32)>, DepsErr> {
+        fn matches(ver: &Version, req: &VersionReq) -> bool {
+            ver.version().parse().ok().map_or(false, move |ver| req.matches(&ver))
+        }
+
+        let matches_latest = matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, true), requirement) ||
+            // or match latest unstable
+            matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, false), requirement);
+
+        let pop = self.counts.get(&*krate.name().as_ascii_lowercase())
+        .map_or(0., |stats| {
+            let mut matches = 0;
+            let mut matches_max = 0;
+            let mut unmatches = 0;
+            let mut unmatches_max = 0;
+            for (ver, count) in &stats.versions {
+                if requirement.matches(&ver.to_semver()) {
+                    matches += count; // TODO: this should be (slighly) weighed by crate's popularity?
+                    matches_max = matches_max.max(*count);
+                } else {
+                    unmatches += count;
+                    unmatches_max = unmatches_max.max(*count);
+                }
+            }
+            matches += 1; // one to denoise unpopular crates; div/0
+            matches_max += 1; // one to denoise unpopular crates; div/0
+
+            let real_ratio = f64::from(matches) / f64::from(matches + unmatches);
+
+            // when major versions are shifting in popularity, matching second-most-popular crate
+            // is still not that terrible.
+            // This also helps with crates that have very fragmented users and no
+            // version is popular.
+            let ratio_of_maxes = f64::from(matches_max) / f64::from(matches_max + unmatches_max);
+
+            ((real_ratio + ratio_of_maxes) * 0.5) as f32
+        });
+
+        Ok(Some((matches_latest, pop)))
+    }
+
+
+    /// How likely it is that this exact crate will be installed in any project
+    #[tracing::instrument(skip(self, version))]
+    pub fn version_global_popularity(&self, crate_name: &str, version: &MiniVer) -> Result<Option<f32>, DepsErr> {
+        match crate_name {
+            // bindings' SLoC looks heavier than actual overhead of standard system libs
+            "libc" | "winapi" | "kernel32-sys" | "winapi-i686-pc-windows-gnu" | "winapi-x86_64-pc-windows-gnu" => return Ok(Some(0.99)),
+            _ => {},
+        }
+
+        Ok(self.counts.get(&*crate_name.as_ascii_lowercase())
+        .and_then(|c| {
+            c.versions.get(version)
+            .map(|&ver| (f64::from(ver) / self.total as f64) as f32)
+        }))
+    }
+
+
+    #[inline]
+    #[tracing::instrument(level="debug",skip(self))]
+    pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
+        match origin {
+            Origin::CratesIo(crate_name) => {
+                self.counts.get(&**crate_name).map(|c| c.counters)
+            },
+            _ => None,
+        }
+    }
+
+    #[inline]
+    #[tracing::instrument(level="debug",skip(self))]
+    pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
+        match origin {
+            Origin::CratesIo(crate_name) => {
+                self.counts.get(&**crate_name)
+            },
+            _ => None,
+        }
+    }
+
 }
 
 #[derive(Debug, Copy, Clone, Default)]

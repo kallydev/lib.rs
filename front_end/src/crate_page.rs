@@ -1,6 +1,3 @@
-use manifest::IdentifiedBinFile;
-use rich_crate::MaintenanceStatus;
-use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -9,12 +6,11 @@ use categories::CATEGORIES;
 use categories::Category;
 use chrono::Duration;
 use chrono::prelude::*;
-use render_readme::LinksContext;
 use crate::base_urls_fallback;
 use crate::download_graph::DownloadsGraph;
-use crate::Page;
 use crate::limit_text_len_mid;
 use crate::make_link_fixer;
+use crate::Page;
 use crate::parsed_url_domain;
 use crate::templates;
 use crate::url_domain;
@@ -25,20 +21,25 @@ use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateAuthor;
 use kitchen_sink::CResult;
 use kitchen_sink::DepInfMap;
+use kitchen_sink::DepsStats;
 use kitchen_sink::RendCtx;
 use kitchen_sink::RevDependencies;
 use kitchen_sink::Severity;
 use kitchen_sink::{DepTy, KitchenSink, Origin};
 use locale::Numeric;
 use log::warn;
+use manifest::IdentifiedBinFile;
 use render_readme::Links;
+use render_readme::LinksContext;
 use render_readme::Renderer;
+use rich_crate::MaintenanceStatus;
 use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use semver::Version as SemVer;
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fmt::Display;
@@ -174,11 +175,11 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let (mut is_build_or_dev, dependents_stats, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews) = futures::try_join!(
+        let stats = kitchen_sink.index().unwrap().deps_stats().await?;
+
+        let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
+        let (mut is_build_or_dev, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews) = futures::try_join!(
             async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
-            async {
-                Ok(kitchen_sink.crates_io_full_dependents_stats_of(origin).await?)
-            },
             kitchen_sink.traction_stats(origin),
             kitchen_sink.top_keyword(all),
             kitchen_sink.crate_owners_and_contributors(ver),
@@ -263,13 +264,14 @@ impl<'a> CratePage<'a> {
             suspicious_binary_files,
         };
         page.top_versions = page.make_top_versions();
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?).await?;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?, stats).await?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 
         let total = lang_stats.langs.iter().filter(|(lang, _)| lang.is_code()).map(|(_, lines)| lines.code).sum::<u32>();
         page.lang_stats = Some((total as usize, lang_stats));
-        page.up_to_date_class_prefetch().await;
+        let stats = kitchen_sink.index()?.deps_stats().await?;
+        page.up_to_date_class_prefetch(stats).await;
         Ok(page)
     }
 
@@ -555,7 +557,7 @@ impl<'a> CratePage<'a> {
         self.up_to_date_class_cache.get(&key).copied().unwrap_or("obsolete")
     }
 
-    async fn up_to_date_class_prefetch(&mut self) {
+    async fn up_to_date_class_prefetch(&mut self, stats: &DepsStats) {
         for richdep in self.direct_dependencies.0.iter().chain(&self.direct_dependencies.1).chain(&self.direct_dependencies.2) {
             if richdep.dep.req() == "*" || !richdep.dep.is_crates_io() {
                 continue;
@@ -563,7 +565,7 @@ impl<'a> CratePage<'a> {
             let key = format!("{}={}", richdep.package, richdep.dep.req());
             if let Ok(req) = richdep.dep.req().parse() {
                 let origin = Origin::from_crates_io_name(&richdep.package);
-                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req).await {
+                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, &stats).await {
                     let res = match pop.pop {
                         x if x >= 0.75 && !pop.lost_popularity && !pop.deprecated => "common", // hide the version completely
                         _ if pop.matches_latest && !pop.lost_popularity && !pop.deprecated => "verynew", // display version in black
@@ -972,7 +974,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// analyze dependencies checking their weight and their license
-    async fn crate_size_and_viral_license(&self, deps: DepInfMap) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
+    async fn crate_size_and_viral_license(&self, deps: DepInfMap, stats: &DepsStats) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
         let mut viral_license: Option<CrateLicense> = None;
 
         let mut main_lang_stats = self.ver.language_stats().clone();
@@ -997,7 +999,7 @@ impl<'a> CratePage<'a> {
                     },
                 };
 
-                let commonality = self.kitchen_sink.index().unwrap().version_global_popularity(&name, &semver).await.expect("depsstats").unwrap_or(0.);
+                let commonality = stats.version_global_popularity(&name, &semver).expect("depsstats").unwrap_or(0.);
                 let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.enabled_by_default); // you deserve full weight of it
 
                 // if optional, make it look less problematic (indirect - who knows, maybe platform-specific?)

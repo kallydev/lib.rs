@@ -29,7 +29,6 @@ use std::time::Instant;
 use string_interner::StringInterner;
 use string_interner::symbol::SymbolU32 as Sym;
 use ahash::{HashMap, HashSet};
-use feat_extractor::{is_deprecated_requirement, is_bad_dependency};
 use triomphe::Arc;
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default, PartialOrd)]
@@ -619,82 +618,6 @@ impl Index {
         self.deps_set_cache.clear();
         self.deps_set_cache.shrink_to_fit();
         *interner = StringInterner::new();
-    }
-
-    /// For crate being outdated. Returns (is_latest, popularity)
-    /// 0 = not used/deprecated/undesirable
-    /// 1 = everyone uses it
-    #[tracing::instrument(skip(self, requirement))]
-    pub async fn version_popularity(&self, crate_name: &str, requirement: &VersionReq) -> Result<Option<(bool, f32)>, DepsErr> {
-        if is_deprecated_requirement(crate_name, requirement) {
-            return Ok(Some((false, 0.)));
-        }
-
-        let crate_lowercase = crate_name.as_ascii_lowercase();
-        let crate_lowercase = &*crate_lowercase;
-        let stats = self.deps_stats().await?;
-        let index = self.crates_io_crates()?;
-        let krate = index.get_res(crate_lowercase)?;
-
-        fn matches(ver: &Version, req: &VersionReq) -> bool {
-            ver.version().parse().ok().map_or(false, |ver| req.matches(&ver))
-        }
-
-        let matches_latest = matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, true), requirement) ||
-            // or match latest unstable
-            matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, false), requirement);
-
-        if is_bad_dependency(crate_name, requirement) {
-            return Ok(Some((matches_latest, 0.)));
-        }
-
-        let pop = stats.counts.get(crate_lowercase)
-        .map_or(0., |stats| {
-            let mut matches = 0;
-            let mut matches_max = 0;
-            let mut unmatches = 0;
-            let mut unmatches_max = 0;
-            for (ver, count) in &stats.versions {
-                if requirement.matches(&ver.to_semver()) {
-                    matches += count; // TODO: this should be (slighly) weighed by crate's popularity?
-                    matches_max = matches_max.max(*count);
-                } else {
-                    unmatches += count;
-                    unmatches_max = unmatches_max.max(*count);
-                }
-            }
-            matches += 1; // one to denoise unpopular crates; div/0
-            matches_max += 1; // one to denoise unpopular crates; div/0
-
-            let real_ratio = f64::from(matches) / f64::from(matches + unmatches);
-
-            // when major versions are shifting in popularity, matching second-most-popular crate
-            // is still not that terrible.
-            // This also helps with crates that have very fragmented users and no
-            // version is popular.
-            let ratio_of_maxes = f64::from(matches_max) / f64::from(matches_max + unmatches_max);
-
-            ((real_ratio + ratio_of_maxes) * 0.5) as f32
-        });
-
-        Ok(Some((matches_latest, pop)))
-    }
-
-    /// How likely it is that this exact crate will be installed in any project
-    #[tracing::instrument(skip(self, version))]
-    pub async fn version_global_popularity(&self, crate_name: &str, version: &MiniVer) -> Result<Option<f32>, DepsErr> {
-        match crate_name {
-            // bindings' SLoC looks heavier than actual overhead of standard system libs
-            "libc" | "winapi" | "kernel32-sys" | "winapi-i686-pc-windows-gnu" | "winapi-x86_64-pc-windows-gnu" => return Ok(Some(0.99)),
-            _ => {},
-        }
-
-        let stats = self.deps_stats().await?;
-        Ok(stats.counts.get(&*crate_name.as_ascii_lowercase())
-        .and_then(|c| {
-            c.versions.get(version)
-            .map(|&ver| (f64::from(ver) / stats.total as f64) as f32)
-        }))
     }
 }
 

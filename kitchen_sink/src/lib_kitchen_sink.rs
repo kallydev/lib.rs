@@ -4,6 +4,8 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use feat_extractor::is_bad_dependency;
+use feat_extractor::is_deprecated_requirement;
 use anyhow::bail;
 use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
@@ -1789,7 +1791,8 @@ impl KitchenSink {
     /// `(is_build, is_dev)` based only on usage stats
     #[inline(never)]
     pub async fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
-        Ok(self.crates_io_dependents_stats_of(k).await?
+        let stats = self.index()?.deps_stats().await?;
+        Ok(stats.crates_io_dependents_stats_of(k)
         .map_or((false, false), |d| {
             // direct deps are more relevant, but sparse data gives wrong results
             let direct_weight = 1 + d.direct.all()/4;
@@ -2049,30 +2052,6 @@ impl KitchenSink {
         }).collect())
     }
 
-    #[inline]
-    #[tracing::instrument(level="debug",skip(self))]
-    pub async fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Result<Option<RevDependenciesCounters>, KitchenSinkErr> {
-        match origin {
-            Origin::CratesIo(crate_name) => {
-                let index = self.index()?;
-                Ok(index.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name).map(|c| c.counters))
-            },
-            _ => Ok(None),
-        }
-    }
-
-    #[inline]
-    #[tracing::instrument(level="debug",skip(self))]
-    pub async fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Result<Option<RevDependencies>, KitchenSinkErr> {
-        match origin {
-            Origin::CratesIo(crate_name) => {
-                let index = self.index()?;
-                Ok(index.deps_stats().await.map_err(KitchenSinkErr::Deps)?.counts.get(&**crate_name).cloned())
-            },
-            _ => Ok(None),
-        }
-    }
-
     /// cargo-vet reviews
     pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
         match origin {
@@ -2124,13 +2103,29 @@ impl KitchenSink {
     /// (latest, pop)
     /// 0 = not used
     /// 1 = everyone uses it
-    #[tracing::instrument(level="debug",skip(self))]
+    #[tracing::instrument(level="debug", skip(self, stats))]
     #[inline(never)]
-    pub async fn version_popularity(&self, origin: &Origin, requirement: &VersionReq) -> CResult<Option<VersionPopularity>> {
+    pub async fn version_popularity(&self, origin: &Origin, requirement: &VersionReq, stats: &DepsStats) -> CResult<Option<VersionPopularity>> {
+        let Origin::CratesIo(crate_lowercase) = origin else { return Ok(None) };
+
+
         let mut lost_popularity = false;
-        let (matches_latest, mut pop) = match self.index()?.version_popularity(origin.short_crate_name(), requirement).await.map_err(KitchenSinkErr::Deps)? {
-            Some(res) => res,
-            None => return Ok(None),
+        let (matches_latest, mut pop) = if is_deprecated_requirement(crate_lowercase, requirement) {
+            (false, 0.)
+        } else {
+            let index = self.index()?;
+            let crates = index.crates_io_crates()?;
+            let krate = crates.get_res(crate_lowercase)?;
+            match stats.version_popularity_raw(krate, requirement)? {
+                Some((m, pop)) => {
+                    if is_bad_dependency(krate.name(), requirement) {
+                        (m, 0.)
+                    } else {
+                        (m, pop)
+                    }
+                },
+                None => return Ok(None),
+            }
         };
 
         if let Some(s) = self.traction_stats(origin).await? {
@@ -4176,14 +4171,15 @@ impl KitchenSink {
 
     #[inline(never)]
     pub async fn traction_stats(&self, origin: &Origin) -> CResult<Option<TractionStats>> {
-        let (direct_rev_deps, mut res) = self.traction_stats_inner(origin).await?;
+        let stats = self.index()?.deps_stats().await?;
+        let (direct_rev_deps, mut res) = self.traction_stats_inner(origin, stats).await?;
 
         if let Some(res) = &mut res {
             // intrenal crates used only/mainly by their parent never seem abandoned,
             // because they never had many users to lose in the first place.
             if direct_rev_deps > 0 && res.active_users < 5 {
                 if let Some(parent) = self.parent_crate(&*self.rich_crate_version_stale_is_ok(origin).await?).await {
-                    if let (_, Some(parent_res)) = self.traction_stats_inner(parent.origin()).await? {
+                    if let (_, Some(parent_res)) = self.traction_stats_inner(parent.origin(), stats).await? {
                         // if the sole user is dying, this crate is too
                         let w = f64::from(res.active_users);
                         if parent_res.former_glory < res.former_glory {
@@ -4200,16 +4196,16 @@ impl KitchenSink {
         Ok(res)
     }
 
-    async fn traction_stats_inner(&self, origin: &Origin) -> CResult<(u32, Option<TractionStats>)> {
-        let (direct_rev_deps, indirect_to_direct_ratio) = self.indirect_to_direct_dep_ratio(origin).await?;
+    async fn traction_stats_inner(&self, origin: &Origin, stats: &DepsStats) -> CResult<(u32, Option<TractionStats>)> {
+        let (direct_rev_deps, indirect_to_direct_ratio) = self.indirect_to_direct_dep_ratio(origin, stats)?;
         let depender_changes = self.depender_changes(origin)?;
 
         Ok((direct_rev_deps, Self::traction_stats_for_changes(&depender_changes, indirect_to_direct_ratio)))
     }
 
     #[inline(never)]
-    async fn indirect_to_direct_dep_ratio(&self, origin: &Origin) -> Result<(u32, f64), KitchenSinkErr> {
-        let deps = match self.crates_io_dependents_stats_of(origin).await? {
+    fn indirect_to_direct_dep_ratio(&self, origin: &Origin, stats: &DepsStats) -> Result<(u32, f64), KitchenSinkErr> {
+        let deps = match stats.crates_io_dependents_stats_of(origin) {
             Some(d) => d,
             None => return Ok((0, 0.9)),
         };

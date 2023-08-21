@@ -1,22 +1,23 @@
-use std::collections::BTreeSet;
-use itertools::Itertools;
+use ahash::HashSet;
 use chrono::DateTime;
 use chrono::Utc;
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
+use itertools::Itertools;
+use kitchen_sink::CrateVersion;
 use kitchen_sink::CResult;
+use kitchen_sink::DepsStats;
 use kitchen_sink::Edition;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::MaintenanceStatus;
 use kitchen_sink::Origin;
 use kitchen_sink::RichCrate;
-use kitchen_sink::CrateVersion;
 use kitchen_sink::RichCrateVersion;
 use kitchen_sink::RichDep;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
 use semver::Op;
 use semver::Version as SemVer;
-use ahash::HashSet;
+use std::collections::BTreeSet;
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
@@ -152,14 +153,15 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if !k.is_app() && !c.has_docs_rs(k.origin(), k.short_name(), k.version()).await {
         warnings.insert(Warning::DocsRs);
     }
+    let stats = c.index()?.deps_stats().await?;
     let (runtime, dev, build) = k.direct_dependencies();
-    warn_outdated_deps(&runtime, &mut warnings, c).await;
-    warn_outdated_deps(&build, &mut warnings, c).await;
+    warn_outdated_deps(&runtime, &mut warnings, c, stats).await;
+    warn_outdated_deps(&build, &mut warnings, c, stats).await;
     warn_bad_requirements(k, &runtime, &mut warnings, c).await;
     warn_bad_requirements(k, &build, &mut warnings, c).await;
     // dev deps are very low priority, so don't warn about them unless there's nothing else to do
     if warnings.is_empty() {
-        warn_outdated_deps(&dev, &mut warnings, c).await;
+        warn_outdated_deps(&dev, &mut warnings, c, stats).await;
     }
     Ok(warnings)
 }
@@ -217,7 +219,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
     }
 }
 
-async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink) {
+async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats) {
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse() {
             if is_deprecated_requirement(&richdep.package, &req) {
@@ -225,7 +227,7 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                 continue;
             }
             let origin = Origin::from_crates_io_name(&richdep.package);
-            if let Ok(Some(pop)) = c.version_popularity(&origin, &req).await {
+            if let Ok(Some(pop)) = c.version_popularity(&origin, &req, &stats).await {
                 if pop.deprecated || (pop.lost_popularity && pop.pop < 0.2) {
                     warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
                     continue;

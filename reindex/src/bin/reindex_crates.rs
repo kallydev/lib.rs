@@ -134,7 +134,7 @@ fn run() -> anyhow::Result<()> {
     };
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
-        main_indexing_loop(r, c, tx, repos, search_only, everything).await;
+        is_send(main_indexing_loop(r, c, tx, repos, search_only, everything)).await;
         if stopped() {return;}
         index_thread.await.unwrap().unwrap();
     })))?;
@@ -168,7 +168,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout("rc", 59, r.index_crate(&origin, renderer, &mut tx)).await {
+        match run_timeout("rc", 59, is_send(r.index_crate(&origin, renderer, &mut tx))).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -219,13 +219,13 @@ impl Reindexer {
 async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
     let crates = &self.crates;
     let (k, v) = futures::try_join!(
-        run_timeout("rca", 31, crates.rich_crate_async(origin)),
-        run_timeout("rcv", 45, crates.rich_crate_version_async(origin)),
+        run_timeout("rca", 31, is_send(crates.rich_crate_async(origin))),
+        run_timeout("rcv", 45, is_send(crates.rich_crate_version_async(origin))),
     )?;
 
     let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
-    let (downloads_per_month, score) = run_timeout("score", 41, self.crate_overall_score(&k, &v, renderer)).await?;
+    let (downloads_per_month, score) = run_timeout("score", 41, is_send(self.crate_overall_score(&k, &v, renderer))).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, async {
@@ -317,13 +317,12 @@ impl Reindexer {
         let crates = &self.crates;
         let origin = all.origin();
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), deps_stats, is_sub_component, vet_reviews) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews) = futures::join!(
             run_timeout("ts", 10, crates.traction_stats(origin)),
             run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(origin)),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_actions(all),
-            run_timeout("depstats", 20, crates.crates_io_full_dependents_stats_of(origin)),
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
         );
@@ -333,7 +332,6 @@ impl Reindexer {
         let ablocklist_hidden = do_block && blocklist_actions.iter().any(|b| b.is_block());
         let ablocklist_redirect = do_block && blocklist_actions.iter().any(|b| b.is_redirect());
         let traction_stats = traction_stats?;
-        let deps_stats = deps_stats?;
         let vet_reviews = vet_reviews?;
         let has_vet_reviews = vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
         let has_vet_trust = vet_reviews.iter().any(|r| r.is_wildcard_trust());
@@ -403,15 +401,18 @@ impl Reindexer {
         });
 
         let (runtime, _, build) = k.direct_dependencies();
+        let index = crates.index()?;
+        let stats = index.deps_stats().await?;
+
         // outdated dev deps don't matter
-        let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(|richdep| {
+        let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(move |richdep| {
                 if !richdep.dep.is_crates_io() {
                     return None;
                 }
                 let req = richdep.dep.req().parse().ok()?;
                 let origin = Origin::try_from_crates_io_name(&richdep.package)?;
                 Some(async move {
-                    let pop = run_timeout("depf", 15, crates.version_popularity(&origin, &req)).await
+                    let pop = run_timeout("depf", 15, is_send(crates.version_popularity(&origin, &req, &stats))).await
                         .map_err(|e| log::error!("ver1pop {}", e)).unwrap_or(None);
                     (richdep.is_optional(), pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
                 })
@@ -448,7 +449,7 @@ impl Reindexer {
         };
 
         let mut has_many_direct_rev_deps = false;
-        if let Some(deps) = deps_stats {
+        if let Some(deps) = stats.crates_io_full_dependents_stats_of(origin) {
             let direct_rev_deps = deps.counters.direct.all();
             if direct_rev_deps > 50 {
                 has_many_direct_rev_deps = true;
@@ -527,3 +528,6 @@ async fn run_timeout<'a, T, E>(label: &'static str, secs: u64, fut: impl Future<
     let res = tokio::time::timeout(Duration::from_secs(secs), fut).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
     res.map_err(From::from)
 }
+
+#[inline(always)]
+fn is_send<T: Send>(t: T) -> T {t}
