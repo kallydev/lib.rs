@@ -13,6 +13,7 @@ use std::time::Instant;
 use string_interner::symbol::SymbolU32 as Sym;
 use triomphe::Arc;
 use util::CowAscii;
+use util::FxHashMap;
 use util::FxHashSet;
 use util::PushString;
 
@@ -225,7 +226,7 @@ impl Index {
         Ok(converted)
     }
 
-    fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate) -> Result<HashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
+    fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate) -> Result<FxHashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
         let key = {
             let mut inter = self.inter.write();
@@ -236,7 +237,7 @@ impl Index {
             enable_all_targets: false,
             dev: false,
         })?;
-        let mut collected = HashMap::with_capacity_and_hasher(2*normal.runtime.len().max(normal.build.as_ref().map_or(0, |b| b.len())), Default::default());
+        let mut collected = FxHashMap::with_capacity_and_hasher(2*normal.runtime.len().max(normal.build.as_ref().map_or(0, |b| b.len())), Default::default());
         let mut visitor = DepVisitor::new();
         flatten(&normal, AddDepsAs {
             enabled_by_default: true,
@@ -270,7 +271,7 @@ impl Index {
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
         let crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();
-        let crates: Vec<(&str, HashMap<_,_>)> = crates.crates_by_lc
+        let crates: Vec<(&str, FxHashMap<_,_>)> = crates.crates_by_lc
             .par_iter()
             .filter_map(move |(name_lowercase, c)| {
                 self.all_dependencies_flattened_internal(crates, c)
@@ -349,11 +350,11 @@ impl Index {
     }
 }
 
-fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut FxHashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.start(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
 }
 
-fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut HashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut FxHashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.visit(depset, depinf, |vis, (name_sym, _), dep| {
         collected.entry(name_sym)
             .and_modify(|(old, old_semver)| {
