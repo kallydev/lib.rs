@@ -328,10 +328,10 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (2, format!("Locked dependency version {name} {req}").into(), "This can easily cause a dependency resolution conflict. If you must work around a semver-breaking dependency that can't be yanked, use a range of versions or fork it.".into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
-                Warning::LaxRequirement(name, req, is_breaking) => {
+                Warning::LaxRequirement(name, req, zero_semver_minor_versioning) => {
                     let origin = Origin::from_crates_io_name(&name);
-                    extended_desc = Some(if is_breaking {
-                        "This crate does not follow semver, and is known to add new features in \"patch\" releases!"
+                    extended_desc = Some(if zero_semver_minor_versioning {
+                        "This crate does not bump semver-minor when adding new features, so you must set the patch version instead, to ensure you get a version with all the features/APIs that you depend on."
                     } else {
                         "If you want to keep using truly minimal dependency requirements, please make sure you test them in CI with -Z minimal-versions Cargo option, because it's very easy to accidentally use a feature added in a later version."
                     });
@@ -341,8 +341,8 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                         upgrade_note = format!("Specify the version as {name} = \"{latest}\". ");
                     }
 
-                    (if is_breaking {2} else {1}, format!("Imprecise dependency requirement {name} = {req}").into(),
-                        format!("Cargo does not always pick latest versions of dependencies. {upgrade_note}Too-low version requirements can cause breakage, especially when combined with minimal-versions flag used by users of old Rust versions.").into(),
+                    (if zero_semver_minor_versioning {2} else {1}, format!("Imprecise dependency requirement {name} = {req}").into(),
+                        format!("Cargo does not always pick latest versions of dependencies! {upgrade_note}Too-low version requirements can cause breakage, especially when combined with minimal-versions flag used by users of old Rust versions.").into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
                 Warning::NotAPackage => (3, "Cargo.toml parse error".into(), w.to_string().into(), None),

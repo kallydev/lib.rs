@@ -179,20 +179,22 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
         }
 
         if !req_str.contains('.') {
-            let is_breaking = is_breaking_semver(&richdep.package);
+            let mut uses_zero_semver_minor_versioning = uses_zero_semver_minor_versioning(&richdep.package);
             let mut its_fine = false;
 
-            if !is_breaking {
-                let required_dep = Origin::from_crates_io_name(&richdep.package);
-                if let Ok(k) = c.rich_crate_version_stale_is_ok(&required_dep).await {
-                    if let Ok(v) = k.version_semver() {
+            if let Ok(k) = c.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(&richdep.package)).await {
+                if let Ok(v) = k.version_semver() {
+                    if v.minor > 0 {
+                        uses_zero_semver_minor_versioning = false; // they've fixed it?
+                    }
+                    if !uses_zero_semver_minor_versioning {
                         its_fine = v.minor == 0; // if there's only 'x.0.y' version, then requirement 'x' is fine
                     }
                 }
             }
 
             if !its_fine {
-                warnings.insert(Warning::LaxRequirement(richdep.package.as_str().into(), req_str.into(), is_breaking));
+                warnings.insert(Warning::LaxRequirement(richdep.package.as_str().into(), req_str.into(), uses_zero_semver_minor_versioning));
             }
         }
 
@@ -243,7 +245,7 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
 }
 
 
-fn is_breaking_semver(name: &str) -> bool {
+fn uses_zero_semver_minor_versioning(name: &str) -> bool {
     // it is ironic that the new semver maintainer passionately hates semver feature rules.
     matches!(name, "serde" | "serde_derive" | "serde_json" | "cc" | "anyhow" | "thiserror" | "cxx" | "cxx-build" | "serde_test" | "syn" | "trybuild")
 }
