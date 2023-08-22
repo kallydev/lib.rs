@@ -169,6 +169,8 @@ pub enum Warning {
     OutdatedDependency(Box<str>, Box<str>, u8),
     #[error("Dependency {} v{} is deprecated", _0, _1)]
     DeprecatedDependency(Box<str>, Box<str>),
+    #[error("Dependency {} v{} is not used any more", _0, _1)]
+    UnpopularDependency(Box<str>, Box<str>),
     #[error("Dependency {} has bad requirement {}", _0, _1)]
     BadRequirement(Box<str>, Box<str>),
     #[error("Dependency {} has exact requirement {}", _0, _1)]

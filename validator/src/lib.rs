@@ -230,8 +230,12 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
             }
             let origin = Origin::from_crates_io_name(&richdep.package);
             if let Ok(Some(pop)) = c.version_popularity(&origin, &req, &stats).await {
-                if pop.deprecated || (pop.lost_popularity && pop.pop < 0.2) {
+                if pop.deprecated {
                     warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
+                    continue;
+                }
+                if pop.lost_popularity && pop.pop < 0.2 {
+                    warnings.insert(Warning::UnpopularDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
                     continue;
                 }
                 if pop.matches_latest {

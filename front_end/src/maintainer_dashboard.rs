@@ -284,7 +284,12 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::DeprecatedDependency(name, req) => {
                     let origin = Origin::from_crates_io_name(&name);
-                    (3, format!("Dependency {name} {req} is deprecated").into(), "Please remove the dependency or replace it with a different crate.".into(),
+                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider replacing the dependency or replace it with a different crate.".into(),
+                        Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
+                },
+                Warning::UnpopularDependency(name, req) => {
+                    let origin = Origin::from_crates_io_name(&name);
+                    (3, format!("Dependency {name} {req} has issues").into(), "It appears to be losing active users, which may be a sign it's deprecated or obsolete. Consider replacing the dependency or replace it with a different crate.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::OutdatedDependency(name, req, severity) => {
@@ -331,7 +336,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 Warning::LaxRequirement(name, req, zero_semver_minor_versioning) => {
                     let origin = Origin::from_crates_io_name(&name);
                     extended_desc = Some(if zero_semver_minor_versioning {
-                        "This crate does not bump semver-minor when adding new features, so you must set the patch version instead, to ensure you get a version with all the features/APIs that you depend on."
+                        "This crate does not bump semver-minor when adding new features, so to be safe you get all the features/APIs/fixes that your crate depends on, require a more specific patch version."
                     } else {
                         "If you want to keep using truly minimal dependency requirements, please make sure you test them in CI with -Z minimal-versions Cargo option, because it's very easy to accidentally use a feature added in a later version."
                     });
@@ -342,7 +347,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     }
 
                     (if zero_semver_minor_versioning {2} else {1}, format!("Imprecise dependency requirement {name} = {req}").into(),
-                        format!("Cargo does not always pick latest versions of dependencies! {upgrade_note}Too-low version requirements can cause breakage, especially when combined with minimal-versions flag used by users of old Rust versions.").into(),
+                        format!("Cargo does not always pick latest versions of dependencies! {upgrade_note}If Cargo.lock ends up having an unexpectedly old version of the dependency, you might get a dependency that lacks features/APIs or important bugfixes that you depend on. This is most likely to happen when using minimal-versions flag, used by users of old Rust versions.").into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
                 Warning::NotAPackage => (3, "Cargo.toml parse error".into(), w.to_string().into(), None),
