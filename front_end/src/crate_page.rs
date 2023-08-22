@@ -442,10 +442,19 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn all_contributors(&self) -> Contributors<'_> {
-        let (ref authors, ref owners, contributors) = self.crate_owners_and_contributors;
-        let co_owned = authors.iter().any(|a| a.owner);
+        let (authors, owners, contributors) = &self.crate_owners_and_contributors;
+        let contributors = *contributors;
+        let mut authors = authors.as_slice();
+        let mut owners = owners.as_slice();
+
+        let co_owned = !owners.is_empty() && authors.iter().any(|a| a.owner);
         let period_after_authors = !owners.is_empty() && contributors == 0;
         let contributors_as_a_team = authors.last().map_or(false, |last| !last.owner && last.not_a_person);
+        // avoid "x contributors. owned by y"
+        if authors.is_empty() && !owners.is_empty() && contributors > 0 {
+            authors = owners;
+            owners = &[];
+        }
         Contributors { authors, owners, co_owned, contributors, period_after_authors, contributors_as_a_team }
     }
 

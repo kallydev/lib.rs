@@ -111,7 +111,7 @@
           }
         }
         @if contributors > 1 {
-          <span class=contributors>@if !contributors_as_a_team {and}
+          <span class=contributors>@if !contributors_as_a_team && !authors.is_empty() {and}
           @if let Some(repo) = c.ver.repository() {
             @if contributors_as_a_team {(}<a href="@repo.contributors_http_url()" @c.rel_nofollow()>@if contributors == 100 {over }@contributors contributors</a>@if contributors_as_a_team {)}@if !owners.is_empty() {.}
           } else {
