@@ -2745,7 +2745,14 @@ impl KitchenSink {
     pub fn get_suspicious_binary_files(&self, origin: &Origin, crate_version: &str) -> KResult<Vec<IdentifiedBinFile>> {
         let origin_str = &*origin.to_str();
         if let Some(mut res) = self.extra_derived_storage.get_deserialized::<Vec<IdentifiedBinFile>>((&format!("{origin_str}!bins"), crate_version))? {
-            res.sort_unstable_by(|a,b| (b.size.next_power_of_two()).cmp(&(a.size.next_power_of_two())).then_with(|| a.path.cmp(&b.path)));
+            if res.len() > 1 {
+                let biggest = res.iter().enumerate().max_by_key(|(_, b)| b.size).map(|(i, _)| i).unwrap_or(0);
+                if biggest > 0 {
+                    res.swap(0, biggest);
+                }
+                // Big ones to the front, but also look sorted by path
+                res[1..].sort_unstable_by(|a,b| (b.size.max(1<<14).next_power_of_two()).cmp(&(a.size.max(1<<14).next_power_of_two())).then_with(|| a.path.cmp(&b.path)));
+            }
             return Ok(res);
         }
         // temporary fallback to previous key
