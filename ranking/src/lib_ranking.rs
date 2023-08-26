@@ -582,22 +582,22 @@ fn trust_for_org(org: &str) -> Option<u8> {
         "mozilla" | "servo" => 25,
 
         // they're supposed to know how to program… OTOH these are big orgs
-        "google" | "microsoft" | "cloudflare" | "epicgames" => 20,
+        "google" | "microsoft" | "cloudflare" | "epicgames" | "aws" => 20,
 
         // Some professional orgs that hopefully set inclusion bar higher than just "hey, can I join?".
         // This intentionally doesn't include small crate-specific and community orgs.
-        "bytecodealliance" | "w3c" | "unicode-org" | "mozilla-standards" |
-        "whatwg" | "webassembly" | "llvm" | "rustsec" | "integer32llc" => 10,
+        "bytecodealliance" | "w3c" | "unicode-org" | "mozilla-standards" | "awslabs" |
+        "whatwg" | "webassembly" | "llvm" | "rustsec" | "integer32llc" | "atlassian" => 10,
 
         // these may not be selective or that relevant to rust, but at least they may help
         // differentiate between somewhat known people and drive-by anon accounts.
         "rust-for-linux" | "rayon-rs" | "rust-community" | "sentry" | "actix" |
-        "tikv" | "denoland" | "hyperium" | "tokio-rs" | "gfx-rs" | "georust" | "diesel-rs" |
+        "tikv" | "denoland" | "hyperium" | "tokio-rs" | "async-rs" | "gfx-rs" | "georust" | "diesel-rs" |
         "rustaudio" | "rust-secure-code" | "http-rs" | "rust-embedded" | "bevyengine" | "rust-fuzz" |
         "rust-ml" | "pistondevelopers" | "image-rs" | "materializeinc" | "gtk-rs" | "open-i18n" |
-        "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" => 5,
-        "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" |
-        "django" | "googlers" | "amethyst" | "rustasync" | "firefoxgraphics" => 3,
+        "ruffle-rs" | "rust-docs" | "crossbeam-rs" | "serde-rs" | "rustls" | "rust-analyzer" => 5,
+        "maintainers" | "apache" | "tc39" | "rails" | "vercel" | "azure" | "getsentry" | "nixos" | "janestreet" |
+        "django" | "googlers" | "amethyst" | "rustasync" | "firefoxgraphics" | "protocolbuffers" | "nodejs" => 3,
         _ => return None, // it's trivial to make your own orgs, so unknown ones have no value
     })
 }

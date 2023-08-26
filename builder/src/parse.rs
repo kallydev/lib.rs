@@ -640,6 +640,15 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (74, "stdio_from_stdio"),
 (74, "u16_from_char"),
 (74, "vec_from_array_ref"),
+(75, "atomic_from_ptr"),
+(75, "decode_utf16_fused_iterator"),
+(75, "file_set_times"),
+(75, "ip_bitops"),
+(75, "ip_to_canonical"),
+(75, "option_as_slice"),
+(75, "pointer_byte_offsets"),
+(75, "process_exitcode_default"),
+(75, "vecdeque_buf_read"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

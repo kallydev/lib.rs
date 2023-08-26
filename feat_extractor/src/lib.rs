@@ -39,6 +39,7 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "old", "remove", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
     "internal", "private", "unwrap", "let", "wrong", "nested", "empty", "example", "start", "end", "nonexhaustive", "opts", "prelude",
     "default", "enabled", "rust", "after", "done", "partial-ord", "out", "pub", "structs", "struct", "usize", "extern", "assert",
+    "equals", "two", "plus", "four",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
@@ -368,6 +369,7 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     match name {
         // fundamentally unsound
         "str-concat" => true,
+        "extprim" => true, // does not compile due to const_fn unstable feature
         "traitobject" | "unsafe-any" => true, // vulnerable
         "typemap" => true, // 2015
         "bitcoin" => true, // this will lower ranking of crates using it (please stop using PoW)
@@ -405,6 +407,8 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
         "insideout" | "file" | "ref_slice" => true,
         "serde_derive_internals" | "serde_codegen_internals" | "serde_macros" | "serde_codegen" => true,
         "twoway" => true,
+        // says so in the readme
+        "jujutsu-lib" | "jujutsu" | "public_items" => true,
         _ => false,
     }
 }

@@ -1702,7 +1702,7 @@ impl KitchenSink {
                     })) {
                 *cat = "parser-implementations".into();
             }
-            if (cat == "cryptography" || cat == "database" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "solana") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
+            if (cat == "cryptography" || cat == "database" || cat == "finance" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "cryptocurrency") || eq(k, "solana") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
                 *cat = "cryptography::cryptocurrencies".into();
             }
             // crates-io added a better category
@@ -4823,16 +4823,21 @@ fn not_a_personal_login(login: &str) -> bool {
     // crates-io convention
     let login = login.strip_prefix("github:").and_then(|l| l.split(':').next()).unwrap_or(login);
 
+    login.eq_ignore_ascii_case("aws-sdk-rust-ci") ||
     login.eq_ignore_ascii_case("rust-bus-owner") ||
     login.eq_ignore_ascii_case("rust-lang") ||
     login.eq_ignore_ascii_case("rust-lang-owner") ||
     login.eq_ignore_ascii_case("rust-lang-nursery") ||
     login.eq_ignore_ascii_case("rust-bus") ||
+    login.eq_ignore_ascii_case("tauri-bot") ||
     login.eq_ignore_ascii_case("godotrust") || // godot-rust automation
     login.eq_ignore_ascii_case("actions-user") ||
     login.eq_ignore_ascii_case("wasmtime-publish") ||
+    login.eq_ignore_ascii_case("nearprotocol-ci") ||
+    login.eq_ignore_ascii_case("parity-crate-owner") ||
     login.eq_ignore_ascii_case("bgeron-typosquatting-protect") ||
     login.contains("release-automation") ||
+    login.ends_with("-buildbot") ||
     login.ends_with("wasmcloud-automation") ||
     login.ends_with("-release-bot") ||
     login.ends_with("-publish-bot") // could it always be -bot?

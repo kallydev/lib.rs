@@ -197,6 +197,7 @@ lazy_static! {
         ("matrix-org", Some(&["matrix"])),
         ("matrix-bot", Some(&["matrix"])),
         ("ruma", Some(&["matrix"])),
+        ("messaging", Some(&["matrix"])),
         ("game", Some(&["video", "store", "data"])),
         ("primality", Some(&["testing"])),
         ("prime", Some(&["testing"])),

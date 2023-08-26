@@ -115,6 +115,8 @@ active-directory-group,active-directory,3
 active-patterns,active-pattern,4
 active-record-query,activerecord,4
 activerecord-relation,activerecord,4
+activity-streams,activity-stream,5
+activitypub,activity-pub,3
 actixactor,actix-actor,4
 actixcache,actix-cache,4
 actixmiddleware,actix-middleware,4
@@ -381,6 +383,7 @@ archives,archive,4
 archiving,archive,2
 archlinux,arch-linux,5
 archlinuxpackages,arch-linux-packages,5
+arcswap,arc-swap,4
 areas,area,1
 arenaallocation,arena-allocation,5
 arg-parser,arguments-parser,4
@@ -457,6 +460,7 @@ asyncsession,async-session,5
 asyncstd,async-std,4
 asyncstream,async-stream,5
 asynctrait,async-trait,5
+asyncwrite,async-write,4
 atarist,atari-st,4
 atlassian-bitbucket,bitbucket,4
 atlassian-stash,bitbucket,5
@@ -524,6 +528,7 @@ av1encoder,av1-encoder,4
 av1encoders,av1-encoders,4
 avatars,avatar,1
 avifdecoder,avif-decoder,5
+avltree,avl-tree,4
 avrmicrocontrollers,avr-microcontrollers,5
 await,async-await,1
 awesomelist,awesome-list,5
@@ -637,6 +642,7 @@ bevyengine,bevy-engine,5
 bevyplugin,bevy-plugin,5
 bevyretrograde,bevy-retrograde,5
 beziercurves,bezier-curves,4
+bi-directional,bidirectional,5
 biaffineparser,biaffine-parser,5
 bible-references,bible,2
 bibliographicdata,bibliographic-data,5
@@ -650,6 +656,7 @@ bigfloat,big-float,3
 bigint,big-int,3
 biginteger,big-integer,3
 bignumber,big-number,4
+binary-files,binary-file,4
 binary-search-trees,binary-search-tree,5
 binary-trees,binary-tree,4
 binaryanalysis,binary-analysis,5
@@ -707,6 +714,7 @@ bitsetlibrary,bitset-library,4
 bitsets,bitset,3
 bitvector,bit-vector,4
 bitwise,bit-manipulation,4
+bitwise-operation,bitwise-operators,3
 bitwise-operations,bitwise-operators,4
 bitwise-shift,bit-shift,1
 bk-trees,bk-tree,5
@@ -721,6 +729,7 @@ blazinglyfast,blazingly-fast,5
 blindsignatures,blind-signatures,5
 blobs,blob,1
 blobstorage,blob-storage,4
+blobstore,blob-store,3
 block-devices,block-device,1
 blockcipher,block-cipher,4
 blockdevice,block-device,4
@@ -843,6 +852,7 @@ bytes,byte,4
 bytesize,byte-size,4
 bytestring,byte-string,4
 bytestrings,byte-strings,4
+c-binding,c-bindings,4
 c-string,c-strings,4
 c3po,c3p0,1
 cabal-install,cabal,1
@@ -942,7 +952,9 @@ checksums,checksum,5
 chef-recipe,chef,2
 chef-solo,chef,2
 chefdk,chef,2
+chessboard,chess-board,1
 chessengine,chess-engine,4
+chia-network,chia-blockchain,5
 childprocess,child-process,4
 chip-8,chip8,4
 chip-8-emulator,chip8-emulator,1
@@ -1018,6 +1030,7 @@ closed-caption,closed-captions,4
 closedloopcontrol,closed-loop-control,5
 closure,closures,4
 cloud-computing,cloud,3
+cloud-flare,cloudflare,5
 cloud-hosting,cloud,2
 cloudflare-worker,cloudflare-workers,5
 cloudflareworkers,cloudflare-workers,4
@@ -1071,7 +1084,8 @@ colorconversion,color-conversion,5
 colorpalette,color-palette,5
 colors,color,5
 colorscheme,color-scheme,4
-colorspaces,colorspace,5
+colorspace,color-space,5
+colorspaces,color-space,5
 colour,color,5
 colours,color,5
 columns,column,1
@@ -1156,6 +1170,7 @@ configs,config,5
 configuration,config,2
 configurations,configuration,5
 conflicts,conflict,3
+confusables,confusable,4
 connectionpool,connection-pooling,3
 connections,connection,5
 connectionstrings,connection-string,3
@@ -1188,6 +1203,7 @@ converters,converter,5
 convertion,conversion,5
 converts,convert,5
 conway-s-game-of-life,conways-game-of-life,5
+conways,conway,2
 cookie,cookies,3
 coordinate,coordinates,2
 coordinated-universal-time,utc,4
@@ -1197,6 +1213,7 @@ core-dump,coredump,1
 core-java,java,4
 core-utils,coreutils,1
 corebluetooth,core-bluetooth,4
+coremidi,core-midi,4
 cores,core,4
 corners,corner,1
 coroutines,coroutine,5
@@ -1245,6 +1262,7 @@ crossorigin,cross-origin,1
 crossplatform,cross-platform,5
 crtsh,crt-sh,1
 crypto,cryptography,1
+crypto-currency,cryptocurrency,5
 cryptoagorithms,cryptography,4
 cryptoapi,crypto-api,1
 cryptobox,crypto-box,1
@@ -1266,6 +1284,7 @@ cstr,c-str,1
 ctor,constructor,1
 ctrlc,ctrl-c,1
 ctrlz,ctrl-z,1
+cubic-splines,cubic-spline,4
 cuckoofilter,cuckoo-filter,2
 cuda-kernel,cuda,3
 cudamalloc,cuda,4
@@ -1291,6 +1310,7 @@ cxx,cpp,1
 cybersecurity,security,1
 cycles,cycle,4
 cyclic-dependency,circular-dependency,1
+d-app,dapp,5
 d-bus,dbus,1
 damerau-levenshtein,levenshtein,4
 dapps,dapp,5
@@ -1319,6 +1339,7 @@ data-wrangling,data-manipulation,5
 database-architecture,database-design,3
 database-implementation,database-implementations,3
 database-interfaces,database-interface,2
+database-migration,database-migrations,4
 database-modeling,database-design,4
 database-queries,query,1
 database-structure,database,2
@@ -1410,6 +1431,7 @@ descriptors,descriptor,4
 deserialize,deserialization,1
 deserializes,deserialize,3
 design-pattern,design-patterns,1
+design-systems,design-system,3
 designview,design-view,1
 desktop-application,desktop-applications,3
 desktop-notification,desktop-notifications,5
@@ -1430,6 +1452,7 @@ dialects,dialect,4
 dialogbox,dialog,3
 dialogs,dialog,4
 dialogue,dialog,3
+diariobitcoin,diario-bitcoin,5
 dict,dictionary,2
 dict-comprehension,dictionary-comprehension,3
 dictionaries,dictionary,4
@@ -1470,6 +1493,7 @@ dispose-pattern,dispose,4
 disposing,dispose,4
 dissectors,dissector,4
 distributed-cache,distributed-caching,1
+distributed-locks,distributed-lock,4
 distributed-storages,distributed-storage,5
 distributed-system,distributed-systems,2
 distributedtransactions,distributed-transactions,2
@@ -1483,6 +1507,8 @@ docs,documentation,2
 doctests,doctest,5
 documentation-generation,documentation-generator,5
 documents,document,3
+dollars,dollar,4
+domain-names,domain-name,4
 domain-specific-languages,domain-specific-language,5
 domains,domain,2
 dominant-colors,dominant-color,5
@@ -1597,6 +1623,7 @@ enumerators,enumerator,1
 enummap,enum-map,4
 environment-variable,environment-variables,5
 environments,environment,2
+epaper,e-paper,2
 equal,equals,4
 equations,equation,1
 er-diagram,er-diagrams,5
@@ -1650,6 +1677,7 @@ executionengine,execution-engine,4
 executors,executor,1
 exercises,exercise,4
 exitstatus,exit-status,1
+expectations,expectation,1
 experiments,experiment,5
 exponentials,exponential,5
 exponents,exponent,1
@@ -1702,8 +1730,10 @@ file-system,filesystem,5
 file-systems,filesystem,5
 file-time,filetime,3
 file-type,filetype,3
+file-types,filetype,3
 file-watchers,file-watcher,5
 filedescriptor,file-descriptor,4
+fileformat,file-format,4
 fileformats,file-format,4
 fileinput,file-io,4
 fileio,file-io,1
@@ -1714,6 +1744,7 @@ filename,filenames,3
 filepath,path,3
 files,file,4
 filesearch,file-search,5
+fileshare,file-share,1
 filesharing,file-sharing,4
 filestream,file-stream,5
 filestreams,filestream,1
@@ -1764,6 +1795,7 @@ flatbuffer,flatbuffers,5
 flex-sdk,flex,4
 flickr-api,flickr,3
 flights,flight,4
+flipperzero,flipper-zero,4
 float-css,css-float,5
 flow-of-control,control-flow,4
 fluent-api,fluent-interface,2
@@ -1773,6 +1805,7 @@ fluids,fluid,5
 flyio,fly-io,3
 fnonce,fn-once,2
 folders,folder,1
+follower,followers,1
 fonts,font,5
 foreach-loop,foreach,4
 foreign-key,foreign-keys,2
@@ -1803,6 +1836,7 @@ frameworks,framework,4
 freebsd,free-bsd,3
 freebsd-jails,freebsd-jail,5
 freelist,free-list,2
+freertos,free-rtos,2
 fromstr,from-str,1
 frontcontroller,front-controller,5
 frontmatter,front-matter,4
@@ -1902,6 +1936,7 @@ gizmos,gizmo,4
 gke,google-kubernetes-engine,1
 gl-tf,gltf,3
 global-alloc,globalalloc,1
+global-hotkeys,global-hotkey,5
 global-variable,global-variables,4
 globalallocator,global-allocator,1
 globalisation,globalization,3
@@ -2052,6 +2087,7 @@ homomorphic-encrypt,homomorphic-encryption,5
 hooking,hook,4
 hooks,hook,4
 hosts,host,4
+hostsfile,hosts-file,4
 hotkeys,hotkey,1
 hotlink,hotlinking,4
 hsql,hsqldb,2
@@ -2146,6 +2182,7 @@ include-files,include,4
 includes,include,4
 indexed-views,indexed-view,1
 indexeddb,indexed-db,3
+indexers,indexer,1
 indexes,index,5
 indicators,indicator,5
 informations,information,5
@@ -2155,6 +2192,7 @@ inheritence,inheritance,5
 initialisation,initialization,2
 initialize,initialization,4
 inline-function,inline-functions,1
+inline-styles,inline-style,4
 inmemory,in-memory,4
 inner-class,inner-classes,2
 inplace,in-place,4
@@ -2230,9 +2268,11 @@ iphone-simulator,ios-simulator,5
 iphone-web,iphone,1
 iphoneos,ios,5
 ipython-notebook,jupyter-notebook,4
+iseven,is-even,4
 islamic-calendar,hijri,1
 iso3166,iso3166-1,5
 iso4217,iso-4217,5
+isolates,isolate,2
 issues,issue,4
 itchio,itch-io,5
 iter,iterator,1
@@ -2312,9 +2352,11 @@ jsp-fragments,jsp-fragment,4
 jsp-tag-files,jsp-tags,2
 julia-lang,julia,1
 julialang,julia-lang,5
+julian-days,julian-day,5
 jump-lists,jump-list,4
 jumppointsearch,jump-point-search,1
 junitxml,junit-xml,4
+jwks,jwk,1
 jwt-tokens,jwt-token,5
 k-d-tree,kdtree,5
 k-mers,k-mer,1
@@ -2330,6 +2372,7 @@ key-binding,key-bindings,1
 key-value-pair,key-value,5
 key-value-pairs,key-value,5
 keybinding,keybindings,3
+keyboard-shortcut,keyboard-shortcuts,4
 keyboards,keyboard,5
 keycodes,keycode,5
 keyexchange,key-exchange,1
@@ -2340,7 +2383,9 @@ keyvaluepair,key-value,4
 keyvalues,key-values,4
 keyvaluestore,key-value-store,4
 keywords,keyword,4
+kinematic,kinematics,1
 kmeans,k-means,4
+kmers,k-mer,2
 Kmultichain,multi-chain,5
 known-type,known-types,4
 kubernets,kubernetes,5
@@ -2375,6 +2420,8 @@ lazy-load,lazy-loading,2
 lazyload,lazy-loading,2
 lc-3,lc3,5
 leagueoflegends,league-of-legends,5
+leases,lease,1
+led-strips,led-strip,4
 ledlight,led-light,1
 leds,led,4
 leet-code,leetcode,5
@@ -2530,6 +2577,7 @@ measuretime,measure-time,1
 media-query,media-queries,2
 media-types,media-type,5
 media-wiki,mediawiki,5
+mediafoundation,media-foundation,5
 medians,median,5
 mediaplayer,media-player,4
 mediatype,media-type,4
@@ -2541,6 +2589,7 @@ memes,meme,1
 memoisation,memoization,5
 memoize,memoization,4
 memory-allocation,memory-management,2
+memory-allocations,memory-management,1
 memory-deallocation,memory-management,2
 memory-fences,memory-barriers,4
 memory-leak,memory-leaks,2
@@ -2604,11 +2653,13 @@ mipmaps,mipmap,5
 mirrorlists,mirrorlist,5
 mirrors,mirror,4
 mistake,mistakes,4
+mixed-type,mixed-types,1
 mkmapviewdelegate,mkmapview,5
 mock,mocking,4
 mocking-framework,mocking,1
 mocks,mocking,4
 mockserver,mock-server,4
+mockstream,mock-stream,4
 mockup,mockups,4
 mod-rails,passenger,1
 modalpopups,modal-popup,3
@@ -2637,6 +2688,7 @@ moss-2007,sharepoint-2007,4
 mounts,mount,4
 movie,video,2
 mpeg4,mpeg-4,1
+mpegts,mpeg-ts,4
 ms-excel,excel,3
 ms-graph,microsoft-graph,1
 ms-sql-server,sql-server,4
@@ -2666,6 +2718,7 @@ multi-threaded,multi-threading,1
 multicore-programming,multicore,1
 multidimensional,multidimensional-array,1
 multidimensional-arrays,multidimensional-array,4
+multiformats,multiformat,1
 multilanguage,multilingual,1
 multiline,multi-line,2
 multilines,multiline,5
@@ -2739,6 +2792,7 @@ network-shares,network-share,1
 networkmanager,network-manager,4
 networks,network,4
 networkscanner,network-scanner,1
+networksecurity,network-security,4
 neural-network-tuning,neural-network,4
 neural-networks,neural-network,5
 neuralnetwork,neural-network,4
@@ -2826,6 +2880,7 @@ open-street-maps,openstreetmap,1
 open-type,opentype,4
 open-vdb,openvdb,1
 open-vpn,openvpn,1
+openaccess,open-access,3
 openerp,odoo,4
 opengl-es,opengl,2
 opengles,opengl-es,4
@@ -2859,6 +2914,7 @@ oraclejdk,java,4
 orchard,orchardcms,2
 order-of-evaluation,operator-precedence,1
 ordering,order,4
+ordinals,ordinal,2
 organizations,organization,5
 orgmode,org-mode,4
 orthogonality,orthogonal,4
@@ -3052,6 +3108,7 @@ plurals,plural,4
 plusdomains,plus-domains,4
 pngs,png,2
 podcasts,podcast,5
+pointclouds,pointcloud,3
 pointcuts,pointcut,1
 pointer,pointers,4
 pointer-math,pointer-arithmetic,1
@@ -3212,6 +3269,7 @@ random-number-generators,random-number-generator,5
 random-numbers,random,1
 random-sample,random,4
 randomforest,random-forest,4
+range-requests,range-request,3
 ranges,range,4
 raspberrypi,raspberry-pi,4
 rasterisation,rasterization,5
@@ -3236,6 +3294,7 @@ react-create-app,create-react-app,4
 react-jsx,reactjs,5
 reactjs-native,react-native,4
 reactors,reactor,4
+readdir,read-dir,4
 readers,reader,5
 readlines,readline,5
 real-numbers,real-number,4
@@ -3273,6 +3332,7 @@ relational-database,database,3
 relations,relation,4
 relationships,relationship,1
 relays,relay,4
+releasenotes,release-notes,4
 releases,release,5
 reminders,reminder,5
 remote-connections,remote-connection,1
@@ -3316,6 +3376,7 @@ restful-wcf,wcf-rest,2
 restful-web-services,rest,4
 restrictions,restriction,1
 retroarch,retro-arch,1
+retrocomputing,retro-computing,2
 retrogames,retro-games,1
 retrogaming,retro-gaming,5
 retrypolicy,retry-logic,1
@@ -3382,6 +3443,7 @@ running-total,cumulative-sum,1
 runtimeconfig,runtime-config,4
 rus-pi-ro,ruspiro,4
 rust-lifetimes,lifetime,1
+rustacean,rustaceans,4
 rustsbi,sbi,5
 rw-lock,rwlock,1
 s-expression,s-expr,4
@@ -3411,6 +3473,7 @@ scihub,sci-hub,1
 scikits-learn,scikit-learn,5
 scraper,web-scraping,2
 scrapers,scraper,5
+screencapture,screen-capture,4
 screens,screen,2
 screenshots,screenshot,5
 scriplets,scriptlet,5
@@ -3432,6 +3495,9 @@ searching,search,3
 secrets,secret,4
 secretsmanager,secrets-manager,4
 sections,section,4
+secure-software-supply-chain,supply-chain-security,5
+security-tool,security,4
+security-tools,security,3
 securitytxt,security-txt,5
 segfault,segmentation-fault,2
 segments,segment,4
@@ -3488,6 +3554,7 @@ setters,setter,1
 setting,settings,1
 sevenzip,7zip,4
 sexp,s-exp,1
+sexpr,s-expr,1
 sha-256,sha256,1
 sha-3,sha3,1
 sha1,sha-1,2
@@ -3576,6 +3643,7 @@ snprintf,printf,4
 so,shared-libraries,1
 social-network,social-networking,1
 social-networks,social-network,5
+socialvr,social-vr,5
 socket,sockets,3
 socket-programming,sockets,3
 socketactivation,socket-activation,4
@@ -3584,6 +3652,8 @@ socketio,socket-io,4
 socks,sock,4
 software-architecture,architecture,4
 software-as-a-service,saas,2
+software-supply-chain,supply-chain,4
+software-supply-chain-security,supply-chain-security,5
 software-testing,testing,4
 solution-architecture,architecture,3
 solutions,solution,4
@@ -3705,7 +3775,9 @@ staticsite,static-site,4
 statistic,statistics,5
 statistical-analysis,statistics,1
 stats,statistics,3
+status-codes,status-code,4
 statusbar,status-bar,4
+statuscode,status-code,2
 steam-api,steam,1
 steam-deck,steam,1
 steamapi,steam-api,4
@@ -3804,6 +3876,7 @@ synchronization,sync,1
 synchronize,synchronization,1
 syndicationfeed,syndication-feed,5
 synonym,synonyms,4
+syntaxes,syntax,1
 synthesizers,synthesizer,4
 syscall,system-calls,4
 syscalls,syscall,5
@@ -3852,6 +3925,7 @@ template-strings,template-literals,1
 templates-deduction,template-deduction,1
 templating-engine,template-engine,5
 templating-language,template-engine,3
+tempmail,temp-mail,4
 temporary-file,temporary-files,5
 tencentcloud,tencent-cloud,5
 tensor-flow,tensorflow,3
@@ -3927,6 +4001,7 @@ timezoneinfo,timezone,2
 timezoneoffset,timezone,4
 timezones,timezone,5
 timings,timing,5
+tinypng,tiny-png,5
 titles,title,4
 tmpfile,temporary-files,2
 tmux-plugins,tmux-plugin,4
@@ -3964,6 +4039,7 @@ transformers,transformer,5
 transforms,transform,5
 transitions,transition,3
 translate,translation,2
+translations,translation,4
 translators,translator,5
 transliterate,transliteration,1
 transpilers,transpiler,5
@@ -4057,6 +4133,7 @@ url-protocol,url-scheme,1
 url-redirection,redirect,4
 url-shortener,link-shortener,5
 url-shortening,url-shortener,4
+urlencoded,url-encoded,1
 urlmappings,url-mapping,1
 urlpatterns,url-pattern,1
 urlrewrite,url-rewriting,1
@@ -4079,6 +4156,7 @@ userscript,userscripts,4
 userspace,user-space,3
 utf16,utf-16,4
 utf32,utf-32,3
+utf7,utf-7,5
 utf8,utf-8,4
 util,utils,4
 utilities,utils,1
@@ -4124,6 +4202,7 @@ videogames,video-game,4
 videos,video,4
 viewhelper,view-helpers,3
 viewhelpers,view-helpers,5
+vim-plugins,vim-plugin,4
 virtual-box,virtualbox,4
 virtual-machine,vm,1
 virtual-machines,virtual-machine,5
@@ -4261,6 +4340,7 @@ winsdk,win-sdk,4
 winword,ms-word,4
 winxp,windows-xp,1
 wizards,wizard,4
+word-embeddings,word-embedding,3
 wordlists,wordlist,5
 words,word,2
 work-flow,workflow,4
