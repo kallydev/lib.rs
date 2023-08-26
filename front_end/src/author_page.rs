@@ -22,7 +22,7 @@ use kitchen_sink::SocialAccount;
 use kitchen_sink::UserType;
 use log::error;
 use rich_crate::MaintenanceStatus;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;

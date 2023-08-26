@@ -122,7 +122,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
 use triomphe::Arc;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use ahash::HashMapExt;
 use ahash::HashSetExt;
 

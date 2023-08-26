@@ -9,10 +9,9 @@ path = "src/lib_manifest.rs"
 [dependencies]
 util = { path = "../util" }
 itertools = "0.11.0"
-serde = { version = "1.0.183", features = ["derive"] }
+serde = { workspace = true }
 toml_edit = "0.19.14"
-smartstring = { version = "1.0.1", features = ["serde"] }
-regex = { version = "1.6.0", default-features = false, features = ["unicode-perl", "std"] }
+regex = { workspace = true }
 once_cell = "1.14.0"
 log = "0.4.20"
 

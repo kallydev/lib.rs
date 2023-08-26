@@ -1,4 +1,3 @@
-pub use smartstring::alias::String as SmolStr;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
@@ -17,7 +16,6 @@ use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
-use util::pick_top_n_unstable_by;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::fmt::Write;
@@ -28,6 +26,8 @@ use tokio::sync::MutexGuard;
 use tokio::time::timeout;
 use triomphe::Arc;
 use util::CowAscii;
+use util::pick_top_n_unstable_by;
+use util::SmolStr;
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 

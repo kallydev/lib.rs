@@ -1,7 +1,7 @@
 use crate::Origin;
 pub use crates_io_client::CrateOwner;
 pub use crates_io_client::OwnerKind;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use chrono::{DateTime, Utc};
 use serde::{Serialize, Deserialize};
 

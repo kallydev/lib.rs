@@ -1,5 +1,5 @@
 use util::CowAscii;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 #[derive(Debug, Copy, Eq, PartialEq, Clone)]
 pub enum UserType {

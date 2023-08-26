@@ -11,7 +11,7 @@ use rusqlite::types::ToSql;
 use rusqlite::{Connection, Error, Row, Transaction};
 use std::path::Path;
 use std::time::SystemTime;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
 

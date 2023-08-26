@@ -12,7 +12,7 @@ use rich_crate::Manifest;
 use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use util::pick_top_n_unstable_by;
 use std::io;
 use std::path::Path;

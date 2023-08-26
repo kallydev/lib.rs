@@ -20,7 +20,7 @@ feat_extractor = { path = "../feat_extractor" }
 ranking = { path = "../ranking" }
 parking_lot = "0.12.0"
 udedokei = { path = "../udedokei" }
-tokio = { version = "1.21.1", features = ["rt-multi-thread", "macros", "sync"] }
+tokio = { workspace = true }
 futures = "0.3.24"
 triomphe = "0.1.8"
 simple_cache = { path = "../simple_cache", version = "0.7.0" }

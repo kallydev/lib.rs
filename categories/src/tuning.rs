@@ -6,7 +6,7 @@ use ahash::HashSet;
 use ahash::HashSetExt;
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 /// If one is present, adjust score of a category
 ///

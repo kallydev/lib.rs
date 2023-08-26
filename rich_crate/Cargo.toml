@@ -18,8 +18,7 @@ repo_url = { path = "../repo_url" }
 manifest = { path = "../manifest" }
 semver = "1.0.14"
 parse_cfg = "4.1"
-serde = { version = "1.0.145", features = ["derive"] }
+serde = { workspace = true }
 log = "0.4.17"
 ahash = "0.8.0"
-smartstring = { version = "1.0.1", features = ["serde"] }
-chrono = { version = "0.4.22", default-features = false }
+chrono = { workspace = true }

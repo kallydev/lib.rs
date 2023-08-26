@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::io;
 use std::fs;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use log::debug;
 
 pub struct Synonyms {

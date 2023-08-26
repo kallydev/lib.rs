@@ -6,7 +6,7 @@ use toml::value::{Table, Value};
 use once_cell::sync::Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use util::CowAscii;
 
 mod tuning;

@@ -37,6 +37,12 @@ members = [
 "validator",
 ]
 
+[workspace.dependencies]
+serde = { version = "1.0.152", features = ["derive"] }
+regex = { version = "1.6.0", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+tokio = { version = "1.2.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
+chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
+
 [profile.dev]
 opt-level = 1
 debug = false

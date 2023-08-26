@@ -8,7 +8,7 @@ use crates_index::Version;
 use log::info;
 use rayon::prelude::*;
 use semver::VersionReq;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use std::time::Instant;
 use string_interner::symbol::SymbolU32 as Sym;
 use triomphe::Arc;

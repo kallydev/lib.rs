@@ -8,7 +8,7 @@ use serde::{Serialize, Deserialize};
 use itertools::Itertools;
 use toml_edit::Item;
 use toml_edit::Document;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use log::debug;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

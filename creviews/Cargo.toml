@@ -13,7 +13,7 @@ rustsec = { version = "0.27.0", package = "rustsec-with-git2-v16" }
 log = "0.4.19"
 reqwest = "0.11.18"
 toml = "0.7.6"
-serde = { version = "1.0.178", features = ["derive"] }
+serde = { workspace = true }
 quick-error = "2.0.1"
 ahash = { version = "0.8.3", features = ["serde"] }
 futures = "0.3.28"
@@ -24,4 +24,4 @@ base64 = "0.13.1"
 parking_lot = "0.12.1"
 
 [dev-dependencies]
-tokio = { version = "1.2.0", features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true }

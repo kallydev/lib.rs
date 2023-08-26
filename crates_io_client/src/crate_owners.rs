@@ -3,7 +3,7 @@ use chrono::Utc;
 use crate::github_id_from_avatar_url;
 use log::debug;
 use serde::{Deserialize, Serialize};
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateOwnersFile {

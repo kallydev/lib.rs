@@ -1,15 +1,14 @@
 #![allow(dead_code)]
 
-use std::cmp::Reverse;
-
-use crate_db::SmolStr;
-use itertools::Itertools;
+use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
-use ahash::HashMap;
 use categories::Synonyms;
-use search_index::CrateSearchIndex;
+use itertools::Itertools;
 use kitchen_sink::KitchenSink;
+use search_index::CrateSearchIndex;
+use std::cmp::Reverse;
+use util::SmolStr;
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {

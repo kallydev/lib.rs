@@ -6,7 +6,7 @@ use ahash::HashMapExt;
 use ahash::HashSet;
 use log::{debug, warn};
 use parse_cfg::Cfg;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use syn::visit::Visit;
 use syn::{Expr, Attribute, Field, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
 use syn::{File, ItemFn, Visibility};

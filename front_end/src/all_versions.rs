@@ -14,7 +14,7 @@ use kitchen_sink::Origin;
 use kitchen_sink::Severity;
 use ahash::HashMap;
 use ahash::HashSet;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 use rich_crate::{RichCrate, RichCrateVersion};
 use semver::Version as SemVer;

@@ -1,7 +1,7 @@
 use util::CowAscii;
 use crate::CrateOwner;
 use ahash::HashMap;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use std::path::Path;
 use std::io;
 

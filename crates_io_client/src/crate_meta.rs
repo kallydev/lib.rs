@@ -2,7 +2,7 @@ use chrono::DateTime;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use ahash::HashMap;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateMetaFile {

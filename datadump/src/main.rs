@@ -23,7 +23,7 @@ use std::io::BufReader;
 use std::io::Read;
 use std::sync::Arc;
 use tar::Archive;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 struct Incident<Date, Set> {
     start: Date, end: Date,

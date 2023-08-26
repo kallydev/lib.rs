@@ -5,7 +5,7 @@ mod rich_crate;
 pub use crate::rich_crate::*;
 mod rich_crate_version;
 pub use crate::rich_crate_version::*;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 
 pub use cargo_toml::Manifest;
 pub use render_readme::Markup;

@@ -53,7 +53,7 @@ use render_readme::Renderer;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
-use smartstring::alias::String as SmolStr;
+use util::SmolStr;
 use std::borrow::Cow;
 use std::io::BufWriter;
 use std::io::Write;
