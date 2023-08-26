@@ -31,7 +31,7 @@ use util::CowAscii;
 use util::pick_top_n_unstable_by;
 use util::PushInCapacity;
 use util::sort_top_n_unstable_by;
-
+pub use crate_db::CrateOwnerStat;
 pub use crate::ablocklist::*;
 pub use crate::yearly::*;
 pub use deps_index::*;
@@ -337,7 +337,7 @@ pub struct KitchenSink {
     vet: DoubleCheckedCell<creviews::vet::AuditSources>,
     rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
-    crate_rustc_compat_db: OnceCell<BuildDb>,
+    crate_rustc_compat_db: OnceCell<Arc<BuildDb>>,
     data_path: PathBuf,
     /// login -> reason
     ablocklist: ABlockList,
@@ -2197,7 +2197,7 @@ impl KitchenSink {
     }
 
     #[inline]
-    pub async fn crate_all_owners(&self) -> CResult<Vec<crate_db::CrateOwnerStat>> {
+    pub async fn crate_all_owners(&self) -> CResult<Vec<CrateOwnerStat>> {
         Ok(self.crate_db.crate_all_current_owners().await?)
     }
 
@@ -3078,7 +3078,7 @@ impl KitchenSink {
 
     pub fn rustc_compatibility_no_deps(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let db = self.build_db()?;
-        self.rustc_compatibility_inner_non_recursive(all, db)
+        self.rustc_compatibility_inner_non_recursive(all, &db)
     }
 
     fn rustc_compatibility_inner_non_recursive(&self, all: &RichCrate, db: &BuildDb) -> Result<CompatByCrateVersion, KitchenSinkErr> {
@@ -3194,20 +3194,22 @@ impl KitchenSink {
         Ok(self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap())
     }
 
-    pub fn all_crate_compat(&self) -> CResult<HashMap<Origin, CompatByCrateVersion>> {
+    pub async fn all_crate_compat(&self) -> CResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
-        let mut all = db.get_all_compat_by_crate()?;
-        // TODO: apply rustc_release_from_date
-        all.iter_mut().for_each(|(_, v)| BuildDb::postprocess_compat(v));
-        Ok(all)
+        spawn_blocking(move || {
+            let mut all = db.get_all_compat_by_crate()?;
+            // TODO: apply rustc_release_from_date
+            all.iter_mut().for_each(|(_, v)| BuildDb::postprocess_compat(v));
+            Ok(all)
+        }).await?
     }
 
-    fn build_db(&self) -> Result<&BuildDb, KitchenSinkErr> {
+    fn build_db(&self) -> Result<Arc<BuildDb>, KitchenSinkErr> {
         running()?;
 
         self.crate_rustc_compat_db
-            .get_or_try_init(|| BuildDb::new(self.data_path.join("builds.db")))
-            .map_err(|_| KitchenSinkErr::BadRustcCompatData)
+            .get_or_try_init(|| Ok(Arc::new(BuildDb::new(self.data_path.join("builds.db")).map_err(|_| KitchenSinkErr::BadRustcCompatData)?)))
+            .cloned()
     }
 
     fn rustc_compatibility_inner<'a>(&'a self, all: &'a RichCrate, in_progress: Arc<Mutex<HashSet<Origin>>>, min_relevant_rustc: u16) -> BoxFuture<'a, Result<Option<CompatByCrateVersion>, KitchenSinkErr>> { async move {
@@ -3219,7 +3221,7 @@ impl KitchenSink {
         }
 
         let db = self.build_db()?;
-        let mut c = self.rustc_compatibility_inner_non_recursive(all, db)?;
+        let mut c = self.rustc_compatibility_inner_non_recursive(all, &db)?;
 
         // crates most often fail to compile because their dependencies fail
         if let Ok(vers) = self.all_crates_io_versions(all.origin()) {

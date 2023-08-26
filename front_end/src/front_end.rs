@@ -23,6 +23,7 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
+use blocking::block_in_place;
 use kitchen_sink::running;
 pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
@@ -253,43 +254,49 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
     let top = top?;
 
     let mut seen = HashSet::new();
-    let mut tmp1 = Vec::with_capacity(upd.len());
+    let mut tmp1 = Vec::with_capacity(upd.len().min(40));
     for (k, _) in &upd {
         if seen.insert(k) {
             let f1 = kitchen_sink.rich_crate_version_async(k);
             let f2 = kitchen_sink.rich_crate_async(k);
             tmp1.push(async move { futures::try_join!(f1, f2) });
+            if tmp1.len() >= 40 {
+                break;
+            }
         }
     }
-    tmp1.truncate(40);
 
-    let mut tmp2 = Vec::with_capacity(top.len());
+    let mut tmp2 = Vec::with_capacity(top.len().min(40));
     for (k, _) in &top {
         if seen.insert(k) {
             let f1 = kitchen_sink.rich_crate_version_async(k);
             let f2 = kitchen_sink.rich_crate_async(k);
             tmp2.push(async move { futures::try_join!(f1, f2) });
+            if tmp2.len() >= 40 {
+                break;
+            }
         }
     }
-    tmp2.truncate(40);
 
     let (mut updated, trending) = futures::try_join!(try_join_all(tmp1), try_join_all(tmp2))?;
 
     // updated were sorted by rank…
     updated.sort_by_cached_key(|(_, all)| {
-        std::cmp::Reverse(all.versions().iter().map(|v| &v.created_at).max().map(|v| v.to_string()))
+        std::cmp::Reverse(all.versions().iter().map(|v| v.created_at).max())
     });
 
-    let urler = Urler::new(None);
-    templates::trending_html(out, &Page {
-        title: "New and trending crates".to_owned(),
-        description: Some("Rust packages that have been recently published or gained popularity. See what's new.".to_owned()),
-        noindex: false,
-        search_meta: true,
-        critical_css_data: Some(include_str!("../../style/public/home.css")),
-        critical_css_dev_url: Some("/home.css"),
-        ..Default::default()
-    }, &trending, &updated, &urler, renderer)?;
+    block_in_place("trendhtml", move || {
+        let urler = Urler::new(None);
+        templates::trending_html(out, &Page {
+            title: "New and trending crates".to_owned(),
+            description: Some("Rust packages that have been recently published or gained popularity. See what's new.".to_owned()),
+            noindex: false,
+            search_meta: true,
+            critical_css_data: Some(include_str!("../../style/public/home.css")),
+            critical_css_dev_url: Some("/home.css"),
+            ..Default::default()
+        }, &trending, &updated, &urler, renderer)
+    })?;
     Ok(())
 }
 

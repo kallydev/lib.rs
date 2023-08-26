@@ -1,5 +1,6 @@
 use ahash::HashMap;
 use ahash::HashMapExt;
+use blocking::block_in_place;
 use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
@@ -7,8 +8,8 @@ use chrono::prelude::*;
 use crate::Page;
 use crate::templates;
 use crate::Urler;
-use futures::future::try_join;
 use kitchen_sink::CompatByCrateVersion;
+use kitchen_sink::CrateOwnerStat;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RendCtx;
@@ -104,36 +105,22 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
 }
 
 pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
-    let (categories, recent_crates) = try_join(
-        category_stats(kitchen_sink),
-        Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend))).await?;
-
-    let urler = Urler::new(None);
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
-
-    let start_week_offset = start.ordinal0()/7;
     let end = Utc::now().date_naive() - chrono::Duration::days(2);
 
-    let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
-    let mut compat_data = blocking::block_in_place("allcomp", || kitchen_sink.all_crate_compat())?;
-    let rustc_stats_all = rustc_stats(&compat_data, latest_rustc_version as u16)?;
-    let mut recent_compat = HashMap::with_capacity(recent_crates.len());
-    let mut rustc_stats_recent_num = 0;
-    for (o, _) in recent_crates {
-        if let Some(v) = compat_data.remove(&o) {
-            recent_compat.insert(o, v);
-            rustc_stats_recent_num += 1;
-            if rustc_stats_recent_num >= 4000 {
-                break;
-            }
-        }
-    }
-    let rustc_stats_recent = rustc_stats(&recent_compat, latest_rustc_version as u16)?;
+    let (categories, recent_crates, all_owners, compat_data) = futures::try_join!(
+        category_stats(kitchen_sink),
+        Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend)),
+        kitchen_sink.crate_all_owners(),
+        kitchen_sink.all_crate_compat(),
+    )?;
+
+    let (total_owners_at_month, hs_owner_crates) = owner_stats(kitchen_sink, all_owners, start)?;
+    let (rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent) = block_in_place("rstats", move || {
+        recent_rustc_stats(start, end, recent_crates, compat_data)
+    })?;
 
     let dl = downloads_over_time(start, end, kitchen_sink)?;
-
-    let (total_owners_at_month, mut hs_owner_crates) = owner_stats(kitchen_sink, start).await?;
-    hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(6)); // normal amount of crates is boring
 
     assert!(dl.len() >= 52*2);
     let this_year = &dl[dl.len()-52..];
@@ -177,6 +164,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
 
+    let start_week_offset = start.ordinal0()/7;
     let total_crate_num = kitchen_sink.index()?.number_of_all_crates()? as u32;
     let stats = GlobalStats {
         total_crate_num,
@@ -215,16 +203,37 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         hs_rev_deps,
     };
 
-    templates::global_stats_html(out, &Page {
-        title: "State of the Rust/Cargo crates ecosystem".to_owned(),
-        description: Some("How many packages there are? How many dependencies they have? Which crate is the oldest or biggest? Is Rust usage growing?".to_owned()),
-        noindex: false,
-        search_meta: true,
-        critical_css_data: Some(include_str!("../../style/public/home.css")),
-        critical_css_dev_url: Some("/home.css"),
-        ..Default::default()
-    }, &dl, &stats, &urler)?;
+    block_in_place("globhtml", move || {
+        let urler = Urler::new(None);
+        templates::global_stats_html(out, &Page {
+            title: "State of the Rust/Cargo crates ecosystem".to_owned(),
+            description: Some("How many packages there are? How many dependencies they have? Which crate is the oldest or biggest? Is Rust usage growing?".to_owned()),
+            noindex: false,
+            search_meta: true,
+            critical_css_data: Some(include_str!("../../style/public/home.css")),
+            critical_css_dev_url: Some("/home.css"),
+            ..Default::default()
+        }, &dl, &stats, &urler)
+    })?;
     Ok(())
+}
+
+fn recent_rustc_stats(start: NaiveDate, end: NaiveDate, recent_crates: Vec<(Origin, f64)>, mut compat_data: HashMap<Origin, CompatByCrateVersion>) -> Result<(Vec<Compat>, usize, Vec<Compat>), anyhow::Error> {
+    let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
+    let rustc_stats_all = rustc_stats(&compat_data, latest_rustc_version as u16)?;
+    let mut recent_compat = HashMap::with_capacity(recent_crates.len());
+    let mut rustc_stats_recent_num = 0;
+    for (o, _) in recent_crates {
+        if let Some(v) = compat_data.remove(&o) {
+            recent_compat.insert(o, v);
+            rustc_stats_recent_num += 1;
+            if rustc_stats_recent_num >= 4000 {
+                break;
+            }
+        }
+    }
+    let rustc_stats_recent = rustc_stats(&recent_compat, latest_rustc_version as u16)?;
+    Ok((rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent))
 }
 
 #[derive(Default, Copy, Clone, Debug)]
@@ -556,8 +565,7 @@ fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
     }
 }
 
-async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
-    let all_owners = kitchen_sink.crate_all_owners().await?;
+fn owner_stats(kitchen_sink: &KitchenSink, all_owners: Vec<CrateOwnerStat>, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     assert!(all_owners.len() > 1000);
     let mut owner_crates_with_ids = HashMap::new();
     let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
@@ -614,7 +622,8 @@ async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Ve
         sum += *n;
         *n = sum;
     }
-    let hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
+    let mut hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
+    hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(6)); // normal amount of crates is boring
     Ok((total_owners_at_month, hs_owner_crates))
 }
 
