@@ -9,6 +9,7 @@ use lazy_static::lazy_static;
 use log::{debug, warn, info, error};
 use render_readme::Markup;
 use repo_url::Repo;
+use std::collections::BTreeMap;
 use std::collections::hash_map::Entry::Vacant;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -221,14 +222,35 @@ pub fn find_manifests(repo: &Repository, stop: &AtomicU32) -> Result<(Vec<FoundM
     find_manifests_in_tree(repo, &tree, head.peel_to_commit()?.id(), stop)
 }
 
-struct GitFS<'a, 'b> {
-    repo: &'b Repository,
-    tree: &'b Tree<'a>,
+struct GitFS<'a, 'repo> {
+    current_dir: &'a str,
+    repo: &'a Repository,
+    tree: &'a Tree<'repo>,
+    workspaces: &'a BTreeMap<PathBuf, Vec<u8>>,
 }
 
 impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
     fn file_names_in(&self, dir_path: &str) -> Result<HashSet<Box<str>>, io::Error> {
         self.file_names_in_tree(self.tree, Some(dir_path))
+    }
+
+    fn read_root_workspace(&self, rel_path_hint: Option<&str>) -> io::Result<(Vec<u8>, PathBuf)> {
+        let path = if let Some(rel) = rel_path_hint {
+            let wanted_path = Path::new(self.current_dir).join(rel);
+            if let Some((w_dir, blob)) = self.workspaces.get_key_value(&wanted_path) {
+                return Ok((blob.to_vec(), w_dir.into()));
+            }
+            debug!("Needed {}/{rel} for workspace, not found in {} workspaces", self.current_dir, self.workspaces.len());
+            wanted_path
+        } else {
+            self.current_dir.into()
+        };
+        // btreemap helps iterate over parent dirs, rev() from longest
+        if let Some((w_dir, blob)) = self.workspaces.range::<PathBuf, _>(..=&path).rev().find(|(w_dir, _)| path.starts_with(w_dir)) {
+            Ok((blob.to_vec(), w_dir.into()))
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        }
     }
 }
 
@@ -268,19 +290,25 @@ pub struct FoundManifest {
 /// Path, tree Oid, parsed TOML
 fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: Oid, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let mut tomls = Vec::with_capacity(8);
+    let mut workspaces = BTreeMap::new();
     let mut warnings = Vec::new();
-    iter_blobs_in_tree::<Error, _>(repo, start_tree, |inner_path, inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, start_tree, |inner_dir_path, inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
 
         if name == "Cargo.toml" {
-            match Manifest::from_slice(blob.content()) {
+            let blob_content = blob.content();
+            match Manifest::from_slice(blob_content) {
                 Ok(mut toml) => {
-                    toml.complete_from_abstract_filesystem::<(), _>(GitFS { repo, tree: inner_tree }, None)?;
+                    // A package may inherit from itself!
+                    if toml.workspace.is_some() {
+                        workspaces.insert(inner_dir_path.into(), blob_content.into());
+                    }
+                    toml.complete_from_abstract_filesystem::<(), _>(GitFS { current_dir: inner_dir_path, repo, tree: inner_tree, workspaces: &workspaces }, None)?;
                     if toml.package.is_some() {
                         tomls.push(FoundManifest {
-                            inner_path: inner_path.to_owned(),
+                            inner_path: inner_dir_path.to_owned(),
                             tree: inner_tree.id(),
                             commit: commit_id,
                             manifest: toml
@@ -288,7 +316,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
                     }
                 },
                 Err(err) => {
-                    warnings.push(ParseError(format!("Can't parse {}/{inner_path}/{name}: {err}", repo.path().display())));
+                    warnings.push(ParseError(format!("Can't parse {}/{inner_dir_path}/{name}: {err}", repo.path().display())));
                 },
             }
         }
