@@ -31,6 +31,7 @@ use simple_cache::TempCache;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::convert::TryInto;
+use std::pin::Pin;
 use std::process::ExitCode;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -154,7 +155,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
         if stopped() {return;}
         println!("{i}…");
         if !search_only {
-            match run_timeout("hv", 62, r.crates.index_crate_highest_version(&origin, skip_heavy_indexing)).await {
+            match run_timeout("hv", 62, Box::pin(r.crates.index_crate_highest_version(&origin, skip_heavy_indexing))).await {
                 Ok(()) => {},
                 err => {
                     print_res(err);
@@ -168,7 +169,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout("rc", 59, is_send(r.index_crate(&origin, renderer, &mut tx))).await {
+        match run_timeout("rc", 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx)))).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -183,7 +184,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
                         }
                         let _finished = repo_concurrency.acquire().await;
                         if stopped() {return;}
-                        print_res(run_timeout("rep", 500, r.crates.index_repo(&repo, v.version())).await);
+                        print_res(run_timeout("rep", 500, Box::pin(r.crates.index_repo(&repo, v.version()))).await);
                     }
                 }
             },
@@ -219,20 +220,20 @@ impl Reindexer {
 async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
     let crates = &self.crates;
     let (k, v) = futures::try_join!(
-        run_timeout("rca", 31, is_send(crates.rich_crate_async(origin))),
-        run_timeout("rcv", 45, is_send(crates.rich_crate_version_async(origin))),
+        run_timeout("rca", 31, Box::pin(is_send(crates.rich_crate_async(origin)))),
+        run_timeout("rcv", 45, Box::pin(is_send(crates.rich_crate_version_async(origin)))),
     )?;
 
     let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
-    let (downloads_per_month, score) = run_timeout("score", 41, is_send(self.crate_overall_score(&k, &v, renderer))).await?;
+    let (downloads_per_month, score) = run_timeout("score", 41, Box::pin(is_send(self.crate_overall_score(&k, &v, renderer)))).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
     let (_, index_res) = futures::join!(
-        run_timeout("ssend", 10, async {
+        run_timeout("ssend", 10, Box::pin(async {
             search_sender.send((v.clone(), downloads_per_month, source_code_texts, score)).await
                 .map_err(|e| {stop();e})
-        }),
-        run_timeout("ic", 50, crates.index_crate(&k, score))
+        })),
+        run_timeout("ic", 50, Box::pin(crates.index_crate(&k, score)))
     );
     index_res?;
     Ok(v)
@@ -318,8 +319,8 @@ impl Reindexer {
         let origin = all.origin();
 
         let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews) = futures::join!(
-            run_timeout("ts", 10, crates.traction_stats(origin)),
-            run_timeout("dl", 10, crates.downloads_per_month_or_equivalent(origin)),
+            run_timeout("ts", 10, Box::pin(crates.traction_stats(origin))),
+            run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_actions(all),
@@ -342,8 +343,8 @@ impl Reindexer {
         let has_crev_reviews = !crev_reviews.is_empty();
 
         let (contrib_info, owners, is_repo_archived) = futures::try_join!(
-            run_timeout("contr", 20, crates.all_contributors(k)),
-            run_timeout("own", 20, crates.crate_owners(k.origin(), CrateOwners::All)),
+            run_timeout("contr", 20, Box::pin(crates.all_contributors(k))),
+            run_timeout("own", 20, Box::pin(crates.crate_owners(k.origin(), CrateOwners::All))),
             async {
                 if let Some(repo) = k.repository() {
                     if let Some(github_repo) = crates.github_repo(repo).await? {
@@ -412,7 +413,7 @@ impl Reindexer {
                 let req = richdep.dep.req().parse().ok()?;
                 let origin = Origin::try_from_crates_io_name(&richdep.package)?;
                 Some(async move {
-                    let pop = run_timeout("depf", 15, is_send(crates.version_popularity(&origin, &req, &stats))).await
+                    let pop = run_timeout("depf", 15, Box::pin(is_send(crates.version_popularity(&origin, &req, stats)))).await
                         .map_err(|e| log::error!("ver1pop {}", e)).unwrap_or(None);
                     (richdep.is_optional(), pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
                 })
@@ -466,7 +467,7 @@ impl Reindexer {
                 deps.rev_dep_names_optional.iter().map(|n| (n, true)))
                 .filter_map(|(name, opt)| Some((Origin::try_from_crates_io_name(name)?, opt)))
                 .map(|(o, opt)| async move {
-                    let dl = run_timeout("dlpm", 5, crates.downloads_per_month(&o)).await.unwrap_or_default().unwrap_or_default();
+                    let dl = run_timeout("dlpm", 5, Box::pin(crates.downloads_per_month(&o))).await.unwrap_or_default().unwrap_or_default();
                     if opt { dl / 2 } else { dl } // hyper-tls vs reqwest
                 })).await;
             let biggest = tmp.into_iter().max().unwrap_or(0);
@@ -523,7 +524,7 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
     }
 }
 
-async fn run_timeout<'a, T, E>(label: &'static str, secs: u64, fut: impl Future<Output = Result<T, E>> + 'a) -> Result<T, anyhow::Error>
+async fn run_timeout<'a, T, E>(label: &'static str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>) -> Result<T, anyhow::Error>
     where anyhow::Error: From<E> {
     let res = tokio::time::timeout(Duration::from_secs(secs), fut).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
     res.map_err(From::from)
