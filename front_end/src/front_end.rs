@@ -98,7 +98,7 @@ impl Page {
                 return templates::Html(Box::leak(format!("</style><link rel=stylesheet href='{url}'><style>").into_boxed_str()));
             }
         }
-        let data = self.critical_css_data.unwrap_or(include_str!("../../style/public/critical.css"));
+        let data = self.critical_css_data.unwrap_or("");
         templates::Html(data)
     }
 
