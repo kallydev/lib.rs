@@ -304,7 +304,7 @@ impl<'a> AuthorPage<'a> {
     pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.aut.github.login),
-            critical_css_data: Some(include_str!("../../style/public/author.css")),
+            critical_css_data: Some("../../style/public/author.css"),
             critical_css_dev_url: Some("/author.css"),
             noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
             ..Default::default()

@@ -137,7 +137,7 @@ impl SearchPage<'_> {
             description: Some(desc),
             noindex: true,
             search_meta: true,
-            critical_css_data: Some(include_str!("../../style/public/search.css")),
+            critical_css_data: Some("../../style/public/search.css"),
             critical_css_dev_url: Some("/search.css"),
             ..Default::default()
         }

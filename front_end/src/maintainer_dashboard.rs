@@ -146,7 +146,7 @@ impl<'a> MaintainerDashboard<'a> {
     pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.login()),
-            critical_css_data: Some(include_str!("../../style/public/maintainer_dashboard.css")),
+            critical_css_data: Some("../../style/public/maintainer_dashboard.css"),
             critical_css_dev_url: Some("/maintainer_dashboard.css"),
             noindex: true,
             ..Default::default()

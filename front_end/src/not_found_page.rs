@@ -21,7 +21,7 @@ impl NotFoundPage<'_> {
             description: Some("Error".into()),
             noindex: true,
             search_meta: true,
-            critical_css_data: Some(include_str!("../../style/public/search.css")),
+            critical_css_data: Some("../../style/public/search.css"),
             ..Default::default()
         }
     }

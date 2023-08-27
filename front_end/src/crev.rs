@@ -343,7 +343,7 @@ impl<'a> ReviewsPage<'a> {
             item_description: self.ver.description().map(|d| d.to_string()),
             noindex: self.crev_reviews.is_empty() && self.vet_reviews.is_empty(),
             search_meta: false,
-            critical_css_data: Some(include_str!("../../style/public/crev.css")),
+            critical_css_data: Some("../../style/public/crev.css"),
             critical_css_dev_url: Some("/crev.css"),
             ..Default::default()
         }

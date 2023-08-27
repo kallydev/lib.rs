@@ -287,7 +287,7 @@ impl<'a> HomePage<'a> {
             canonical: Some("https://lib.rs".to_string()),
             noindex: false,
             search_meta: true,
-            critical_css_data: Some(include_str!("../../style/public/home.css")),
+            critical_css_data: Some("../../style/public/home.css"),
             critical_css_dev_url: Some("/home.css"),
             ..Default::default()
         }

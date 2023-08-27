@@ -278,7 +278,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
         description: Some("Rust packages that have been recently published or gained popularity. See what's new.".to_owned()),
         noindex: false,
         search_meta: true,
-        critical_css_data: Some(include_str!("../../style/public/home.css")),
+        critical_css_data: Some("../../style/public/home.css"),
         critical_css_dev_url: Some("/home.css"),
         ..Default::default()
     }, &trending, &updated, &urler, renderer)?;

@@ -587,7 +587,7 @@ impl<'a> FeaturesPage<'a> {
             item_description: self.ver.description().map(|d| d.to_string()),
             noindex: no_useful_content || self.ver.is_yanked() || self.ver.is_spam() || self.ver.is_hidden(),
             search_meta: false,
-            critical_css_data: Some(include_str!("../../style/public/features.css")),
+            critical_css_data: Some("../../style/public/features.css"),
             critical_css_dev_url: Some("/features.css"),
             ..Default::default()
         }
