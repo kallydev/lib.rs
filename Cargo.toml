@@ -36,6 +36,7 @@ members = [
 "debcargo_list",
 "util",
 "validator",
+"style",
 ]
 
 [workspace.dependencies]
