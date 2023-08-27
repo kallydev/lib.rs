@@ -113,7 +113,7 @@ impl CrateDb {
     #[inline]
     async fn with_read<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&mut Connection) -> FResult<T> {
         let mut conn = self.get_conn(context).await?;
-        let conn = conn.as_mut().unwrap();
+        let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
         tokio::task::block_in_place(move || {
             let now = std::time::Instant::now();
             let res = cb(conn);
@@ -128,7 +128,7 @@ impl CrateDb {
     #[inline]
     async fn with_write<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&Connection) -> FResult<T> {
         let mut conn = self.get_conn(context).await?;
-        let conn = conn.as_mut().unwrap();
+        let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
         tokio::task::block_in_place(move || {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|e| Error::Db(e, "w-tx"))?;
@@ -178,7 +178,7 @@ impl CrateDb {
         let mut insert_keyword = self.gather_crate_keywords(&c).await?;
 
         let mut out = String::with_capacity(200);
-        write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.short_crate_name() } else { &origin }).unwrap();
+        let _ = write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.short_crate_name() } else { &origin });
 
         c.category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
@@ -219,30 +219,26 @@ impl CrateDb {
             let had_explicit_categories = categories.iter().any(|c| c.explicit);
             if !had_explicit_categories {
                 if categories.is_empty() {
-                    write!(&mut out, "[no categories] {prev_c:?}")
+                    let _ = write!(&mut out, "[no categories] {prev_c:?}");
                 } else {
-                    write!(&mut out, "[guessed]: ")
-                }.unwrap();
+                    let _ = write!(&mut out, "[guessed]: ");
+                }
             }
 
             for c in &categories {
-                if !prev_c.contains(&c.slug) {
-                    write!(&mut out, ">NEW {}, ", c.slug)
-                } else {
-                    write!(&mut out, ">{}, ", c.slug)
-                }.unwrap();
+                let _ = write!(&mut out, ">{}{}, ", if !prev_c.contains(&c.slug) { "NEW " } else { "" }, c.slug);
             }
 
             for slug in &prev_c {
                 if !categories.iter().any(|old| old.slug == *slug) {
-                    write!(&mut out, ">LOST {slug}").unwrap();
+                    let _ = write!(&mut out, ">LOST {slug}");
                 }
             }
 
             if !had_explicit_categories {
                 let mut tmp = insert_keyword.keywords.iter().collect::<Vec<_>>();
-                tmp.sort_unstable_by(|a, b| b.1.partial_cmp(a.1).unwrap());
-                write!(&mut out, " #{}", tmp.into_iter().take(10).map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" #")).unwrap();
+                tmp.sort_unstable_by(|a, b| b.1.partial_cmp(a.1).unwrap_or(std::cmp::Ordering::Equal));
+                let _ = write!(&mut out, " #{}", tmp.into_iter().take(10).map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" #"));
             }
 
             for &CategoryCandidate {rank_weight, category_relevance, ref slug, explicit} in &categories {
