@@ -1008,7 +1008,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
 
 #[test]
 fn parse_cargo() {
-    let stderr = r##"
+    let stderr = r#"
 error: failed to download `search-autocompletion v0.3.0`
 
 Caused by:
@@ -1028,7 +1028,7 @@ Caused by:
 
 Caused by:
   failed to parse manifest at `/home/rustyuser/.cargo/registry/src/github.com-1ecc6299db9ec823/search-autocompletion-0.3.0/Cargo.toml`
-"##;
+"#;
 
     let f = parse_analysis("CHECKING 1.37.0 watever 1.2.3", stderr).unwrap();
 

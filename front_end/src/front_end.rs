@@ -4,6 +4,7 @@
 //! some lightweight conversion from data model/APIs,
 //! because the template engine Ructe doesn't support
 //! complex expressions in the templates.
+#![allow(clippy::match_overlapping_arm)]
 
 mod all_versions;
 mod author_page;
@@ -193,7 +194,7 @@ pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrat
     running()?;
     let urler = Urler::new(None);
     let index = kitchen_sink.index()?;
-    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index, renderer).await.context("Rev deps data loading")?;
+    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, index, renderer).await.context("Rev deps data loading")?;
     templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }
@@ -291,7 +292,7 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
     let r = kitchen_sink.crate_ranking_for_builder(origin).await?;
     let dl = kitchen_sink.downloads_per_month_or_equivalent(origin).await?.unwrap_or(0);
     let dep = stats.crates_io_dependents_stats_of(origin);
-    let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap(), &stats).await?;
+    let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap(), stats).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
     let trusts = kitchen_sink.crate_owners_trust(&owners)?;
     let deprecated = kitchen_sink.is_marked_deprecated_reason(origin);
@@ -378,12 +379,12 @@ pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String
 }
 
 #[must_use]
-pub(crate) fn limit_description_len<'c, 'a>(text: &'c str, len_min: usize, len_max: usize, skip_word: &'a str) -> Cow<'c, str> {
+pub(crate) fn limit_description_len<'c>(text: &'c str, len_min: usize, len_max: usize, skip_word: &str) -> Cow<'c, str> {
     // skip over intros like "this is a yet another easy-to-use rust library that helps make…"
     let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',').find(|&word| {
         let word = word.as_ascii_lowercase();
         let word = &*word;
-        word != skip_word && word != "" && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
+        word != skip_word && !word.is_empty() && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
         "provides" | "implementation" | "rust" | "to" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
     });
     let text = if let Some(first_ok_word) = first_ok_word {

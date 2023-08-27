@@ -268,7 +268,7 @@ impl CrateDb {
         let keywords = if normalized_source_keywords.len() < 2 {
             // let other write transactions finish
             tokio::task::yield_now().await;
-            let weighed_keywords = self.with_read("kwidf", |tx| Self::keywords_by_tf_idf_tx(tx, &c.origin)).await?;
+            let weighed_keywords = self.with_read("kwidf", |tx| Self::keywords_by_tf_idf_tx(tx, c.origin)).await?;
             Self::sorted_keywords(weighed_keywords, c.origin.short_crate_name(), &self.tag_synonyms)
         } else {
             normalized_source_keywords
@@ -679,7 +679,7 @@ impl CrateDb {
                             let is_new_invite = current.is_none() && invited_by_github_id.is_some();
                             let invited_at = o.invited_at
                                 .or(current.and_then(|(_, at)| at)) // don't allow clearing invite date, user can't become the first owner after the fact
-                                .or_else(move || if is_new_invite { Some(now) } else { None }) // explicit invite without a date!?
+                                .or(if is_new_invite { Some(now) } else { None }) // explicit invite without a date!?
                                 .map(|d| d.to_rfc3339());
                             to_upsert.push((github_id, crate_id, invited_by_github_id, invited_at));
                         },

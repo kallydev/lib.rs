@@ -67,8 +67,8 @@ impl ABlockList {
                 }
             })
             .map(|(a, owner)| match a {
-                ABlockReason::Banned(s) => ABlockAction::Ban { why: &s, login: owner.github_login().unwrap_or_default().into() },
-                ABlockReason::Hidden(s, l) if !s.is_empty() => ABlockAction::Block(&s, l.as_deref()),
+                ABlockReason::Banned(s) => ABlockAction::Ban { why: s, login: owner.github_login().unwrap_or_default().into() },
+                ABlockReason::Hidden(s, l) if !s.is_empty() => ABlockAction::Block(s, l.as_deref()),
                 ABlockReason::Hidden(..) => ABlockAction::Redirect,
             })
             .collect();

@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 use log::{trace, debug};
 use util::sort_top_n_unstable_by;
 use crate::CATEGORIES;

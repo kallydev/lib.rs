@@ -218,7 +218,8 @@ impl LanguageExt for Language {
 }
 
 impl Collect {
-    #[must_use] pub fn new() -> Self {
+    #[must_use]
+    pub fn new() -> Self {
         Self { stats: Stats::default(), items: vec![] }
     }
 

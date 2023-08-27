@@ -61,8 +61,9 @@ impl Synonyms {
 }
 
 
-#[must_use] pub fn normalize_keyword(k: &str) -> SmolStr {
-    let mut k: SmolStr = k.trim_end_matches("'s").chars().filter_map(|c| if c == '\'' || c == '`' { None } else { Some(c) }).collect();
+#[must_use]
+pub fn normalize_keyword(k: &str) -> SmolStr {
+    let mut k: SmolStr = k.trim_end_matches("'s").chars().filter(|&c| c != '\'' && c != '`').collect();
 
     // heck messes up CJK
     if !k.is_ascii() {

@@ -35,6 +35,7 @@ impl Response {
 
         // Pin is required for easy iteration, otherwise the caller would have to pin it
         Box::pin(async_stream::try_stream! {
+            #[allow(clippy::large_futures)]
             loop {
                 let next_link = res.headers().get("link")
                     .and_then(|h| h.to_str().ok())

@@ -95,7 +95,7 @@ impl ModuleScraper<'_, '_> {
                                 if !doc.is_empty() {
                                     doc.push_ascii_in_cap(b'\n');
                                 }
-                                doc.push_str_in_cap(&text);
+                                doc.push_str_in_cap(text);
                             }
                         }
                     }
@@ -135,7 +135,7 @@ impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
         if let Some(ident) = &i.ident {
             // macro_rules def
             let Some(vis) = self.in_parent_vis.last() else { return };
-            self.scrape(&ident, &i.attrs, vis, ItemKind::Macro);
+            self.scrape(ident, &i.attrs, vis, ItemKind::Macro);
         } else if matches!(i.mac.delimiter, MacroDelimiter::Brace(_)) { // invoke mac!{}
             let code = i.mac.tokens.to_string();
             match syn::parse_str(&code) {
@@ -276,7 +276,7 @@ pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesE
 fn source_items() {
     let _ = env_logger::try_init();
 
-    let s = ModuleScrape::from_file("hi".into(), r#"
+    let s = ModuleScrape::from_file("hi", r#"
         #[tokio::test] fn foo() {}
         /// Hello
         pub trait Tr { #[cfg(feature = "foo")] fn tr(); }

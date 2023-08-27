@@ -249,7 +249,7 @@ impl<'a> Review<'a> {
         let url = self.aggregated_from()?;
         if let Some(gh) = url.strip_prefix("https://raw.githubusercontent.com/") {
             // second slash
-            if let Some((pos, _)) = gh.bytes().enumerate().filter(|&(_, c)| c == b'/').skip(1).next() {
+            if let Some((pos, _)) = gh.bytes().enumerate().filter(|&(_, c)| c == b'/').nth(1) {
                 return Some(&gh[..pos]);
             }
         }
@@ -407,12 +407,12 @@ impl AuditSources {
             }
 
             // Using a private crates-io ID is such a bad idea…
-            for t in s.audits.trusted.values_mut().flat_map(|t| t) {
+            for t in s.audits.trusted.values_mut().flatten() {
                 if let StrOrNum::Num(id) = t.user_id {
                     t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                 }
             }
-            for t in &mut s.audits.wildcard_audits.values_mut().flat_map(|t| t) {
+            for t in &mut s.audits.wildcard_audits.values_mut().flatten() {
                 if let StrOrNum::Num(id) = t.user_id {
                     t.user_id = StrOrNum::Str(resolve_crates_io_id(id));
                 }
@@ -425,7 +425,7 @@ impl AuditSources {
                 // for some reason there are nearly-dupe reviews that add only one criterion at a time
                 for a in &mut *audits {
                     // merge criteria
-                    match tmp.entry(a.review_key_without_criteria(&crate_name)) {
+                    match tmp.entry(a.review_key_without_criteria(crate_name)) {
                         Entry::Occupied(mut dupe) => {
                             let dupe = dupe.get_mut().criteria.as_mut();
                             let new_criteria = a.criteria.as_mut();
@@ -452,7 +452,7 @@ impl AuditSources {
                 // but safe-to-deploy is generally the best case, so this as a minimum required should be safe enough.
                 let mut has_full_reviews_up_to = audits.iter()
                     .filter(|a| a.delta.is_none() && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy"))
-                    .filter_map(|a| Some(SemVer::parse(a.version.as_deref()?).ok()?))
+                    .filter_map(|a| SemVer::parse(a.version.as_deref()?).ok())
                     .filter(|v| v.pre.is_empty())
                     .max();
 

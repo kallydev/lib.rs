@@ -72,7 +72,7 @@ impl ImageFilter for ImageOptimAPIFilter {
         let height = ((height as f64 * ratio).round() as u32).max(1);
         if ratio > 0.75 || no_proxying {
             FilteredImage {
-                src: if no_proxying { url.into() } else { format!("{}full/{url}", self.img_prefix).into() },
+                src: if no_proxying { url } else { format!("{}full/{url}", self.img_prefix).into() },
                 srcset: None,
                 width: Some(width),
                 height: Some(height),

@@ -14,16 +14,16 @@
     <h1>
       <a href="/"><span>Lib</span>.rs</a>
     </h1>
-     › <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>
+     › <a href="@url.crate_by_origin(c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>
      › Features
     </div>
     <nav><ul>
-      <li><a href="@url.crate_by_origin(&c.ver.origin())">Latest version</a></li>
+      <li><a href="@url.crate_by_origin(c.ver.origin())">Latest version</a></li>
       <li class=active>Features</li>
       @if let Some(url) = &c.cargo_toml_url {
         <li><a rel="nofollow" href="@url">Cargo.toml</a></li>
       }
-      @if let Some(url) = url.reverse_deps(&c.ver.origin()) {
+      @if let Some(url) = url.reverse_deps(c.ver.origin()) {
         <li><a href="@url">Reverse dependencies</a></li>
       }
     </ul></nav>
@@ -149,7 +149,7 @@
         @if c.removed_underscore_features { Features starting with underscore were inlined and hidden. }
         @if c.features.iter().any(|f| !f.merged_keys.is_empty()) { Multiple features listed on one line are only for compact screen layout. }
         </p>
-        <p>Back to <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
+        <p>Back to <a href="@url.crate_by_origin(c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
     </div>
   </footer>
 })

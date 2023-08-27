@@ -515,14 +515,14 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
     }
 
     let mut page = Vec::with_capacity(5000);
-    front_end::render_static_trusted_html(&mut page, "Maintainer dashboard".into(), r##"
+    front_end::render_static_trusted_html(&mut page, "Maintainer dashboard".into(), r#"
         <h1>Hello Rustaceans</h1>
         <p>Have you published any Rust crates? Find your profile page and dashboard on lib.rs. The dashboard lets you validate your crates' metadata and dependencies.</p>
         <form>
         <p><label>Your <strong>GitHub username</strong>: <input type="text" name="username"></label><p>
         <p><button type="submit">Go to the Dashboard</button></p>
         </form>
-    "##.into())?;
+    "#.into())?;
 
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
@@ -572,7 +572,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 10, async move {
         let mut crate_maybe = None;
         for name in name.split(['/', ':', '?', '.']).filter(|n| !n.is_empty()) {
-            if let Some(o) = Origin::try_from_crates_io_name(&name) {
+            if let Some(o) = Origin::try_from_crates_io_name(name) {
                 crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
                 if crate_maybe.is_some() {
                     break;
@@ -1268,10 +1268,10 @@ impl<'k> RenderLock<'k> {
 }
 
 fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u8>), anyhow::Error> {
-    let mut page_cached = std::fs::read(&cache_file)?;
+    let mut page_cached = std::fs::read(cache_file)?;
 
     if !is_acceptable || page_cached.len() <= 8 {
-        let _ = std::fs::remove_file(&cache_file); // next req will block instead of an endless refresh loop
+        let _ = std::fs::remove_file(cache_file); // next req will block instead of an endless refresh loop
     }
     if page_cached.len() <= 8 {
         anyhow::bail!("bad cache");
@@ -1279,7 +1279,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u
 
     let trailer_pos = page_cached.len() - 8; // The worst data format :)
     if page_cached[trailer_pos .. trailer_pos + 4] != CACHE_MAGIC_TAG[..] {
-        let _ = std::fs::remove_file(&cache_file);
+        let _ = std::fs::remove_file(cache_file);
     }
     let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
     page_cached.truncate(trailer_pos);

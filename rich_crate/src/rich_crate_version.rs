@@ -169,7 +169,7 @@ impl RichCrateVersion {
     pub fn cargo_toml_url(&self) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("").trim_end_matches('/');
-            let cargo_toml_path = format!("{relpath}{}Cargo.toml", if relpath != "" {"/"} else {""});
+            let cargo_toml_path = format!("{relpath}{}Cargo.toml", if !relpath.is_empty() {"/"} else {""});
 
             let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
             repo.canonical_http_url_sha1(&cargo_toml_path, sha1)
@@ -506,7 +506,7 @@ impl ManifestExt for Manifest {
         for (for_feature, actions) in self.features.iter().filter(|&(n, _)| n != "default") {
             let for_feature = for_feature.as_str();
             for action in actions {
-                let (dep_key, with_feature) = parse_action(&action);
+                let (dep_key, with_feature) = parse_action(action);
                 if let Some(dep) = normal.get_mut(dep_key).or_else(|| build.get_mut(dep_key)) {
                     let default_enabled = default_features.get(for_feature).is_some();
                     if default_enabled {

@@ -1,0 +1,4 @@
+allow-unwrap-in-tests = true
+allow-dbg-in-tests = true
+future-size-threshold = 4096
+allow-one-hash-in-raw-strings = true

@@ -107,7 +107,7 @@ impl ICrate for Crate {
         let features = latest.features();
 
         let deps_iter = dependencies.iter().filter(|d| d.is_optional());
-        let feat_iter = features.iter().filter(|&(k, a)| &*k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')));
+        let feat_iter = features.iter().filter(|&(k, a)| k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')));
         let num = deps_iter.clone().count() +
             // features without / are either redundant or irrelevant for selecting optional deps
             feat_iter.clone().count();
@@ -167,7 +167,7 @@ impl ICrate for RichCrateVersion {
             .map(|(k, _)| k.as_str());
 
         // features without / either enable other features (no change), or optional deps (already included)
-        let enable_features = self.features().iter().filter(|&(k, a)| &*k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')))
+        let enable_features = self.features().iter().filter(|&(k, a)| k != "default" && a.iter().any(|a| a.bytes().any(|b| b == b'/')))
             .map(|(k, _)| k.as_str());
 
         let to_enable = enable_deps.chain(enable_features).map(SmolStr::from).collect::<Vec<_>>();
@@ -364,7 +364,7 @@ impl Index {
     /// All crates available in the crates.io index and our index
     ///
     pub fn all_crates(&self) -> Result<Vec<Origin>, DepsErr> {
-        Ok(self.git_index.crates().cloned().chain(self.crates_io_crates()?.keys().map(|n| Origin::from_crates_io_name(n))).collect::<Vec<_>>())
+        Ok(self.git_index.crates().cloned().chain(self.crates_io_crates()?.keys().map(Origin::from_crates_io_name)).collect::<Vec<_>>())
     }
 
     pub fn number_of_all_crates(&self) -> Result<usize, DepsErr> {
@@ -436,7 +436,7 @@ impl Index {
 
 
         let ver_features = ver.features(); // available features
-        let wants_feature_keys = wants.non_default_feature_keys.as_ref().map(|f| &**f).unwrap_or_default();
+        let wants_feature_keys = wants.non_default_feature_keys.as_deref().unwrap_or_default();
         let mut feature_keys_to_enable = HashMap::with_capacity_and_hasher(wants_feature_keys.len() + if wants.default_features { 1 } else { 0 }, Default::default());
         let all_wanted_features = wants_feature_keys.iter().map(|s| s.as_str())
                         .chain(if wants.default_features { Some("default") } else { None });
@@ -607,7 +607,7 @@ impl Index {
         };
         if !wants.dev {
             *self.deps_set_cache.get_mut(&key_id_part).ok_or(DepsErr::IndexBroken)?
-                .get_mut(&wants).ok_or(DepsErr::IndexBroken)? = result.clone();
+                .get_mut(wants).ok_or(DepsErr::IndexBroken)? = result.clone();
         }
 
         Ok(result)

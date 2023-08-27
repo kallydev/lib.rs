@@ -372,7 +372,7 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         let mut tmp = None;
-        let base_urls = base_urls_fallback(&self.ver, &mut tmp);
+        let base_urls = base_urls_fallback(self.ver, &mut tmp);
         crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
     }
 
@@ -574,7 +574,7 @@ impl<'a> CratePage<'a> {
             let key = format!("{}={}", richdep.package, richdep.dep.req());
             if let Ok(req) = richdep.dep.req().parse() {
                 let origin = Origin::from_crates_io_name(&richdep.package);
-                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, &stats).await {
+                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, stats).await {
                     let res = match pop.pop {
                         x if x >= 0.75 && !pop.lost_popularity && !pop.deprecated => "common", // hide the version completely
                         _ if pop.matches_latest && !pop.lost_popularity && !pop.deprecated => "verynew", // display version in black
@@ -795,9 +795,9 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn author_link<'ca>(&self, urler: &Urler, author: &'ca CrateAuthor) -> Option<Link<'ca>> {
         let url = urler.author(author)?;
-        let rel = if author.trust.unwrap_or(0.) > 60. || url.starts_with("/") { templates::Html("") } else { self.rel_nofollow() };
+        let rel = if author.trust.unwrap_or(0.) > 60. || url.starts_with('/') { templates::Html("") } else { self.rel_nofollow() };
         Some(Link {
-            url: url.into(),
+            url,
             label: author.trusted_name().into(),
             rel,
         })

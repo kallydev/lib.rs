@@ -231,7 +231,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 texts.push((if item.is_test { 1 } else { 2 } * weight, doc));
             }
         }
-        *names.entry(m.file_stem.into()).or_insert(0) += 1;
+        *names.entry(m.file_stem).or_insert(0) += 1;
         if names.len() > 10000 {
             break;
         }
@@ -276,7 +276,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         .for_each(|(w2, s)| { *keywords_by_pop.entry(s).or_insert(0.) += w2; });
     let mut keywords_by_pop: Vec<_> = keywords_by_pop.into_iter().collect();
     keywords_by_pop.sort_by(|a,b| b.1.total_cmp(&a.1));
-    let max = keywords_by_pop.get(0).map(|&(_, w)| w).unwrap_or(0.).max(1.);
+    let max = keywords_by_pop.first().map(|&(_, w)| w).unwrap_or(0.).max(1.);
     let keywords = keywords_by_pop.into_iter().map(|(k, w)| (w / max, normalize_keyword(k)));
 
     let auto_keywords = rake_keywords.map(move |(k,v)| (overall_certainity * k as f32, v)).take(15).chain(keywords).take(30).collect();

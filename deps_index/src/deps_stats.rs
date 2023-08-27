@@ -33,9 +33,9 @@ impl DepsStats {
             ver.version().parse().ok().map_or(false, move |ver| req.matches(&ver))
         }
 
-        let matches_latest = matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, true), requirement) ||
+        let matches_latest = matches(CratesIoIndexLookup::find_highest_crates_io_version(krate, true), requirement) ||
             // or match latest unstable
-            matches(CratesIoIndexLookup::find_highest_crates_io_version(&krate, false), requirement);
+            matches(CratesIoIndexLookup::find_highest_crates_io_version(krate, false), requirement);
 
         let pop = self.counts.get(&*krate.name().as_ascii_lowercase())
         .map_or(0., |stats| {
@@ -202,7 +202,7 @@ impl DepVisitor {
         cb(self, &dep.runtime, depinf);
         let ty = if depinf.ty == DepTy::Dev { DepTy::Dev } else { DepTy::Build };
         if let Some(build) = &dep.build {
-            cb(self, &build, AddDepsAs { ty, ..depinf });
+            cb(self, build, AddDepsAs { ty, ..depinf });
         }
     }
 }
@@ -278,7 +278,7 @@ impl Index {
                 .ok()
                 .filter(|collected| !collected.is_empty())
                 .map(move |deps| {
-                    debug_assert!(Origin::is_valid_crate_name(&name_lowercase));
+                    debug_assert!(Origin::is_valid_crate_name(name_lowercase));
                     (name_lowercase.as_str(), deps)
                 })
             }).collect();
@@ -304,7 +304,7 @@ impl Index {
                 match depinf.ty {
                     DepTy::Runtime => {
                         if depinf.direct {
-                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
+                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(parent_name);
                             n.counters.direct.runtime = n.counters.direct.runtime.saturating_add(1);
                             debug_assert!(n.counters.direct.runtime < u16::MAX);
                         }
@@ -316,7 +316,7 @@ impl Index {
                     },
                     DepTy::Build => {
                         if depinf.direct {
-                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(&parent_name);
+                            if depinf.enabled_by_default { &mut n.rev_dep_names_default } else { &mut n.rev_dep_names_optional }.push(parent_name);
                             n.counters.direct.build = n.counters.direct.build.saturating_add(1);
                         }
                         if depinf.enabled_by_default {
@@ -327,7 +327,7 @@ impl Index {
                     },
                     DepTy::Dev => {
                         if depinf.direct {
-                            n.rev_dep_names_dev.push(&parent_name);
+                            n.rev_dep_names_dev.push(parent_name);
                             n.counters.direct.dev = n.counters.direct.dev.saturating_add(1);
                         }
                         n.counters.dev = n.counters.dev.saturating_add(1);

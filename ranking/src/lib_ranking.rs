@@ -1,3 +1,5 @@
+#![allow(clippy::manual_range_contains)]
+
 use util::CowAscii;
 mod scorer;
 pub use self::scorer::*;

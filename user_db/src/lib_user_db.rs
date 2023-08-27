@@ -244,7 +244,7 @@ impl UserDb {
                 let args: &[&dyn ToSql] = &[&user.id, &email, &name];
                 insert_email.execute(args)?;
 
-                if let Some(plain) = unplussed(&email) {
+                if let Some(plain) = unplussed(email) {
                     let args: &[&dyn ToSql] = &[&user.id, &plain.as_str(), &name];
                     insert_email.execute(args)?;
                 }

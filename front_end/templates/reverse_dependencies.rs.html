@@ -12,7 +12,7 @@
     <div class="breadcrumbs">
       <a href="/"><span>Lib</span>.rs</a> ›
     <h1>
-     <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a>
+     <a href="@url.krate(p.ver)" rel="up">@p.ver.capitalized_name()</a>
     </h1>
      › Reverse dependencies
     </div>
@@ -59,7 +59,7 @@
       @if let Some(stats) = p.stats {
         <p>
           @if stats.counters.runtime.all() > 0 {
-            <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.counters.runtime.all())</b> crate@if stats.counters.runtime.all() != 1 {s}@if stats.counters.runtime.opt > 0 { (of which @p.format_number(stats.counters.runtime.opt) optionally)}.
+            <a href="@url.krate(p.ver)" rel="up">@p.ver.capitalized_name()</a> is used at run time in <b>@p.format_number(stats.counters.runtime.all())</b> crate@if stats.counters.runtime.all() != 1 {s}@if stats.counters.runtime.opt > 0 { (of which @p.format_number(stats.counters.runtime.opt) optionally)}.
 
             @if (stats.counters.runtime.all()*8) > (u32::from(stats.counters.direct.runtime)*9+1) {
               It is a <em>direct</em> run-time dependency in @p.format_number(stats.counters.direct.runtime) crate@if stats.counters.direct.runtime != 1 {s}.
@@ -117,14 +117,14 @@
           }
         </table>
       } else {
-        <p>This crate isn't used by any other public crates. <a href="@url.krate(&p.ver)" rel="up">Go back to @p.ver.capitalized_name()</a>.</p>
+        <p>This crate isn't used by any other public crates. <a href="@url.krate(p.ver)" rel="up">Go back to @p.ver.capitalized_name()</a>.</p>
       }
     </div>
   </main>
 
   <footer>
     <div class="inner-col">
-        <p><a href="/revdeps">How this data is computed</a>. Back to <a href="@url.krate(&p.ver)" rel="up">@p.ver.capitalized_name()</a>.</p>
+        <p><a href="/revdeps">How this data is computed</a>. Back to <a href="@url.krate(p.ver)" rel="up">@p.ver.capitalized_name()</a>.</p>
     </div>
   </footer>
 })

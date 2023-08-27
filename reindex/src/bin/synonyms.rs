@@ -45,7 +45,7 @@ async fn main() -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-fn other<'a>(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
     for k in all_kw.keys() {
         let mut groups = HashSet::default();
         let mut check = |prefixed: String| {
@@ -139,11 +139,11 @@ fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str]) 
     if res.len() < 25 {
         return None; // noisy data?
     }
-    let mut keyword_sets = res.iter().filter_map(|k| {
+    let mut keyword_sets = res.iter().map(|k| {
         let mut k: Vec<_> = k.keywords_normalized()
             .filter(|k| !skip_words.contains(k)).collect();
         k.sort_unstable();
-        Some(k)
+        k
     }).collect::<HashSet<_>>();
 
     let most_common = most_common_in_results(&keyword_sets)?;

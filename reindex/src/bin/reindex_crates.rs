@@ -206,7 +206,7 @@ impl Reindexer {
         let repos = join_all(owners.iter().filter_map(|o| o.github_login()).map(|login| async move {
             self.crates.gh.all_repos(login).await.map_err(|e| warn!("{login} repos fail: {e}")).unwrap_or_default().unwrap_or_default()
         })).await;
-        repos.into_iter().flat_map(|v| v).filter(|repo| {
+        repos.into_iter().flatten().filter(|repo| {
             debug!("{crate_name} is it in {:?}", repo);
             repo.name.contains(crate_name) || repo.name.eq_ignore_ascii_case(crate_name)
         })

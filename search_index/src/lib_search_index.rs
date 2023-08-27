@@ -294,7 +294,7 @@ impl CrateSearchIndex {
                 let mut i = 0;
                 for d in docs.iter_mut().skip(3) {
                     if d.keywords_normalized().any(|k| k == too_common) {
-                        let factor = (0.9 - (i as f32 / 10 as f32)).max(0.33);
+                        let factor = (0.9 - (i as f32 / 10_f32)).max(0.33);
                         i += 1;
                         d.score *= factor;
                         if !unique_keyword_sets.insert(d.keywords_normalized_s.as_str()) {
@@ -319,7 +319,7 @@ impl CrateSearchIndex {
         let crates = move_representative_crates_to_top(&keywords, docs, limit);
 
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
-        if normalized_query != query_text && !dym.iter().any(|d| &*d == &*normalized_query) { dym.push(normalized_query.into()) };
+        if normalized_query != query_text && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
 
         Ok(SearchResults {
             crates,
@@ -422,7 +422,7 @@ impl CrateSearchIndex {
         // it's probably quicker to loop once than make a hashtable
         for doc in &*docs {
             extra_docs.retain(|d| d.crate_name != doc.crate_name);
-            if extra_docs.len() < 1 {
+            if extra_docs.is_empty() {
                 return 0;
             }
         }
@@ -437,7 +437,7 @@ impl CrateSearchIndex {
             kw_dedupe.clear();
             doc.keywords_normalized_s = doc.keywords_s.split(' ').filter_map(|k| {
                 let normalized = self.synonyms.normalize(k);
-                kw_dedupe.insert(normalized).then(|| normalized)
+                kw_dedupe.insert(normalized).then_some(normalized)
             }).join(" ");
         }
     }
@@ -508,7 +508,7 @@ impl CrateSearchIndex {
                 n.1 += w;
                 if w > 0 {
                     // for a query like "http" make "http-client" count as "client" too
-                    if let Some(rest) = k.strip_prefix(&prefix) {
+                    if let Some(rest) = k.strip_prefix(prefix) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
@@ -535,11 +535,9 @@ impl CrateSearchIndex {
 
         let dividing = counts.into_iter()
             .filter(|&(k, (pop, _))| {
-                if pop > too_common_pop {
-                    if pop > too_common_word_score {
-                        too_common_word_score = pop;
-                        too_common_word = Some(k);
-                    }
+                if pop > too_common_pop && pop > too_common_word_score {
+                    too_common_word_score = pop;
+                    too_common_word = Some(k);
                 }
                 pop > 2 && pop <= too_common_pop
             })
@@ -572,7 +570,7 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
         return docs;
     }
     let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
-        docs.iter().position(|k| k.keywords_normalized().any(|k| k == &*dk))
+        docs.iter().position(|k| k.keywords_normalized().any(|k| k == dk))
     }).collect::<Vec<_>>();
     // but keep top 3 results as they are
     interesting_crate_indices.extend(0..3);
@@ -594,7 +592,7 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     top_crates
 }
 
-fn assign_doc_score(docs: &mut Vec<CrateFound>, sort_by_query_relevance: bool, query_text: &str) {
+fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, query_text: &str) {
     let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
     for doc in docs.iter_mut() {
         doc.score = if sort_by_query_relevance {

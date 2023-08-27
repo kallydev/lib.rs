@@ -23,7 +23,7 @@ const MAX_OLD_VERSIONS: usize = 3;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
-const DOCKERFILE_PRELUDE: &str = r##"
+const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
@@ -35,7 +35,7 @@ WORKDIR /home/rustyuser
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.68.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
-"##; // must have newline!
+"#; // must have newline!
 
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
@@ -208,6 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
 
     let index = crates.index()?;
+    #[allow(clippy::await_holding_lock)]
     let crates_io_crates = index.crates_io_crates()?;
     let mut map_iter;
     let mut recent_iter;

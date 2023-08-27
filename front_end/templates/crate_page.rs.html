@@ -64,7 +64,7 @@
       </span>
     }
     <h2>
-      @:labels_html(&c.ver, c.is_build_or_dev(), c.is_unmaintained)
+      @:labels_html(c.ver, c.is_build_or_dev(), c.is_unmaintained)
 
       <span property="name">
       @if c.ver.is_yanked() || c.ver.is_spam() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
@@ -402,7 +402,7 @@
               <h4>No runtime deps</h4>
               @if dev.is_empty() && build.is_empty() && normal.is_empty() && !c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <h4><a href="@url.features(&c.ver)">Features</a></h4>
+                  <h4><a href="@url.features(c.ver)">Features</a></h4>
                   <ul>
                     @for f in f.iter() {<li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@f</a></li>}
                   </ul>
@@ -428,7 +428,7 @@
             }
             <nav aria-label="Dependencies">
             <ul @if normal.len() > 4 {class="long"}>
-              @:deps_list_html(c, url, &normal, None)
+              @:deps_list_html(c, url, normal, None)
               @if let Some(links) = c.ver.links() {
                 <li><span class="label label-build">links</span> <code>@links</code></li>
               }
@@ -437,18 +437,18 @@
               @if c.ver.has_buildrs() {
                 <li><span class="label label-build">build</span> <code>build.rs</code></li>
               }
-              @:deps_list_html(c, url, &build, Some("build"))
-              @:deps_list_html(c, url, &dev, Some("dev"))
+              @:deps_list_html(c, url, build, Some("build"))
+              @:deps_list_html(c, url, dev, Some("dev"))
             </ul>
               @if !dev.is_empty() || !build.is_empty() || !normal.is_empty() || c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <h4 class="other-features"><a href="@url.features(&c.ver)">Other feature@if f.len() != 1 {s}</a></h4>
+                  <h4 class="other-features"><a href="@url.features(c.ver)">Other feature@if f.len() != 1 {s}</a></h4>
                   <ul class="features @if f.len() > 4 {long}">
                     @for f in f.iter().take(20) {
                       <li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@limit_text_len_mid(f, 20)</a></li>
                     }
                     @if f.len() > 20 {
-                       <li><a href="@url.features(&c.ver)">and more</a>…</li>
+                       <li><a href="@url.features(c.ver)">and more</a>…</li>
                     }
                   </ul>
                 }
@@ -470,7 +470,7 @@
       @if let Some(crates) = c.same_namespace_crates() {
           <nav class=seealso aria-label="Related">
             Related:
-            @for (last, cra) in crates.into_iter().identify_last() {
+            @for (last, cra) in crates.iter().identify_last() {
               <a href="@url.krate(cra)">@cra.short_name()</a>@if !last {,}
             }
           </nav>
@@ -478,8 +478,8 @@
       @if let Some(crates) = c.related_crates() {
           <nav class=seealso aria-label="See also">
             See also:
-            @for (last, cra) in crates.into_iter().identify_last() {
-              <a href="@url.crate_by_origin(&cra)">@cra.short_crate_name()</a>@if !last {,}
+            @for (last, cra) in crates.iter().identify_last() {
+              <a href="@url.crate_by_origin(cra)">@cra.short_crate_name()</a>@if !last {,}
             }
           </nav>
       }

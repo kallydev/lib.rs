@@ -315,7 +315,7 @@ impl Collector {
 
     #[inline(never)]
     fn read_features_comments(&mut self, data: &str) {
-        let Ok(feature_comments) = DetailedFeatures::from_toml(&data)
+        let Ok(feature_comments) = DetailedFeatures::from_toml(data)
             .map_err(|e| error!("{}'s toml.orig: {e}", self.crate_name)) else { return };
         self.features_comments = Some(feature_comments);
     }
@@ -520,7 +520,7 @@ fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
 
 fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-    Some(match &data[..] {
+    Some(match data {
         [0xCE,0xFA,0xED,0xFE,..] |
         [0xCF,0xFA,0xED,0xFE,..] |
         [0xfe,0xca,0xbe,0xba,..] |

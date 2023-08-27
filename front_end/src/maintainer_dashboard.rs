@@ -116,7 +116,7 @@ impl<'a> MaintainerDashboard<'a> {
     }
 
     fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>)> + '_ {
-        futures::stream::iter(rows.into_iter())
+        futures::stream::iter(rows)
             .map(move |row| async move {
                 let origin = row.origin;
                 let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer

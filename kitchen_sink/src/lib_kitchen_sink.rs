@@ -412,7 +412,7 @@ impl KitchenSink {
             vet: DoubleCheckedCell::new(),
             rustsec: Default::default(),
             crates_io: crates_io.context("crates_io")?,
-            index: Index::new(&data_path)?,
+            index: Index::new(data_path)?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
             repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
@@ -807,6 +807,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
+    #[allow(clippy::await_holding_lock)]
     pub async fn crates_to_reindex(&self, limit: u32) -> CResult<HashSet<Origin>> {
         let min_timestamp = self.crate_db.latest_crate_update_timestamp().await?.unwrap_or(0);
         tokio::task::yield_now().await;
@@ -1364,7 +1365,7 @@ impl KitchenSink {
         let mut github_description = None;
         let mut github_name = None;
         let mut github_default_branch = None;
-        if let Some(ref crate_repo) = maybe_repo.as_ref() {
+        if let Some(crate_repo) = maybe_repo.as_ref() {
             if let Some(mut ghrepo) = self.github_repo(crate_repo).await? {
                 // clean data against orig repo URL, because other metadata is as old,
                 // but do it after knowing the latest repo url, to fix to most up to date URLs
@@ -2761,7 +2762,7 @@ impl KitchenSink {
 
     fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> std::io::Result<Vec<(f32, String)>> {
         let keywords_from_source_code;
-        let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, readme_by_section);
+        let mut readme_sections = feat_extractor::filter_sections_by_relevance(manifest, readme_by_section);
 
         let num_source_code_keywords = text_from_source_code.idents.len();
         if num_source_code_keywords > 0 {
@@ -2784,7 +2785,7 @@ impl KitchenSink {
         if !other_text.is_empty() {
             readme_sections.push((0.15, &other_text));
         }
-        Ok(feat_extractor::extract_and_normalize_text_phrases(&manifest, github_description, &readme_sections))
+        Ok(feat_extractor::extract_and_normalize_text_phrases(manifest, github_description, &readme_sections))
     }
 
     #[tracing::instrument(level="debug",skip(self))]
@@ -2827,7 +2828,7 @@ impl KitchenSink {
         let lcname = name.as_ascii_lowercase(); let lcname = &*lcname;
         let shouty = name.as_ascii_uppercase(); let shouty = &*shouty;
         for s in source_sentences {
-            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && w.eq_ignore_ascii_case(&lcname)) {
+            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && w.eq_ignore_ascii_case(lcname)) {
                 let mut points = 2;
                 if lcname.len() > 2 {
                     if s[1..] != lcname[1..] {
@@ -3669,12 +3670,10 @@ impl KitchenSink {
             if let Some(name) = author.name.as_deref() {
                 if author.email.is_none() && author.url.is_none() {
                     let name = name.as_ascii_lowercase();
-                    if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
-                        if team_authors.len() < 3 {
-                            ca.not_a_person = true;
-                            ca.nth_author = None;
-                            team_authors.push(ca);
-                        }
+                    if (name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team") || name.ends_with(" members")) && team_authors.len() < 3 {
+                        ca.not_a_person = true;
+                        ca.nth_author = None;
+                        team_authors.push(ca);
                     }
                 }
             }
@@ -4758,7 +4757,7 @@ pub struct CrateAuthor {
     pub trust: Option<f64>,
 }
 
-impl<'a> CrateAuthor {
+impl CrateAuthor {
     #[must_use]
     pub fn github_login(&self) -> Option<&str> {
         self.github.as_ref().map(|u| u.login.as_str())

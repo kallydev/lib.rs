@@ -179,7 +179,7 @@ impl<'a> ReviewsPage<'a> {
         let mut legend = LegendAccumulator::default();
         let mut vet_reviews: Vec<_> = vet_reviews.iter().map(|r| {
             for criterion_name in r.criteria() {
-                legend.add(&criterion_name, &r.src, false);
+                legend.add(criterion_name, r.src, false);
             }
             let authors = r.who().iter().map(|a| {
                 let a = Author::new(a);
@@ -366,7 +366,7 @@ impl<'a> ReviewsPage<'a> {
     }
 
     pub(crate) fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(title_markdown_ish, &self.markup, None, Some(self.ver.short_name()))
+        crate::render_maybe_markdown_str(title_markdown_ish, self.markup, None, Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {

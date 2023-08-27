@@ -21,8 +21,8 @@
     @for (all, ver, authors) in recents {
         <entry>
           <title>@ver.capitalized_name() (@ver.version())</title>
-          <link href="https://lib.rs@url.krate(&ver)"/>
-          <id>https://crates.rs@url.krate(&ver)/@ver.version()</id>
+          <link href="https://lib.rs@url.krate(ver)"/>
+          <id>https://crates.rs@url.krate(ver)/@ver.version()</id>
           <updated>@home.last_modified(&all)</updated>
           @if let Some(d) = ver.description() {
               <summary type="text">@d</summary>
@@ -35,9 +35,9 @@
           }
           @for o in authors.into_iter().take(10) {
             @if o.owner {
-              <author><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</author>
+              <author><name>@o.name()</name>@if let Some(link) = url.author(o) {<uri>@link</uri>}</author>
             } else {
-              <contributor><name>@o.name()</name>@if let Some(link) = url.author(&o) {<uri>@link</uri>}</contributor>
+              <contributor><name>@o.name()</name>@if let Some(link) = url.author(o) {<uri>@link</uri>}</contributor>
             }
           }
         </entry>

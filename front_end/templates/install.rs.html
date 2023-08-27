@@ -12,7 +12,7 @@
     <h1>
       <a href="/"><span>Lib</span>.rs</a>
     </h1>
-     › <a href="@url.krate(&c.ver)" rel="up">@c.ver.capitalized_name()</a>
+     › <a href="@url.krate(c.ver)" rel="up">@c.ver.capitalized_name()</a>
      › Install
     </div>
     <nav><ul>
@@ -115,7 +115,7 @@
                 Read the <a href="@url"><code>@c.ver.lib_name()</code> documentation</a>.
             }</p>
         }}
-        <p><a href="@url.krate(&c.ver)" rel="up">Back to the crate overview</a>.</p>
+        <p><a href="@url.krate(c.ver)" rel="up">Back to the crate overview</a>.</p>
         <hr>
         @if let Some(readme) = c.ver.readme() {
           <section id=readme class="readme" vocab=""><aside><h2>Readme</h2>
@@ -127,7 +127,7 @@
 
   <footer>
     <div class="inner-col">
-        <p>Back to <a href="@url.krate(&c.ver)" rel="up">@c.ver.capitalized_name()</a>.</p>
+        <p>Back to <a href="@url.krate(c.ver)" rel="up">@c.ver.capitalized_name()</a>.</p>
     </div>
   </footer>
 })

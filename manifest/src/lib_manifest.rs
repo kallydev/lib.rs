@@ -51,9 +51,8 @@ impl DetailedFeatures {
                 // TODO: reject comments that look like commented-out values, like `features = []`
                 Self::decor_to_comment(v.decor().suffix(), false, false, &mut comment);
                 debug_assert_eq!(1, k.len());
-                for k in &k {
+                if let Some(k) = k.first() {
                     features.push(Detail { key: k.get().into(), comment });
-                    break;
                 }
             }
         }
@@ -92,12 +91,9 @@ impl DetailedFeatures {
                 Self::decor_to_comment(k.decor().prefix(), true, true, &mut comment);
             }
             Self::decor_to_comment(v.decor().suffix(), false, true, &mut comment);
-            for k in &k {
-                if k.get() == "workspace" { // workspace-inherited deps have a weird structure
-                    continue;
-                }
+            // workspace-inherited deps have a weird structure
+            if let Some(k) = k.iter().find(|&&k| k.get() != "workspace") {
                 out.push(Detail { key: k.get().into(), comment });
-                break;
             }
         }
     }

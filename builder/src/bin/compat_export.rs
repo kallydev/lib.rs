@@ -59,7 +59,7 @@ async fn main() {
 }
 
 async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CResult<()> {
-    let all = crates.rich_crate_async(&origin).await?;
+    let all = crates.rich_crate_async(origin).await?;
     let compat = crates.rustc_compatibility(&all).await?;
 
     // if the raw ones are all missing, then it has never been tested with cargo check
@@ -108,7 +108,7 @@ async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CR
         }
     }
 
-    if let Some(&max_rustc) = by_rustc.keys().rev().next() {
+    if let Some(&max_rustc) = by_rustc.keys().next_back() {
         // if the crate is super compatible, don't bother listing its ancient versions
         if max_rustc > 20 {
             let mut out = String::with_capacity(100);

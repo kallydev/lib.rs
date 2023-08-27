@@ -1,3 +1,5 @@
+#![allow(clippy::len_without_is_empty)]
+
 mod index;
 pub use index::*;
 use rich_crate::Origin;

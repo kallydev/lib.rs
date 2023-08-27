@@ -185,7 +185,7 @@ pub(crate) struct DepSummary<'a> {
 impl<'a> FeaturesPage<'a> {
     pub(crate) fn render_comment(&self, s: &str) -> templates::Html<String> {
         let mut tmp = None;
-        let base_url = base_urls_fallback(&self.ver, &mut tmp);
+        let base_url = base_urls_fallback(self.ver, &mut tmp);
         let own_crate_name = Some(self.ver.short_name());
         let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
         let res = render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
@@ -368,7 +368,7 @@ impl<'a> FeaturesPage<'a> {
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
             if let Some((dep, _)) = dep_meta.best(false) {
-                if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(&dep.dep, dep_key, index) {
+                if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(dep.dep, dep_key, index) {
                     dep_meta.target_crate_features = Some(target_crate_features);
                     dep_meta.not_latest = not_latest;
                 }
@@ -397,7 +397,7 @@ impl<'a> FeaturesPage<'a> {
 
     /// get actual features from the index (used later to remove irrelevant defaults)
     /// first arg is version if it wasn't latest
-    fn target_crate_features_for_dependency<'d>(dep: &'d Dependency, name: &str, index: &Index) -> Option<(Option<VersionReq>, HashMap<SmolStr, Vec<SmolStr>>)> {
+    fn target_crate_features_for_dependency(dep: &Dependency, name: &str, index: &Index) -> Option<(Option<VersionReq>, HashMap<SmolStr, Vec<SmolStr>>)> {
         let dep_name_lc = dep.package().unwrap_or(name).as_ascii_lowercase();
         let crates_io_crates = index.crates_io_crates().ok()?;
         let krate = crates_io_crates.get(&dep_name_lc)?;
@@ -461,7 +461,7 @@ impl<'a> FeaturesPage<'a> {
             last = Some(f);
         }
         if merged_some {
-            features.retain(|f| f.key != "");
+            features.retain(|f| !f.key.is_empty());
         }
     }
 
@@ -470,7 +470,7 @@ impl<'a> FeaturesPage<'a> {
         let cmp = |a: &Feat, b: &Feat| a.order.cmp(&b.order)
             .then_with(|| a.enabled_by.len().cmp(&b.enabled_by.len()))
             .then_with(|| b.enables_features.len().cmp(&a.enables_features.len()))
-            .then_with(|| a.key.cmp(&b.key));
+            .then_with(|| a.key.cmp(b.key));
         // sort first by best-known order
         features.sort_unstable_by(cmp);
 
@@ -518,7 +518,7 @@ impl<'a> FeaturesPage<'a> {
     fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, Feat<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
         // Apply manual order and comments to [features] section
         for (i, det) in details.features.iter().enumerate() {
-            if det.key != "" {
+            if !det.key.is_empty() {
                 if let Some(f) = all_features.get_mut(&*det.key) {
                     f.order = Order::Manual(i as _);
                     f.set_comment(&det.comment);
@@ -528,7 +528,7 @@ impl<'a> FeaturesPage<'a> {
             }
         }
 
-        if let Some(det) = details.normal.iter().find(|d| d.key == "") {
+        if let Some(det) = details.normal.iter().find(|d| d.key.is_empty()) {
             *deps_preface = det.comment.clone();
         }
 
@@ -538,8 +538,8 @@ impl<'a> FeaturesPage<'a> {
             details.build.as_slice(),
             details.dev.as_slice(),
         ];
-        for (i, src) in deps_comments.into_iter().flat_map(|d| d).enumerate() {
-            if src.key == "" { continue; }
+        for (i, src) in deps_comments.into_iter().flatten().enumerate() {
+            if src.key.is_empty() { continue; }
 
             if !src.comment.is_empty() {
                 if let Some(dep) = all_deps.get_mut(&*src.key) {
@@ -701,7 +701,7 @@ impl<'a> ActionsCombined<'a> {
     pub fn an_example_feature(&self) -> Option<&'a str> {
         if self.default_features { Some("default") }
         else {
-            self.dep_features.get(0).copied().or_else(|| {
+            self.dep_features.first().copied().or_else(|| {
                 self.extra_dep_features.get(0).map(|s| s.as_str())
             })
         }

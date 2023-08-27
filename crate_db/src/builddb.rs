@@ -231,6 +231,7 @@ pub enum Compat {
 }
 
 impl Compat {
+    #[allow(clippy::should_implement_trait)]
     #[track_caller]
     #[must_use] pub fn from_str(s: &str) -> Self {
         match s {

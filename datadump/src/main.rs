@@ -105,7 +105,7 @@ async fn main() {
         let path = std::env::args_os().nth(1);
         let mut date_of_file = std::env::args().nth(2)
             .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg"), Utc))
-            .unwrap_or_else(|| Utc::now());
+            .unwrap_or_else(Utc::now);
         let handle = tokio::runtime::Handle::current();
         let ksink = Arc::new(KitchenSink::new_default().await?);
         let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
@@ -809,7 +809,7 @@ fn parse_version_downloads(mut file: impl Read) -> Result<VersionDownloads, BoxE
 fn parse_metadata(mut file: impl Read) -> Result<u64, BoxErr> {
     let mut s = String::with_capacity(60);
     file.read_to_string(&mut s)?;
-    Ok(s.split('\n').nth(1).and_then(|s| s.parse().ok()).context("bad num")?)
+    s.split('\n').nth(1).and_then(|s| s.parse().ok()).context("bad num")
 }
 
 type CratesMap = HashMap<CrateId, SmolStr>;

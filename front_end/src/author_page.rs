@@ -153,7 +153,7 @@ impl<'a> AuthorPage<'a> {
         let mut keywords: Vec<_> = keywords.into_iter().collect();
         if !keywords.is_empty() {
             let num_keywords = (1 + founder_total / 2 + member_total / 3).clamp(2, 7);
-            let cmp = |a: &(&str, f32), b: &(&str, f32)| b.1.total_cmp(&a.1).then_with(move || a.0.cmp(&b.0));
+            let cmp = |a: &(&str, f32), b: &(&str, f32)| b.1.total_cmp(&a.1).then_with(move || a.0.cmp(b.0));
             sort_top_n_unstable_by(&mut keywords, num_keywords*2, cmp);
 
             if keywords.len() > num_keywords {
