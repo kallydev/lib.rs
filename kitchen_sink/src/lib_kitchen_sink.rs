@@ -3855,6 +3855,9 @@ impl KitchenSink {
     #[tracing::instrument(level="debug", skip_all)]
     async fn owners_github(&self, owner: &CrateOwner) -> CResult<User> {
         let orig_github_id = owner.github_id().or_else(|| {
+            if owner.kind != OwnerKind::User { // team IDs are not compatible with user IDs
+                return None;
+            }
             // owners from audit have this, but not gh id
             self.crates_io_ids_to_github_mapping.get(&(owner.crates_io_id?)).ok()?
         });
@@ -3875,7 +3878,7 @@ impl KitchenSink {
 
         if let Some(orig_id) = orig_github_id {
             if user.id != orig_id {
-                warn!("There is confusion about owner's github ID; {orig_id} => {login} => {}", user.id);
+                warn!("There is confusion about owner's github ID; {orig_id} => {login} => {} [{owner:?}]", user.id);
                 user.id = orig_id; // threat CrateOwner as authoritative about the ID
                 // this user is weird, so clear other fields that may be wrong too
                 user.avatar_url = None;
@@ -4028,7 +4031,10 @@ impl KitchenSink {
             ],
         };
         let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(move |owner| async move {
-            owner.github_id = Some(if let Some(Some(id)) = owner.crates_io_id.and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok())) {
+            let crates_io_lookup = owner.crates_io_id
+                .filter(|_| owner.kind == OwnerKind::User) // teams have separate ID space
+                .and_then(move |cid| block_in_place(move || self.crates_io_ids_to_github_mapping.get(&cid).ok()));
+            owner.github_id = Some(if let Some(Some(id)) = crates_io_lookup {
                 id
             } else if let Some(id) = owner.github_id() {
                 id
@@ -4322,6 +4328,9 @@ impl KitchenSink {
             self.user_db.index_users(&users, date_of_file.into(), true)?;
 
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
+                if o.kind != OwnerKind::User {
+                    return None;
+                }
                 Some((o.crates_io_id?, o.github_id?))
             }))?;
 

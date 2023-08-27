@@ -585,7 +585,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                         CrateOwner {
                             crates_io_login: u.login.clone(),
                             invited_at: Some(o.created_at),
-                            github_id: Some(u.github_id),
+                            github_id: u.github_id,
                             invited_by_github_id,
                             name: if u.name != u.login.split(':').next().unwrap_or_default() { Some(u.name.clone()) } else { None },
                             avatar: None,
@@ -660,10 +660,16 @@ fn parse_crate_owners(file: impl Read) -> Result<CrateOwners, BoxErr> {
 #[derive(Deserialize)]
 struct TeamRow {
     avatar: Box<str>,
-    github_id: u32,
+    /// ID not of the org login, but membership within the org
+    team_github_id: u32,
+    /// cratesio
     id: u32,
-    login: SmolStr, // in the funny format
-    name: SmolStr,  // human str
+    /// in the funny format
+    login: SmolStr,
+    /// human str
+    name: SmolStr,
+    /// Global account ID
+    github_id: Option<u32>,
 }
 
 type TeamId = u32;
