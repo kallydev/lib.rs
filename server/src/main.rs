@@ -195,7 +195,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 state.crates.load().reload_indexed_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
                                 let _ = std::fs::remove_file(&cache_path);
-                                background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o, 600));
+                                background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o, 600)));
                             },
                             CrateNeedsReindexing(origin_str) => {
                                 info!("Heard about outdated crate {}", origin_str);
@@ -633,7 +633,7 @@ fn invert_hyphens(name: &str) -> String {
     name.chars().map(|c| if c == '-' {'_'} else if c == '_' {'-'} else {c.to_ascii_lowercase()}).collect()
 }
 
-fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Future<Output = Result<HttpResponse, ServerError>> {
+fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<HttpResponse, ServerError>>>> {
     let item_name = item_name.to_owned();
     let decoded = decode(path).ok();
     let rawtext = decoded.as_deref().unwrap_or(path);
@@ -642,7 +642,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
     let query = query.trim().to_owned();
     let state = state.clone();
 
-    tokio::task::spawn_blocking(move || {
+    Box::pin(tokio::task::spawn_blocking(move || {
         let results = state.index.search(&query, 7, false).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
@@ -655,7 +655,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
                 .insert_header((header::CACHE_CONTROL, "public, max-age=60, stale-while-revalidate=3600, stale-if-error=3600"))
                 .body(page)
         })
-    })
+    }))
 }
 
 fn is_bot(req: &HttpRequest) -> bool {
@@ -799,7 +799,7 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
     let stale = is_bot(&req);
     let cache_time = 86400;
     Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
-        render_crate_page(state.clone(), origin, cache_time)
+        Box::pin(render_crate_page(state.clone(), origin, cache_time))
     }).await?))
 }
 
@@ -1068,7 +1068,7 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let stale = is_bot(&req);
     let cache_time = 600;
     Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
-        render_crate_page(state.clone(), origin, cache_time)
+        Box::pin(render_crate_page(state.clone(), origin, cache_time))
     }).await?))
 }
 
@@ -1081,7 +1081,7 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
         Err(crate_name) => return render_404_page(state, crate_name, "git crate").await,
     };
 
-    Ok(serve_page(render_crate_all_versions(state.clone(), origin).await?))
+    Ok(serve_page(Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1094,7 +1094,7 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
         Some(o) => o,
         None => return render_404_page(state, crate_name, "crate").await,
     };
-    Ok(serve_page(render_crate_all_versions(state.clone(), origin).await?))
+    Ok(serve_page(Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1106,7 +1106,7 @@ async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerE
         Some(o) => o,
         None => return render_404_page(state, crate_name, "crate").await,
     };
-    Ok(serve_page(render_crate_features(state.clone(), origin).await?))
+    Ok(serve_page(Box::pin(render_crate_features(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1143,7 +1143,7 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
         Some(o) => o,
         None => return render_404_page(state, crate_name, "crate").await,
     };
-    Ok(serve_page(render_crate_reverse_dependencies(state.clone(), origin).await?))
+    Ok(serve_page(Box::pin(render_crate_reverse_dependencies(state.clone(), origin)).await?))
 }
 
 async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
@@ -1288,8 +1288,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u
 
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
-async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: F) -> Result<Rendered, anyhow::Error>
-    where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static {
+async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>) -> Result<Rendered, anyhow::Error> {
 
     let l = RenderLock::new(cache_file_name);
     let _g = l.lock().await;
@@ -1355,8 +1354,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 }
 
 #[tracing::instrument(level = "debug", skip(state, generate))]
-fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
-    where F: Future<Output=Result<Rendered, anyhow::Error>> + 'static + Send {
+fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>) {
     let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
             running()?;
@@ -1404,7 +1402,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
 }
 
 #[tracing::instrument(level = "debug", skip(state))]
-fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> impl Future<Output = Result<Rendered, anyhow::Error>> + 'static {
+fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
     run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
         let (_, redir, all, ver) = load_crate(&crates, &origin).await?;
@@ -1451,7 +1449,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
 
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        is_send(front_end::render_all_versions_page(&mut page, &all, &ver, &crates)).await?;
+        front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
@@ -1470,7 +1468,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
 
         let last_modified = Some(all.most_recent_release()); drop(all);
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
+        front_end::render_features_page(&mut page, &state.markup, &ver, &crates)?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
@@ -1704,7 +1702,7 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[tracing::instrument(level = "debug", skip(secs, fut))]
-fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send>>
+fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'static>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
@@ -1716,14 +1714,14 @@ where
 }
 
 #[inline]
-fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
+fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output=Result<T, anyhow::Error>> + 'static + Send>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut))))
+    Box::pin(SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut))))
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
-    })
+    }))
 }
 
 #[tracing::instrument(level = "debug", skip(rt, secs, fut))]
@@ -1837,6 +1835,3 @@ fn minify_html(page: &mut Vec<u8>) {
         page.extend_from_slice(out);
     }
 }
-
-#[inline(always)]
-fn is_send<T: Send>(t: T) -> T {t}
