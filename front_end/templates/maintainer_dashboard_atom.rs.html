@@ -6,15 +6,16 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Lib.rs maintainer feed for @p.login()</title>
   <subtitle>Notifications about @p.login()'s crates</subtitle>
-  <link href="https://lib.rs"/>
-  <link rel="self" href="https://lib.rs@url.crate_maintainer_dashboard_github_login_atom_feed(p.login())"/>
+  <link href="@url.to_absolute(url.crate_maintainer_dashboard_by_github_login(p.login()))"/>
+  <link rel="self" href="@url.to_absolute(url.crate_maintainer_dashboard_github_login_atom_feed(p.login()))"/>
   <updated>@p.now()</updated>
   <author>
     <name>lib.rs</name>
+    <uri>https://lib.rs</uri>
   </author>
   <icon>https://lib.rs/crates-logo.png</icon>
   <id>https://lib.rs/~@p.login()/dash</id>
-  <generator uri="https://gitlab.com/crates.rs">lib.rs</generator>
+  <generator uri="https://gitlab.com/lib.rs">lib.rs</generator>
 
   @for (_, origins, warnings) in &p.warnings {
     @for origin in origins {
@@ -22,14 +23,14 @@
       <entry>
         <title>@origin.short_crate_name(): @w.title</title>
         <author>
-          <name>lib.rs/@origin.short_crate_name()</name>
-          <uri>https://lib.rs@url.crate_abs_path_by_origin(origin)</uri>
+          <name>lib.rs→@origin.short_crate_name()</name>
+          <uri>@url.to_absolute(url.crate_abs_path_by_origin(origin))</uri>
         </author>
 
-        @if let Some((label, url)) = &w.url {
-          <link rel="related" title="@label" href="@url"/>
+        @if let Some((label, rel_url)) = &w.url {
+          <link rel="related" title="@label" href="@url.to_absolute(&**rel_url)"/>
         }
-        <link rel="alternate" title="Dashboard" href="https://lib.rs@url.crate_maintainer_dashboard_by_github_login(p.login())#crate-@origin.short_crate_name()"/>
+        <link rel="alternate" title="Dashboard" href="@url.to_absolute(url.crate_maintainer_dashboard_by_github_login(p.login()))#crate-@origin.short_crate_name()"/>
         <category term="l@w.severity" scheme="https://lib.rs#dash" />
 
         <id>@p.atom_id_for(origin, w)</id>

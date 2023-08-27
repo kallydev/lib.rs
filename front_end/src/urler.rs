@@ -21,6 +21,32 @@ impl Urler {
         Self { own_crate }
     }
 
+    /// Add scheme and domain if it hasn't have one yet. Not a safety mechanism.
+    pub fn to_absolute<'a>(&self, url: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
+        fn to_abs(url: Cow<'_, str>) -> Cow<'_, str> {
+            let prefix = if url.starts_with("//") {
+                "https:"
+            } else if url.starts_with('/') {
+                "https://lib.rs"
+            } else {
+                return url;
+            };
+            Cow::Owned(match url {
+                Cow::Owned(mut s) => {
+                    s.insert_str(0, prefix);
+                    s
+                },
+                Cow::Borrowed(b) => {
+                    let mut out = String::with_capacity(prefix.len() + b.len());
+                    out.push_str_in_cap(prefix);
+                    out.push_str_in_cap(b);
+                    out
+                },
+            })
+        }
+        to_abs(url.into())
+    }
+
     /// Link to a dependency of a crate
     pub fn dependency(&self, dep: &RichDep) -> String {
         if let Some(git) = dep.dep.git() {
