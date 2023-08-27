@@ -677,7 +677,7 @@ impl Indexer {
     }
 
     /// score is float 0..=1 range
-    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, source_code_texts, score}: IndexerData) -> Result<(), TantivyError> {
+    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, source_code_texts: _, score}: IndexerData) -> Result<(), TantivyError> {
         let origin = origin.to_str();
         // delete old doc if any
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);
@@ -697,10 +697,10 @@ impl Indexer {
             if let Some(readme) = readme {
                 doc.add_text(self.index.readme_field, readme);
             }
-            if let Some(TextFromSourceCode {idents, doc}) = source_code_texts {
+            // if let Some(TextFromSourceCode {idents, doc}) = source_code_texts {
                 // doc.add_text(self.index.source_names_field, idents);
                 // doc.add_text(self.index.source_doctext_field, doc);
-            }
+            // }
             doc.add_text(self.index.crate_version, version);
             doc.add_u64(self.index.monthly_downloads, monthly_downloads);
             doc.add_f64(self.index.crate_score, score);
