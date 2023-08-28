@@ -39,6 +39,7 @@ macro_rules! cioopt {
 }
 
 impl CratesIoClient {
+    #[inline(never)]
     pub fn new(cache_base_path: &Path) -> Result<Self, Error> {
         let fetcher = Arc::new(Fetcher::new(4));
         Ok(Self {
@@ -69,6 +70,7 @@ impl CratesIoClient {
         format!("https://static.crates.io/crates/{crate_name}/{crate_name}-{version}.crate")
     }
 
+    #[inline(never)]
     pub async fn crate_data(&self, crate_name: &str, version: &str) -> Result<Vec<u8>, Error> {
         let tarball_path = self.tarballs_path.join(format!("{}/{}.crate", fs_safe(crate_name), fs_safe(version)));
         if let Ok(data) = std::fs::read(&tarball_path) {
@@ -89,6 +91,7 @@ impl CratesIoClient {
         Ok(data)
     }
 
+    #[inline(never)]
     pub async fn readme(&self, crate_name: &str, version: &str) -> Result<Option<Vec<u8>>, Error> {
         let key = format!("{crate_name}.html");
         let url = format!("https://crates.io/api/v1/crates/{}/{}/readme", Encoded(crate_name), Encoded(version));
@@ -103,6 +106,7 @@ impl CratesIoClient {
         self.metacache.fetch_cached_deserialized(cache_key, url).await
     }
 
+    #[inline(never)]
     pub async fn crate_owners(&self, crate_name: &str, as_of_version: &str) -> Result<Option<Vec<CrateOwner>>, Error> {
         let url1 = format!("{}/owner_user", Encoded(crate_name));
         let url2 = format!("{}/owner_team", Encoded(crate_name));

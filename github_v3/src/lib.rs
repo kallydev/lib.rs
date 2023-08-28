@@ -125,7 +125,7 @@ impl Builder {
 
     /// Make the request
     pub async fn send(self) -> Result<Response, GHError> {
-        let res = self.client.raw_get(&self.url, &self.config).await?;
+        let res = Box::pin(self.client.raw_get(&self.url, &self.config)).await?;
         Ok(Response {
             client: self.client,
             config: self.config,

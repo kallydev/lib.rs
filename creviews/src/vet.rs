@@ -500,10 +500,14 @@ impl Vetter {
         }
     }
 
+    async fn fetch_text(&self, url: &str) -> Result<String, Error> {
+        Ok(Box::pin(self.client.get(url).send().await?.error_for_status()?.text()).await?)
+    }
+
     async fn fetch_audits_from_url(&self, url: &str) -> Result<AuditsFile, Error> {
         debug!("fetching vet audit from {url}");
 
-        let data = self.client.get(url).send().await?.error_for_status()?.text().await?;
+        let data = self.fetch_text(url).await?;
         Ok(toml::from_str(&data).or_else(|e| {
             if let Some(debased) = base64::decode(&data).ok().and_then(|d| String::from_utf8(d).ok()) {
                 log::warn!("worked around google vcs mystery base64 for {url}");
@@ -519,10 +523,10 @@ impl Vetter {
 
     async fn fetch_registry_from_url(&self, url: &str) -> Result<Vec<AuditSource>, Error> {
         debug!("fetching vet registry from {url}");
-
-        let data = self.client.get(url).send().await?.error_for_status()?.text().await?;
-        let reg: Registry = toml::from_str(&data)?;
-        drop(data);
+        let reg: Registry = {
+            let data = self.fetch_text(url).await?;
+            toml::from_str(&data)?
+        };
         self.fetch_registry(reg).await
     }
 

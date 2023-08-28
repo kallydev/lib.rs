@@ -106,7 +106,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
 pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (categories, recent_crates) = try_join(
         category_stats(kitchen_sink),
-        kitchen_sink.notable_recently_updated_crates(4100, rend)).await?;
+        Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend))).await?;
 
     let urler = Urler::new(None);
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
@@ -366,7 +366,8 @@ impl treemap::Mappable for TreeBox {
     fn set_bounds(&mut self, b: treemap::Rect) { self.bounds = b; }
 }
 
-async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
+#[inline(never)]
+fn prepare_category_roots() -> Vec<TreeBox> {
     use treemap::*;
 
     let mut roots = cat_slugs(&CATEGORIES.root);
@@ -455,6 +456,12 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
     let mut cr = get_cat("cryptography", &mut roots).sub.remove(0);
     cr.label = "Crypto Magic Beans".into();
     roots.push(cr);
+    roots
+}
+
+async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
+    use treemap::*;
+    let mut roots = prepare_category_roots();
 
     // first layout of top-level boxes (won't be used for anything other than second layout)
     for top in &mut roots {

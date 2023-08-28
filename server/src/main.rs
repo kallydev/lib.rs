@@ -931,6 +931,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             .insert_header(("X-Robots-Tag", "noindex, nofollow"))
             .insert_header((header::LOCATION, format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
     }
+
     let stale = is_bot(&req);
     let cache_time = 3600;
     Ok(serve_page(
@@ -976,11 +977,15 @@ async fn author_by_crate_name(crate_name: &str, state: &ServerState) -> Option<S
     }).await.ok()
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author").trim();
     debug!("maintainer_dashboard for {:?}", login);
     let state: &AServerState = req.app_data().expect("appdata");
+
+    let crates = state.crates.load();
+    if crates.crates_io_login_on_blocklist(login).is_some() {
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(login)))).finish());
+    }
 
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
         let login = login.to_owned();
@@ -998,11 +1003,6 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
-    }
-
-    let crates = state.crates.load();
-    if crates.crates_io_login_on_blocklist(login).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
     }
 
     let aut2 = aut.clone();
@@ -1288,8 +1288,8 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u
 
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
+#[inline(never)]
 async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>) -> Result<Rendered, anyhow::Error> {
-
     let l = RenderLock::new(cache_file_name);
     let _g = l.lock().await;
 
@@ -1354,6 +1354,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 }
 
 #[tracing::instrument(level = "debug", skip(state, generate))]
+#[inline(never)]
 fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>) {
     let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
@@ -1390,6 +1391,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
     });
 }
 
+#[inline(never)]
 async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool, RichCrate, ArcRichCrateVersion), ServerError> {
     let ((bans, all), ver) = futures::try_join!(async move {
         let all = crates.rich_crate_async(origin).await.context("Loading crate versions")?;
@@ -1402,6 +1404,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
 }
 
 #[tracing::instrument(level = "debug", skip(state))]
+#[inline(never)]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
     run_timeout("cratepage", 60, async move {
         let crates = state.crates.load();
@@ -1556,6 +1559,7 @@ struct Rendered {
     last_modified: Option<DateTime<Utc>>,
 }
 
+#[inline(never)]
 fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
     let Page::Html(page) = page else {
         return page.into_response();
@@ -1593,6 +1597,7 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
     h.no_chunking(page.len() as u64).body(page)
 }
 
+#[inline(never)]
 fn serve_feed(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
     let Page::Html(page) = page else {
         return page.into_response();
@@ -1629,6 +1634,7 @@ fn is_alnum_dot(q: &str) -> bool {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+#[inline(never)]
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
     let qs = qstring::QString::from(qs.as_str());
@@ -1662,6 +1668,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+#[inline(never)]
 async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let (w, page) = writer::<_, ServerError>().await;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1684,6 +1691,7 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+#[inline(never)]
 async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let state2 = state.clone();
@@ -1702,6 +1710,7 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 #[tracing::instrument(level = "debug", skip(secs, fut))]
+#[inline]
 fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'static>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
@@ -1725,6 +1734,7 @@ where
 }
 
 #[tracing::instrument(level = "debug", skip(rt, secs, fut))]
+#[inline]
 fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
@@ -1808,6 +1818,7 @@ impl actix_web::ResponseError for ServerError {
         StatusCode::INTERNAL_SERVER_ERROR
     }
 
+    #[cold]
     fn error_response(&self) -> HttpResponse<BoxBody> {
         let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
             let mut r = HttpResponse::GatewayTimeout();
@@ -1826,6 +1837,7 @@ impl actix_web::ResponseError for ServerError {
     }
 }
 
+#[inline(never)]
 fn minify_html(page: &mut Vec<u8>) {
     let mut m = html_minifier::HTMLMinifier::new();
     // digest wants bytes anyway

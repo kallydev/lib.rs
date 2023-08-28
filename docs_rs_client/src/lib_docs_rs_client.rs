@@ -34,7 +34,7 @@ impl DocsRsClient {
             return Ok(Some(cached));
         }
         let url = format!("https://docs.rs/crate/{crate_name}/{version}/status.json");
-        Ok(self.cache.get_json(&key, url, |t| t).await?.and_then(|f| f))
+        Ok(Box::pin(self.cache.get_json(&key, url, |t| t)).await?.and_then(|f| f))
     }
 }
 

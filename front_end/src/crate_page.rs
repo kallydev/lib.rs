@@ -17,6 +17,7 @@ use crate::templates;
 use crate::url_domain;
 use crate::urler::Urler;
 use futures::stream::StreamExt;
+use futures::TryFutureExt;
 use kitchen_sink::ABlockAction;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateAuthor;
@@ -147,19 +148,33 @@ pub(crate) struct Contributors<'a> {
 impl<'a> CratePage<'a> {
     pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
-        let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
+        let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs) = futures::join!(
             kitchen_sink.is_crate_obsolete(all),
             kitchen_sink.top_category(ver, rend),
-            kitchen_sink.parent_crate(ver),
-            kitchen_sink.keywords_populated(ver),
+            Box::pin(kitchen_sink.parent_crate(ver)),
+            Box::pin(kitchen_sink.keywords_populated(ver)),
             async move {
                 let downloads_per_month_or_equivalent = kitchen_sink.downloads_per_month_or_equivalent(origin).await.ok().and_then(|x| x);
                 let (related_crates, ns_crates) = Self::make_related_crates(kitchen_sink, ver, downloads_per_month_or_equivalent, similar).await;
                 (related_crates, ns_crates, downloads_per_month_or_equivalent)
             },
-            kitchen_sink.has_verified_repository_link(ver),
+            kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()),
         );
-        let has_verified_repository_link = has_verified_repository_link?;
+        let stats = kitchen_sink.index()?.deps_stats().await.context("Dependency stats")?;
+
+        let (mut is_build_or_dev, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
+            async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
+            kitchen_sink.traction_stats(origin),
+            kitchen_sink.top_keyword(all),
+            kitchen_sink.crate_owners_and_contributors(ver),
+            async {
+                Ok(kitchen_sink.downloads_per_month(origin).await?)
+            },
+            kitchen_sink.github_stargazers_and_watchers(origin),
+            kitchen_sink.vets_for_crate(origin),
+            kitchen_sink.has_verified_repository_link(ver).map_err(From::from),
+        )?;
+        let (all_owners_match, blocklist_actions) = kitchen_sink.crate_blocklist_actions(all).await;
 
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 
@@ -176,28 +191,9 @@ impl<'a> CratePage<'a> {
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
 
-        let stats = kitchen_sink.index()?.deps_stats().await.context("Dependency stats")?;
-
-        let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
-        let (mut is_build_or_dev, traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews) = futures::try_join!(
-            async { Ok(kitchen_sink.is_build_or_dev(origin).await?) },
-            kitchen_sink.traction_stats(origin),
-            kitchen_sink.top_keyword(all),
-            kitchen_sink.crate_owners_and_contributors(ver),
-            async {
-                Ok(kitchen_sink.downloads_per_month(origin).await?)
-            },
-            kitchen_sink.github_stargazers_and_watchers(origin),
-            kitchen_sink.vets_for_crate(origin),
-        )?;
-
         if ver.category_slugs().iter().any(|s| &**s == "development-tools::build-utils") {
             is_build_or_dev.0 = true;
         }
-
-        let deps = kitchen_sink.all_dependencies_flattened(ver);
-        let has_docs_rs = kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()).await;
-        let (all_owners_match, blocklist_actions) = kitchen_sink.crate_blocklist_actions(all).await;
 
         let blocklist_must_remove_data = all_owners_match && blocklist_actions.iter().any(|a| a.is_block() || a.is_redirect());
         let banned = all_owners_match && blocklist_actions.iter().all(|a| a.is_ban());
@@ -228,6 +224,7 @@ impl<'a> CratePage<'a> {
             }
         });
 
+        let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),
@@ -264,14 +261,14 @@ impl<'a> CratePage<'a> {
             deprecation_reason,
             suspicious_binary_files,
         };
-        page.top_versions = page.make_top_versions();
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?, stats).await.context("Dependency checks")?;
+        page.up_to_date_class_prefetch(stats).await;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(ver)?, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 
         let total = lang_stats.langs.iter().filter(|(lang, _)| lang.is_code()).map(|(_, lines)| lines.code).sum::<u32>();
         page.lang_stats = Some((total as usize, lang_stats));
-        page.up_to_date_class_prefetch(stats).await;
+        page.top_versions = page.make_top_versions();
         Ok(page)
     }
 
@@ -929,7 +926,7 @@ impl<'a> CratePage<'a> {
 
         let dl = downloads_per_month_or_equivalent.unwrap_or(150);
         let min_recent_downloads = (dl as u32 / 2).max(150);
-        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {e}")).ok().unwrap_or_default()
+        Box::pin(kitchen_sink.related_crates(ver, min_recent_downloads, similar)).await.map_err(|e| warn!("related crates fail: {e}")).ok().unwrap_or_default()
     }
 
     /// data for piechart
@@ -991,23 +988,15 @@ impl<'a> CratePage<'a> {
         let mut deps_size_typical = DepsSize::default();
         let mut deps_size_minimal = DepsSize::default();
 
-        futures::stream::iter(deps)
-            .map(|(name, (depinf, semver))| async move {
-                if depinf.ty == DepTy::Dev {
-                    return None;
-                }
-                if &*name == "clippy" && !depinf.enabled_by_default {
-                    return None; // nobody will enable it
-                }
-
-                let krate = match self.get_crate_of_dependency(&name, ()).await {
-                    Ok(k) => k,
-                    Err(e) => {
-                        warn!("bad dep not counted: {} {}", name, e);
-                        return None;
-                    },
-                };
-
+        futures::stream::iter(deps.into_iter().filter(|(_, (depinf, _))| depinf.ty != DepTy::Dev)
+            .map(move |(name, (depinf, semver))| async move {
+                let krate = self.get_crate_of_dependency(&name, ()).await
+                    .map_err(|e| warn!("bad dep not counted: {name} {e}")).ok()?;
+                Some((krate, name, depinf, semver))
+            }))
+            .buffer_unordered(8)
+            .filter_map(|res| async move { res })
+            .for_each(|(krate, name, depinf, semver)| {
                 let commonality = stats.version_global_popularity(&name, &semver).expect("depsstats").unwrap_or(0.);
                 let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.enabled_by_default); // you deserve full weight of it
 
@@ -1028,59 +1017,53 @@ impl<'a> CratePage<'a> {
                 if krate.is_proc_macro() {0.} else {1.} *
                 if depinf.ty == DepTy::Runtime {1.} else {0.};
 
-                Some((depinf, krate, weight, weight_minimal))
-            })
-            .buffer_unordered(8)
-            .for_each(|res| {
-                if let Some((depinf, krate, weight, weight_minimal)) = res {
-                    if let Some(dep_license) = krate.license() {
-                        // if the parent crate itself is copyleft
-                        // then there's no need to raise alerts about copyleft dependencies.
-                        if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
-                            let prev_license = viral_license.as_ref().map(|c| &*c.license);
-                            let virality = compare_virality(dep_license, prev_license);
-                            let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
-                            let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
-                            // Prefer showing non-optional, direct dependency
-                            if virality
-                                .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})
-                                .then(if depinf.direct {Ordering::Greater} else {Ordering::Equal})
-                                == Ordering::Greater {
-                                viral_license = Some(CrateLicense {
-                                    origin: krate.origin().clone(),
-                                    optional: new_is_optional,
-                                    license: dep_license.into(),
-                                });
-                            }
+                if let Some(dep_license) = krate.license() {
+                    // if the parent crate itself is copyleft
+                    // then there's no need to raise alerts about copyleft dependencies.
+                    if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
+                        let prev_license = viral_license.as_ref().map(|c| &*c.license);
+                        let virality = compare_virality(dep_license, prev_license);
+                        let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
+                        let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
+                        // Prefer showing non-optional, direct dependency
+                        if virality
+                            .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})
+                            .then(if depinf.direct {Ordering::Greater} else {Ordering::Equal})
+                            == Ordering::Greater {
+                            viral_license = Some(CrateLicense {
+                                origin: krate.origin().clone(),
+                                optional: new_is_optional,
+                                license: dep_license.into(),
+                            });
                         }
                     }
+                }
 
-                    let crate_size = krate.crate_size();
-                    let tarball_weighed = (crate_size.0 as f32 * weight) as u64;
-                    let uncompr_weighed = (crate_size.1 as f32 * weight) as u64;
-                    let tarball_weighed_minimal = (crate_size.0 as f32 * weight_minimal) as u64;
-                    let uncompr_weighed_minimal = (crate_size.1 as f32 * weight_minimal) as u64;
-                    let crate_stats = krate.language_stats();
+                let crate_size = krate.crate_size();
+                let tarball_weighed = (crate_size.0 as f32 * weight) as u64;
+                let uncompr_weighed = (crate_size.1 as f32 * weight) as u64;
+                let tarball_weighed_minimal = (crate_size.0 as f32 * weight_minimal) as u64;
+                let uncompr_weighed_minimal = (crate_size.1 as f32 * weight_minimal) as u64;
+                let crate_stats = krate.language_stats();
 
-                    if depinf.direct && Self::is_same_project(self.ver, &krate) {
-                        main_crate_size.0 += tarball_weighed;
-                        main_crate_size.1 += uncompr_weighed;
+                if depinf.direct && Self::is_same_project(self.ver, &krate) {
+                    main_crate_size.0 += tarball_weighed;
+                    main_crate_size.1 += uncompr_weighed;
 
-                        for (&lang, val) in &crate_stats.langs {
-                            let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
-                            e.code += (val.code as f32 * weight) as u32;
-                            e.comments += (val.comments as f32 * weight) as u32;
-                        }
-                    } else {
-                        let sloc = crate_stats.langs.iter().filter(|(l, _)| l.is_code()).map(|(_, v)| v.code).sum::<u32>();
-
-                        deps_size_typical.tarball += tarball_weighed;
-                        deps_size_typical.uncompressed += uncompr_weighed;
-                        deps_size_typical.lines += (sloc as f32 * weight) as usize;
-                        deps_size_minimal.tarball += tarball_weighed_minimal;
-                        deps_size_minimal.uncompressed += uncompr_weighed_minimal;
-                        deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
+                    for (&lang, val) in &crate_stats.langs {
+                        let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
+                        e.code += (val.code as f32 * weight) as u32;
+                        e.comments += (val.comments as f32 * weight) as u32;
                     }
+                } else {
+                    let sloc = crate_stats.langs.iter().filter(|(l, _)| l.is_code()).map(|(_, v)| v.code).sum::<u32>();
+
+                    deps_size_typical.tarball += tarball_weighed;
+                    deps_size_typical.uncompressed += uncompr_weighed;
+                    deps_size_typical.lines += (sloc as f32 * weight) as usize;
+                    deps_size_minimal.tarball += tarball_weighed_minimal;
+                    deps_size_minimal.uncompressed += uncompr_weighed_minimal;
+                    deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
                 }
                 async {}
             }).await;

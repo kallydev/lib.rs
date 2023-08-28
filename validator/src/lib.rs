@@ -25,6 +25,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
 
     let mut warnings = c.rich_crate_warnings(k.origin()).await?;
+    let compat = c.rustc_compatibility(all).await?;
 
     let (tarball_byte_size, _) = k.crate_size();
     if tarball_byte_size > 10_000_000 {
@@ -126,7 +127,6 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         }
     }
 
-    let compat = c.rustc_compatibility(all).await?;
     let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
     let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
     let verified_msrv = newest_bad.min(oldest_ok);

@@ -372,6 +372,7 @@ impl Index {
     }
 
     #[tracing::instrument(skip_all)]
+    #[inline(never)]
     pub async fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
         tokio::time::timeout(Duration::from_secs(60), self.deps_stats.get_or_init(async {
             tokio::task::yield_now().await;

@@ -99,6 +99,7 @@ impl CrateDb {
         })
     }
 
+    #[inline(never)]
     async fn get_conn(&self, context: &str) -> FResult<MutexGuard<Option<Connection>>> {
         let mut conn = timeout(Duration::from_secs(15), self.conn.lock()).await
             .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;

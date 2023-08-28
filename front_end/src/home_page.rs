@@ -87,7 +87,7 @@ impl<'a> HomePage<'a> {
     }
 
     pub async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
-        let recents = self.crates.notable_recently_updated_crates(60, rend).await?;
+        let recents = Box::pin(self.crates.notable_recently_updated_crates(60, rend)).await?;
         Ok(futures::stream::iter(recents)
             .map(move |(o, _)| async move {
                 let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_async(&o)).ok()?;

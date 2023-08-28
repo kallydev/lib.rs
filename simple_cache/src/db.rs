@@ -66,6 +66,7 @@ impl SimpleFetchCache {
         self.cache.set_serialize(key, value)
     }
 
+    #[inline]
     pub fn get_deserialized<B: serde::de::DeserializeOwned>(&self, key: (&str, &str)) -> Result<Option<B>, Error> {
         self.cache.get_deserialized(key)
     }
@@ -89,6 +90,7 @@ impl SimpleFetchCache {
 }
 
 impl SimpleCache {
+    #[inline(never)]
     pub fn new(db_path: impl AsRef<Path>, compress: bool) -> Result<Self, Error> {
         Ok(Self {
             url: db_path.as_ref().to_str().unwrap().to_string(),
@@ -98,6 +100,7 @@ impl SimpleCache {
         })
     }
 
+    #[inline(never)]
     fn connect(&self) -> Result<Connection, rusqlite::Error> {
         let conn = Connection::open(&self.url)?;
         conn.execute_batch("
@@ -118,6 +121,7 @@ impl SimpleCache {
         })
     }
 
+    #[inline(never)]
     pub fn get(&self, key: (&str, &str)) -> Result<Option<Vec<u8>>, Error> {
         Self::with_retries(|| self.get_inner(key))
     }
@@ -149,6 +153,7 @@ impl SimpleCache {
         })
     }
 
+    #[inline(never)]
     pub fn delete(&self, key: (&str, &str)) -> Result<(), Error> {
         self.with_connection(|conn| {
             let mut q = conn.prepare_cached("DELETE FROM cache2 WHERE key = ?1")
@@ -159,6 +164,7 @@ impl SimpleCache {
         })
     }
 
+    #[inline(never)]
     pub fn set_serialize<B: serde::Serialize + serde::de::DeserializeOwned>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
         let serialized = rmp_serde::encode::to_vec_named(value)?;
         debug_assert!(rmp_serde::decode::from_slice::<B>(&serialized).is_ok());
@@ -191,6 +197,7 @@ impl SimpleCache {
         Ok(rmp_serde::decode::from_slice(data)?)
     }
 
+    #[inline(never)]
     pub fn set(&self, key: (&str, &str), mut data_in: &[u8]) -> Result<(), Error> {
         let mut out;
         let data = if self.compress {

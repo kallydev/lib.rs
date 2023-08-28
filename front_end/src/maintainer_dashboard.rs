@@ -120,12 +120,12 @@ impl<'a> MaintainerDashboard<'a> {
             .map(move |row| async move {
                 let origin = row.origin;
                 let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
-                let cw = timeout_at(deadline.into(), async {
+                let cw = timeout_at(deadline.into(), Box::pin(async {
                     let c = kitchen_sink.rich_crate_version_async(&origin).await?;
                     let all = kitchen_sink.rich_crate_async(&origin).await?;
                     let w = validator::warnings_for_crate(kitchen_sink, &c, &all).await?;
                     Ok::<_, CError>((c, all, w))
-                }).await.map_err(CError::from).and_then(|x| x);
+                })).await.map_err(CError::from).and_then(|x| x);
                 (origin, crate_ranking, cw)
             })
             .buffered(8)
