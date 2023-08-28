@@ -225,12 +225,12 @@ preference = 1
 
 [cryptography.categories.cryptocurrencies]
 name = "Magic Beans"
-title = "suspicious unregulated finances, in Rust"
+title = "unregulated finances, in Rust"
 description = """
-A thriving market for magic beans doesn't make the magic beanstalk real. Cryptocurrencies use technology to obscure that they are modern versions of pump and dump scams, ponzi schemes, investment fraud, unregulated gambling, and large-scale money laundering.
-The promises are empty. The real effects are proliferation of ransomware and other criminal activity, and a huge climate-affecting energy waste. It's a great way to part VCs with their money tho.
+A thriving market for magic beans doesn't make the magic beanstalk real. Cryptocurrencies are often involved in modern versions of pump and dump scams, ponzi schemes, investment fraud, unregulated gambling, and large-scale money laundering.
+Many applications of cryptocurrencies are questionable. Their real effects are proliferation of ransomware and other criminal activity, and PoW-based schemes contribute to e-waste and climate-affecting energy waste.
 """
-short-description = "Blockchains and other scams."
+short-description = "Beware of empty promises and fraud."
 obvious-keywords = ["cryptography", "crypto", "cryptocurrency"]
 siblings = ["finance"]
 preference = 1.2
