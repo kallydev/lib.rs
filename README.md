@@ -6,5 +6,5 @@ Lib.rs automatically shows crates [published to crates.io](https://doc.rust-lang
 
 ## Reporting issues
 
-If you notice any issues with the data, search, ranking, categorization, etc., or have concenrs how your crates are presented, please [file a bug](https://gitlab.com/lib.rs/main). I'm keen to improve the site, and ensure the crates are presented fairly and accurately.
+If you notice any issues with the data, search, ranking, categorization, etc., or have concerns how your crates are presented, please [file a bug](https://gitlab.com/lib.rs/main). I'm keen to improve the site, and ensure the crates are presented fairly and accurately.
 
