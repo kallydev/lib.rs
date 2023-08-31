@@ -49,14 +49,14 @@ impl ImageFilter for ImageOptimAPIFilter {
         // Can't let them all through, because of CSP.
         let no_proxying = url.starts_with("https://img.shields.io/") || url.starts_with("https://img.gs/");
         // SVG badges don't have reliable dimensions and get blown up to full page size
-        let no_full_size = !no_proxying && url.contains(".svg") || url.contains("svg=true") || url.contains("t=svg");
+        let size_as_is = !no_proxying && (url.contains(".svg") || url.contains("svg=true") || url.contains("t=svg") || url.contains("buildstats.info"));
 
         let container_max_width = container_max_width.min(wanted_width.unwrap_or(container_max_width));
 
         let Some((width, height)) = self.image_size(&url, deadline) else {
             return FilteredImage {
                 src: if no_proxying { url }
-                    else if no_full_size { format!("{}full/{url}", self.img_prefix).into() }
+                    else if size_as_is { format!("{}full/{url}", self.img_prefix).into() }
                     else { format!("{}{container_max_width},2x/{url}", self.img_prefix).into() },
                 srcset: None,
                 width: None,
