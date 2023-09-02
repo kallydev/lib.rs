@@ -2163,8 +2163,9 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
     pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32, other_related: Vec<(Origin, f32)>) -> CResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
+        let deadline_at = Instant::now() + Duration::from_secs(4);
         let (mut same_namespace, replacements, keyword_related, has_verified_repo) = futures::try_join!(
-            self.related_namespace_crates(krate),
+            self.related_namespace_crates(krate, deadline_at),
             self.crate_db.replacement_crates(krate.short_name()).map_err(From::from),
             self.crate_db.related_crates(krate.origin(), min_recent_downloads).map_err(From::from),
             self.has_verified_repository_link(krate).map_err(From::from),
@@ -2213,7 +2214,7 @@ impl KitchenSink {
             .collect();
 
         // there may still be related among similar, and may not even share name prefix (e.g. rand + getrandom)
-        let see_also_related = self.filter_namespace_related_origins(krate, see_also.clone()).await;
+        let see_also_related = self.filter_namespace_related_origins(krate, see_also.clone(), deadline_at).await;
         for r in see_also_related {
             if let Some(pos) = see_also.iter().position(|(o, _)| o == r.origin()) {
                 see_also.remove(pos);
@@ -2227,7 +2228,7 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level="debug",skip_all)]
-    async fn related_namespace_crates(&self, krate: &RichCrateVersion) -> CResult<Vec<ArcRichCrateVersion>> {
+    async fn related_namespace_crates(&self, krate: &RichCrateVersion, deadline_at: Instant) -> CResult<Vec<ArcRichCrateVersion>> {
         let repo_crates = if let Some(repo) = krate.repository() {
             self.crate_db.crates_in_repo(repo).await?
         } else {
@@ -2275,12 +2276,11 @@ impl KitchenSink {
 
         let origins: Vec<_> = repo_crates.into_iter().map(|o| (o,1.))
             .chain(candidates.into_iter().map(|(a,_,c)| (a,c))).collect();
-        Ok(self.filter_namespace_related_origins(krate, origins).await)
+        Ok(self.filter_namespace_related_origins(krate, origins, deadline_at).await)
     }
 
     #[inline(never)]
-    async fn filter_namespace_related_origins<'a>(&self, krate: &RichCrateVersion, origins: Vec<(Origin, f32)>) -> Vec<ArcRichCrateVersion> {
-        let deadline_at = Instant::now() + Duration::from_secs(3);
+    async fn filter_namespace_related_origins<'a>(&self, krate: &RichCrateVersion, origins: Vec<(Origin, f32)>, deadline_at: Instant) -> Vec<ArcRichCrateVersion> {
         let iter = origins.into_iter()
         .filter(|(o, _)| o != krate.origin())
         .map(|(origin, ranking)| async move {
