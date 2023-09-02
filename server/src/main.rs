@@ -1453,7 +1453,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         }
 
         if ver.is_hidden() || ver.is_spam() {
-            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", Encoded(all.name().replace(['-','_'], " OR ")))), cache_time: 0, refresh: false, last_modified: None });
         }
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
@@ -1689,7 +1689,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
-            if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.4 {
+            if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.5 {
                 return Ok(Rendered {
                     page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
                     cache_time: 0, refresh: false, last_modified: None
