@@ -1,3 +1,4 @@
+use crate::crev::vet::VetVersionRef;
 use kitchen_sink::Advisory;
 pub use kitchen_sink::Rating;
 use ahash::HashMap;
@@ -196,7 +197,7 @@ impl<'a> ReviewsPage<'a> {
                 (a.url, maybe_name.unwrap_or_else(|| "anonymous".into()))
             }).collect();
 
-            let semver = r.version().and_then(|v| SemVer::parse(v).ok());
+            let semver = r.version().and_then(|v| SemVer::parse(v.version).ok());
             VetReviewEx {
                 latest_warn: false,
                 authors,
@@ -221,7 +222,7 @@ impl<'a> ReviewsPage<'a> {
                 _ => false,
             };
             if let Some(note) = r.r.notes() {
-                r.fold = !note.is_empty() && !vet_notes_dupes.insert(note.clone());
+                r.fold = !note.is_empty() && !vet_notes_dupes.insert(note);
             }
         });
 
@@ -363,6 +364,14 @@ impl<'a> ReviewsPage<'a> {
         } else {
             format!("Untrusted source ({})", review.author_id).into()
         }
+    }
+
+    pub fn git_url_for_vet_version<'v>(&self, vet_ver: VetVersionRef<'v>) -> Option<(String, &'v str)> {
+        let rev_str = vet_ver.git_rev?;
+        let rev: [u8; 20] = hex::decode(rev_str).ok()?.as_slice().try_into().ok()?;
+        let url = self.ver.repository_http_url_at_sha1(&rev)?;
+
+        Some((url, rev_str.get(..6)?))
     }
 
     pub(crate) fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {

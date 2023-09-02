@@ -1,6 +1,7 @@
 use unicase::UniCase;
 use futures::future::join_all;
 use ahash::HashMap;
+use std::fmt;
 use std::{time::Duration, collections::hash_map::Entry};
 use quick_error::quick_error;
 use semver::VersionReq;
@@ -92,6 +93,29 @@ pub enum StrOrNum {
     Num(i64),
 }
 
+pub struct VetVersionRef<'a> {
+    pub version: &'a str,
+    pub git_rev: Option<&'a str>,
+}
+
+impl<'a> VetVersionRef<'a> {
+    fn new(s: &'a str) -> Self {
+        let (version, git_rev) = s.split_once("@git:").map(|(v, g)| (v, Some(g))).unwrap_or((s, None));
+        Self { version, git_rev }
+    }
+}
+
+impl fmt::Display for VetVersionRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.version)?;
+        if let Some(rev) = self.git_rev {
+            f.write_str("@git:")?;
+            f.write_str(rev)?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Audit {
@@ -122,10 +146,10 @@ impl Audit {
         k
     }
 
-    pub fn delta(&self) -> Option<(&str, &str)> {
+    pub fn delta(&self) -> Option<(VetVersionRef, VetVersionRef)> {
         self.delta.as_deref().and_then(|d| {
-            let mut p = d.splitn(2, "->");
-            Some((p.next()?.trim_end(), p.next()?.trim_start()))
+            let (from, to) = d.split_once("->")?;
+            Some((VetVersionRef::new(from.trim_end()), VetVersionRef::new(to.trim_start())))
         })
     }
 }
@@ -278,7 +302,7 @@ impl<'a> Review<'a> {
         }
     }
 
-    pub fn delta(&self) -> Option<(&str, &str)> {
+    pub fn delta(&self) -> Option<(VetVersionRef, VetVersionRef)> {
         if let AuditKind::Audit(a) = self.audit {
             a.delta()
         } else { None }
@@ -300,10 +324,10 @@ impl<'a> Review<'a> {
         }
     }
 
-    pub fn version(&self) -> Option<&str> {
+    pub fn version(&self) -> Option<VetVersionRef> {
         match self.audit {
             AuditKind::Audit(a) => {
-                a.version.as_deref().or_else(|| a.delta().map(|d| d.1))
+                a.version.as_deref().map(VetVersionRef::new).or_else(|| a.delta().map(|d| d.1))
             },
             AuditKind::WildcardAudit(_) |
             AuditKind::Trusted(_) => None,
@@ -458,27 +482,33 @@ impl AuditSources {
 
                 // Fix deltas
                 audits.retain_mut(|a| {
-                    if let Some((f, t)) = a.delta() {
-                        let Ok(mut f_semver) = SemVer::parse(f) else {
+                    if let Some((mut f, mut t)) = a.delta() {
+                        let Ok(mut f_semver) = SemVer::parse(f.version) else {
                             return false;
                         };
-                        let Ok(mut t_semver) = SemVer::parse(t) else {
+                        let Ok(mut t_semver) = SemVer::parse(t.version) else {
                             return false;
                         };
+                        let mut new_delta = None;
                         if t_semver < f_semver {
                             std::mem::swap(&mut t_semver, &mut f_semver);
+                            std::mem::swap(&mut f, &mut t);
                             debug!("Fixed flipped delta in {t}->{f} {crate_name}@{}", s.name);
-                            a.delta = Some(format!("{t} -> {f}"));
+                            new_delta = Some(format!("{f} -> {t}"));
                         }
 
                         // if a delta review has a full review as a base, pretend it's a full review too
                         if let Some(max) = &has_full_reviews_up_to {
                             if f_semver.pre.is_empty() && t_semver.pre.is_empty() && f_semver <= *max && t_semver > *max && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy") {
                                 debug!("found base for {f_semver} -> {t_semver} in {max} in {crate_name}@{}", s.name);
-                                a.version = Some(t_semver.to_string());
+                                a.version = Some(t.to_string());
                                 a.delta = None;
+                                new_delta = None;
                                 has_full_reviews_up_to = Some(t_semver);
                             }
+                        }
+                        if new_delta.is_some() {
+                            a.delta = new_delta;
                         }
                     }
                     true

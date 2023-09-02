@@ -193,6 +193,13 @@ impl RichCrateVersion {
         })
     }
 
+    pub fn repository_http_url_at_sha1(&self, sha1: &[u8; 20]) -> Option<String> {
+        self.repository().map(|repo| {
+            let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
+            repo.canonical_http_url_sha1(relpath, Some(*sha1))
+        })
+    }
+
     /// The path may be from `vcs_info` (not trusted)
     #[must_use] pub fn has_path_in_repo(&self) -> bool {
         self.derived.path_in_repo.is_some()
