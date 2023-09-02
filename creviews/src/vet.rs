@@ -499,8 +499,10 @@ impl AuditSources {
 
                         // if a delta review has a full review as a base, pretend it's a full review too
                         if let Some(max) = &has_full_reviews_up_to {
-                            if f_semver.pre.is_empty() && t_semver.pre.is_empty() && f_semver <= *max && t_semver > *max && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy") {
-                                debug!("found base for {f_semver} -> {t_semver} in {max} in {crate_name}@{}", s.name);
+                            let not_pre = f_semver.pre.is_empty() && t_semver.pre.is_empty();
+                            let from_overlaps = f_semver < *max || (f_semver == *max && f.git_rev.is_none()); // can't compare git hashes
+                            if not_pre && from_overlaps && t_semver > *max && a.criteria.as_ref().iter().any(|c| c == "safe-to-deploy") {
+                                debug!("found base for {f} -> {t} in {max} in {crate_name}@{}", s.name);
                                 a.version = Some(t.to_string());
                                 a.delta = None;
                                 new_delta = None;
@@ -508,7 +510,7 @@ impl AuditSources {
                             }
                         }
                         if new_delta.is_some() {
-                            a.delta = new_delta;
+                            a.delta = new_delta; // f and t were borrowed from delta
                         }
                     }
                     true
