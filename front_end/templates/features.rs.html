@@ -120,7 +120,7 @@
                               }}}}
                   </p>
                 }
-                @if let Some(items) = c.items_enabled_by_feature(f.key) {
+                @if let Some(items) = c.items_enabled_by_feature(f) {
                   <p>Affects @for (last, i) in items.iter().take(20).identify_last() {
                     <code>@i</code>@if !last {,} else {…}
                   }

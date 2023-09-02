@@ -19,8 +19,8 @@ use rich_crate::Dependency;
 use rich_crate::DetailedFeatures;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
-use semver::VersionReq;
 use semver::Version as SemVer;
+use semver::VersionReq;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -555,9 +555,13 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn items_enabled_by_feature(&self, feature_key: &str) -> Option<&[String]> {
-        let items = self.items_enabled_by_features.get(feature_key)?.as_slice();
-        if items.is_empty() { None } else { Some(items) }
+    pub(crate) fn items_enabled_by_feature(&self, feature: &Feat) -> Option<Vec<&str>> {
+        let items = self.items_enabled_by_features.get(feature.key)?.as_slice();
+        let items: Vec<_> = items.iter()
+            .map(|item| item.as_str())
+            .filter(|&item| !feature.comment.contains(&*item)).collect();
+
+        (!items.is_empty()).then_some(items)
     }
 
     pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &Feat<'a>) -> Option<DepSummary<'a>> {
@@ -812,7 +816,7 @@ impl<'a> FeaturesPage<'a> {
                 let has_any_features_set = only.all_features().next().is_some();
                 intro_text = if has_any_features_set { "With" } else { "" };
 
-                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature.key).is_none() {
+                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature).is_none() {
                     return None; // default values, no deps no comments, nothing to show
                 }
                 only.hide_deps = true;
