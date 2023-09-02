@@ -25,6 +25,8 @@ use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::borrow::Cow;
 use std::cmp::Reverse;
+use std::time::Duration;
+use std::time::Instant;
 
 pub(crate) struct VetReviewEx<'a> {
     pub authors: Vec<(Option<String>, String)>,
@@ -49,6 +51,7 @@ pub struct ReviewsPage<'a> {
     pub(crate) cargo_audit_origin: Origin,
     pub(crate) crate_tarball_download_url: Option<String>,
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
+    deadline: Instant,
 }
 
 pub(crate) struct Legend<'a> {
@@ -244,6 +247,7 @@ impl<'a> ReviewsPage<'a> {
             cargo_vet_origin,
             cargo_audit_origin,
             crate_tarball_download_url: k.crate_tarball_download_url(ver),
+            deadline: Instant::now() + Duration::from_secs(4),
         }
     }
 
@@ -385,7 +389,7 @@ impl<'a> ReviewsPage<'a> {
             link_own_crate_to_crates_io: false,
             nofollow: Links::Ugc,
             link_fixer: None,
-        });
+        }, self.deadline);
         if !warnings.is_empty() {
             eprintln!("{} creview: {warnings:?}", self.ver.short_name());
         }

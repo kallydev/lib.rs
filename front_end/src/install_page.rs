@@ -1,5 +1,5 @@
-use crate::Page;
 use crate::make_link_fixer;
+use crate::Page;
 use crate::templates;
 use kitchen_sink::KitchenSink;
 use log::warn;
@@ -9,6 +9,8 @@ use render_readme::Renderer;
 use rich_crate::Origin;
 use rich_crate::Readme;
 use rich_crate::RichCrateVersion;
+use std::time::Duration;
+use std::time::Instant;
 
 pub struct InstallPage<'a> {
     pub is_dev: bool,
@@ -17,6 +19,7 @@ pub struct InstallPage<'a> {
     pub kitchen_sink: &'a KitchenSink,
     pub markup: &'a Renderer,
     api_reference_url: Option<String>,
+    deadline: Instant,
 }
 
 impl<'a> InstallPage<'a> {
@@ -27,7 +30,10 @@ impl<'a> InstallPage<'a> {
         } else {
             None
         };
-        Self { is_dev, is_build, ver, kitchen_sink, markup, api_reference_url }
+        Self {
+            is_dev, is_build, ver, kitchen_sink, markup, api_reference_url,
+            deadline: Instant::now() + Duration::from_secs(4),
+        }
     }
 
     pub(crate) fn page(&self) -> Page {
@@ -57,7 +63,7 @@ impl<'a> InstallPage<'a> {
             nofollow: Links::Ugc,
             link_own_crate_to_crates_io: true,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        });
+        }, self.deadline);
         if !warnings.is_empty() {
             warn!("{} readme: {warnings:?}", self.ver.short_name());
         }

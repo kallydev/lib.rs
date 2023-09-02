@@ -46,6 +46,7 @@ use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fmt::Display;
 use std::hash::Hash;
+use std::time::Instant;
 use udedokei::LanguageExt;
 use udedokei::{Language, Lines, Stats};
 
@@ -106,6 +107,7 @@ pub struct CratePage<'a> {
     // path - type
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
     deprecation_reason: Option<String>,
+    deadline: Instant,
 }
 
 /// Helper used to find most "interesting" versions
@@ -260,6 +262,7 @@ impl<'a> CratePage<'a> {
             is_unmaintained,
             deprecation_reason,
             suspicious_binary_files,
+            deadline: Instant::now() + std::time::Duration::from_secs(4),
         };
         page.up_to_date_class_prefetch(stats).await;
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(ver)?, stats).await.context("Dependency checks")?;
@@ -386,7 +389,7 @@ impl<'a> CratePage<'a> {
                 own_crate_name,
                 link_own_crate_to_crates_io: true,
                 link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-            });
+            }, self.deadline);
             if !warnings.is_empty() {
                 warn!("{} lib: {:?}", k.short_name(), warnings);
             }
@@ -414,7 +417,7 @@ impl<'a> CratePage<'a> {
             own_crate_name,
             link_own_crate_to_crates_io: true,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-        });
+        }, self.deadline);
         if !warnings.is_empty() {
             warn!("{} readme: {:?}", k.short_name(), warnings);
         }

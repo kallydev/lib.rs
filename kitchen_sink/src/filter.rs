@@ -26,6 +26,7 @@ pub struct ImageOptimAPIFilter {
     meta_prefix: String,
     cache: Arc<TempCacheJson<ImageOptimImageMeta>>,
     handle: tokio::runtime::Handle,
+    throttle: tokio::sync::Semaphore,
 }
 
 impl ImageOptimAPIFilter {
@@ -35,6 +36,7 @@ impl ImageOptimAPIFilter {
             meta_prefix: format!("https://img.gs/{api_id}/meta,timeout=3/"),
             cache: Arc::new(TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?),
             handle,
+            throttle: tokio::sync::Semaphore::new(10),
         })
     }
 }
@@ -89,16 +91,21 @@ impl ImageFilter for ImageOptimAPIFilter {
 }
 
 impl ImageOptimAPIFilter {
-    #[tracing::instrument(level = "debug", skip(self))]
+    #[tracing::instrument(level = "debug", skip(self, deadline))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
+        if let Ok(Some(ImageOptimImageMeta { width, height })) = self.cache.get(image_url) {
+            return Some((width, height));
+        }
+        debug!("is uncached, needs fetching: {image_url}");
         let rt = self.handle.enter();
+        let _g = block_on(self.throttle.acquire());
         let image_url_owned = image_url.to_owned();
         let cache = Arc::clone(&self.cache);
-        let cache_future = timeout_at(deadline.into(), self.handle.spawn(async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
+        let cache_future = self.handle.spawn(timeout_at(deadline.into(), async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
         let ImageOptimImageMeta { width, height } = block_on(cache_future)
-            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}")).ok()?
             .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?
+            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}")).ok()?
             .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
             .ok()??;
         drop(rt);

@@ -1,3 +1,4 @@
+use std::time::Instant;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::anyhow;
@@ -317,6 +318,7 @@ impl Reindexer {
     async fn crate_overall_score(&self, all: &RichCrate, k: &RichCrateVersion, renderer: &Renderer) -> Result<(usize, f64), anyhow::Error> {
         let crates = &self.crates;
         let origin = all.origin();
+        let image_deadline = Instant::now() + Duration::from_secs(2);
 
         let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews) = futures::join!(
             run_timeout("ts", 10, Box::pin(crates.traction_stats(origin))),
@@ -370,7 +372,7 @@ impl Reindexer {
                     own_crate_name: Some(k.short_name()),
                     link_own_crate_to_crates_io: false,
                     link_fixer: None,
-                })
+                }, image_deadline)
             }).as_ref(),
             owners: &owners,
             authors: k.authors(),

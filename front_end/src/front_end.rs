@@ -58,6 +58,8 @@ use util::SmolStr;
 use std::borrow::Cow;
 use std::io::BufWriter;
 use std::io::Write;
+use std::time::Duration;
+use std::time::Instant;
 use url::Url;
 use urlencoding::Encoded;
 use util::CowAscii;
@@ -349,7 +351,7 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
         base_url: Some(("https://lib.rs", "https://lib.rs")), nofollow: Links::Trusted,
         own_crate_name: None, link_own_crate_to_crates_io: false,
         link_fixer: None,
-    });
+    }, Instant::now() + Duration::from_secs(4));
     if !warnings.is_empty() {
         error!("static: {warnings:?}");
     }
@@ -552,7 +554,7 @@ fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
 pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s, false) {
         let links = LinksContext { own_crate_name, base_url, nofollow: Links::Ugc, link_own_crate_to_crates_io: false, link_fixer: None };
-        markup.markdown_str(&markdown, base_url.is_some(), &links)
+        markup.markdown_str(&markdown, base_url.is_some(), &links, Instant::now() + Duration::from_secs(4))
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 16);
@@ -564,7 +566,7 @@ pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Op
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
 pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s, true) {
-        markup.page(&Markup::Markdown(markdown.into_owned()), links_context).0
+        markup.page(&Markup::Markdown(markdown.into_owned()), links_context, Instant::now() + Duration::from_secs(4)).0
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);

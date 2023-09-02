@@ -15,6 +15,8 @@ use rich_crate::Edition;
 use rich_crate::TractionStats;
 use semver::Version as SemVer;
 use itertools::Itertools;
+#[cfg(test)]
+use std::time::{Duration, Instant};
 
 /// Only changes when a new version is released
 pub struct CrateVersionInputs<'a> {
@@ -631,6 +633,7 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
 #[test]
 fn test_readme_score() {
     let ren = render_readme::Renderer::new(None);
+    let deadline = Instant::now() + Duration::from_secs(4);
     let dom = ren.page_node(&render_readme::Markup::Markdown("# hello world [link](http://hrefval)
 ![img](imgsrc)
 ![badg](http://travis-ci.org/badge.svg)
@@ -647,7 +650,7 @@ code
         own_crate_name: None,
         link_own_crate_to_crates_io: false,
         link_fixer: None,
-    });
+    }, deadline);
     let mut p = Default::default();
     fill_props(&dom, &mut p, false);
     assert_eq!(p.images, 1);

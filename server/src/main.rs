@@ -1252,18 +1252,22 @@ impl<'k> RenderLock<'k> {
         Self { key, lock }
     }
 
-    async fn lock(&self) -> RenderLockGuard<'k, '_> {
+    async fn lock(&self) -> Result<RenderLockGuard<'k, '_>, ServerError> {
         let guard = match self.lock.try_lock() {
             Ok(g) => g,
             Err(_) => {
                 debug!("throttling rendering of {}, because one is already running", self.key);
-                self.lock.lock().await
+                tokio::time::timeout(Duration::from_secs(125), self.lock.lock()).await
+                    .map_err(|_| {
+                        PAGES_RENDER.lock().unwrap().remove(self.key);
+                        anyhow!("Timed out waiting for cache lock of {}", self.key)
+                    })?
             },
         };
-        RenderLockGuard {
+        Ok(RenderLockGuard {
             key: self.key,
             _guard: guard,
-        }
+        })
     }
 }
 
@@ -1328,7 +1332,8 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
     let generate_spawned = state.rt.spawn({
         let state = state.clone();
         async move {
-            let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await?;
+            let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
+                .context("The server is too busy to generate this page")?;
             running()?;
             generate.await
         }});
@@ -1511,7 +1516,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             return Ok::<_, anyhow::Error>((query, None));
         }
         let keyword_query = format!("keywords:\"{query}\"");
-        let mut results = state2.index.search(&keyword_query, 250, false)?;
+        let mut results = state2.index.search(&keyword_query, 250, false).context("Search index failure")?;
 
         let crates = state2.crates.load();
         results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
@@ -1648,7 +1653,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(tokio::task::spawn_blocking({
         let state = state.clone();
         move || {
-            let mut results = state.index.search(&query, 150, true)?;
+            let mut results = state.index.search(&query, 150, true).context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
@@ -1821,7 +1826,7 @@ impl actix_web::ResponseError for ServerError {
     #[cold]
     fn error_response(&self) -> HttpResponse<BoxBody> {
         let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
-            let mut r = HttpResponse::GatewayTimeout();
+            let mut r = HttpResponse::Accepted(); // CDN shows error page for gateway timeout
             r.insert_header((header::REFRESH, "2"));
             (r, "Please wait…", "Loading…")
         } else {
