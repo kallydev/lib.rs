@@ -159,6 +159,8 @@ struct Collector {
     vcs_info_path: Option<String>,
     vcs_info_git_sha1: Option<[u8; 20]>,
 
+    readme_from_workspace: bool,
+
     // From all code-like files
     stats: udedokei::Collect,
 }
@@ -181,6 +183,7 @@ impl Collector {
             vcs_info_path: None,
             vcs_info_git_sha1: None,
             suspicious_binary_files: Vec::new(),
+            readme_from_workspace: false,
         }
     }
 
@@ -190,9 +193,22 @@ impl Collector {
                 p if p == Path::new("Cargo.toml") || p == Path::new("cargo.toml") => ReadAs::Toml,
                 p if self.expect_cargo_toml_orig && (p == Path::new("Cargo.toml.orig") || p == Path::new("cargo.toml.orig")) => ReadAs::TomlOrig,
                 p if p == Path::new(".cargo_vcs_info.json") => ReadAs::CargoVcsInfo,
-                p if is_lib_filename(p, self.manifest.as_ref()) => ReadAs::Lib,
-                p if is_bin_filename(p, self.manifest.as_ref()) => ReadAs::Bin,
+                p if is_lib_filename(p, self.manifest.as_ref()) => {
+                    if self.manifest.is_none() {
+                        warn!("tarball had {} before seeing Cargo.toml", p.display());
+                    }
+                    ReadAs::Lib
+                },
+                p if is_bin_filename(p, self.manifest.as_ref()) => {
+                    if self.manifest.is_none() {
+                        warn!("tarball had {} before seeing Cargo.toml", p.display());
+                    }
+                    ReadAs::Bin
+                },
                 p if is_readme_filename(p, self.manifest.as_ref().and_then(|m| m.package.as_ref())) => {
+                    if self.manifest.is_none() {
+                        warn!("tarball had {} before seeing Cargo.toml", p.display());
+                    }
                     let path_prefix = p.parent().unwrap().display().to_string();
                     let ext = p.extension().unwrap_or("".as_ref());
                     if ext == "rst" {
@@ -294,6 +310,12 @@ impl Collector {
                 }
             },
             ReadAs::TomlOrig => {
+                if let Ok(manifest) = Manifest::from_str(&str_data) {
+                    // there's always an implied default set when it's not inherited
+                    if manifest.package.as_ref().map_or(false, |p| !p.readme.is_set()) {
+                        self.readme_from_workspace = true;
+                    }
+                }
                 self.read_features_comments(&str_data);
             },
             ReadAs::ReadmeMarkdown(path_prefix) => {
@@ -334,12 +356,17 @@ impl Collector {
             self.markup = None;
         }
 
+        let readme = self.markup.map(|(rel_path, markup)| Readme {
+            markup,
+            rel_path: if self.readme_from_workspace { "".into() } else { rel_path }, // We don't know workspace path
+            found_relevant: true,
+            git_sha1: self.vcs_info_git_sha1,
+        });
+
         let (language_stats, modules) = self.stats.finish();
         Ok(CrateFilesSummary {
             language_stats, modules,
-            readme: self.markup.map(|(rel_path, markup)| Readme {
-                rel_path, markup, found_relevant: true, git_sha1: self.vcs_info_git_sha1
-            }),
+            readme,
             manifest,
             decompressed_size: self.decompressed_size,
             compressed_size: self.compressed_size,
