@@ -415,7 +415,7 @@ impl KitchenSink {
             index: Index::new(data_path)?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
-            repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
+            repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*14)).context("repo_checkout.db")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, Arc::clone(&synonyms)).context("db")?,
