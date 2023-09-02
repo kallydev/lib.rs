@@ -123,6 +123,8 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+const FOREGROUND_JOB_MAX_PERMITS: usize = 32;
+
 async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     unsafe { signal_hook::low_level::register(signal_hook::consts::SIGHUP, || HUP_SIGNAL.store(1, Ordering::SeqCst)) }?;
     unsafe { signal_hook::low_level::register(signal_hook::consts::SIGUSR1, || HUP_SIGNAL.store(1, Ordering::SeqCst)) }?;
@@ -162,7 +164,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         data_dir: data_dir.clone(),
         rt,
         background_job: tokio::sync::Semaphore::new(5),
-        foreground_job: tokio::sync::Semaphore::new(32),
+        foreground_job: tokio::sync::Semaphore::new(FOREGROUND_JOB_MAX_PERMITS),
         start_time: Instant::now(),
         last_ok_response: AtomicU32::new(0),
     });
@@ -1340,7 +1342,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 
     let mut rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
         Ok(ran) => ran??,
-        Err(_) => return Err(WorkInProgressError.into()),
+        Err(_) => return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into()),
     };
 
     let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
@@ -1750,8 +1752,9 @@ where
     })
 }
 
+/// jobs in queue
 #[derive(Debug)]
-struct WorkInProgressError;
+struct WorkInProgressError(usize);
 
 struct ServerError {
     pub(crate) err: anyhow::Error,
@@ -1811,7 +1814,11 @@ impl std::error::Error for ServerError {
 impl fmt::Display for WorkInProgressError {
     #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("The page is being generated, and should be ready in a few seconds. Lib.rs must fetch and process new data. Please refresh the page.")
+        write!(f, "The page is being generated, and should be ready in a few seconds. Lib.rs must fetch and process new data.\nThere {} {} job{} in the queue. Please refresh the page.",
+            if self.0 == 1 { "is" } else { "are" },
+            self.0,
+            if self.0 == 1 { "" } else { "s" },
+        )
     }
 }
 
@@ -1827,7 +1834,9 @@ impl actix_web::ResponseError for ServerError {
     fn error_response(&self) -> HttpResponse<BoxBody> {
         let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
             let mut r = HttpResponse::Accepted(); // CDN shows error page for gateway timeout
-            r.insert_header((header::REFRESH, "2"));
+            r.insert_header((header::REFRESH, "4"));
+            r.insert_header((header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"));
+            r.insert_header(("X-Robots-Tag", "noindex, nofollow"));
             (r, "Please wait…", "Loading…")
         } else {
             (HttpResponse::InternalServerError(), "error[E0500]: lib.rs:1", "Sorry, something went wrong!")
