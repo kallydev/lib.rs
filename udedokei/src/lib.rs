@@ -29,7 +29,24 @@ pub trait LanguageExt {
 }
 
 pub fn from_path(path: impl AsRef<Path>) -> Option<Language> {
-    Language::from_path(path.as_ref(), &tokei::Config {
+    use std::os::unix::ffi::OsStrExt;
+
+    let path = path.as_ref();
+
+    let name = path.file_name()?;
+    if name.as_bytes().starts_with(b".") {
+        return None;
+    }
+
+    // Silence warning from tokei
+    if let Some(ext) = path.extension().and_then(|p| p.to_str()) {
+        if matches!(ext, "png" | "jpeg" | "bmp" |  "webp" | "gif" | "tiff" | "orig" | "lock" |
+            "pem" | "docx" | "xslx" | "pyc" | "sublime-project" | "sublime-snippet" | "ttf" | "gz" | "ico" | "pdb") {
+            return None;
+        }
+    }
+
+    Language::from_path(path, &tokei::Config {
         no_ignore: Some(true),
         no_ignore_parent: Some(true),
         treat_doc_strings_as_comments: Some(true),
