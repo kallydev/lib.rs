@@ -4,8 +4,6 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
-use feat_extractor::is_bad_dependency;
-use feat_extractor::is_deprecated_requirement;
 use anyhow::bail;
 use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
@@ -2005,7 +2003,7 @@ impl KitchenSink {
 
 
         let mut lost_popularity = false;
-        let (matches_latest, mut pop) = if is_deprecated_requirement(crate_lowercase, requirement) {
+        let (matches_latest, mut pop) = if false {
             (false, 0.)
         } else {
             let index = self.index()?;
@@ -2013,7 +2011,7 @@ impl KitchenSink {
             let krate = crates.get_res(crate_lowercase)?;
             match stats.version_popularity_raw(krate, requirement)? {
                 Some((m, pop)) => {
-                    if is_bad_dependency(krate.name(), requirement) {
+                    if false {
                         (m, 0.)
                     } else {
                         (m, pop)
@@ -2569,7 +2567,7 @@ impl KitchenSink {
             deps_stats: &weighed_deps,
             is_build, is_dev,
             // there's a better function for this, but it uses already-processed crate
-            is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()).is_some(),
+            is_spam_or_hidden: spam || hidden,
             manifest: &manifest,
             source_data: &source_data,
             extracted_auto_keywords: &[],
@@ -2614,20 +2612,8 @@ impl KitchenSink {
         Ok(())
     }
 
-    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>) -> std::io::Result<Vec<(f32, String)>> {
-        let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, readme_by_section);
-
-        let num_source_code_keywords = 0;
-        if num_source_code_keywords > 0 {
-            let preferred_size = (num_source_code_keywords/4).max(25).min(150);
-            let _chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
-        }
-
-        let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_data_dir())?;
-        if !other_text.is_empty() {
-            readme_sections.push((0.15, &other_text));
-        }
-        Ok(feat_extractor::extract_and_normalize_text_phrases(&manifest, github_description, &readme_sections))
+    fn extract_ranked_phrases(&self, _manifest: &Manifest, _readme_by_section: &[(String, String)], _github_description: Option<&str>) -> std::io::Result<Vec<(f32, String)>> {
+Ok(vec![])
     }
 
     #[tracing::instrument(level="debug",skip(self))]

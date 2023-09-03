@@ -2,7 +2,6 @@ use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
-use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
 use futures::Future;
 use futures::stream::StreamExt;
@@ -252,7 +251,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         variables.sort_unstable_by_key(|a| Reverse(a.len())); // longest first
 
         let mut dupe_sentences = HashSet::new();
-        let mut cb = |key: &str, orig: &str| {
+        let _cb = |key: &str, orig: &str| {
             let key: [u8; 16] = blake3::hash(key.as_bytes()).as_bytes()[..16].try_into().unwrap();
             if dupe_sentences.insert(key) {
                 let (matches, wins) = if let Ok(Some((their_crate_name, their_score))) = lines.get(&key) {
@@ -270,7 +269,6 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             }
         };
 
-        let _dedup = wlita::WLITA::new(variables.iter(), &mut cb);
     }
 
     if stopped() {
@@ -440,10 +438,10 @@ impl Reindexer {
             let biggest = tmp.into_iter().max().unwrap_or(0);
             temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month.saturating_sub(biggest as u32);
         }
-        let is_deprecated = is_deprecated(k);
-        if let Some(reason) = is_deprecated {
-            crates.mark_deprecated(k.origin(), reason);
-        }
+        let _is_deprecated = {
+            let _k = k;
+            false
+        };
 
         let temp_score = ranking::crate_score_temporal(&temp_inp);
         let overall = OverallScoreInputs {
@@ -452,11 +450,14 @@ impl Reindexer {
             is_sys: k.is_sys(),
             is_sub_component,
             is_internal: crates.is_internal_crate(k) && !has_many_direct_rev_deps,
-            is_autopublished: is_autopublished(k),
-            is_deprecated: is_deprecated.is_some(),
+            is_autopublished: {
+                let _k = k;
+                false
+            },
+            is_deprecated: false,
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
-            is_squatspam: is_squatspam(k).is_some() || ablocklist_banned,
+            is_squatspam: false,
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_deadend: ablocklist_hidden || ablocklist_banned,

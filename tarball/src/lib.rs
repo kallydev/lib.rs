@@ -1,7 +1,7 @@
 use cargo_toml::Manifest;
-use cargo_toml::Package;
+
 use libflate::gzip;
-use libflate::deflate;
+
 use std::collections::HashSet;
 use std::io::Read;
 use std::io;
@@ -165,9 +165,22 @@ impl Collector {
                 p if p == Path::new("Cargo.toml") || p == Path::new("cargo.toml") => ReadAs::Toml,
                 p if self.expect_cargo_toml_orig && (p == Path::new("Cargo.toml.orig") || p == Path::new("cargo.toml.orig")) => ReadAs::TomlOrig,
                 p if p == Path::new(".cargo_vcs_info.json") => ReadAs::CargoVcsInfo,
-                p if is_lib_filename(p, self.manifest.as_ref()) => ReadAs::Lib,
-                p if is_bin_filename(p, self.manifest.as_ref()) => ReadAs::Bin,
-                p if is_readme_filename(p, self.manifest.as_ref().and_then(|m| m.package.as_ref())) => {
+                p if {
+                    let _path: &Path = p;
+                    let _manifest = self.manifest.as_ref();
+                  false
+
+                } => ReadAs::Lib,
+                p if {
+                    let _path: &Path = p;
+                    let _manifest = self.manifest.as_ref();
+                    false
+                } => ReadAs::Bin,
+                p if {
+                    let _path: &Path = p;
+                    let _package = self.manifest.as_ref().and_then(|m| m.package.as_ref());
+                    false
+                } => {
                     let path_prefix = p.parent().unwrap().display().to_string();
                     let ext = p.extension().unwrap_or("".as_ref());
                     if ext == "rst" {
@@ -182,7 +195,10 @@ impl Collector {
                 p if p.starts_with("tests") || p.starts_with("testing") || p.starts_with("test_assets") || p.starts_with("fixtures") || p.starts_with("benches") || p.starts_with("examples") => {
                     ReadAs::Irrelevant
                 },
-                p if p.starts_with("assets") || may_be_executable_path(p) => {
+                p if p.starts_with("assets") || {
+                    let _path: &Path = p;
+                    false
+                } => {
                     ReadAs::OtherFile
                 },
                 _ => {
@@ -232,13 +248,19 @@ impl Collector {
 
         match path_match {
             ReadAs::Lib => {
-                if check_if_uses_nightly_features(&str_data) {
+                if {
+                    let _lib_source: &str = &str_data;
+                    false
+                } {
                     self.is_nightly = true;
                 }
                 self.lib_file = Some(str_data);
             },
             ReadAs::Bin => {
-                if check_if_uses_nightly_features(&str_data) {
+                if {
+                    let _lib_source: &str = &str_data;
+                    false
+                } {
                     self.is_nightly = true;
                 }
                 self.bin_file = Some(str_data);
@@ -340,13 +362,7 @@ impl cargo_toml::AbstractFilesystem for FilesFs<'_> {
     }
 }
 
-fn check_if_uses_nightly_features(lib_source: &str) -> bool {
-    lib_source.lines()
-        .take(1000)
-        .map(|line| line.find('"').map_or(line, |pos| &line[0..pos])) // half-assed effort to ignore feature in strings
-        .map(|line| line.find("//").map_or(line, |pos| &line[0..pos])) // half-assed effort to remove comments
-        .any(|line| line.contains("#![feature("))
-}
+
 
 impl CrateFilesSummary {
     /// Checks whether tarball contained given file path,
@@ -357,121 +373,10 @@ impl CrateFilesSummary {
     }
 }
 
-fn is_lib_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
-    let expected_path = if let Some(lib_path) = manifest.and_then(|m| m.lib.as_ref()).and_then(|l| l.path.as_ref()) {
-        Path::new(lib_path)
-    } else {
-        Path::new("src/lib.rs")
-    };
-    path == expected_path
 
-}
 
-fn is_bin_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
-    if let Some(bins) = manifest.map(|m| &m.bin) {
-        if bins.iter().filter_map(|p| p.path.as_ref()).any(|bin_path| Path::new(bin_path) == path) {
-            return true;
-        }
-    }
-    path == Path::new("src/main.rs")
-}
 
-/// Yes, this is flimsy. Malicious crate authors can run arbitrary executable code anyway
-fn may_be_executable_path(path: &Path) -> bool {
-    let Some(mut file_name) = path.file_name().and_then(|f| f.to_str()) else { return true };
-    if let Some((rest, ext)) = file_name.rsplit_once('.') {
-        if matches!(ext, "gz" | "bz2" | "xz" | "1" | "0") {
-            file_name = rest;
-        }
-    }
-    if let Some((_, ext)) = file_name.rsplit_once('.') {
-        matches!(ext, "so" | "dll" | "exe" | "lib" | "rlib" | "a" | "com" | "dylib" | "zip" | "cab" | "msi" | "deb")
-    } else {
-        // fragments of rust's triples
-        file_name.contains("x86_64") || file_name.contains("i686") || file_name.contains("aarch64")
-    }
-}
 
-/// Check if given filename is a README. If `package` is missing, guess.
-fn is_readme_filename(_path: &Path, _package: Option<&Package>) -> bool {
-    false
-}
 
-fn ungzip_fragment(data: &[u8]) -> Option<Vec<u8>> {
-    let decoder = gzip::Decoder::new(data).ok()?;
-    let mut decoded_data = Vec::new();
-    decoder.take(1000).read_to_end(&mut decoded_data).ok()?;
-    Some(decoded_data)
-}
 
-fn inflate_fragment(data: &[u8]) -> Option<Vec<u8>> {
-    let decoder = deflate::Decoder::new(data);
-    let mut decoded_data = Vec::new();
-    decoder.take(1000).read_to_end(&mut decoded_data).ok()?;
-    Some(decoded_data)
-}
 
-fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
-    if data.get(..2) == Some(b"\x1F\x8B") {
-        if let Some(d) = ungzip_fragment(data) {
-            if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
-                return ok;
-            }
-        }
-    }
-    if let ok @ Some(_) = check_for_binaries_inner(data, path) {
-        return ok;
-    }
-    if let Some(d) = inflate_fragment(data) {
-        if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
-            return ok;
-        }
-    }
-    None
-}
-
-fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-    Some(match &data[..] {
-        [0xCE,0xFA,0xED,0xFE,..] |
-        [0xCF,0xFA,0xED,0xFE,..] |
-        [0xfe,0xca,0xbe,0xba,..] |
-        [0xfa,0xcf,0xfe,0xed,..] => match ext {
-            "dylib" => "Mach-o library",
-            _ => "Mach-o exe",
-        },
-        [0x7F,0x45,0x4C,0x46, ..] => match ext {
-            "so" | "0" | "1" | "solib" | "dylib" | "cdylib" => "ELF lib",
-            _ if path.starts_with("bin") || path.starts_with("bins") || path.starts_with("sbin") => "ELF exe",
-            _ => "ELF exe/lib",
-        },
-        [0x50,0x4B,3|5|7,4|6|8, ..] => match ext {
-            "xlsx" | "xlsm" | "pptx" | "docx" | "odt" | "ods" | "odg" | "odp" | "odf" | "kmz" |
-            "epub" | "cbz" | "sketch" | "xmind" | "tdesktop-theme" | "npz" | "key" | "numbers" | "pages" |
-            "procreate" | "cdr" |"zip" => return None,
-            "jar" => "JAR file",
-            "apk" => "APK file",
-            "whl" => "Python package",
-            _ => "Zip file",
-        },
-        [0x4D,0x5A, ..] => {
-            if ext == "dll" || ext == "lib" {
-                "Windows DLL"
-            } else if data.windows(3).take(100).any(|w| w == [0x50,0x45,0]) {
-                "Windows exe"
-            } else {"DOS exe"}
-        },
-        [0xD0,0xCF,0x11,0xE0, ..] => match ext {
-            "db" | "doc" | "ppt" | "xls" => return None,
-            "msm" | "msi" => "MSI installer",
-            _ => "Cab file"
-        },
-        [b'!',b'<',b'a',b'r',b'c',b'h',b'>', ..] => match ext {
-            "a" | "lib" => "static library",
-            "rlib" => "rust library",
-            "deb" => "debian package",
-            _ => "ar library",
-        },
-        _ => return None,
-    })
-}

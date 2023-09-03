@@ -1,7 +1,6 @@
 use ahash::HashSet;
 use chrono::DateTime;
 use chrono::Utc;
-use feat_extractor::{is_deprecated_requirement, is_squatspam};
 use kitchen_sink::CrateVersion;
 use kitchen_sink::CResult;
 use kitchen_sink::DepsStats;
@@ -31,11 +30,6 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
 
 
-    if let Some(reason) = is_squatspam(k) {
-        warnings.retain(|w| !matches!(w, Warning::NoKeywords | Warning::NoCategories | Warning::NoRepositoryProperty));
-        warnings.insert(Warning::Reserved(reason.into()));
-        return Ok(warnings);
-    }
 
     let bad_ver = all.versions().iter()
         .filter(|v| !v.yanked)
@@ -217,7 +211,11 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
 async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats) {
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse() {
-            if is_deprecated_requirement(&richdep.package, &req) {
+            if {
+                let name: &str = &richdep.package;
+                let requirement = &req;
+                false
+            } {
                 warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
                 continue;
             }
