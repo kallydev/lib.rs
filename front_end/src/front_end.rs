@@ -86,6 +86,9 @@ pub struct Page {
     #[allow(dead_code)]
     critical_css_dev_url: Option<&'static str>,
     local_css_data: Option<&'static str>,
+
+    /// for libs.rs redir
+    absolute_urls: bool,
 }
 
 impl Page {
@@ -107,6 +110,10 @@ impl Page {
 
     pub(crate) fn local_css_data(&self) -> Option<templates::Html<&'static str>> {
         self.local_css_data.map(templates::Html)
+    }
+
+    pub(crate) fn url_prefix(&self) -> &'static str {
+        if self.absolute_urls { "https://lib.rs" } else { "" }
     }
 }
 
@@ -375,6 +382,7 @@ pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String
         local_css_data: Some("main li {margin-top:0.25em;margin-bottom:0.25em}"),
         noindex: false,
         search_meta: true,
+        absolute_urls: true,
         ..Default::default()
     }, templates::Html(html))?;
     Ok(())

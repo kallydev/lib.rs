@@ -63,7 +63,7 @@
     <meta name="og:determiner" content="">
     <meta name="og:site_name" content="Lib.rs">
     @if props.search_meta {
-      <link title="Lib.rs" type="application/opensearchdescription+xml" rel=search href="/opensearch.xml">
+      <link title="Lib.rs" type="application/opensearchdescription+xml" rel=search href="@props.url_prefix()/opensearch.xml">
     }
   <body vocab="http://schema.org/">
     @:content()

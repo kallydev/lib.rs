@@ -375,13 +375,9 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.'))) // css and png
                 .to(handle_libs_redir))
             .route("/{any:.*}", web::route()
-                .guard(actix_web::guard::Header("referer", "https://libs.rs"))
+                .guard(actix_web::guard::Header("host", "crates.rs"))
                 .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.')))
-                .to(handle_libs_redir))
-            .route("/{any:.*}", web::route()
-                .guard(actix_web::guard::Header("referer", "http://libs.rs"))
-                .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.')))
-                .to(handle_libs_redir))
+                .to(handle_crates_rs_redir))
             .route("/", web::get().to(handle_home))
             .route("/search", web::get().to(handle_search))
             .route("/game-engines", web::get().to(handle_game_redirect))
@@ -494,17 +490,51 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
 }
 
 async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let path = req.path();
+    if path.as_bytes().iter().any(|&b| b == b'<' || b == b'"' || b == b':' || b == b'>' || b == b'\'' || b.is_ascii_whitespace()) {
+        return Ok(HttpResponse::BadRequest().body(vec![]));
+    }
+
+    info!("libs.rs from {}", req.headers().get(header::REFERER).and_then(|h| h.to_str().ok()).unwrap_or("no-referrer"));
     let mut page = Vec::with_capacity(5000);
-    front_end::render_static_trusted_html(&mut page, "Wrong domain".into(), r##"
+    front_end::render_static_trusted_html(&mut page, "Wrong domain".into(), format!(r##"
         <h1>The domain is <b>lib.rs</b>, singular</h1>
         <p>You've navigated to lib<mark>s</mark>.rs, but the site uses <b>lib.rs</b> domain (3-letter name, like src/lib.rs).</p>
         <p>Please update your links/bookmarks/muscle memory, because the longer alias domain may stop working.</p>
-    "##.into())?;
+        <p><a rel="canonical" href="https://lib.rs{path}">&rarr; lib.rs</a><p>
+    "##))?;
 
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
-        .insert_header((header::REFRESH, format!("60;url=https://lib.rs{}", req.path())))
+        .insert_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
+        .insert_header((header::CONTENT_LOCATION, format!("https://lib.rs{path}")))
+        .insert_header((header::REFRESH, format!("60;url=https://lib.rs{path}")))
+        .no_chunking(page.len() as u64)
+        .body(page))
+}
+
+async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let path = req.path();
+    if path.as_bytes().iter().any(|&b| b == b'<' || b == b'"' || b == b':' || b == b'>' || b == b'\'' || b.is_ascii_whitespace()) {
+        return Ok(HttpResponse::BadRequest().body(vec![]));
+    }
+
+    info!("crates.rs from {}", req.headers().get(header::REFERER).and_then(|h| h.to_str().ok()).unwrap_or("no-referrer"));
+    let mut page = Vec::with_capacity(5000);
+    front_end::render_static_trusted_html(&mut page, "Unofficial".into(), format!(r##"
+        <h1>crates.<em>rs</em> is unofficial</h1>
+        <p>The official crate repository is <a rel="alternate" href="https://crates.io{path}">crates.<b>io</b></a>.</p>
+        <p>crates.<b>rs</b> is a former domain name of <a rel="canonical" href="https://lib.rs{path}">the lib.rs website</a>.</p>
+        <p>Please update your links/bookmarks/habits, because the crates.rs domain will be phased out.</p>
+    "##))?;
+
+    Ok(HttpResponse::Ok()
+        .content_type("text/html;charset=UTF-8")
+        .insert_header((header::CACHE_CONTROL, "public, max-age=60"))
+        .insert_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
+        .insert_header((header::CONTENT_LOCATION, format!("https://lib.rs{path}")))
+        .insert_header((header::REFRESH, format!("10;url=https://lib.rs{path}")))
         .no_chunking(page.len() as u64)
         .body(page))
 }
