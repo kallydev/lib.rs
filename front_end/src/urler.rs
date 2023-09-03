@@ -1,5 +1,4 @@
 use categories::Category;
-use heck::ToKebabCase;
 use kitchen_sink::CrateAuthor;
 use kitchen_sink::UserType;
 use rich_crate::Origin;
@@ -181,7 +180,7 @@ impl Urler {
 
     /// FIXME: it doesn't normalize keywords as well as the db inserter
     pub fn keyword(&self, name: &str) -> String {
-        format!("/keywords/{}", (&name.to_kebab_case()))
+        format!("/keywords/{}", name)
     }
 
     /// First page of category listing

@@ -2,7 +2,6 @@ use util::CowAscii;
 use chrono::DateTime;
 use chrono::Utc;
 use kitchen_sink::CratesIndexVersion;
-use unicase::Ascii;
 use ahash::HashMapExt;
 use crate::Urler;
 use crate::reverse_dependencies::DownloadsBar;
@@ -65,7 +64,6 @@ impl<'a> AllVersions<'a> {
                 match &origin {
                     Origin::CratesIo(name) => {
                         kitchen_sink.crates_io_meta(name).await
-                            .map_err(|e| log::error!("allver: {e}"))
                             .map(|m| m.versions)
                             .unwrap_or_default()
                     },
@@ -79,13 +77,13 @@ impl<'a> AllVersions<'a> {
         let mut release_meta: HashMap<_, _> = release_meta.into_iter()
             .map(|v| (v.num, v.audit_actions))
             .collect();
-        let downloads = downloads.map_err(|e| log::error!("d/l: {}", e)).unwrap_or_default();
+        let downloads = downloads.unwrap_or_default();
         let capitalized_name = krate.capitalized_name().to_string();
 
         let ver_dates = all.versions();
         let ver_dates: HashMap<_, _> = ver_dates.iter().map(|v| (v.num.as_str(), v)).collect();
 
-        let mut combined_meta: Vec<_> = {
+        let combined_meta: Vec<_> = {
             let index = kitchen_sink.index()?;
             let crates_io_index = index.crates_io_crates()?;
             all_versions.iter().filter_map(|version_meta| {
@@ -105,8 +103,7 @@ impl<'a> AllVersions<'a> {
                 let ver_req = req.requirement();
                 let actual_version = match crates_io_index.highest_version_matching_requirement_by_lowercase_name(&dep_name_lc, ver_req) {
                     Ok(semver) => semver,
-                    Err(e) => {
-                        log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name_lc, ver_req, e);
+                    Err(_e) => {
                         continue;
                     },
                 };
@@ -118,24 +115,22 @@ impl<'a> AllVersions<'a> {
                     } else {
                         actual_version
                     },
-                    Err(e) => {
-                        log::debug!("{e}");
+                    Err(_e) => {
                         actual_version
                     },
                 };
 
                 // TODO: track changes to req.is_optional()?
-                required_deps.entry(Ascii::new(req.crate_name())).or_insert_with(HashMap::new)
+                required_deps.entry(req.crate_name()).or_insert_with(HashMap::new)
                     .insert(mapped_to_major, display_version);
             }
 
             Some((sem, version_meta, release_date, required_deps, audit))
         }).collect() };
-        combined_meta.sort_unstable_by(|(a, ..), (b, ..)| a.cmp(b));
 
         let compat = crate::is_send(kitchen_sink.rustc_compatibility(&all)).await?;
 
-        let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
+        let mut prev_required_deps = None::<HashMap<&str, HashMap<_, _>>>;
         let mut prev_features = None::<HashSet<_>>;
         let mut prev_semver = None::<SemVer>;
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
@@ -203,18 +198,17 @@ impl<'a> AllVersions<'a> {
                             // both versions have the same crate
                             for (k, new) in new_v {
                                 if prev_v.get(k).is_none() {
-                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into()))
+                                    deps_upgraded.push((new_k, new.to_string().into()))
                                 }
                             }
                         },
                         None => {
-                            deps_added.push(new_k.into_inner());
+                            deps_added.push(new_k);
                         }
                     }
                 }
                 deps_removed.extend(prev.into_keys()
-                    .filter(|k| required_deps.get(k).is_none())
-                    .map(|k| k.into_inner()));
+                    .filter(|k| required_deps.get(k).is_none()));
             }
             prev_required_deps = Some(required_deps);
             deps_added.sort_unstable();

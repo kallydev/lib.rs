@@ -10,7 +10,6 @@ use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::MaintenanceStatus;
 use kitchen_sink::RendCtx;
-use log::error;
 
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
@@ -48,12 +47,10 @@ impl<'a> CatPage<'a> {
                             }
                             c
                         },
-                        Err(e) => {
-                            error!("Skipping in cat {o:?} because timed out {e}");
+                        Err(_e) => {
                             return None;
                         },
-                        Ok(Err(e)) => {
-                            error!("Skipping in cat {o:?} because {e}");
+                        Ok(Err(_e)) => {
                             return None;
                         },
                     };
@@ -62,8 +59,7 @@ impl<'a> CatPage<'a> {
                     }
                     let d = match crates.downloads_per_month_or_equivalent(&o).await {
                         Ok(d) => d.unwrap_or(0) as u32,
-                        Err(e) => {
-                            error!("Skipping {o:?} because dl {e}");
+                        Err(_e) => {
                             return None;
                         },
                     };

@@ -4,7 +4,6 @@ use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use manifest::IdentifiedBinFile;
-use unicase::Ascii;
 use crate::Page;
 use crate::templates;
 use crate::urler::Urler;
@@ -169,7 +168,7 @@ impl<'a> ReviewsPage<'a> {
         });
 
         let owners_s = k.crate_owners(ver.origin(), kitchen_sink::CrateOwners::All).await.unwrap_or_default();
-        let owners: HashSet<_> = owners_s.iter().filter_map(|o| o.github_login()).map(Ascii::new).collect();
+        let owners: HashSet<_> = owners_s.iter().filter_map(|o| o.github_login()).collect();
 
         let mut legend = LegendAccumulator::default();
         let mut vet_reviews: Vec<_> = vet_reviews.iter().map(|r| {
@@ -182,7 +181,7 @@ impl<'a> ReviewsPage<'a> {
                 let gh_lookup = a.email.as_ref().and_then(|e| k.user_by_email(e).ok()).flatten();
                 if let Some(u) = gh_lookup {
                     let name = u.name.map(|n| n.to_string()).or(maybe_name).unwrap_or_else(|| u.login.to_string());
-                    return (Some(if owners.contains(&Ascii::new(u.login.as_str())) {
+                    return (Some(if owners.contains(u.login.as_str()) {
                         url.crate_owner_by_github_login(&u.login)
                     } else {
                         format!("https://github.com/{}", u.login)

@@ -1,4 +1,3 @@
-use unicase::UniCase;
 use futures::future::join_all;
 use ahash::HashMap;
 use std::{time::Duration, collections::hash_map::Entry};
@@ -162,13 +161,7 @@ pub struct Criterion {
     pub implies: Option<StrOrVec>,
     pub aggregated_from: Option<String>,
 }
-
-#[derive(Debug, Clone, Hash, Eq, PartialEq, serde::Deserialize)]
-#[serde(transparent)]
-pub struct CrateName(
-    #[serde(deserialize_with = "u")]
-    pub UniCase<String>
-);
+pub type CrateName = String;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -186,14 +179,6 @@ pub struct AuditsFile {
     pub trusted: HashMap<CrateName, Vec<Trusted>>,
 }
 
-
-fn u<'de, D>(deserializer: D) -> Result<UniCase<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value: String = serde::Deserialize::deserialize(deserializer)?;
-    Ok(UniCase::new(value))
-}
 
 #[derive(Debug, Clone)]
 pub struct AuditSource {
@@ -350,46 +335,8 @@ pub struct AuditSources {
 }
 
 impl AuditSources {
-    pub fn for_crate(&self, name: &str) -> Vec<Review<'_>> {
-        let iname = CrateName(UniCase::new(name.into()));
-        let mut out = vec![];
-
-        for src in &self.all {
-            if let Some((cname, audits)) = src.audits.audits.get_key_value(&iname) {
-                for audit in audits {
-                    out.push(Review {
-                        crate_name: cname.0.as_str(),
-                        src,
-                        audit: AuditKind::Audit(audit),
-                    });
-                }
-            }
-            if let Some((cname, waudits)) = src.audits.wildcard_audits.get_key_value(&iname) {
-                for audit in waudits {
-                    out.push(Review {
-                        crate_name: cname.0.as_str(),
-                        src,
-                        audit: AuditKind::WildcardAudit(audit),
-                    });
-                }
-            }
-        }
-
-        // Unconditionally trusted crates are least useful, so use as last resort
-        if out.is_empty() {
-            for src in &self.all {
-                if let Some((cname, taudits)) = src.audits.trusted.get_key_value(&iname) {
-                    for audit in taudits {
-                        out.push(Review {
-                            crate_name: cname.0.as_str(),
-                            src,
-                            audit: AuditKind::Trusted(audit),
-                        });
-                    }
-                }
-            }
-        }
-        out
+    pub fn for_crate(&self, _name: &str) -> Vec<Review<'_>> {
+        vec![]
     }
 
     fn cleaned(mut self, resolve_crates_io_id: &(dyn Fn(i64) -> String + Send + Sync)) -> Self {
@@ -418,7 +365,7 @@ impl AuditSources {
                 }
             }
 
-            for (CrateName(crate_name), audits) in &mut s.audits.audits.iter_mut() {
+            for (crate_name, audits) in &mut s.audits.audits.iter_mut() {
                 let mut tmp = HashMap::<String, &mut Audit>::default();
                 tmp.reserve(audits.len());
 

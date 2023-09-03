@@ -22,7 +22,6 @@ use kitchen_sink::SemVer;
 use kitchen_sink::UserType;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
-use log::warn;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -424,7 +423,7 @@ async fn latest_version_matching_requirement(req: &str, deadline: Instant, kitch
                     });
             }
         },
-        Err(e) => warn!("{req} parse error: {e}"),
+        Err(e) => panic!("{req} parse error: {e}"),
     }
     None
 }

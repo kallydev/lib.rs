@@ -28,7 +28,6 @@ use kitchen_sink::RevDependencies;
 use kitchen_sink::Severity;
 use kitchen_sink::{DepTy, KitchenSink, Origin};
 
-use log::warn;
 use manifest::IdentifiedBinFile;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Repo;
@@ -38,7 +37,7 @@ use rich_crate::RichDep;
 use semver::Version as SemVer;
 use std::borrow::Cow;
 use std::cmp::Ordering;
-use std::f64::consts::PI;
+
 use std::fmt::Display;
 use std::hash::Hash;
 
@@ -799,7 +798,7 @@ impl<'a> CratePage<'a> {
         self.all.versions().iter().filter_map(|v| Some(Version {
             yanked: v.yanked,
             num: &v.num,
-            semver: SemVer::parse(&v.num).map_err(|e| warn!("semver parse {} {:?}", e, v.num)).ok()?,
+            semver: SemVer::parse(&v.num).ok()?,
             created_at: v.created_at,
         }))
     }
@@ -832,26 +831,7 @@ impl<'a> CratePage<'a> {
 
         let dl = downloads_per_month_or_equivalent.unwrap_or(150);
         let min_recent_downloads = (dl as u32 / 2).max(150);
-        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {e}")).ok().unwrap_or_default()
-    }
-
-    pub(crate) fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
-        fn coords(val: u32, total: u32, radius: f64) -> (f64, f64) {
-            ((2. * PI * f64::from(val) / f64::from(total)).sin() * radius + radius, (PI + 2. * PI * f64::from(val) / f64::from(total)).cos() * radius + radius)
-        }
-        let radius = diameter / 2;
-        let big_arc = len > total / 2;
-        let end = coords(start + len, total, f64::from(radius));
-        let start = coords(start, total, f64::from(radius));
-        format!(
-            "M {startx:.2} {starty:.2} A {radius} {radius} 0 {arcflag} 1 {endx:.2} {endy:.2} L {radius} {radius}",
-            startx = start.0.round(),
-            starty = start.1.round(),
-            radius = radius,
-            arcflag = if big_arc { "1" } else { "0" },
-            endx = end.0,
-            endy = end.1,
-        )
+        kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.ok().unwrap_or_default()
     }
 
     /// analyze dependencies checking their weight and their license
@@ -872,8 +852,7 @@ impl<'a> CratePage<'a> {
 
                 let krate = match self.get_crate_of_dependency(&name, ()).await {
                     Ok(k) => k,
-                    Err(e) => {
-                        warn!("bad dep not counted: {} {}", name, e);
+                    Err(_e) => {
                         return None;
                     },
                 };
@@ -1056,12 +1035,6 @@ fn test_vir() {
     assert_eq!(Ordering::Less, compare_virality("CC0-1.0 OR GPL", Some("LGPL-2.0+")));
 }
 
-fn compare_virality(license: &str, other_license: Option<&str>) -> Ordering {
-    let score = virality_score(license);
-    let other_score = other_license.map_or(0, virality_score);
-    score.cmp(&other_score)
-}
-
 #[test]
 fn counts() {
     let r = ReleaseCounts { total: 10, stable: 0, major: 0, major_recent: 0, patch: 0, unstable: 9, breaking: 9, breaking_recent: 0 };
@@ -1070,10 +1043,4 @@ fn counts() {
     assert_eq!(r.summary(), ("25 releases".to_string(), Some("(3 stable)".to_string())));
     let r = ReleaseCounts { total: 27, stable: 0, major: 1, major_recent: 0, patch: 23, unstable: 13, breaking: 1, breaking_recent: 0 };
     assert_eq!(r.summary(), ("27 releases".to_string(), None));
-}
-
-#[test]
-fn pie() {
-    assert_eq!("M 10.00 5.00 A 5 5 0 0 1 5.00 10.00 L 5 5", CratePage::svg_path_for_slice(1, 1, 4, 10));
-    assert_eq!("M 28.00 0.00 A 28 28 0 1 1 28.00 0.00 L 28 28", CratePage::svg_path_for_slice(0, 10, 10, 56));
 }

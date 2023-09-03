@@ -25,7 +25,6 @@ use std::time::Duration;
 use tokio::time::Instant;
 use tokio::time::timeout;
 use tokio::time::timeout_at;
-use log::error;
 
 /// Editorialize the category list a little
 const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
@@ -185,7 +184,7 @@ impl<'a> HomePage<'a> {
             // mark seen from least popular (assuming they're more specific)
             for (cat, top) in c.iter_mut().rev() {
                 let top: Vec<_> = top.as_ref().map(|v| v.as_slice())
-                    .map_err(|e| error!("top fail: {e}")).unwrap_or_default()
+                .unwrap_or_default()
                     .iter()
                     .take(35)
                     .filter(|c| seen.get(c).is_none())
@@ -214,7 +213,7 @@ impl<'a> HomePage<'a> {
                             }
                             cat.top.push(c)
                         },
-                        Err(e) => error!("catstream: {e} (in {})", cat.cat.slug),
+                        Err(e) => panic!("catstream: {e} (in {})", cat.cat.slug),
                     }
                 }
                 cat.dl = dl.max(cat.dl);

@@ -11,7 +11,6 @@ use kitchen_sink::DependencyKind;
 use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
-use log::error;
 use manifest::is_no_std_feature;
 use rich_crate::Dependency;
 use rich_crate::DetailedFeatures;
@@ -721,7 +720,6 @@ impl<'a> FeaturesPage<'a> {
         for (&dep_key, action) in feature.enables_deps.iter() {
 
             let Some(mut s) = self.dep_for_key(dep_key, action.is_conditional || action.dep_features.is_empty()) else {
-                error!("all deps should have been collected for {dep_key} of {}", self.ver.short_name());
                 continue;
             };
 

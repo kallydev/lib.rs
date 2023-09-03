@@ -20,7 +20,6 @@ use kitchen_sink::RichAuthor;
 use kitchen_sink::Rustacean;
 use kitchen_sink::SocialAccount;
 use kitchen_sink::UserType;
-use log::error;
 use rich_crate::MaintenanceStatus;
 use util::SmolStr;
 use std::borrow::Cow;
@@ -63,7 +62,6 @@ impl<'a> AuthorPage<'a> {
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
         let orgs = futures::stream::iter(orgs.unwrap_or_default()).map(|org| async move {
             kitchen_sink.github_org(&org.login).await
-                .map_err(|e| error!("org: {} {e}", &org.login))
                 .ok().and_then(|x| x)
         })
         .buffered(8)
@@ -200,10 +198,10 @@ impl<'a> AuthorPage<'a> {
         let now = Utc::now();
         futures::stream::iter(rows.into_iter())
             .map(|ownership| async move {
-                let krate = kitchen_sink.rich_crate_version_async(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?;
-                let dl = kitchen_sink.downloads_per_month(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
+                let krate = kitchen_sink.rich_crate_version_async(&ownership.origin).await.ok()?;
+                let dl = kitchen_sink.downloads_per_month(&ownership.origin).await.ok()?.unwrap_or(0) as u32;
                 let mut all_owners = kitchen_sink.crate_owners(&ownership.origin, CrateOwners::All).await
-                    .map_err(|e| error!("author collab: {:?} {e}", ownership.origin)).unwrap_or_default();
+                    .unwrap_or_default();
                 let total_owners_count = all_owners.len() as u32;
                 all_owners.retain(|o| !o.not_a_person && o.kind == OwnerKind::User);
                 let updated_days = now.signed_duration_since(ownership.latest_release).num_days();
