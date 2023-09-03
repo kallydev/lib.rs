@@ -363,7 +363,7 @@ impl<'a> ReviewsPage<'a> {
         crate::render_maybe_markdown_str(title_markdown_ish, None, Some(self.ver.short_name()))
     }
 
-    pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {
+    pub(crate) fn render_comment(&self, _markdown: &str) -> templates::Html<String> {
         let html = String::new();
         templates::Html(html)
     }

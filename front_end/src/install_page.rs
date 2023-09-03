@@ -1,9 +1,9 @@
 use crate::Page;
-use crate::make_link_fixer;
-use crate::templates;
+
+
 use kitchen_sink::KitchenSink;
-use log::warn;
-use rich_crate::Origin;
+
+
 use rich_crate::RichCrateVersion;
 
 pub struct InstallPage<'a> {

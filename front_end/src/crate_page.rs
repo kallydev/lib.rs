@@ -10,7 +10,7 @@ use chrono::prelude::*;
 use crate::base_urls_fallback;
 use crate::download_graph::DownloadsGraph;
 use crate::limit_text_len_mid;
-use crate::make_link_fixer;
+
 use crate::Page;
 use crate::parsed_url_domain;
 use crate::templates;

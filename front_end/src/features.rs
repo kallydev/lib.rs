@@ -1,9 +1,9 @@
 use ahash::HashMap;
 use ahash::HashSet;
 use crate::base_urls_fallback;
-use crate::make_link_fixer;
+
 use crate::Page;
-use crate::render_maybe_markdown_paragraph;
+
 use crate::SmolStr;
 use crate::templates;
 use crate::Urler;
@@ -180,11 +180,11 @@ pub(crate) struct DepSummary<'a> {
 }
 
 impl<'a> FeaturesPage<'a> {
-    pub(crate) fn render_comment(&self, s: &str) -> templates::Html<String> {
+    pub(crate) fn render_comment(&self, _s: &str) -> templates::Html<String> {
         let mut tmp = None;
-        let base_url = base_urls_fallback(&self.ver, &mut tmp);
-        let own_crate_name = Some(self.ver.short_name());
-        let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
+        let _base_url = base_urls_fallback(&self.ver, &mut tmp);
+        let _own_crate_name = Some(self.ver.short_name());
+        let _check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
         templates::Html(String::new())
     }
 

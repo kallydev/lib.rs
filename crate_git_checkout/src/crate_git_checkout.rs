@@ -443,14 +443,14 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
     let head = repo.head()?;
     let commit_id = head.peel_to_commit()?.id();
     let tree = head.peel_to_tree()?;
-    let mut readme = None;
-    let mut found_best = false; // it'll find many readmes, including fallbacks
+    let readme = None;
+    let found_best = false; // it'll find many readmes, including fallbacks
 
     let f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
     let prefix = Path::new(f.as_ref().map_or("", |f| f.inner_path.as_str()));
     debug!("repo prefix of {} is {}", package.name, prefix.display());
 
-    iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, _blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
@@ -461,7 +461,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
 
         let base = Path::new(base);
         let stripped = base.strip_prefix(prefix).ok();
-        let is_correct_dir = stripped.is_some();
+        let _is_correct_dir = stripped.is_some();
         let rel_path = if let Some(stripped) = stripped {
             stripped
         } else if readme.is_none() {
@@ -469,15 +469,10 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
         } else {
             return Ok(()); // don't search bad dirs if there's some readme already
         };
-        let rel_path_name = rel_path.join(name);
+        let _rel_path_name = rel_path.join(name);
         Ok(())
     })?;
     Ok(readme)
-}
-
-/// Check if given filename is a README. If `package` is missing, guess.
-fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
-false
 }
 
 #[test]

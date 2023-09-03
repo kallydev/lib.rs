@@ -246,8 +246,8 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 Warning::NoRepositoryProperty => (3, Cow::Borrowed("No repository property"), Cow::Borrowed("Specify git repository URL in Cargo.toml to help users find more information, contribute, and for lib.rs to read more info."), None::<(Cow<'static, str>, Cow<'static, str>)>),
                 Warning::NoReadmeProperty => todo!(),
                 Warning::NoReadmePackaged => todo!(),
-                Warning::NoReadmeInRepo(url) => todo!(),
-                Warning::EscapingReadmePath(path) => todo!(),
+                Warning::NoReadmeInRepo(_url) => todo!(),
+                Warning::EscapingReadmePath(_path) => todo!(),
                 Warning::ErrorCloning(url) => {
                     extended_desc = Some("At the moment we only support git, and attempt fetching when we index a new release. Cloning is necessary for lib.rs to gather data that is missing on crates.io, e.g. to correctly resolve relative URLs in README files, which depend on repository layout and non-standard URL schemes of repository hosts.");
                     (2, "Could not fetch repository".into(), format!("We've had trouble cloning git repo from {url}").into(), None)

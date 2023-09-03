@@ -291,11 +291,11 @@ impl Collector {
             ReadAs::TomlOrig => {
                 self.read_features_comments(&str_data);
             },
-            ReadAs::ReadmeMarkdown(path_prefix) => {
+            ReadAs::ReadmeMarkdown(_path_prefix) => {
             },
-            ReadAs::ReadmeAsciiDoc(path_prefix) => {
+            ReadAs::ReadmeAsciiDoc(_path_prefix) => {
             },
-            ReadAs::ReadmeRst(path_prefix) => {
+            ReadAs::ReadmeRst(_path_prefix) => {
             },
             ReadAs::GetStatsOfFile(lang) => {
                 self.stats.add_to_stats(lang, module_file_stem, &str_data);
@@ -312,7 +312,7 @@ impl Collector {
         self.features_comments = Some(feature_comments);
     }
 
-    fn finish(mut self) -> Result<CrateFilesSummary, UnarchiverError> {
+    fn finish(self) -> Result<CrateFilesSummary, UnarchiverError> {
         let mut manifest = match self.manifest {
             Some(m) => m,
             None => return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
@@ -459,7 +459,7 @@ fn may_be_executable_path(path: &Path) -> bool {
 }
 
 /// Check if given filename is a README. If `package` is missing, guess.
-fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
+fn is_readme_filename(_path: &Path, _package: Option<&Package>) -> bool {
     false
 }
 

@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use udedokei::synscrape::FeaturesEnableItems;
 use udedokei::synscrape::TextFromSourceCode;
-use util::{PushString, CowAscii};
+use util::{CowAscii};
 
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
@@ -614,35 +614,3 @@ pub struct CrateVersionSourceData {
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
-fn extract_doc_comments(code: &str) -> String {
-    let mut out = String::with_capacity(code.len() / 2);
-    let mut is_in_block_mode = false;
-    for l in code.lines() {
-        let l = l.trim_start();
-        if is_in_block_mode {
-            if let Some(offset) = l.find("*/") {
-                is_in_block_mode = false;
-                out.push_str(&l[0..offset]);
-            } else {
-                out.push_str(l);
-            }
-            out.push_ascii(b'\n');
-        } else if l.starts_with("/*!") && !l.contains("*/") {
-            is_in_block_mode = true;
-            let rest = &l[3..];
-            out.push_str(rest);
-            if !rest.trim().is_empty() {
-                out.push_ascii(b'\n');
-            }
-        } else if let Some(doccomment) = l.strip_prefix("//!") {
-            out.push_str(doccomment);
-            out.push_ascii(b'\n');
-        }
-    }
-    out
-}
-
-#[test]
-fn parse() {
-    assert_eq!("hello\nworld", extract_doc_comments("/*!\nhello\nworld */").trim());
-}

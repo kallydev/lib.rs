@@ -1214,8 +1214,8 @@ impl KitchenSink {
 
         let mut meta = self.crate_files_summary_from_repo(origin.clone()).await?;
 
-        let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-        let mut warnings = HashSet::new();
+        let _package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+        let warnings = HashSet::new();
         self.rich_crate_version_data_common(origin.clone(), meta, false, warnings).await
     }
 
@@ -1339,7 +1339,6 @@ impl KitchenSink {
         let mut github_topics = None;
         let mut github_description = None;
         let mut github_name = None;
-        let mut github_default_branch = None;
         if let Some(ref crate_repo) = maybe_repo.as_ref() {
             if let Some(mut ghrepo) = self.github_repo(crate_repo).await? {
                 // clean data against orig repo URL, because other metadata is as old,
@@ -1386,7 +1385,6 @@ impl KitchenSink {
                 } else {
                     github_description = ghrepo.description;
                 }
-                github_default_branch = ghrepo.default_branch;
                 github_name = Some(ghrepo.name);
                 github_topics = if !ghrepo.topics.is_empty() { Some(ghrepo.topics) } else { None };
             }
@@ -1421,26 +1419,15 @@ impl KitchenSink {
 
 
         // crates can be published with a repo sha1 that is never pushed
-        let mut vcs_info_git_sha1_is_broken = false;
         let canonical_http_url_sha1_broken = match &maybe_repo {
             Some(repo) => {
                 let path_in_repo = files.path_in_repo.as_deref().unwrap_or_default();
                 let url = repo.canonical_http_url_sha1(path_in_repo, files.vcs_info_git_sha1);
                 let result = self.check_url_is_valid(&url).await;
                 if !result {
-                    vcs_info_git_sha1_is_broken = true;
                     warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
 
-                    let fallback_url = if let branch @ Some(_) = github_default_branch.as_deref() {
-                        repo.canonical_http_url(path_in_repo, branch)
-                    } else {
-                        repo.canonical_http_url_sha1(path_in_repo, None)
-                    };
-                    if !self.check_url_is_valid(&fallback_url).await {
-                        warnings.insert(Warning::BrokenLink("repository relative path".into(), fallback_url.into()));
-                        files.path_in_repo = None;
-                        github_default_branch = None;
-                    }
+
                 }
                 !result
             },
@@ -1472,7 +1459,7 @@ impl KitchenSink {
         let has_buildrs = files.has("build.rs");
         let has_code_of_conduct = files.has("CODE_OF_CONDUCT.md") || files.has("docs/CODE_OF_CONDUCT.md") || files.has(".github/CODE_OF_CONDUCT.md");
 
-        let mut readme_was_missing = true;
+        let readme_was_missing = true;
         let readme_is_short = false;
 
         let features_enable_by_feature = extract_idents_enabled_by_features(&files.modules);
@@ -1753,13 +1740,10 @@ impl KitchenSink {
                 .and_then(|res| { running()?; Ok(res) })
                 .map(|checkout| block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
-                Ok(Ok(Some((mut path, found_relevant, git_sha1)))) => {
+                Ok(Ok(Some((_path, found_relevant, _git_sha1)))) => {
                     debug!("scanned repo of {} for readme match={found_relevant}", package.name);
                     // Make the path absolute, because the readme is now absolute relative to repo root,
                     // rather than relative to crate's dir within the repo
-                    if !path.is_absolute() {
-                        path = Path::new("/").join(path);
-                    }
                 },
                 Ok(Ok(None)) => {
                     warnings.insert(Warning::NoReadmeInRepo(repo.canonical_git_url().into()));
@@ -1777,9 +1761,8 @@ impl KitchenSink {
         warnings
     }
 
-    #[tracing::instrument(level="debug",skip(self, meta))]
     #[inline(never)]
-    async fn add_readme_from_crates_io(&self, meta: &mut CrateFilesSummary, name: &str, ver: &str) {
+    async fn add_readme_from_crates_io(&self, _meta: &mut CrateFilesSummary, name: &str, ver: &str) {
         let key = format!("{name}/{ver}");
         if let Ok(Some(_)) = self.readme_check_cache.get(key.as_str()) {
             return;
@@ -1787,7 +1770,7 @@ impl KitchenSink {
 
         if let Ok(Some(html)) = self.crates_io.readme(name, ver).await {
             debug!("Found readme on crates.io {name}@{ver}");
-            let html = String::from_utf8_lossy(&html).into_owned();
+            let _html = String::from_utf8_lossy(&html).into_owned();
         } else {
             let _ = self.readme_check_cache.set(key, ());
             debug!("No readme on crates.io for {name}@{ver}");
@@ -2587,10 +2570,7 @@ impl KitchenSink {
         bad_categories.append(&mut keywords_from_categories);
 
 
-        let mut readme_text = Vec::new();
-        let mut lib_text = source_data.lib_file.as_ref().map(|rs| {
-            let lines = rs.lines().filter_map(|l| l.strip_prefix("//!")).join("\n");
-        }).unwrap_or_default();
+        let  readme_text = Vec::new();
 
         let ranked_phrases = self.extract_ranked_phrases(&manifest, &readme_text, source_data.github_description.as_deref(), &source_data.text_from_source_code)?;
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);

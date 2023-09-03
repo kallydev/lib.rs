@@ -16,7 +16,6 @@ use itertools::Itertools;
 pub struct CrateVersionInputs<'a> {
     pub versions: &'a [CrateVersion],
     pub description: &'a str,
-    pub readme: Option<&'a Handle>,
     pub owners: &'a [CrateOwner],
     pub authors: &'a [Author],
     pub contributors: Option<u32>, // based on source history
@@ -169,75 +168,6 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
     s
 }
 
-#[derive(Default)]
-struct MarkupProps {
-    text_len: usize,
-    code_len: usize,
-    list_or_table_rows: u16,
-    images: u16,
-    pre_blocks: u16,
-    sections: u16,
-}
-
-fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
-    match node.data {
-        NodeData::Text { ref contents } => {
-            let len = contents.borrow().trim().len();
-            if len > 0 {
-                if in_code {
-                    props.code_len += len + 1; // +1 to account for separators that were trimmed
-                } else {
-                    props.text_len += len + 1;
-                }
-            }
-            return; // has no children
-        },
-        NodeData::Element { ref name, ref attrs, .. } => {
-            match name.local.get(..).unwrap() {
-                "img" => {
-                    if let Some(src) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "src") {
-                    }
-                    props.images += 1;
-                    return;
-                },
-                "li" | "tr" => props.list_or_table_rows += 1,
-                "a" => {
-                    if let Some(href) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "href") {
-                    }
-                },
-                "pre" => {
-                    in_code = true;
-                    props.pre_blocks += 1;
-                },
-                "code" => in_code = true,
-                "h1" | "h2" | "h3" | "h4" | "h5" => props.sections += 1,
-                _ => {},
-            }
-        },
-        _ => {},
-    }
-    for child in node.children.borrow().iter() {
-        fill_props(child, props, in_code);
-    }
-}
-
-fn readme_score(readme: Option<&Handle>, is_app: bool) -> Score {
-    let mut s = Score::new();
-    let mut props = Default::default();
-    if let Some(readme) = readme {
-        fill_props(readme, &mut props, false);
-    }
-    s.frac("text length", 75, (props.text_len as f64 / 3000.).min(1.0));
-    // code examples are not expected for apps
-    s.frac("code length", if is_app { 25 } else { 100 }, (props.code_len as f64 / 2000.).min(1.0));
-    s.n("code blocks", if is_app { 15 } else { 25 }, props.pre_blocks * 5);
-    s.has("has code", if is_app { 10 } else { 30 }, props.code_len > 150 && props.pre_blocks > 0); // people really like seeing a code example
-    s.n("images", 35, props.images * 25); // I like pages with logos
-    s.n("sections", 30, props.sections * 4);
-    s.n("list or table rows", 25, props.list_or_table_rows * 2);
-    s
-}
-
 fn versions_score(ver: &[CrateVersion]) -> Score {
     let mut s = Score::new();
     let semver = ver.iter().filter(|s| !s.yanked).filter_map(|s| SemVer::parse(&s.num).ok()).collect::<Vec<_>>();
@@ -297,7 +227,6 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut score = Score::new();
 
     score.group("Cargo.toml", 2, cargo_toml_score(cr));
-    score.group("README", 5, readme_score(cr.readme, cr.is_app));
     score.group("Code", 2, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
     score.group("Authors/Owners", 3, authors_score(cr.authors, cr.owners, cr.contributors));

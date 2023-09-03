@@ -3,7 +3,7 @@ use ahash::HashMapExt;
 use crate::Page;
 use crate::templates;
 use crate::Urler;
-use search_index::SearchResults;
+
 use std::fmt::Write;
 use util::PushString;
 use util::SmolStr;

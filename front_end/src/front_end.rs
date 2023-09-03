@@ -44,7 +44,7 @@ use kitchen_sink::RendCtx;
 use kitchen_sink::Review;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::vet::Review as VetReview;
-use log::error;
+
 use maintainer_dashboard::MaintainerDashboard;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
@@ -497,39 +497,8 @@ pub(crate) fn date_now() -> impl std::fmt::Display {
     Utc::now().format("%Y-%m-%d")
 }
 
-fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
-    let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
-        s.contains("](") || // url
-        s.contains(" **"); // bold
-    let looks_like_html = s.contains("&amp;") || s.contains("&lt;") ||
-        s.split('<').filter_map(|s| s.split_once('>')).any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || matches!(s, "b" | "em" | "strong" | "i"));
-
-    let has_links = s.contains("https://");
-
-     // markdown autolinks
-    if !looks_like_markdown && !looks_like_html && (!autolink || !has_links) {
-        None
-    } else if looks_like_html && (!autolink || !has_links) {
-        Some(Cow::Borrowed(s))
-    } else {
-        // it might be markdown, but also may be just plaintext using things like `Vec<T>`, which shouldn't be a `<T>` HTML.
-        let mut uses_code_blocks = false;
-        let lines = s.lines().map(|line| {
-            if line.starts_with("```") { // code blocks show &lt; literally ;(
-                uses_code_blocks = true;
-            }
-            if uses_code_blocks || !line.contains('<') || line.starts_with("    ") || line.contains('`') || line.contains("<http") {
-                Cow::Borrowed(line)
-            } else {
-                Cow::Owned(line.replace('<', "&lt;"))
-            }
-        });
-        Some(Cow::Owned(lines.flat_map(|c| [c, Cow::Borrowed("\n")]).collect()))
-    }
-}
-
 /// Used to render descriptions
-pub(crate) fn render_maybe_markdown_str(s: &str, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
+pub(crate) fn render_maybe_markdown_str(s: &str, _base_url: Option<(&str, &str)>, _own_crate_name: Option<&str>) -> templates::Html<String> {
 
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 16);
@@ -612,7 +581,7 @@ pub(crate) fn is_it_arm() -> bool {
 }
 
 
-pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(ver: &'c RichCrateVersion, temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
+pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(_ver: &'c RichCrateVersion, _temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
 None}
 
 pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a dyn for<'x> Fn(&'x str) -> bool>) -> impl Fn(&str) -> Option<(String, String)> + 'a {

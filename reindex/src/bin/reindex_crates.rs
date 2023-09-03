@@ -21,9 +21,6 @@ use rand::{seq::SliceRandom, thread_rng};
 use ranking::CrateTemporalInputs;
 use ranking::CrateVersionInputs;
 use ranking::OverallScoreInputs;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Renderer;
 use repo_url::Repo;
 use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
@@ -96,13 +93,12 @@ fn run() -> anyhow::Result<()> {
 
     let index_thread = SpawnAbortOnDrop(rt.spawn({
         async move {
-            let renderer = Arc::new(Renderer::new(None));
             let mut n = 0usize;
             let mut next_n = 100usize;
             while let Some((ver, downloads_per_month, source_code_texts, score)) = rx.recv().await {
                 if stopped() {break;}
                 tokio::task::block_in_place(|| {
-                    index_search(&mut indexer, &lines, &renderer, &ver, downloads_per_month, source_code_texts, score)?;
+                    index_search(&mut indexer, &lines, &ver, downloads_per_month, source_code_texts, score)?;
                     n += 1;
                     if n == next_n {
                         next_n *= 2;
@@ -145,7 +141,6 @@ fn run() -> anyhow::Result<()> {
 }
 
 async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
-    let renderer = &Renderer::new(None);
     let seen_repos = &Mutex::new(HashSet::new());
     let repo_concurrency = &tokio::sync::Semaphore::new(4);
     futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(16, move |(i, origin)| {
@@ -168,7 +163,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout("rc", 59, is_send(r.index_crate(&origin, renderer, &mut tx))).await {
+        match run_timeout("rc", 59, is_send(r.index_crate(&origin, &mut tx))).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -216,7 +211,7 @@ impl Reindexer {
         }).take(3).collect()
     }
 
-async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
+async fn index_crate(&self, origin: &Origin, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
     let crates = &self.crates;
     let (k, v) = futures::try_join!(
         run_timeout("rca", 31, is_send(crates.rich_crate_async(origin))),
@@ -225,7 +220,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 
     let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
-    let (downloads_per_month, score) = run_timeout("score", 41, is_send(self.crate_overall_score(&k, &v, renderer))).await?;
+    let (downloads_per_month, score) = run_timeout("score", 41, is_send(self.crate_overall_score(&k, &v))).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, async {
@@ -239,7 +234,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 }
 }
 
-fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
+fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
     let keywords: Vec<_> = if !k.is_spam() { k.keywords().iter().map(|s| s.as_str()).collect() } else { Vec::new() };
     let version = k.version();
     let mut unique_text = String::with_capacity(4000);
@@ -279,19 +274,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             }
         };
 
-        let mut dedup = wlita::WLITA::new(variables.iter(), &mut cb);
-        if let Some(markup) = k.readme().map(|readme| &readme.markup) {
-            for (s, par) in &renderer.visible_text_by_section(markup) {
-                dedup.add_text(s);
-                dedup.add_text(par);
-            }
-        }
-        if let Some(markup) = k.lib_file_markdown() {
-            for (s, par) in &renderer.visible_text_by_section(&markup) {
-                dedup.add_text(s);
-                dedup.add_text(par);
-            }
-        }
+        let _dedup = wlita::WLITA::new(variables.iter(), &mut cb);
     }
 
     if stopped() {
@@ -313,7 +296,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
 }
 
 impl Reindexer {
-    async fn crate_overall_score(&self, all: &RichCrate, k: &RichCrateVersion, renderer: &Renderer) -> Result<(usize, f64), anyhow::Error> {
+    async fn crate_overall_score(&self, all: &RichCrate, k: &RichCrateVersion) -> Result<(usize, f64), anyhow::Error> {
         let crates = &self.crates;
         let origin = all.origin();
 
@@ -362,7 +345,6 @@ impl Reindexer {
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
             versions: all.versions(),
             description: k.description().unwrap_or(""),
-            readme: None,
             owners: &owners,
             authors: k.authors(),
             contributors: Some(contributors_count),

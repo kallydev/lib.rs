@@ -15,7 +15,6 @@ categories = { path = "../categories" }
 user_db = { path = "../user_db", version = "0.3" }
 rand = "0.8.5"
 search_index = { path = "../search_index" }
-render_readme = { path = "../render_readme" }
 feat_extractor = { path = "../feat_extractor" }
 ranking = { path = "../ranking" }
 parking_lot = "0.12.0"
