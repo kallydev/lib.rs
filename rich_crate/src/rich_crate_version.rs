@@ -7,9 +7,7 @@ pub use parse_cfg::{Cfg, Target};
 use ahash::HashSet;
 use cargo_toml::{Manifest, Package, OptionalFile};
 use crate::Author;
-use crate::Markup;
 use crate::Origin;
-use crate::Readme;
 use crate::SmolStr;
 use manifest::IdentifiedBinFile;
 use manifest::{is_no_std_feature, is_no_std_keyword};
@@ -198,10 +196,6 @@ impl RichCrateVersion {
         self.derived.path_in_repo.is_some()
     }
 
-    #[must_use] pub fn readme(&self) -> Option<&Readme> {
-        self.derived.readme.as_ref()
-    }
-
     #[must_use] pub fn readme_was_missing(&self) -> bool {
         self.derived.readme_was_missing
     }
@@ -220,16 +214,6 @@ impl RichCrateVersion {
         self.derived.bin_file.as_deref()
     }
 
-    #[must_use] pub fn lib_file_markdown(&self) -> Option<Markup> {
-        self.derived.lib_file.as_ref().and_then(|code| {
-            let out = extract_doc_comments(code);
-            if !out.trim_start().is_empty() {
-                Some(Markup::Markdown(out))
-            } else {
-                None
-            }
-        })
-    }
 
     #[must_use] pub fn has_buildrs(&self) -> bool {
         self.derived.has_buildrs || matches!(self.package().build, Some(OptionalFile::Path(_) | OptionalFile::Flag(true)))
@@ -575,7 +559,6 @@ pub struct Derived {
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,
     pub capitalized_name: String,
-    pub readme: Option<Readme>,
     pub lib_file: Option<String>,
     pub has_buildrs: bool,
     pub has_code_of_conduct: bool,
@@ -613,7 +596,6 @@ pub struct CrateVersionSourceData {
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,
     pub capitalized_name: String,
-    pub readme: Option<Readme>,
     pub lib_file: Option<String>,
     /// src/main.rs
     pub bin_file: Option<String>,

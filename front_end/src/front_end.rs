@@ -46,10 +46,6 @@ use kitchen_sink::RichAuthor;
 use kitchen_sink::vet::Review as VetReview;
 use log::error;
 use maintainer_dashboard::MaintainerDashboard;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Markup;
-use render_readme::Renderer;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
@@ -108,9 +104,9 @@ impl Page {
 }
 
 /// See `cat_page.rs.html`
-pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = cat_page::CatPage::new(cat, crates, renderer, rend).await.context("Category page data loading")?;
+    let page = cat_page::CatPage::new(cat, crates, rend).await.context("Category page data loading")?;
     templates::cat_page_html(out, &page, &urler)?;
     Ok(())
 }
@@ -179,30 +175,30 @@ pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, row
 }
 
 /// See `crate_page.rs.html`
-pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
+pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, similar: Vec<(Origin, f32)>, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<Option<DateTime<Utc>>, anyhow::Error> {
     running()?;
 
     let urler = Urler::new(Some(ver.origin().clone()));
-    let c = CratePage::new(all, ver, kitchen_sink, similar, renderer, rend).await.context("Can't load data for crate page")?;
+    let c = CratePage::new(all, ver, kitchen_sink, similar, rend).await.context("Can't load data for crate page")?;
     templates::crate_page_html(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }
 
 /// See `reverse_dependencies.rs.html`
-pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None);
     let index = kitchen_sink.index()?;
-    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index, renderer).await.context("Rev deps data loading")?;
+    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, &index).await.context("Rev deps data loading")?;
     templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }
 
 /// See `install.rs.html`
-pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::install_page::InstallPage::new(ver, kitchen_sink, renderer).await;
+    let c = crate::install_page::InstallPage::new(ver, kitchen_sink).await;
     templates::install_html(out, &urler, &c).context("install page io")?;
     Ok(())
 }
@@ -222,24 +218,24 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
 }
 
 /// See `deps.rs.html`
-pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_features_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::features::FeaturesPage::new(renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
+    let c = crate::features::FeaturesPage::new(ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;
     Ok(())
 }
 
 /// See `crev.rs.html`
-pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
+    let c = crate::crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, &urler).await;
     templates::crev_html(out, &urler, &c).context("crev page io")?;
     Ok(())
 }
 
-pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (top, upd) = futures::join!(kitchen_sink.trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(70, rend)));
     let upd = upd?;
     let top = top?;
@@ -281,7 +277,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
         critical_css_data: Some("../../style/public/home.css"),
         critical_css_dev_url: Some("/home.css"),
         ..Default::default()
-    }, &trending, &updated, &urler, renderer)?;
+    }, &trending, &updated, &urler)?;
     Ok(())
 }
 
@@ -341,25 +337,10 @@ pub fn render_error(out: &mut Vec<u8>, title: String, headline: &str, err: &anyh
 }
 
 /// See `crate_page.rs.html`
-pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_static_page(_out: &mut Vec<u8>, _title: String) -> Result<(), anyhow::Error> {
     running()?;
 
-    let (html, warnings) = renderer.page(page, &LinksContext {
-        base_url: Some(("https://lib.rs", "https://lib.rs")), nofollow: Links::Trusted,
-        own_crate_name: None, link_own_crate_to_crates_io: false,
-        link_fixer: None,
-    });
-    if !warnings.is_empty() {
-        error!("static: {warnings:?}");
-    }
-
-    templates::static_page_html(out, &Page {
-        title,
-        local_css_data: Some("main li {margin-top:0.25em;margin-bottom:0.25em}"),
-        noindex: false,
-        search_meta: true,
-        ..Default::default()
-    }, templates::Html(html))?;
+    let _html = String::new();
     Ok(())
 }
 
@@ -548,23 +529,16 @@ fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
 }
 
 /// Used to render descriptions
-pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
-    templates::Html(if let Some(markdown) = sniff_markdown(s, false) {
-        let links = LinksContext { own_crate_name, base_url, nofollow: Links::Ugc, link_own_crate_to_crates_io: false, link_fixer: None };
-        markup.markdown_str(&markdown, base_url.is_some(), &links)
-    } else {
+pub(crate) fn render_maybe_markdown_str(s: &str, base_url: Option<(&str, &str)>, own_crate_name: Option<&str>) -> templates::Html<String> {
+
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 16);
         let _ = s.to_html(&mut buf);
-        String::from_utf8(buf).unwrap_or_default()
-    })
+        templates::Html(String::from_utf8(buf).unwrap_or_default())
 }
 
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
-pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
-    templates::Html(if let Some(markdown) = sniff_markdown(s, true) {
-        markup.page(&Markup::Markdown(markdown.into_owned()), links_context).0
-    } else {
+pub(crate) fn render_maybe_markdown_paragraph(s: &str) -> templates::Html<String> {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);
         buf.extend_in_cap(b"<p>");
@@ -580,8 +554,7 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
             }
         });
         buf.extend(b"</p>");
-        String::from_utf8(buf).unwrap_or_default()
-    })
+        templates::Html(String::from_utf8(buf).unwrap_or_default())
 }
 
 /// Nicely rounded number of downloads
@@ -640,12 +613,7 @@ pub(crate) fn is_it_arm() -> bool {
 
 
 pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(ver: &'c RichCrateVersion, temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
-    ver.readme().and_then(|r| r.base_urls()).or_else(move || {
-        *temp = ver.repository_http_url().map(|r| r.exact_url.unwrap_or(r.project_url));
-        let fallback = temp.as_deref().or_else(move || ver.homepage())?;
-        Some((fallback, fallback))
-    })
-}
+None}
 
 pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a dyn for<'x> Fn(&'x str) -> bool>) -> impl Fn(&str) -> Option<(String, String)> + 'a {
     move |link_ref| {

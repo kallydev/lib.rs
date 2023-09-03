@@ -3,8 +3,6 @@ mod scorer;
 pub use self::scorer::*;
 use cargo_toml::MaintenanceStatus;
 use chrono::prelude::*;
-use render_readme::Handle;
-use render_readme::NodeData;
 use rich_crate::Author;
 use rich_crate::CrateOwner;
 use rich_crate::OwnerKind;
@@ -198,9 +196,6 @@ fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
             match name.local.get(..).unwrap() {
                 "img" => {
                     if let Some(src) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "src") {
-                        if render_readme::is_badge_url(&src.value) {
-                            return; // don't count badges
-                        }
                     }
                     props.images += 1;
                     return;
@@ -208,9 +203,6 @@ fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
                 "li" | "tr" => props.list_or_table_rows += 1,
                 "a" => {
                     if let Some(href) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "href") {
-                        if render_readme::is_badge_url(&href.value) {
-                            return; // don't count badge image children
-                        }
                     }
                 },
                 "pre" => {
@@ -624,34 +616,4 @@ pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
     let old_guard_score = 10. * 300_000. / (300_000. + f64::from(f.github_id));
 
     score_from_orgs + age_score + old_guard_score
-}
-
-#[test]
-fn test_readme_score() {
-    let ren = render_readme::Renderer::new(None);
-    let dom = ren.page_node(&render_readme::Markup::Markdown("# hello world [link](http://hrefval)
-![img](imgsrc)
-![badg](http://travis-ci.org/badge.svg)
-
-```
-code
-```
-
-* list
-* items
-".into()), &render_readme::LinksContext {
-        base_url: None,
-        nofollow: render_readme::Links::Ugc,
-        own_crate_name: None,
-        link_own_crate_to_crates_io: false,
-        link_fixer: None,
-    });
-    let mut p = Default::default();
-    fill_props(&dom, &mut p, false);
-    assert_eq!(p.images, 1);
-    assert_eq!(p.sections, 1);
-    assert_eq!(p.list_or_table_rows, 2);
-    assert_eq!(p.pre_blocks, 1);
-    assert_eq!(p.code_len, 5);
-    assert_eq!(p.text_len, 28);
 }

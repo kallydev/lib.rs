@@ -4,7 +4,6 @@ use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use manifest::IdentifiedBinFile;
-use render_readme::LinksContext;
 use unicase::Ascii;
 use crate::Page;
 use crate::templates;
@@ -18,9 +17,6 @@ use kitchen_sink::SemVer;
 use kitchen_sink::vet::AuditSource;
 use kitchen_sink::vet::Review as VetReview;
 use kitchen_sink::vet;
-use render_readme::Links;
-use render_readme::Markup;
-use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -36,7 +32,6 @@ pub(crate) struct VetReviewEx<'a> {
 
 pub struct ReviewsPage<'a> {
     pub(crate) ver: &'a RichCrateVersion,
-    pub(crate) markup: &'a Renderer,
     pub(crate) advisories: Vec<Advisory>,
     /// hide text, show non-latest warning, review
     pub(crate) crev_reviews: Vec<(bool, bool, &'a Review)>,
@@ -111,7 +106,7 @@ impl<'a> LegendAccumulator<'a> {
 }
 
 impl<'a> ReviewsPage<'a> {
-    pub(crate) async fn new(crev_reviews: &'a [Review], vet_reviews: &'a [VetReview<'a>], ver: &'a RichCrateVersion, k: &'a KitchenSink, markup: &'a Renderer, url: &Urler) -> ReviewsPage<'a> {
+    pub(crate) async fn new(crev_reviews: &'a [Review], vet_reviews: &'a [VetReview<'a>], ver: &'a RichCrateVersion, k: &'a KitchenSink, url: &Urler) -> ReviewsPage<'a> {
         let version: SemVer = ver.version().parse().expect("semver");
         let cargo_crev_origin = Origin::from_crates_io_name("cargo-crev");
         let cargo_vet_origin = Origin::from_crates_io_name("cargo-vet");
@@ -221,7 +216,7 @@ impl<'a> ReviewsPage<'a> {
                 _ => false,
             };
             if let Some(note) = r.r.notes() {
-                r.fold = !note.is_empty() && !vet_notes_dupes.insert(note.clone());
+                r.fold = !note.is_empty() && !vet_notes_dupes.insert(note);
             }
         });
 
@@ -238,7 +233,6 @@ impl<'a> ReviewsPage<'a> {
             vet_reviews,
             version,
             ver,
-            markup,
             cargo_crev_origin,
             cargo_vet_origin,
             cargo_audit_origin,
@@ -366,20 +360,11 @@ impl<'a> ReviewsPage<'a> {
     }
 
     pub(crate) fn render_title(&self, title_markdown_ish: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(title_markdown_ish, &self.markup, None, Some(self.ver.short_name()))
+        crate::render_maybe_markdown_str(title_markdown_ish, None, Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {
-        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), &LinksContext {
-            base_url: None,
-            own_crate_name: Some(self.ver.short_name()),
-            link_own_crate_to_crates_io: false,
-            nofollow: Links::Ugc,
-            link_fixer: None,
-        });
-        if !warnings.is_empty() {
-            eprintln!("{} creview: {warnings:?}", self.ver.short_name());
-        }
+        let html = String::new();
         templates::Html(html)
     }
 }

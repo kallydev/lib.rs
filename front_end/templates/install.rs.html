@@ -117,11 +117,6 @@
         }}
         <p><a href="@url.krate(&c.ver)" rel="up">Back to the crate overview</a>.</p>
         <hr>
-        @if let Some(readme) = c.ver.readme() {
-          <section id=readme class="readme" vocab=""><aside><h2>Readme</h2>
-            @c.render_readme(readme)
-          </aside></section>
-        }
     </div>
   </main>
 

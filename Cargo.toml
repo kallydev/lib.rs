@@ -19,7 +19,6 @@ members = [
 "kitchen_sink",
 "manifest",
 "reindex",
-"render_readme",
 "repo_url",
 "rich_crate",
 "simple_cache",

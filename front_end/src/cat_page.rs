@@ -11,7 +11,7 @@ use kitchen_sink::KitchenSink;
 use kitchen_sink::MaintenanceStatus;
 use kitchen_sink::RendCtx;
 use log::error;
-use render_readme::Renderer;
+
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -24,13 +24,12 @@ pub struct CatPage<'a> {
     pub keywords: Vec<SmolStr>,
     pub crates: Vec<(ArcRichCrateVersion, u32)>,
     pub related_category_slugs: Vec<String>,
-    pub markup: &'a Renderer,
     pub count: usize,
     pub main_page_nav: bool,
 }
 
 impl<'a> CatPage<'a> {
-    pub(crate) async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
+    pub(crate) async fn new(cat: &'a Category, crates: &'a KitchenSink, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
         let deadline = Instant::now() + Duration::from_secs(20);
 
         let (count, keywords, related) = futures::join!(
@@ -85,7 +84,6 @@ impl<'a> CatPage<'a> {
             keywords: keywords?,
             related_category_slugs: related?,
             cat,
-            markup,
         })
     }
 
@@ -102,7 +100,7 @@ impl<'a> CatPage<'a> {
 
     /// Used to render descriptions
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(s, self.markup, None, None)
+        crate::render_maybe_markdown_str(s, None, None)
     }
 
     /// For color of the version

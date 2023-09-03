@@ -7,7 +7,6 @@ use git2::Commit;
 use git2::{Blob, ObjectType, Reference, Tree};
 use lazy_static::lazy_static;
 use log::{debug, warn, info, error};
-use render_readme::Markup;
 use repo_url::Repo;
 use std::collections::BTreeMap;
 use std::collections::hash_map::Entry::Vacant;
@@ -440,7 +439,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 }
 
 // FIXME: buggy, barely works
-pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool, Option<[u8; 20]>)>, Error> {
+pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, bool, Option<[u8; 20]>)>, Error> {
     let head = repo.head()?;
     let commit_id = head.peel_to_commit()?.id();
     let tree = head.peel_to_tree()?;
@@ -471,22 +470,6 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             return Ok(()); // don't search bad dirs if there's some readme already
         };
         let rel_path_name = rel_path.join(name);
-        if is_readme_filename(&rel_path_name, Some(package)) {
-            let text = String::from_utf8_lossy(blob.content()).into_owned();
-            if text.trim_start().is_empty() {
-                return Ok(()); // skip
-            }
-            let ext = rel_path_name.extension().unwrap_or("".as_ref());
-            let markup = if ext == "rst" {
-                Markup::Rst(text)
-            } else if ext == "adoc" || ext == "asciidoc" {
-                Markup::AsciiDoc(text)
-            } else {
-                Markup::Markdown(text)
-            };
-            readme = Some((base.to_owned(), markup, is_correct_dir, commit_id.as_bytes().try_into().ok()));
-            found_best = is_correct_dir;
-        }
         Ok(())
     })?;
     Ok(readme)
@@ -494,14 +477,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
 
 /// Check if given filename is a README. If `package` is missing, guess.
 fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
-    path.to_str().map_or(false, |s| {
-        if let Some(r) = package.map(|p| p.readme()).and_then(|p| p.as_path()).and_then(|p| p.to_str()) {
-            let r = r.trim_start_matches('.').trim_start_matches('/'); // hacky hack for ../readme
-            r.eq_ignore_ascii_case(s) // crates published on Mac have this
-        } else {
-            render_readme::is_readme_filename(path)
-        }
-    })
+false
 }
 
 #[test]

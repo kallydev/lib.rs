@@ -30,11 +30,7 @@ use kitchen_sink::{DepTy, KitchenSink, Origin};
 use locale::Numeric;
 use log::warn;
 use manifest::IdentifiedBinFile;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Renderer;
 use rich_crate::MaintenanceStatus;
-use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
@@ -72,7 +68,6 @@ pub struct CratePage<'a> {
     pub(crate) all: &'a RichCrate,
     pub(crate) ver: &'a RichCrateVersion,
     pub(crate) kitchen_sink: &'a KitchenSink,
-    pub(crate) markup: &'a Renderer,
     pub(crate) top_keyword: Option<(u32, String)>,
     pub(crate) crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
     /// own, deps (tarball, uncompressed source); last one is sloc
@@ -145,7 +140,7 @@ pub(crate) struct Contributors<'a> {
 }
 
 impl<'a> CratePage<'a> {
-    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
+    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
         let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_verified_repository_link) = futures::join!(
             kitchen_sink.is_crate_obsolete(all),
@@ -240,7 +235,6 @@ impl<'a> CratePage<'a> {
             all,
             ver,
             kitchen_sink,
-            markup,
             sizes: None,
             lang_stats: None,
             viral_license: None,
@@ -373,55 +367,16 @@ impl<'a> CratePage<'a> {
     pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         let mut tmp = None;
         let base_urls = base_urls_fallback(&self.ver, &mut tmp);
-        crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
+        crate::render_maybe_markdown_str(s, base_urls, Some(self.ver.short_name()))
     }
 
     pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
-        let k = &self.ver;
-        k.lib_file_markdown().map(|markup| {
-            let mut tmp = None;
-            let docs_url = k.docs_rs_url();
-            let base_url = docs_url.as_deref().map(|u| (u, u)).or_else(|| base_urls_fallback(k, &mut tmp));
-            let own_crate_name = Some(k.short_name());
-            let (html, warnings) = self.markup.page(&markup, &LinksContext {
-                base_url,
-                nofollow: self.nofollow_markup(),
-                own_crate_name,
-                link_own_crate_to_crates_io: true,
-                link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-            });
-            if !warnings.is_empty() {
-                warn!("{} lib: {:?}", k.short_name(), warnings);
-            }
-            templates::Html(html)
-        })
+            let html = String::new();
+            Some(templates::Html(html))
     }
 
     pub(crate) fn is_readme_short_or_irrelevant(&self) -> bool {
-        log::debug!("missing readme? {}", self.ver.readme_was_missing());
-        self.ver.readme_was_missing() || self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup))
-    }
-
-    pub(crate) fn has_no_readme_or_lib(&self) -> bool {
-        self.ver.readme().is_none() && self.ver.lib_file_markdown().is_none()
-    }
-
-    pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
-        let k = &self.ver;
-        let mut tmp = None;
-        let base_url = readme.base_urls().or_else(|| base_urls_fallback(k, &mut tmp));
-        let own_crate_name = Some(k.short_name());
-        let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
-            base_url,
-            nofollow: self.nofollow_markup(),
-            own_crate_name,
-            link_own_crate_to_crates_io: true,
-            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-        });
-        if !warnings.is_empty() {
-            warn!("{} readme: {:?}", k.short_name(), warnings);
-        }
-        templates::Html(html)
+        false
     }
 
     fn exists_check(&self, name: &str) -> bool {
@@ -430,15 +385,6 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn rel_nofollow(&self) -> templates::Html<&'static str> {
         templates::Html(if self.nofollow {"rel=\"nofollow ugc\""} else {""})
-    }
-
-    pub(crate) fn nofollow_markup(&self) -> Links {
-        // TODO: take multiple factors into account, like # of contributors, author reputation, dependents
-        if self.nofollow {
-            Links::Ugc
-        } else {
-            Links::FollowUgc
-        }
     }
 
     pub(crate) fn all_contributors(&self) -> Contributors<'_> {

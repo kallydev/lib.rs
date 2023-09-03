@@ -8,8 +8,6 @@ pub use crate::rich_crate_version::*;
 use util::SmolStr;
 
 pub use cargo_toml::Manifest;
-pub use render_readme::Markup;
-pub use render_readme::Readme;
 pub use repo_url::Repo;
 pub use repo_url::SimpleRepo;
 pub use repo_url::RepoPackage;

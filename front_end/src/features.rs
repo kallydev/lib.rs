@@ -4,7 +4,6 @@ use crate::base_urls_fallback;
 use crate::make_link_fixer;
 use crate::Page;
 use crate::render_maybe_markdown_paragraph;
-use crate::Renderer;
 use crate::SmolStr;
 use crate::templates;
 use crate::Urler;
@@ -14,7 +13,6 @@ use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
 use log::error;
 use manifest::is_no_std_feature;
-use render_readme::LinksContext;
 use rich_crate::Dependency;
 use rich_crate::DetailedFeatures;
 use rich_crate::Origin;
@@ -102,7 +100,6 @@ pub struct FeaturesPage<'a> {
     pub(crate) features: Vec<Feat<'a>>,
     pub(crate) only_dependencies: Vec<Feat<'a>>,
     pub(crate) ver: &'a RichCrateVersion,
-    renderer: &'a Renderer,
     kitchen_sink: &'a KitchenSink,
     pub(crate) default_feature_is_empty: bool,
 
@@ -188,16 +185,10 @@ impl<'a> FeaturesPage<'a> {
         let base_url = base_urls_fallback(&self.ver, &mut tmp);
         let own_crate_name = Some(self.ver.short_name());
         let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
-        let res = render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
-            base_url, own_crate_name,
-            nofollow: render_readme::Links::Ugc,
-            link_own_crate_to_crates_io: false,
-            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        });
-        res // borrow checker nonsense
+        templates::Html(String::new())
     }
 
-    pub(crate) fn new(renderer: &'a Renderer, krate: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _urler: &Urler) -> Result<Self, KitchenSinkErr> {
+    pub(crate) fn new(krate: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _urler: &Urler) -> Result<Self, KitchenSinkErr> {
         let in_features = krate.features();
         let has_explicit_default = in_features.contains_key("default");
         let items_enabled_by_features = krate.features_enable_items();
@@ -385,7 +376,6 @@ impl<'a> FeaturesPage<'a> {
             only_dependencies,
             cargo_toml_url: krate.cargo_toml_url(),
             ver: krate,
-            renderer,
             items_enabled_by_features,
             all_deps,
             features_enabled_by_default,

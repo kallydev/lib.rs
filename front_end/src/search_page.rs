@@ -3,7 +3,6 @@ use ahash::HashMapExt;
 use crate::Page;
 use crate::templates;
 use crate::Urler;
-use render_readme::Renderer;
 use search_index::SearchResults;
 use std::fmt::Write;
 use util::PushString;
@@ -15,7 +14,7 @@ pub enum SearchKind<'a> {
 }
 
 pub struct SearchPage<'a> {
-    markup: &'a Renderer,
+
     pub good_results: &'a [search_index::CrateFound],
     pub bad_results: &'a [search_index::CrateFound],
     pub query: SearchKind<'a>,
@@ -25,31 +24,29 @@ pub struct SearchPage<'a> {
 }
 
 impl SearchPage<'_> {
-    pub(crate) fn new<'a>(query: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
-        let (good_results, bad_results) = split_bad_results(results);
+    pub(crate) fn new<'a>(query: &'a str) -> SearchPage<'a> {
+        let (good_results, bad_results) = split_bad_results();
 
         SearchPage {
             query: SearchKind::Query(query),
-            markup,
             good_results,
             bad_results,
-            dym: &results.dym,
-            nothing_found_without_dym: results.nothing_found_without_dym,
-            dividing_keywords: &results.keywords,
+            dym: &[],
+            nothing_found_without_dym: false,
+            dividing_keywords: &[],
         }
     }
 
-    pub(crate) fn new_keyword<'a>(keyword: &'a str, results: &'a SearchResults, markup: &'a Renderer) -> SearchPage<'a> {
-        let (good_results, bad_results) = split_bad_results(results);
+    pub(crate) fn new_keyword<'a>(keyword: &'a str) -> SearchPage<'a> {
+        let (good_results, bad_results) = split_bad_results();
 
         SearchPage {
             query: SearchKind::Keyword(keyword),
-            markup,
             good_results,
             bad_results,
-            dividing_keywords: &results.keywords,
-            dym: &results.dym,
-            nothing_found_without_dym: results.nothing_found_without_dym,
+            dividing_keywords: &[],
+            dym: &[],
+            nothing_found_without_dym: false,
         }
     }
 
@@ -179,39 +176,24 @@ impl SearchPage<'_> {
 
     /// Used to render descriptions
     #[must_use] pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(s, self.markup, None, None)
+        crate::render_maybe_markdown_str(s, None, None)
     }
 }
 
-fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &[search_index::CrateFound]) {
-    if results.crates.len() <= 3 {
-        return (&results.crates, &[]);
-    }
-
-    // mark point where relevance drops off
-    let min_score = results.crates.get(0).map_or(0., |r| r.score) * 0.33;
-    // or where only spam is left
-    let min_base_score = (0.9 * results.crates.get(0).map_or(0., |r| r.crate_base_score)).min(0.2);
-    let num_good = results.crates.iter().take_while(|r| r.score >= min_score && r.crate_base_score > min_base_score).count();
-    let split_point = num_good.min(results.crates.len() * 9/10);
-    // when everything looks relevant, don't push feedback to the last line
-    let (good_results, mut bad_results) = results.crates.split_at(split_point);
-    // don't show a long tail of garbage if the results really are bad
-    let bad_results_cap = 10 + bad_results.len() / 2;
-    bad_results = &bad_results[..bad_results_cap.min(bad_results.len())];
-    (good_results, bad_results)
+fn split_bad_results() -> (&'static [search_index::CrateFound], &'static [search_index::CrateFound]) {
+  (&[], &[])
 }
 
-pub fn render_serp_page(out: &mut Vec<u8>, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_serp_page(out: &mut Vec<u8>, query: &str) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = SearchPage::new(query, results, markup);
+    let page = SearchPage::new(query);
     templates::serp_html(out, &page, &urler)?;
     Ok(())
 }
 
-pub fn render_keyword_page(out: &mut Vec<u8>, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_keyword_page(out: &mut Vec<u8>, keyword: &str) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = SearchPage::new_keyword(keyword, results, markup);
+    let page = SearchPage::new_keyword(keyword);
     templates::serp_html(out, &page, &urler)?;
     Ok(())
 }

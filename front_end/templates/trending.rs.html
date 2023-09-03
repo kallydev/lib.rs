@@ -4,9 +4,8 @@
 @use crate::Urler;
 @use kitchen_sink::ArcRichCrateVersion;
 @use kitchen_sink::RichCrate;
-@use render_readme::Renderer;
 
-@(page: &Page, trending: &[(ArcRichCrateVersion, RichCrate)], updated: &[(ArcRichCrateVersion, RichCrate)], url: &Urler, markup: &Renderer)
+@(page: &Page, trending: &[(ArcRichCrateVersion, RichCrate)], updated: &[(ArcRichCrateVersion, RichCrate)], url: &Urler)
 
 @:base_html(page, {
     <header id="home">
@@ -30,13 +29,13 @@
         <section class="new">
             <h3>Notable new releases</h3>
             <ul class="crates-list">
-                @:simple_list_html(updated, url, markup, true)
+                @:simple_list_html(updated, url, true)
             </ul>
         </section>
         <section class="trending">
             <h3>Trending this month</h3>
             <ul class="crates-list">
-                @:simple_list_html(trending, url, markup, false)
+                @:simple_list_html(trending, url, false)
             </ul>
         </section>
     </main>

@@ -9,7 +9,6 @@ use once_cell::sync::Lazy;
 use once_cell::sync::OnceCell;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Manifest;
-use rich_crate::Markup;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use util::SmolStr;
@@ -436,13 +435,6 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     }
     if let Some(reason) = is_squatspam_partial(k.version(), k.description()) {
         return Some(reason);
-    }
-    if let Some(readme) = k.readme() {
-        match &readme.markup {
-            Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
-                return Some("readme text");
-            }
-        }
     }
 
     if let Some(l) = k.lib_file() {

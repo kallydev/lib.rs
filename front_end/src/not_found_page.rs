@@ -1,18 +1,17 @@
 use crate::templates;
 use crate::Page;
 use crate::Urler;
-use render_readme::Renderer;
 
 pub struct NotFoundPage<'a> {
-    markup: &'a Renderer,
+
     pub results: &'a [search_index::CrateFound],
     pub query: &'a str,
     pub item_name: &'a str,
 }
 
 impl NotFoundPage<'_> {
-    pub(crate) fn new<'a>(query: &'a str, item_name: &'a str, results: &'a [search_index::CrateFound], markup: &'a Renderer) -> NotFoundPage<'a> {
-        NotFoundPage { markup, results, query, item_name }
+    pub(crate) fn new<'a>(query: &'a str, item_name: &'a str, results: &'a [search_index::CrateFound]) -> NotFoundPage<'a> {
+        NotFoundPage { results, query, item_name }
     }
 
     #[must_use] pub(crate) fn page(&self) -> Page {
@@ -59,13 +58,13 @@ impl NotFoundPage<'_> {
 
     /// Used to render descriptions
     #[must_use] pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        crate::render_maybe_markdown_str(s, self.markup, None, None)
+        crate::render_maybe_markdown_str(s, None, None)
     }
 }
 
-pub fn render_404_page(out: &mut Vec<u8>, query: &str, item_name: &str, results: &[search_index::CrateFound], markup: &Renderer) -> Result<(), anyhow::Error> {
+pub fn render_404_page(out: &mut Vec<u8>, query: &str, item_name: &str, results: &[search_index::CrateFound]) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = NotFoundPage::new(query, item_name, results, markup);
+    let page = NotFoundPage::new(query, item_name, results);
     templates::not_found_html(out, &page, &urler)?;
     Ok(())
 }

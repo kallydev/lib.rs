@@ -15,7 +15,6 @@ use kitchen_sink::RendCtx;
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
-use render_readme::Renderer;
 use util::smol_fmt;
 use util::SmolStr;
 
@@ -103,7 +102,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
     Ok(dl)
 }
 
-pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink,  rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (categories, recent_crates) = try_join(
         category_stats(kitchen_sink),
         kitchen_sink.notable_recently_updated_crates(4100, rend)).await?;

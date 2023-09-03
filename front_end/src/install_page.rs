@@ -3,11 +3,7 @@ use crate::make_link_fixer;
 use crate::templates;
 use kitchen_sink::KitchenSink;
 use log::warn;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Renderer;
 use rich_crate::Origin;
-use rich_crate::Readme;
 use rich_crate::RichCrateVersion;
 
 pub struct InstallPage<'a> {
@@ -15,19 +11,19 @@ pub struct InstallPage<'a> {
     pub is_build: bool,
     pub ver: &'a RichCrateVersion,
     pub kitchen_sink: &'a KitchenSink,
-    pub markup: &'a Renderer,
+    pub
     api_reference_url: Option<String>,
 }
 
 impl<'a> InstallPage<'a> {
-    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> InstallPage<'a> {
+    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink) -> InstallPage<'a> {
         let (is_build, is_dev) = kitchen_sink.is_build_or_dev(ver.origin()).await.expect("deps");
         let api_reference_url = if kitchen_sink.has_docs_rs(ver.origin(), ver.short_name(), ver.version()).await {
             Some(format!("https://docs.rs/{}", ver.short_name()))
         } else {
             None
         };
-        Self { is_dev, is_build, ver, kitchen_sink, markup, api_reference_url }
+        Self { is_dev, is_build, ver, kitchen_sink, api_reference_url }
     }
 
     pub(crate) fn page(&self) -> Page {
@@ -46,22 +42,6 @@ impl<'a> InstallPage<'a> {
     /// docs.rs link, if available
     pub(crate) fn api_reference_url(&self) -> Option<&str> {
         self.api_reference_url.as_deref()
-    }
-
-    pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
-        let base_url = readme.base_urls();
-        let own_crate_name = Some(self.ver.short_name());
-        let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
-        let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
-            base_url, own_crate_name,
-            nofollow: Links::Ugc,
-            link_own_crate_to_crates_io: true,
-            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        });
-        if !warnings.is_empty() {
-            warn!("{} readme: {warnings:?}", self.ver.short_name());
-        }
-        templates::Html(html)
     }
 
     pub(crate) fn page_title(&self) -> String {

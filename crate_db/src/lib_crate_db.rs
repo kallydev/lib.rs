@@ -10,9 +10,7 @@ use rich_crate::CrateOwner;
 use rich_crate::CrateVersionSourceData;
 use rich_crate::Manifest;
 use rich_crate::ManifestExt;
-use rich_crate::Markup;
 use rich_crate::Origin;
-use rich_crate::Readme;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
@@ -327,9 +325,6 @@ impl CrateDb {
         }
         if let Some(bin) = c.source_data.bin_file.as_ref() {
             insert_keyword.add_raw(hex_hash(bin).into(), 1., false);
-        }
-        if let Some(Readme { markup: Markup::Markdown(txt) | Markup::Html(txt) | Markup::Rst(txt) , ..}) = c.source_data.readme.as_ref() {
-            insert_keyword.add_raw(hex_hash(txt).into(), 1., false);
         }
 
         let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords, &insert_keyword.code_keywords);

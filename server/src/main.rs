@@ -20,7 +20,6 @@ use futures::future::Future;
 use futures::future::FutureExt;
 use futures::TryFutureExt;
 use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RendCtx;
@@ -32,9 +31,7 @@ use kitchen_sink::stopped;
 use locale::Numeric;
 use log::{debug, info, warn, error};
 use once_cell::sync::Lazy;
-use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
-use search_index::CrateSearchIndex;
 use std::convert::TryInto;
 use std::env;
 use std::path::Path;
@@ -70,8 +67,6 @@ static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 static PAGES_RENDER: Lazy<std::sync::Mutex<HashMap<Box<str>, Arc<tokio::sync::Mutex<()>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
 
 struct ServerState {
-    markup: Renderer,
-    index: CrateSearchIndex,
     crates: ArcSwap<KitchenSink>,
     page_cache_dir: PathBuf,
     data_dir: PathBuf,
@@ -147,14 +142,8 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             KitchenSink::new(&data_dir, &github_token).await
         }
     })).await??;
-    let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_data_dir().join("images.db"), rt.clone()).await?);
-    let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
-
-    let index = CrateSearchIndex::new(&data_dir)?;
 
     let state = web::Data::new(ServerState {
-        markup,
-        index,
         crates: ArcSwap::from_pointee(crates),
         page_cache_dir,
         data_dir: data_dir.clone(),
@@ -477,7 +466,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))
         .replace("$TOTAL_CRATE_NUM", &Numeric::english().format_int(total_crate_num));
     let mut page = Vec::with_capacity(md.len() * 2);
-    front_end::render_static_page(&mut page, path_capitalized, &Markup::Markdown(md), &state.markup)?;
+    front_end::render_static_page(&mut page, path_capitalized)?;
     minify_html(&mut page);
 
     mark_server_still_alive(state);
@@ -598,15 +587,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
         Ok((None, None, None))
     }).await?;
 
-    if let Some((k, is_good)) = found_crate {
-        let show_crate = if is_good { true } else {
-            let name = k.name().to_owned();
-            let state = state.clone();
-            tokio::task::spawn_blocking(move || {
-                // if search just find this crate (+ its -derive or -core or such), there's no point showing the search
-                state.index.search(&name, 4, false).unwrap_or_default().crates.len() <= 2
-            }).await.unwrap()
-        };
+    if let Some((k, _is_good)) = found_crate {
+        let show_crate = false;
         return Ok(if show_crate {
             let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
             HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
@@ -634,13 +616,12 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
     let rawtext = decoded.as_deref().unwrap_or(path);
 
     let query = rawtext.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).take(100).collect::<String>();
-    let query = query.trim().to_owned();
-    let state = state.clone();
+    let _query = query.trim().to_owned();
+    let _state = state.clone();
 
     tokio::task::spawn_blocking(move || {
-        let results = state.index.search(&query, 7, false).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
+        front_end::render_404_page(&mut page, &query, &item_name, &[])?;
         Ok(page)
     }).map(|res| {
         res?.map(|page| {
@@ -670,7 +651,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 let rend = RendCtx::new();
-                front_end::render_category(&mut page, cat, &crates, &state.markup, &rend).await?;
+                front_end::render_category(&mut page, cat, &crates, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 if rend.is_incomplete() {
@@ -874,7 +855,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let crates = state.crates.load();
         let ver = crates.rich_crate_version_async(&origin).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_install_page(&mut page, &ver, &crates, &state.markup).await?;
+        front_end::render_install_page(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
@@ -1143,7 +1124,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
                 error!("cargo vet fail: {e} {:?}", e.source())
             }).unwrap_or_default();
-            front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
+            front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
             Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
@@ -1162,7 +1143,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_trending_crates(&mut page, &crates, &state.markup, &rend).await?;
+                front_end::render_trending_crates(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
                     cache_time /= 8;
@@ -1184,7 +1165,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_global_stats(&mut page, &crates, &state.markup, &rend).await?;
+                front_end::render_global_stats(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
                     cache_time /= 8;
@@ -1388,8 +1369,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
-        let similar = state.index.similar_crates(&origin).map_err(|e| error!("similar: {e}")).unwrap_or_default();
-        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend)).await?;
+        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, Vec::new(), &crates, &rend)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         if rend.is_incomplete() {
@@ -1436,7 +1416,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
 
         let last_modified = Some(all.most_recent_release()); drop(all);
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
+        front_end::render_features_page(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
@@ -1449,7 +1429,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         let crates = state.crates.load();
         let ver = crates.rich_crate_version_async(&origin).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates, &state.markup).await?;
+        front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified: None})
@@ -1463,31 +1443,17 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     };
 
     let state: &AServerState = req.app_data().expect("appdata");
-    let norm = state.index.normalize_keyword(&query);
-    if norm != query {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{norm}"))).finish());
-    }
 
     let query = query.into_owned();
     let state2 = state.clone();
     let (query, page) = tokio::task::spawn_blocking(move || {
         if !is_alnum(&query) {
-            return Ok::<_, anyhow::Error>((query, None));
+            return Ok::<_, anyhow::Error>((query, Some(vec![])));
         }
-        let keyword_query = format!("keywords:\"{query}\"");
-        let mut results = state2.index.search(&keyword_query, 250, false)?;
+        let _keyword_query = format!("keywords:\"{query}\"");
 
-        let crates = state2.crates.load();
-        results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
-
-        if !results.crates.is_empty() {
-            let mut page: Vec<u8> = Vec::with_capacity(60_000);
-            front_end::render_keyword_page(&mut page, &query, &results, &state2.markup)?;
-            minify_html(&mut page);
-            Ok((query, Some(page)))
-        } else {
+        let _crates = state2.crates.load();
             Ok((query, None))
-        }
     }).await??;
 
     Ok(if let Some(page) = page {
@@ -1606,21 +1572,10 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let query = q.to_owned();
     Ok(serve_page(tokio::task::spawn_blocking({
-        let state = state.clone();
+        let _state = state.clone();
         move || {
-            let mut results = state.index.search(&query, 150, true)?;
-            let crates = state.crates.load();
-            results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
-
-            if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.4 {
-                return Ok(Rendered {
-                    page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
-                    cache_time: 0, refresh: false, last_modified: None
-                });
-            }
-
             let mut page = Vec::with_capacity(32000);
-            front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
+            front_end::render_serp_page(&mut page, &query)?;
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None})
         }

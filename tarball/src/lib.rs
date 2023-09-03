@@ -4,7 +4,6 @@ use libflate::gzip;
 use libflate::deflate;
 use log::{debug, warn, error};
 use manifest::IdentifiedBinFile;
-use render_readme::Markup;
 use std::collections::HashSet;
 use std::io::Read;
 use std::io;
@@ -110,7 +109,6 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<Crate
 #[derive(Debug, Clone)]
 pub struct Readme {
     pub rel_path: String,
-    pub markup: Markup,
     pub found_relevant: bool,
     pub git_sha1: Option<[u8; 20]>,
 }
@@ -123,7 +121,6 @@ pub struct CrateFilesSummary {
     pub bin_file: Option<String>,
     pub files: Vec<PathBuf>,
     /// relative path, markdown, and true if it's a good match, false if a fallback
-    pub readme: Option<Readme>,
     pub compressed_size: u64,
     pub decompressed_size: u64,
     pub is_nightly: bool,
@@ -150,7 +147,6 @@ struct Collector {
     bin_file: Option<String>,
     files: Vec<PathBuf>,
     suspicious_binary_files: Vec<(PathBuf, &'static str, u64)>,
-    markup: Option<(String, Markup)>,
     compressed_size: u64,
     decompressed_size: u64,
     is_nightly: bool,
@@ -169,7 +165,6 @@ impl Collector {
             expect_cargo_toml_orig,
             crate_name: crate_name.into(),
             manifest: None,
-            markup: None,
             features_comments: None,
             files: Vec::new(),
             lib_file: None,
@@ -297,13 +292,10 @@ impl Collector {
                 self.read_features_comments(&str_data);
             },
             ReadAs::ReadmeMarkdown(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::Markdown(str_data)));
             },
             ReadAs::ReadmeAsciiDoc(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::AsciiDoc(str_data)));
             },
             ReadAs::ReadmeRst(path_prefix) => {
-                self.markup = Some((path_prefix, Markup::Rst(str_data)));
             },
             ReadAs::GetStatsOfFile(lang) => {
                 self.stats.add_to_stats(lang, module_file_stem, &str_data);
@@ -329,17 +321,10 @@ impl Collector {
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
 
         // Something ends up reading symlinks as "../README.md" text!
-        if self.markup.as_ref().map_or(false, |(_, markup)| match markup { Markup::Markdown(m) | Markup::Rst(m) | Markup::AsciiDoc(m) | Markup::Html(m) => { m.starts_with("../")} }) {
-            debug!("Found broken symlink readme in {}", manifest.package().name());
-            self.markup = None;
-        }
 
         let (language_stats, modules) = self.stats.finish();
         Ok(CrateFilesSummary {
             language_stats, modules,
-            readme: self.markup.map(|(rel_path, markup)| Readme {
-                rel_path, markup, found_relevant: true, git_sha1: self.vcs_info_git_sha1
-            }),
             manifest,
             decompressed_size: self.decompressed_size,
             compressed_size: self.compressed_size,
@@ -475,14 +460,7 @@ fn may_be_executable_path(path: &Path) -> bool {
 
 /// Check if given filename is a README. If `package` is missing, guess.
 fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
-    path.to_str().map_or(false, |pathstr| {
-        if let Some(r) = package.and_then(|p| p.readme().as_path()).and_then(|r| r.to_str()) {
-            // packages put ./README which doesn't match README
-            r.trim_start_matches('.').trim_start_matches('/') == pathstr
-        } else {
-            render_readme::is_readme_filename(path)
-        }
-    })
+    false
 }
 
 fn ungzip_fragment(data: &[u8]) -> Option<Vec<u8>> {
@@ -562,51 +540,4 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
         },
         _ => return None,
     })
-}
-
-#[test]
-fn unpack_crate() {
-    let k = include_bytes!("../test.crate");
-    let d = read_archive(&k[..], "testing", "1.0.0").unwrap();
-    assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");
-    assert_eq!(d.manifest.package.as_ref().unwrap().version(), "0.5.1");
-    assert!(d.lib_file.unwrap().contains("fn nothing"));
-    assert_eq!(d.files.len(), 5);
-    assert!(match d.readme.unwrap().markup {
-        Markup::Rst(a) => a == "o hi\n",
-        _ => false,
-    });
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::Rust).unwrap().code, 1);
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::C).unwrap().code, 1);
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::JavaScript).unwrap().code, 0);
-    assert!(d.language_stats.langs.get(&udedokei::Language::Bash).is_none());
-    assert_eq!(d.decompressed_size, 161);
-}
-
-#[test]
-fn unpack_repo() {
-    use repo_url::Repo;
-    let test_repo_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("test.repo");
-    let repo = Repo::new("http://example.invalid/foo.git").unwrap();
-    let checkout = crate_git_checkout::checkout(&repo, &test_repo_path, false).unwrap();
-    let f = crate_git_checkout::path_in_repo(&checkout, "crates-server", &AtomicU32::new(0)).unwrap().unwrap();
-    let tree_id = f.tree;
-    let manifest = f.manifest;
-
-    let d = read_repo(&checkout, tree_id, "test", &AtomicU32::new(0)).unwrap();
-    assert_eq!(d.manifest.package, manifest.package);
-
-    assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");
-    assert_eq!(d.manifest.package.as_ref().unwrap().version(), "0.5.1");
-    assert!(d.lib_file.unwrap().contains("fn nothing"));
-    assert_eq!(d.files.len(), 5);
-    assert!(match d.readme.unwrap().markup {
-        Markup::Rst(a) => a == "o hi\n",
-        _ => false,
-    });
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::Rust).unwrap().code, 1);
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::C).unwrap().code, 1);
-    assert_eq!(d.language_stats.langs.get(&udedokei::Language::JavaScript).unwrap().code, 0);
-    assert!(d.language_stats.langs.get(&udedokei::Language::Bash).is_none());
-    assert_eq!(d.decompressed_size, 161);
 }

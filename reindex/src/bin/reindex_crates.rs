@@ -362,15 +362,7 @@ impl Reindexer {
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
             versions: all.versions(),
             description: k.description().unwrap_or(""),
-            readme: k.readme().map(|readme| {
-                renderer.page_node(&readme.markup, &LinksContext {
-                    base_url: None,
-                    nofollow: Links::Ugc,
-                    own_crate_name: Some(k.short_name()),
-                    link_own_crate_to_crates_io: false,
-                    link_fixer: None,
-                })
-            }).as_ref(),
+            readme: None,
             owners: &owners,
             authors: k.authors(),
             contributors: Some(contributors_count),

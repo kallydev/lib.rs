@@ -14,7 +14,6 @@ use kitchen_sink::Origin;
 use kitchen_sink::RevDependencies;
 use kitchen_sink::SemVer;
 use locale::Numeric;
-use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use std::cmp::Reverse;
@@ -102,7 +101,7 @@ pub struct ChangesEntry {
 }
 
 impl<'a> CratePageRevDeps<'a> {
-    pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index, _markup: &'a Renderer) -> CResult<CratePageRevDeps<'a>> {
+    pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, index: &'a Index) -> CResult<CratePageRevDeps<'a>> {
         let crate_name = ver.short_name();
         let own_name_lowercase = &*crate_name.as_ascii_lowercase();
 
