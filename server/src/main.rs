@@ -872,16 +872,16 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
 
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
+    let _origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
         Some(o) => o,
         None => return render_404_page(state, crate_name, "git crate").await,
     };
 
-    let at_ver = "x".to_owned();
+    let _at_ver = "x".to_owned();
     let state = Arc::clone(state);
     let git_url = rt_run_timeout(&state.clone().rt, "git revision lookup", 15, async move {
-        let crates = state.crates.load();
-        crates.canonical_http_of_crate_at_version(&origin, &at_ver).await
+        let _crates = state.crates.load();
+        Ok("")
     })
     .await?;
     return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, git_url)).finish());

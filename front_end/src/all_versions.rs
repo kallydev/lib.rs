@@ -52,7 +52,7 @@ pub(crate) struct VerRow<'a> {
 }
 
 impl<'a> AllVersions<'a> {
-    pub(crate) async fn new(all: &'a RichCrate, krate: &'a RichCrateVersion, all_versions: &'a [CratesIndexVersion], kitchen_sink: &KitchenSink, urler: &Urler) -> Result<AllVersions<'a>, KitchenSinkErr> {
+    pub(crate) async fn new(all: &'a RichCrate, krate: &'a RichCrateVersion, all_versions: &'a [CratesIndexVersion], kitchen_sink: &KitchenSink, _urler: &Urler) -> Result<AllVersions<'a>, KitchenSinkErr> {
         let origin = all.origin().clone();
         let is_yanked = all.is_yanked();
 
@@ -233,15 +233,6 @@ impl<'a> AllVersions<'a> {
                 })
             });
 
-            let (version_url, version_url_label) = if let Some(url) = kitchen_sink.canonical_http_of_crate_at_version_cached(&origin, version_meta.version()) {
-                let label = if url.starts_with("https://docs.rs") {"src"} else {"git"};
-                (url, label)
-            } else if krate.repository().is_some() {
-                (urler.git_source(&origin, version_meta.version()), "git")
-            } else {
-                (urler.docs_rs_source(version_meta.name(), version_meta.version()), "src")
-            };
-
             VerRow {
                 security_advisory_url,
                 yanked,
@@ -257,8 +248,8 @@ impl<'a> AllVersions<'a> {
                 yanked_by,
                 published_by,
                 msrv,
-                version_url: Some(version_url),
-                version_url_label,
+                version_url: None,
+                version_url_label: "",
             }
         }).collect();
 

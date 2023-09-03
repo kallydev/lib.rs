@@ -9,7 +9,6 @@ use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
-use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
 use futures::TryFutureExt;
 use parking_lot::RwLockWriteGuard;
@@ -74,13 +73,12 @@ pub use rich_crate::RichDep;
 pub use rich_crate::{Cfg, Target};
 pub use semver::Version as SemVer;
 
-use tarball::CrateFilesSummary;
 use cargo_toml::Manifest;
 use cargo_toml::Package;
 use categories::Category;
 use chrono::prelude::*;
 use chrono::DateTime;
-use crate_db::{builddb::BuildDb, CrateDb, CrateVersionData, RepoChange};
+use crate_db::{builddb::BuildDb, CrateDb};
 use creviews::Creviews;
 use double_checked_cell_async::DoubleCheckedCell;
 use futures::future::join_all;
@@ -96,14 +94,13 @@ use repo_url::Repo;
 use repo_url::SimpleRepo;
 pub use rich_crate::Author;
 pub use rich_crate::CrateVersion;
-use rich_crate::CrateVersionSourceData;
 pub use semver::VersionReq;
 use simple_cache::SimpleCache;
 use simple_cache::TempCache;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
-use std::panic::catch_unwind;
+
 use ahash::HashMap;
 use ahash::HashSet;
 use serde::{Serialize, Deserialize};
@@ -211,9 +208,7 @@ pub enum KitchenSinkErr {
     NotAPackage(Origin),
     #[error("data not found, wanted {}", _0)]
     DataNotFound(String),
-    #[error("tarball unarchiving error in {}", _0)]
-    UnarchiverError(String, #[source] Arc<tarball::UnarchiverError>),
-    #[error("crate has no versions")]
+    #[error("nope")]
     NoVersions,
     #[error("cached data has different version than the index")]
     CacheExpired,
@@ -920,27 +915,12 @@ impl KitchenSink {
         let _f = self.throttle.acquire().await;
         info!("Need to scan repo {:?}", repo);
         let origin = origin.clone();
-        let repo = repo.clone();
-        let package = package.clone();
-        let checkout = self.checkout_repo(repo.clone(), false).await?;
+        let _repo = repo.clone();
+        let _package = package.clone();
 
-        let (_g, stop) = Stop::new();
+        let (_g, _stop) = Stop::new();
         spawn_blocking(move || {
-            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)?;
-            if let Some(v) = pkg_ver.remove(&*package) {
-                let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
-                    let date = Utc.timestamp_opt(timestamp, 0).unwrap();
-                    CrateVersion {
-                        num: num.into(),
-                        yanked: false,
-                        updated_at: date,
-                        created_at: date,
-                    }
-                }).collect();
-                if !versions.is_empty() {
-                    return Ok(versions);
-                }
-            }
+            drop(_stop);
             Err(KitchenSinkErr::CrateNotFound(origin)).context("missing releases, even tags")?
         }).await?
     }
@@ -1115,8 +1095,6 @@ impl KitchenSink {
                 }
                 debug!("Getting/indexing {:?}", origin);
                 let _th = timeout("autoindex", 29, self.auto_indexing_throttle.acquire().map(|e| e.map_err(CError::from))).await?;
-                let reindex = timeout("reindex", 59, self.index_crate_highest_version(origin, false)).map_err(|e| { error!("{origin:?} crate reindex: {e}"); e });
-                watch("reindex", reindex).await.with_context(|| format!("reindexing {origin:?}"))?; // Pin to lower stack usage
                 timeout("reindexed data", 9, self.rich_crate_version_data_derived(origin)).await?.ok_or(KitchenSinkErr::DerivedDataTimedOut)?
             },
         };
@@ -1168,325 +1146,8 @@ impl KitchenSink {
         None
     }
 
-    #[tracing::instrument(level="debug",skip(self))]
-    #[inline(never)]
-    async fn crate_files_summary_from_repo(&self, origin: Origin) -> CResult<CrateFilesSummary> {
-        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed("not a git crate".into()))?;
-        let checkout = self.checkout_repo(repo.clone(), true).await?;
-        let (_g, stop) = Stop::new();
-        spawn_blocking(move || {
-            let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)?
-                .ok_or_else(|| {
-                    let (has, err) = crate_git_checkout::find_manifests(&checkout, &stop).unwrap_or_default();
-                    for e in err {
-                        warn!("parse err: {}", e.0);
-                    }
-                    for h in has {
-                        info!("has: {} -> {}", h.inner_path, h.manifest.package.as_ref().map_or("?", |p| p.name.as_str()));
-                    }
-                    KitchenSinkErr::CrateNotFoundInRepo(package.as_str().into(), repo.canonical_git_url().into())
-                })?;
 
 
-            let mut meta = tarball::read_repo(&checkout, found.tree, origin.short_crate_name(), &stop)?;
-            debug_assert_eq!(meta.manifest.package, found.manifest.package);
-            let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
-
-            // Allowing any other URL would allow spoofing
-            package.set_repository(Some(repo.canonical_git_url()));
-
-            meta.path_in_repo = Some(found.inner_path);
-            Ok::<_, CError>(meta)
-        }).await?
-    }
-
-    #[inline(never)]
-    async fn rich_crate_version_from_repo(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
-        tokio::task::yield_now().await;
-        let _f = self.throttle.acquire().await;
-        running()?;
-
-        let mut meta = self.crate_files_summary_from_repo(origin.clone()).await?;
-
-        let _package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-        let warnings = HashSet::new();
-        self.rich_crate_version_data_common(origin.clone(), meta, false, warnings).await
-    }
-
-    pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
-        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver)
-            .map_err(|e| KitchenSinkErr::DataNotFound(format!("{name}-{ver}: {e}")))).await?;
-
-        let meta = timeout("untar1", 70, spawn_blocking({
-                let name = name.to_owned();
-                let ver = ver.to_owned();
-                move || tarball::read_archive(&tarball[..], &name, &ver)
-            })
-            .map_err(|e| KitchenSinkErr::Internal(std::sync::Arc::new(e)))).await?
-            .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))?;
-        Ok(meta)
-    }
-
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
-        debug!("Building whole crate {name}");
-
-        let _f = timeout("data-throttle", 28, self.throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await;
-
-        let mut warnings = HashSet::new();
-
-        let origin = Origin::from_crates_io_name(name);
-        let name_lower = name.as_ascii_lowercase();
-        let name_lower = &*name_lower;
-
-        tokio::task::yield_now().await;
-        running()?;
-
-        let (meta, crates_io_meta) = futures::join!(
-            self.crate_files_summary_from_crates_io_tarball(name, ver),
-            timeout("cio meta fetch", 16, self.crates_io_meta(name_lower)),
-        );
-
-        let mut meta = meta?;
-        let crates_io_krate = crates_io_meta?.krate;
-        let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-
-        // it may contain data from "nowhere"! https://github.com/rust-lang/crates.io/issues/1624
-        if package.homepage().is_none() {
-            if let Some(url) = crates_io_krate.homepage {
-                package.set_homepage(Some(url.into()));
-            }
-        }
-        if package.documentation().is_none() {
-            if let Some(url) = crates_io_krate.documentation.as_deref() {
-                package.set_documentation(Some(url.into()));
-            }
-        }
-
-        if let Some(repo_url) = package.repository().and_then(|u| url::Url::parse(u).ok()) {
-            let host = repo_url.host_str().unwrap_or_default();
-            // definitely not a repo
-            if matches!(host, "crates.io" | "docs.rs" | "lib.rs" | "localhost") {
-                warnings.insert(Warning::NoRepositoryProperty);
-                package.repository = None;
-            }
-        } else {
-            // Guess repo URL if none was specified; must be done before getting stuff from the repo
-            warnings.insert(Warning::NoRepositoryProperty);
-            // it may contain data from nowhere! https://github.com/rust-lang/crates.io/issues/1624
-            if let Some(repo) = crates_io_krate.repository {
-                package.set_repository(Some(repo.into()));
-            } else if package.homepage().map_or(false, Repo::looks_like_repo_url) {
-                let home = package.homepage.take().and_then(Option::from);
-                package.set_repository(home);
-            }
-        }
-
-        // See if we've indexed the repo and know where the crate is
-        if package.repository().is_none() {
-            let owners = self.crate_owners(&origin, CrateOwners::Strict).await?;
-            for login in owners.iter().filter_map(|o| o.github_login()) {
-                if let Some(repo) = self.crate_db.github_repos_with_crate(login, name).await?.get(0) {
-                    let url = repo.canonical_git_url();
-                    info!("found repo {url} for crate {name}");
-                    package.set_repository(Some(url));
-                    break;
-                }
-            }
-        }
-
-        let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
-
-        running()?;
-
-        if meta.path_in_repo.is_none() {
-            if let Some(r) = maybe_repo.as_ref() {
-                meta.path_in_repo = self.crate_db.path_in_repo(r, name).await?;
-            }
-        }
-
-        watch("data-common", self.rich_crate_version_data_common(origin, meta, is_yanked, warnings)).await
-    }
-
-    ///// Fixing and faking the data
-    #[inline(never)]
-    async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
-        running()?;
-
-
-        let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-        let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
-
-        let explicit_documentation_link_existed = package.documentation().is_some();
-
-        if origin.is_crates_io() {
-            // Delete the original docs.rs link, because we have our own
-            // TODO: what if the link was to another crate or a subpage?
-            if package.documentation().as_ref().map_or(false, |s| Self::is_docs_rs_link(s)) && self.has_docs_rs(&origin, &package.name, package.version()).await {
-                package.set_documentation(None::<String>); // docs.rs is not proper docs
-            }
-        }
-
-        warnings.extend(self.remove_redundant_links(package, maybe_repo.as_ref()).await);
-
-        let mut github_topics = None;
-        let mut github_description = None;
-        let mut github_name = None;
-        if let Some(ref crate_repo) = maybe_repo.as_ref() {
-            if let Some(mut ghrepo) = self.github_repo(crate_repo).await? {
-                // clean data against orig repo URL, because other metadata is as old,
-                // but do it after knowing the latest repo url, to fix to most up to date URLs
-                let github_page_url = ghrepo.github_page_url();
-
-                // Check if the repo is a redirect to new owner
-                if let Some(ghrepo_owner) = &ghrepo.owner {
-                    let old_owner_login = crate_repo.url_owner_name().expect("gh always has");
-                    if !old_owner_login.eq_ignore_ascii_case(&ghrepo_owner.login) {
-                        let new_repo_url = ghrepo.html_url();
-                        info!("Found change in repo owner {} -> {}", old_owner_login, ghrepo_owner.login);
-                        // ownership of repos can be transferred, so redirect does not imply new login
-                        if let Some(new_repo_url) = new_repo_url {
-                            // Fetch latest one via canonical URL, not the old redirect
-                            if let Some(latest) = self.github_repo(&Repo::new(&new_repo_url)?).await? {
-                                ghrepo = latest;
-                            }
-                            package.set_repository(Some(new_repo_url));
-                        }
-                    }
-                }
-                if ghrepo.archived && files.manifest.badges.maintenance.status == MaintenanceStatus::None {
-                    files.manifest.badges.maintenance.status = MaintenanceStatus::AsIs;
-                }
-                if package.homepage().is_none() {
-                    if let Some(url) = ghrepo.homepage.as_deref() {
-                        let also_add_docs = package.documentation().is_none() && github_page_url.as_deref().map_or(false, |p| p != url);
-                        package.set_homepage(Some(url.into()));
-                        // github pages URLs are often bad, so don't even try to use them unless documentation property is missing
-                        // (especially don't try to replace docs.rs with this gamble)
-                        if also_add_docs && !explicit_documentation_link_existed {
-                            if let Some(url) = github_page_url {
-                                package.set_documentation(Some(url));
-                            }
-                        }
-                    } else if let Some(url) = github_page_url {
-                        package.set_homepage(Some(url));
-                    }
-                    warnings.extend(self.remove_redundant_links(package, maybe_repo.as_ref()).await);
-                }
-                if package.description().is_none() {
-                    package.set_description(ghrepo.description);
-                } else {
-                    github_description = ghrepo.description;
-                }
-                github_name = Some(ghrepo.name);
-                github_topics = if !ghrepo.topics.is_empty() { Some(ghrepo.topics) } else { None };
-            }
-        }
-
-        let mut github_keywords = None;
-        // Guess keywords if none were specified
-        // TODO: also ignore useless keywords that are unique db-wide
-        if github_topics.is_none() {
-            if let Some(repo) = maybe_repo.as_ref() {
-                if let Repo::GitHub(gh) = repo.host() {
-                    trace!("get gh topics");
-                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?
-                }
-            }
-        }
-        if let Some(mut topics) = github_topics {
-            for t in &mut topics {
-                if t.starts_with("rust-") || t.ends_with("-rs") {
-                    *t = t.trim_start_matches("rust-").trim_end_matches("-rs").into();
-                }
-            }
-            topics.retain(|t| match t.as_str() {
-                "rust" | "rs" | "rustlang" | "rust-lang" | "crate" | "crates" | "library" |
-                "built-with-rust" | "blazingly-fast" | "zlib-license" | "mit-license" => false,
-                _ => !t.contains("hacktober"),
-            });
-            if !topics.is_empty() {
-                github_keywords = Some(topics);
-            }
-        }
-
-
-        // crates can be published with a repo sha1 that is never pushed
-        let canonical_http_url_sha1_broken = match &maybe_repo {
-            Some(repo) => {
-                let path_in_repo = files.path_in_repo.as_deref().unwrap_or_default();
-                let url = repo.canonical_http_url_sha1(path_in_repo, files.vcs_info_git_sha1);
-                let result = self.check_url_is_valid(&url).await;
-                if !result {
-                    warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
-
-
-                }
-                !result
-            },
-            None => false,
-        };
-
-        catch_unwind(move || {
-            let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-
-        let capitalized_name = if package.name != package.name.as_ascii_lowercase() {
-            // if the crate name isn't all-lowercase, then keep it as-is
-            package.name.clone()
-        } else {
-            // Process crate's text to guess non-lowercased name
-            let mut words = vec![package.name.as_str()];
-            if let Some(ref lib) = files.lib_file {
-                words.push(lib);
-            }
-            if let Some(s) = package.description() {words.push(s);}
-            if let Some(ref s) = github_description {words.push(s);}
-            if let Some(ref s) = github_name {words.push(s);}
-            if let Some(s) = package.homepage() {words.push(s);}
-            if let Some(s) = package.documentation() {words.push(s);}
-            if let Some(s) = package.repository() {words.push(s);}
-
-            Self::capitalized_name(&package.name, words.into_iter())
-        };
-
-        let has_buildrs = files.has("build.rs");
-        let has_code_of_conduct = files.has("CODE_OF_CONDUCT.md") || files.has("docs/CODE_OF_CONDUCT.md") || files.has(".github/CODE_OF_CONDUCT.md");
-
-        let readme_was_missing = true;
-        let readme_is_short = false;
-
-
-
-        // lib file takes majority of space in cache, so remove it if it won't be used
-        if !readme_was_missing && !readme_is_short {
-            files.lib_file = None;
-        }
-
-
-        let crate_compressed_size = files.compressed_size.min(u32::MAX as _) as u32;
-        let src = CrateVersionSourceData {
-            capitalized_name,
-            crate_compressed_size,
-            // sometimes uncompressed sources without junk are smaller than tarball with junk
-            crate_decompressed_size: (files.decompressed_size as u32).max(crate_compressed_size),
-            is_nightly: files.is_nightly,
-            has_buildrs,
-            has_code_of_conduct,
-            lib_file: files.lib_file,
-            bin_file: files.bin_file,
-            github_description,
-            github_keywords,
-            path_in_repo: files.path_in_repo,
-            is_yanked,
-            vcs_info_git_sha1: files.vcs_info_git_sha1,
-            readme_was_missing,
-            canonical_http_url_sha1_broken,
-        };
-        Ok((src, files.manifest, warnings))
-
-        }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
-    }
 
     pub fn is_unmaintained_in_advisories(&self, origin: &Origin, advisories: &[Advisory], crev_reviews: &[Review], version: &SemVer) -> Result<bool, KitchenSinkErr> {
         let rustsec_flag = advisories.iter()
@@ -1508,37 +1169,6 @@ impl KitchenSink {
 
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
         format!("{}-{crate_version}", origin.short_crate_name())
-    }
-
-    pub fn canonical_http_of_crate_at_version_cached(&self, origin: &Origin, crate_version: &str) -> Option<String> {
-        self.canonical_http_of_crate_at_version_cache.get(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version).as_str()).ok().flatten()
-    }
-
-    pub async fn canonical_http_of_crate_at_version(&self, origin: &Origin, crate_version: &str) -> CResult<String> {
-        if let Some(s) = self.canonical_http_of_crate_at_version_cached(origin, crate_version) {
-            return Ok(s);
-        }
-
-        let ver = self.crate_files_summary_from_crates_io_tarball(origin.short_crate_name(), crate_version).await?;
-        if let Some(sha) = ver.vcs_info_git_sha1 {
-            let package = ver.manifest.package.as_ref().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-            if let Some(Ok(repo)) = package.repository().map(Repo::new) {
-                let path_in_repo = match ver.path_in_repo {
-                    Some(p) => p,
-                    None => self.crate_db.path_in_repo(&repo, &package.name).await?.unwrap_or_default(),
-                };
-                let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
-                self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
-                return Ok(url);
-            }
-        }
-        let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = (origin.short_crate_name()), version = (crate_version));
-        if let Some(sha) = ver.vcs_info_git_sha1 {
-            use std::fmt::Write;
-            let _ = write!(&mut url, "#{}", hex::encode(sha));
-        }
-        self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
-        Ok(url)
     }
 
     #[allow(deprecated)]
@@ -1715,54 +1345,7 @@ impl KitchenSink {
         }))
     }
 
-    #[tracing::instrument(level="debug",skip_all)]
-    async fn add_readme_from_repo(&self, meta: &mut CrateFilesSummary, maybe_repo: Option<&Repo>) -> Warnings {
-        let mut warnings = HashSet::new();
-        let Some(package) = meta.manifest.package.as_ref() else {
-            warnings.insert(Warning::NotAPackage);
-            return warnings;
-        };
-        if let Some(repo) = maybe_repo {
-            let res = self.checkout_repo(repo.clone(), true).await
-                .and_then(|res| { running()?; Ok(res) })
-                .map(|checkout| block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
-            match res {
-                Ok(Ok(Some((_path, found_relevant, _git_sha1)))) => {
-                    debug!("scanned repo of {} for readme match={found_relevant}", package.name);
-                    // Make the path absolute, because the readme is now absolute relative to repo root,
-                    // rather than relative to crate's dir within the repo
-                },
-                Ok(Ok(None)) => {
-                    warnings.insert(Warning::NoReadmeInRepo(repo.canonical_git_url().into()));
-                },
-                Ok(Err(err)) => {
-                    warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
-                    error!("Search of {} ({}) failed: {err}", package.name, repo.canonical_git_url());
-                },
-                Err(err) => {
-                    warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
-                    error!("Checkout of {} ({}) failed: {err}", package.name, repo.canonical_git_url());
-                },
-            }
-        }
-        warnings
-    }
 
-    #[inline(never)]
-    async fn add_readme_from_crates_io(&self, _meta: &mut CrateFilesSummary, name: &str, ver: &str) {
-        let key = format!("{name}/{ver}");
-        if let Ok(Some(_)) = self.readme_check_cache.get(key.as_str()) {
-            return;
-        }
-
-        if let Ok(Some(html)) = self.crates_io.readme(name, ver).await {
-            debug!("Found readme on crates.io {name}@{ver}");
-            let _html = String::from_utf8_lossy(&html).into_owned();
-        } else {
-            let _ = self.readme_check_cache.set(key, ());
-            debug!("No readme on crates.io for {name}@{ver}");
-        }
-    }
 
     #[inline(never)]
     async fn remove_redundant_links(&self, package: &mut Package, maybe_repo: Option<&Repo>) -> Warnings {
@@ -2412,51 +1995,6 @@ impl KitchenSink {
         Ok((crate_weights, dependency_weights, all_coauthors_weights))
     }
 
-    /// Maintenance: add crate to local db index
-    #[tracing::instrument(level="debug",skip_all)]
-    pub async fn index_crate(&self, k: &RichCrate, score: f64) -> CResult<()> {
-        running()?;
-        self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin()).await?).await?;
-        Ok(())
-    }
-
-    #[inline(never)]
-    pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(NaiveDate, u32, bool)]>) -> CResult<()> {
-        running()?;
-        let mut year_data = HashMap::new();
-        for (&version, &date_dls) in by_ver {
-            let version = match MiniVer::try_from(version) {
-                Ok(v) => v,
-                Err(e) => {
-                    warn!("Bad version: {} {} {}", crates_io_name, version, e);
-                    continue;
-                }
-            };
-            for (day, dls, overwrite) in date_dls.iter() {
-                let curr_year = day.year() as u16;
-                let curr_year_data = match year_data.entry(curr_year) {
-                    Vacant(e) => {
-                        e.insert((false, self.yearly.get_crate_year(crates_io_name, curr_year)?.unwrap_or_default()))
-                    },
-                    Occupied(e) => e.into_mut(),
-                };
-
-                let day_of_year = day.ordinal0() as usize;
-                let year_dls = curr_year_data.1.entry(version.clone()).or_insert_with(Default::default);
-                if year_dls.0[day_of_year] < *dls || *overwrite {
-                    curr_year_data.0 = true;
-                    year_dls.0[day_of_year] = *dls;
-                }
-            }
-        }
-        for (curr_year, (modified, curr_year_data)) in year_data {
-            if modified {
-                self.yearly.set_crate_year(crates_io_name, curr_year, &curr_year_data)?;
-            }
-        }
-        Ok(())
-    }
-
     pub fn mark_deprecated(&self, origin: &Origin, reason: &str) {
         let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
             .map_err(|e| error!("depr: {e}"));
@@ -2475,174 +2013,9 @@ impl KitchenSink {
         self.is_deprecated_crate.get(origin.to_str().as_str()).ok().flatten()
     }
 
-    #[tracing::instrument(level="debug",skip(self))]
-    #[inline(never)]
-    pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> CResult<()> {
-        running()?;
-        info!("Indexing {:?}", origin);
-
-        let index = self.index()?;
-        if !index.crate_exists(origin) {
-            let _ = self.crate_db.delete_crate(origin).await;
-            return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
-        }
-
-        timeout("before-index", 2, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
-
-        let (source_data, mut manifest, mut warnings, cache_key) = self.fetch_rich_crate_version_data(origin).await?;
-
-        let _ = block_in_place(|| self.index_msrv_from_manifest(origin, &manifest)).map_err(|e| error!("msrv {}", e));
-
-        // direct deps are used as extra keywords for similarity matching,
-        // but we're taking only niche deps to group similar niche crates together
-        let raw_deps_stats = timeout("raw-r-deps", 25, index.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
-        let mut weighed_deps = Vec::<(&str, f32)>::new();
-        let all_deps = manifest.direct_dependencies();
-        let all_deps = [(all_deps.0.as_slice(), 1.0), (all_deps.2.as_slice(), 0.33)];
-        // runtime and (lesser) build-time deps
-        for &(deps, overall_weight) in &all_deps {
-            for dep in deps {
-                if let Some(rev) = raw_deps_stats.counts.get(&*dep.package) {
-                    let right_popularity = rev.counters.direct.all() > 2 && rev.counters.direct.all() < 200 && rev.counters.runtime.def < 500 && rev.counters.runtime.opt < 800;
-                    if categories::dep_interesting_for_index(&dep.package).unwrap_or(right_popularity) {
-                        let weight = overall_weight / (1 + rev.counters.direct.all()) as f32;
-                        weighed_deps.push((&dep.package, weight));
-                    }
-                }
-            }
-        }
-        let (is_build, is_dev) = self.is_build_or_dev(origin).await?;
-
-        let mut keywords_from_categories = Vec::new();
-        Self::override_bad_categories(&mut manifest, &mut keywords_from_categories);
-
-        let package = manifest.package();
-        let repository = package.repository().and_then(|r| Repo::new(r).ok());
-        let authors = package.authors().iter().map(|a| Author::new(a)).collect::<Vec<_>>();
-
-        let mut bad_categories = Vec::new();
-        let mut category_slugs = categories::Categories::fixed_category_slugs(package.categories(), &mut bad_categories);
-        for c in &bad_categories {
-            // categories invalid for lib.rs may still be valid for crates.io (they've drifted over time)
-            if is_valid_crates_io_category_not_on_lib_rs(c) {
-                continue;
-            }
-            warnings.insert(Warning::BadCategory(c.as_str().into()));
-        }
-
-        if category_slugs.is_empty() && bad_categories.is_empty() {
-            warnings.insert(Warning::NoCategories);
-        }
-
-        if package.keywords().is_empty() {
-            warnings.insert(Warning::NoKeywords);
-        }
-
-        let mut hidden = false;
-        let mut spam = false;
-        if let Some(overrides) = self.category_and_spam_overrides.get(origin.short_crate_name()) {
-            category_slugs = overrides.iter().filter_map(|k| {
-                if k == "hidden" {
-                    hidden = true;
-                    return None;
-                } else if k == "spam" {
-                    spam = true;
-                    return None;
-                }
-                Some((**k).into())
-            }).collect();
-        }
-
-        category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
-        bad_categories.append(&mut keywords_from_categories);
-
-
-        let db_index = self.crate_db.index_latest(CrateVersionData {
-            cache_key,
-            category_slugs: &category_slugs,
-            bad_categories: &bad_categories,
-            authors: &authors,
-            origin,
-            repository: repository.as_ref(),
-            deps_stats: &weighed_deps,
-            is_build, is_dev,
-            // there's a better function for this, but it uses already-processed crate
-            is_spam_or_hidden: spam || hidden,
-            manifest: &manifest,
-            source_data: &source_data,
-            extracted_auto_keywords: &[],
-            ranked_phrases: &[],
-        });
-        let d = timeout("db-index", 16, db_index.map_err(anyhow::Error::from)).await?;
-
-        for w in &warnings {
-            debug!("{}: {}", package.name, w);
-        }
-
-        let cached = CachedCrate {
-            manifest,
-            cache_key,
-            derived: rich_crate::Derived {
-                hidden,
-                spam,
-                categories: d.categories,
-                keywords: d.keywords,
-                path_in_repo: source_data.path_in_repo,
-                vcs_info_git_sha1: source_data.vcs_info_git_sha1,
-                crate_compressed_size: source_data.crate_compressed_size,
-                crate_decompressed_size: source_data.crate_decompressed_size,
-                is_nightly: source_data.is_nightly,
-                capitalized_name: source_data.capitalized_name,
-                lib_file: source_data.lib_file,
-                bin_file: source_data.bin_file,
-                has_buildrs: source_data.has_buildrs,
-                has_code_of_conduct: source_data.has_code_of_conduct,
-                is_yanked: source_data.is_yanked,
-                readme_was_missing: source_data.readme_was_missing,
-                canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
-            },
-            warnings,
-        };
-        let origin_str = &*origin.to_str();
-        self.derived_storage.set_serialize((origin_str, ""), &cached)?;
-
-        if !maintenance_only_reindexing {
-            self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;
-        }
-        Ok(())
-    }
 
     fn extract_ranked_phrases(&self, _manifest: &Manifest, _readme_by_section: &[(String, String)], _github_description: Option<&str>) -> std::io::Result<Vec<(f32, String)>> {
 Ok(vec![])
-    }
-
-    #[tracing::instrument(level="debug",skip(self))]
-    async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
-        let ((source_data, manifest, warnings), cache_key) = match origin {
-            Origin::CratesIo(ref name) => {
-                let (name, version, is_yanked, cache_key) = {
-                    let index = self.index()?;
-                    let crates = index.crates_io_crates()?;
-                    let cache_key = index.cache_key_for_crate(name)?;
-                    let ver = crates.highest_version_by_lowercase_name(name, false).context("rich_crate_version2")?;
-                    let name = ver.name().to_string();
-                    let version = ver.version().to_string();
-                    let is_yanked = ver.is_yanked();
-                    (name, version, is_yanked, cache_key)
-                };
-                let res = watch("reindexing-cio-data", self.rich_crate_version_data_from_crates_io(&name, &version, is_yanked)).await.context("rich_crate_version_data_from_crates_io")?;
-                (res, cache_key)
-            },
-            Origin::GitHub { .. } | Origin::GitLab { .. } => {
-                if !self.crate_exists(origin) {
-                    let _ = self.crate_db.delete_crate(origin).await;
-                    return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
-                }
-                let res = watch("reindexing-repodata", self.rich_crate_version_from_repo(origin)).await?;
-                (res, 0)
-            },
-        };
-        Ok((source_data, manifest, warnings, cache_key))
     }
 
     #[inline(never)]
@@ -2682,127 +2055,6 @@ Ok(vec![])
         } else {
             name.to_owned()
         }
-    }
-
-    #[tracing::instrument(level="debug",skip_all)]
-    pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
-        let checkout = self.checkout_repo(repo.clone(), true).await?;
-        let (_g, stop) = Stop::new();
-        let (has, _) = spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop)).await??;
-        Ok(has)
-    }
-
-    #[tracing::instrument(level="debug",skip_all)]
-    async fn checkout_repo(&self, repo: Repo, shallow: bool) -> Result<crate_git_checkout::Repository, KitchenSinkErr> {
-        running()?;
-
-        let repo_url = repo.canonical_git_url();
-        let git_checkout_path = self.git_checkout_path.clone();
-        timeout("checkout", 300, spawn_blocking(move || {
-            crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{} {e}", repo.canonical_git_url())))
-        }).map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{repo_url} {e}")))).await?
-    }
-
-    #[tracing::instrument(level="debug",skip(self))]
-    #[inline(never)]
-    pub async fn index_repo(&self, repo: &Repo, as_of_version: &str) -> CResult<()> {
-        let _f = self.throttle.acquire().await;
-        running()?;
-        let checkout = self.checkout_repo(repo.clone(), false).await?;
-        let url = repo.canonical_git_url();
-
-        let check_cache_key = format!("{url}/{as_of_version}");
-        if let Ok(Some(_)) = self.repo_checkout_cache.get(check_cache_key.as_str()) {
-            debug!("skipping already indexed {url} for v{as_of_version}");
-            return Ok(());
-        }
-
-        let (_g, stop) = Stop::new();
-        let (checkout, manif) = spawn_blocking(move || {
-            let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop)
-                .with_context(|| format!("find manifests in {url}"))?;
-            for warn in warnings {
-                warn!("warning: {}", warn.0);
-            }
-            Ok::<_, CError>((checkout, manif.into_iter().filter_map(|found| {
-                let inner_path = found.inner_path;
-                let manifest = found.manifest;
-                let commit = found.commit;
-                manifest.package.map(move |p| (inner_path, p.name, commit.to_string()))
-            })))
-        }).await??;
-        self.crate_db.index_repo_crates(repo, manif).await.context("index rev repo")?;
-
-        if let Repo::GitHub(ref repo) = repo {
-            if let Some(commits) = watch("commits", self.repo_commits(repo, as_of_version)).await? {
-                let fetch_time = SystemTime::now() - Duration::from_secs(3600*24*60); // cache length of gh.repo_commits
-                for c in commits {
-                    if let Some(a) = c.author {
-                        self.index_user_m(&a, &c.commit.author, fetch_time).await?;
-                    }
-                    if let Some(a) = c.committer {
-                        self.index_user_m(&a, &c.commit.committer, fetch_time).await?;
-                    }
-                }
-            }
-        }
-
-        tokio::task::yield_now().await;
-        running()?;
-
-        let (_g, stop) = Stop::new();
-        let changes = spawn_blocking({let repo = repo.clone(); move || {
-            let mut changes = Vec::new();
-            let url = repo.canonical_git_url();
-            crate_git_checkout::find_dependency_changes(&checkout, |added, removed, age| {
-                if removed.is_empty() {
-                    if added.len() > 1 {
-                        // Divide evenly between all recommendations
-                        // and decay with age, assuming older changes are less relevant now.
-                        let weight = (1.0 / added.len().pow(2) as f64) * 30.0 / (30.0 + age as f64);
-                        if weight > 0.002 {
-                            for dep1 in added.iter().take(8) {
-                                for dep2 in added.iter().take(5) {
-                                    if dep1 == dep2 {
-                                        continue;
-                                    }
-                                    if !is_alnum(dep1) {
-                                        error!("Bad crate name {} in {}", dep1, url);
-                                        continue;
-                                    }
-                                    // Not really a replacement, but a recommendation if A then B
-                                    changes.push(RepoChange::Replaced { crate_name: dep1.into(), replacement: dep2.into(), weight })
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    for crate_name in removed {
-                        if !is_alnum(&crate_name) {
-                            error!("Bad crate name {} in {}", crate_name, url);
-                            continue;
-                        }
-
-                        if !added.is_empty() {
-                            // Assuming relevance falls a bit when big changes are made.
-                            // Removals don't decay with age (if we see great comebacks, maybe it should be split by semver-major).
-                            let weight = 8.0 / (7.0 + added.len() as f64);
-                            for replacement in &added {
-                                changes.push(RepoChange::Replaced { crate_name: crate_name.as_str().into(), replacement: replacement.into(), weight })
-                            }
-                            changes.push(RepoChange::Removed { crate_name: crate_name.into(), weight });
-                        } else {
-                            // ??? maybe use sliiight recommendation score based on existing (i.e. newer) state of deps in the repo?
-                            changes.push(RepoChange::Removed { crate_name: crate_name.into(), weight: 0.95 });
-                        }
-                    }
-                }
-            }, &stop).map(|_| changes)
-        }}).await??;
-        self.crate_db.index_repo_changes(repo, &changes).await?;
-        self.repo_checkout_cache.set(check_cache_key, ())?;
-        Ok(())
     }
 
     #[inline]
@@ -4132,7 +3384,6 @@ Ok(vec![])
     #[inline(never)]
     pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>, date_of_file: DateTime<Utc>) -> CResult<()> {
         running()?;
-        self.crate_db.index_crate_all_owners(&all_owners, date_of_file).await?;
 
         block_in_place(move || {
             let users = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
@@ -4724,21 +3975,6 @@ fn is_build_or_dev_test() {
     })).unwrap();
 }
 
-#[test]
-fn fetch_uppercase_name_and_tarball() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(rt.spawn(async move {
-        let k = KitchenSink::new_default().await.expect("Test if configured");
-        let _ = k.rich_crate_async(&Origin::from_crates_io_name("Inflector")).await.unwrap();
-        let _ = k.rich_crate_async(&Origin::from_crates_io_name("inflector")).await.unwrap();
-
-        let index = k.index().unwrap();
-        let testk = index.crates_io_crates().unwrap().get("dssim-core").unwrap().versions()[8].version().to_string();
-        let meta = k.crate_files_summary_from_crates_io_tarball("dssim-core", &testk).await.unwrap();
-        assert_eq!(meta.path_in_repo.as_deref(), Some("dssim-core"), "{meta:#?}");
-        assert_eq!(meta.vcs_info_git_sha1.as_ref().unwrap(), b"\xba\x0a\x40\xd1\x3b\x1d\x11\xb0\x19\xf6\xb6\x6a\x77\x2e\xbd\xa7\xd0\xf9\x45\x0c");
-    })).unwrap();
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn index_test() {
@@ -4888,42 +4124,5 @@ fn rustc_rel_dates() {
     for (y,m,d, ver) in RUST_RELEASE_DATES.iter().copied() {
         let date = Utc.with_ymd_and_hms(i32::from(y),u32::from(m),u32::from(d),0, 0, 0).unwrap();
         assert_eq!(ver, KitchenSink::rustc_release_from_date(&date).unwrap());
-    }
-}
-
-fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
-    matches!(slug,
-    "aerospace::drones" |
-    "aerospace::protocols" |
-    "aerospace::simulation" |
-    "aerospace::space-protocols" |
-    "aerospace::unmanned-aerial-vehicles" |
-    "aerospace" |
-    "api-bindings" |
-    "computer-vision" |
-    "external-ffi-bindings" |
-    "game-engines" |
-    "graphics" |
-    "no-std::no-alloc" |
-    "localization" |
-    "mathematics" |
-    "multimedia::encoding" |
-    "os::freebsd-apis" |
-    "os::linux-apis" |
-    "virtualization" |
-    "science::neuroscience")
-}
-
-
-#[test]
-#[allow(unused)]
-fn send_futures() {
-    fn is_send<T: Send>(_: T) {}
-
-    fn bust_send(k: &KitchenSink, r: &Repo) {
-        is_send(k.cachebust_string_for_repo(r));
-    }
-    fn fetch_send(k: &KitchenSink, r: &Origin) {
-        is_send(k.fetch_rich_crate_version_data(r));
     }
 }
