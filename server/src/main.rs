@@ -127,51 +127,6 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     let _timestamp = Arc::new(AtomicU32::new(0));
     let enabled = Arc::new(AtomicBool::new(true));
 
-    // event observer
-    state.rt.spawn({
-        let state = state.clone(); // not Arc
-        async move {
-            loop {
-                // must reload subscriber to avoid holding a reference to the old db after crates reload
-                let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
-                for _ in 0..300 {
-                    use kitchen_sink::SharedEvent::*;
-                    let Ok(batch) = subscriber.next_batch().await else { break; };
-                    for ev in batch.filter_map(|e| e.ok()) {
-                        match ev {
-                            CrateUpdated(origin_str) => {
-                                let o = Origin::from_str(&origin_str);
-                                let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = std::fs::remove_file(cache_path);
-                            },
-                            CrateIndexed(origin_str) => {
-                                let o = Origin::from_str(&origin_str);
-                                state.crates.load().reload_indexed_crate(&o);
-                                let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = std::fs::remove_file(&cache_path);
-                                background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o, 600));
-                            },
-                            CrateNeedsReindexing(origin_str) => {
-                                let o = Origin::from_str(&origin_str);
-                                let s2 = state.clone();
-                                let _runs_in_bg = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
-                                    let _b = s2.background_job.acquire().await;
-                                    // this kicks off indexing if not cached
-                                    let _ = s2.crates.load().rich_crate_version_async(&o).await;
-                                    Ok(())
-                                });
-                            },
-                            DailyStatsUpdated => {
-                                let _ = std::fs::remove_file(state.page_cache_dir.join("_stats_.html"));
-                            },
-                        }
-                    }
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
-            }
-        }
-    });
-
     let server = HttpServer::new({
         let state = state.clone(); // not arc!
         move || {

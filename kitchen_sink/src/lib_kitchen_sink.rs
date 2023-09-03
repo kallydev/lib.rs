@@ -9,7 +9,6 @@ use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
-use event_log::EventLog;
 use futures::TryFutureExt;
 
 
@@ -236,8 +235,6 @@ pub enum KitchenSinkErr {
     BadRustcCompatData,
     #[error("bad cache: {}", _0)]
     BorkedCache(String),
-    #[error("Event log error")]
-    Event(#[from] #[source] Arc<event_log::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
     #[error("Internal error: {}", _0)]
@@ -275,7 +272,6 @@ pub struct CachedCategory {
 pub struct KitchenSink {
     index: Index,
     crates_io: crates_io_client::CratesIoClient,
-    docs_rs: docs_rs_client::DocsRsClient,
     url_check_cache: TempCache<(bool, u8)>,
     readme_check_cache: TempCache<()>,
     repo_checkout_cache: TempCache<()>,
@@ -302,7 +298,6 @@ pub struct KitchenSink {
     data_path: PathBuf,
     /// login -> reason
     ablocklist: ABlockList,
-    event_log: EventLog<SharedEvent>,
     is_deprecated_crate: TempCache<String>,
     synonyms: Arc<Synonyms>,
 }
@@ -380,7 +375,6 @@ impl KitchenSink {
             readme_check_cache: TempCache::new(data_path.join("readme_check.db"), Duration::from_secs(3600*24*31*6)).context("readmecheck")?,
             repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*31*2)).context("repo_checkout.db")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).context("readmecheck")?,
-            docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).context("docs")?,
             crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, Arc::clone(&synonyms)).context("db")?,
             synonyms,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
@@ -403,7 +397,6 @@ impl KitchenSink {
             auto_indexing_throttle: tokio::sync::Semaphore::new(4),
             crate_rustc_compat_cache: RwLock::default(),
             crate_rustc_compat_db: OnceCell::new(),
-            event_log: EventLog::new(data_path.join("event_log.db")).context("events")?,
             data_path: data_path.into(),
         }))
     }
@@ -416,9 +409,6 @@ impl KitchenSink {
         }
     }
 
-    pub fn event_log(&self) -> &EventLog<SharedEvent> {
-        &self.event_log
-    }
 
     pub fn data_path() -> Result<PathBuf, KitchenSinkErr> {
         match env::var("CRATES_DATA_DIR") {
@@ -1066,7 +1056,6 @@ impl KitchenSink {
                     return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
                 }
                 if allow_stale {
-                    self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str()))?;
                     return Err(KitchenSinkErr::CacheExpired.into());
                 }
                 debug!("Getting/indexing {:?}", origin);
@@ -1381,11 +1370,11 @@ impl KitchenSink {
     }
 
     /// name is case-sensitive!
-    pub async fn has_docs_rs(&self, origin: &Origin, name: &str, ver: &str) -> bool {
+    pub async fn has_docs_rs(&self, origin: &Origin, _name: &str, _ver: &str) -> bool {
         if !origin.is_crates_io() {
             return false;
         }
-        watch("builds", self.docs_rs.builds(name, ver)).await.unwrap_or(true) // fail open
+        watch("builds", async { CResult::Ok(false) }).await.unwrap_or(true) // fail open
     }
 
     fn is_same_url(a: Option<&str>, b: Option<&str>) -> bool {

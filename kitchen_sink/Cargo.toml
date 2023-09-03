@@ -13,8 +13,6 @@ path = "src/lib_kitchen_sink.rs"
 [dependencies]
 crates_io_client = { path = "../crates_io_client" }
 deps_index = { path = "../deps_index" }
-event_log = { path = "../event_log" }
-docs_rs_client = { path = "../docs_rs_client", version = "0.4.2" }
 github_info = { path = "../github_info", version = "0.9.3" }
 user_db = { path = "../user_db", version = "0.3" }
 cargo_toml = "0.15"

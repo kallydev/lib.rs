@@ -7,8 +7,6 @@ members = [
 "categories",
 "crate_db",
 "crates_io_client",
-"docs_rs_client",
-"event_log",
 "fetcher",
 "front_end",
 "github_info",
