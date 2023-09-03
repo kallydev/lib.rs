@@ -19,9 +19,6 @@
         <nav>
             <ul>
                 <li class=active>Error</li>
-                @if !p.results.is_empty() {
-                    <li><a href="@url.search_lib_rs(&p.query)">Search</a>
-                }
                 <li><a href="@url.search_ddg(&p.query)">I'm feeling ducky</a></li>
             </ul>
         </nav>
@@ -30,29 +27,6 @@
 <main id="results">
     <div class="inner-col">
         <p class=notfound>Page not found</p>
-        @if !p.results.is_empty() {
-            <p class=tryalso>Here are some crates that mention “@p.query”. You can also try <a href="@url.search_ddg(&p.query)">searching with DuckDuckGo</a>.</p>
-            <ol>
-            @for c in p.results.iter() {
-                <li>
-                    <a href="@url.crate_by_origin(&c.origin)"><div class=h>
-                        <h4>@c.crate_name</h4>
-                        <p class=desc>@p.render_maybe_markdown_str(&c.description)</p>
-                    </div>
-                    <div class=meta>
-                        <span class="version @p.version_class(&c.version)"><span>v</span>@c.version</span>
-                        @if c.monthly_downloads >= 100 {
-                            <span class=downloads title="c.monthly_downloads recent downloads">@if let Some((num,unit)) = Some(p.downloads(c.monthly_downloads)) {@num<b>@unit</b>}</span>
-                        }
-                    </div></a>
-                </li>
-            }
-            </ol>
-            <p><a href="@url.search_lib_rs(&p.query)">See more results</a> or <a href="/">browse all categories</a>.</p>
-        } else {
-            <p>The URL you've followed is invalid, and there is no @p.item_name named “@p.query”.</p>
-            <p><a href="/">Browse categories instead</a>.</p>
-        }
     </div>
 </main>
 

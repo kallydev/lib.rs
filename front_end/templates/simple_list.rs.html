@@ -1,10 +1,8 @@
 @use kitchen_sink::ArcRichCrateVersion;
-@use chrono_humanize::HumanTime;
 @use crate::limit_description_len;
 @use crate::render_maybe_markdown_str;
 @use crate::templates::labels_html;
 @use crate::Urler;
-@use kitchen_sink::Origin;
 @use kitchen_sink::RichCrate;
 
 @(crates: &[(ArcRichCrateVersion, RichCrate)], url: &Urler, most_recently_published_list: bool)
@@ -20,10 +18,8 @@
             </div>
             <div class=meta>
                 @if most_recently_published_list {
-                    <span class="version"><span>@if let Origin::GitHub{..} = k.origin() {GitHub } else {v}</span>@all.most_recent_version()</span>
                     @:labels_html(k, (false, false), false)
-                    @if let Some(at) = all.versions().iter().map(|v| &v.created_at).max() {
-                        <span class=pubdate>@HumanTime::from(*at)</span>
+                    @if let Some(_) = all.versions().iter().map(|v| &v.created_at).max() {
                     }
                 } else {
                     @:labels_html(k, (false, false), false)

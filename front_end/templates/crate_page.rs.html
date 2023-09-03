@@ -88,7 +88,7 @@
 
     </h2>
     @if !c.blocklist_must_remove_data {
-      @if let Some(desc) = c.ver.description() {
+      @if let Some(_) = c.ver.description() {
       }
     }
     @if !c.blocklist_must_remove_data {

@@ -1,4 +1,3 @@
-@use chrono_humanize::*;
 @use crate::author_page::OwnedCrate;
 @use crate::AuthorPage;
 @use crate::format_downloads;
@@ -8,7 +7,7 @@
 @(crates: &[OwnedCrate], url: &Urler)
 
 <ul class=crates-list>
-  @for OwnedCrate{krate:k, dl, ownership:r, total_owners_count, updated_recently, ..} in crates {
+  @for OwnedCrate{krate:k, dl, ownership:r, total_owners_count,  ..} in crates {
     <li>
       <a href="@url.krate(k)">
         <div class=h>
@@ -39,7 +38,6 @@
             @if let Some(d) = r.invited_at {
               @AuthorPage::format_month(&d).
               @if !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated && k.maintenance() != MaintenanceStatus::LookingForMaintainer {
-                @if *updated_recently {Updated} else {Last updated} @HumanTime::from(r.latest_release).to_text_en(Accuracy::Rough, Tense::Past).
               }
             }
           } else {
@@ -47,7 +45,6 @@
             @if let Some(d) = r.invited_at {
               since @AuthorPage::format_month(&d)
               @if !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated && k.maintenance() != MaintenanceStatus::LookingForMaintainer && k.maintenance() != MaintenanceStatus::PassivelyMaintained {
-                (@HumanTime::from(d).to_text_en(Accuracy::Rough, Tense::Present))
               }
             }
           }

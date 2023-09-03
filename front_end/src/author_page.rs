@@ -34,7 +34,6 @@ pub struct OwnedCrate {
     pub(crate) ownership: CrateOwnerRow,
     pub(crate) all_human_owners: Vec<CrateOwner>,
     pub(crate) updated_long_time_ago: bool,
-    pub(crate) updated_recently: bool,
     pub(crate) total_owners_count: u32,
 }
 
@@ -210,7 +209,6 @@ impl<'a> AuthorPage<'a> {
                 let updated_days = now.signed_duration_since(ownership.latest_release).num_days();
                 Some(OwnedCrate {
                     updated_long_time_ago: updated_days > 3*365,
-                    updated_recently: updated_days < 32,
                     krate, dl, ownership, all_human_owners: all_owners, total_owners_count,
                 })
             })
@@ -304,7 +302,7 @@ impl<'a> AuthorPage<'a> {
     pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.aut.github.login),
-            critical_css_data: Some("../../style/public/author.css"),
+            // critical_css_data: Some("../../style/public/author.css"),
             critical_css_dev_url: Some("/author.css"),
             noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
             ..Default::default()

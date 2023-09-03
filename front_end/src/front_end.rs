@@ -54,9 +54,8 @@ use std::borrow::Cow;
 use std::io::BufWriter;
 use std::io::Write;
 use url::Url;
-use urlencoding::Encoded;
+
 use util::CowAscii;
-use util::PushInCapacity;
 use util::PushString;
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
@@ -165,7 +164,7 @@ pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, row
     running()?;
 
     let urler = Urler::new(None);
-    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
+    let c = is_send(MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, rend)).await.context("Can't load data for the dashboard")?;
     if !atom_feed {
         templates::maintainer_dashboard_html(out, &urler, &c)
     } else {
@@ -274,7 +273,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
         description: Some("Rust packages that have been recently published or gained popularity. See what's new.".to_owned()),
         noindex: false,
         search_meta: true,
-        critical_css_data: Some("../../style/public/home.css"),
+        // critical_css_data: Some("../../style/public/home.css"),
         critical_css_dev_url: Some("/home.css"),
         ..Default::default()
     }, &trending, &updated, &urler)?;
@@ -506,26 +505,6 @@ pub(crate) fn render_maybe_markdown_str(s: &str, _base_url: Option<(&str, &str)>
         templates::Html(String::from_utf8(buf).unwrap_or_default())
 }
 
-/// Used to render comments from various weird sources that are markdown-ish or plaintext
-pub(crate) fn render_maybe_markdown_paragraph(s: &str) -> templates::Html<String> {
-        use templates::ToHtml;
-        let mut buf = Vec::with_capacity(s.len() + 32);
-        buf.extend_in_cap(b"<p>");
-        s.trim().lines().for_each(|line| {
-            let _ = line.to_html(&mut buf);
-            // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
-            if line.len() < 50 ||
-                line.trim_start().bytes().nth(0).map_or(false, |b| !b.is_ascii_alphabetic()) ||
-                line.trim_end().bytes().last().map_or(false, |b| !b.is_ascii_alphabetic()) {
-                buf.extend(b"<br>");
-            } else {
-                buf.push(b' ');
-            }
-        });
-        buf.extend(b"</p>");
-        templates::Html(String::from_utf8(buf).unwrap_or_default())
-}
-
 /// Nicely rounded number of downloads
 ///
 /// To show that these numbers are just approximate.
@@ -549,14 +528,9 @@ pub(crate) fn format_downloads_verbose(num: u32) -> (String, &'static str) {
 }
 
 
-pub(crate) fn format_kbytes(bytes: u64) -> String {
-    let (num, unit) = match bytes {
-        0..=100_000 => ((bytes + 999) / 1000, "KB"),
-        0..=800_000 => ((bytes + 3999) / 5000 * 5, "KB"),
-        0..=9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
-        _ => ((bytes + 500_000) / 1_000_000, "MB"),
-    };
-    format!("{}{unit}", locale::Numeric::english().format_int(num))
+pub(crate) fn format_kbytes(_bytes: u64) -> String {
+
+    String::new()
 }
 
 pub(crate) fn url_domain(url: &str) -> Option<SmolStr> {
@@ -583,87 +557,6 @@ pub(crate) fn is_it_arm() -> bool {
 
 pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(_ver: &'c RichCrateVersion, _temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
 None}
-
-pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a dyn for<'x> Fn(&'x str) -> bool>) -> impl Fn(&str) -> Option<(String, String)> + 'a {
-    move |link_ref| {
-        let mut link_trimmed = link_ref.trim().trim_matches('`').trim_start_matches('<');
-
-        if link_trimmed.starts_with("http://") || link_trimmed.starts_with("https://") {
-            link_trimmed = link_trimmed.trim_end_matches('>');
-            return Some((link_trimmed.replace(' ', ""), link_trimmed.to_string()));
-        }
-
-        // probably text or array syntax
-        let non_url_char = |b| b > 127 || matches!(b, b' ' | b',' | b'=' | b'+' | b'^' | b'@' | b';' | b'{' | b'"' | b'$' | b'(' | b'*');
-        let is_ext = link_trimmed.starts_with('.');
-        if link_trimmed.len() <= 3 || is_ext || link_trimmed.bytes().any(non_url_char) || link_trimmed.contains("..") || link_trimmed.bytes().all(|c| !c.is_ascii_alphabetic()) {
-            return None;
-        }
-
-        // rustdoc type link
-        if (link_ref.starts_with('`') || link_trimmed.contains("::")) && !link_trimmed.contains('/') {
-            link_trimmed = link_trimmed.trim_start_matches("::");
-            let tmp2;
-            let doc_base = if let Some((prefix, rest)) = link_trimmed.split_once("::") {
-                if prefix == "std" || prefix == "core" {
-                    // search libstd
-                    link_trimmed = rest;
-                    "https://doc.rust-lang.org/stable/std/?search="
-                } else if prefix != "crate" && crate_exists.map_or(false, |exists| (exists)(prefix)) {
-                    // if it may start with crate name, search all of docs.rs
-                    "https://docs.rs/releases/search?query="
-                } else if let Some(name) = own_crate_name {
-                    if prefix == "crate" || prefix == name {
-                        link_trimmed = rest;
-                    }
-                    // if it's not crate-like, search own docs
-                    tmp2 = format!("https://docs.rs/{name}/latest/{}/?search=", name.replace('-', "_"));
-                    &tmp2
-                } else {
-                    // can't search other symbols without crate name
-                    return None;
-                }
-            } else if crate_exists.map_or(false, |exists| (exists)(link_trimmed)) {
-                // no :: in the name here
-                "https://lib.rs/"
-            } else if let Some(name) = own_crate_name {
-                // search own crate for single-word query
-                tmp2 = format!("https://docs.rs/{name}/latest/{}/?search=", name.replace('-', "_"));
-                &tmp2
-            } else {
-                // lots of keywords or crate names, docs.rs can't find them all
-                return None;
-            };
-            let url = format!("{doc_base}{}", Encoded(link_trimmed));
-            return Some((url, String::from(link_ref)));
-        }
-
-        if let Some((mut base, image_base)) = base_url {
-            // #123 issue github url
-            if let Some(rest) = link_trimmed.strip_prefix('#') {
-                if rest.bytes().all(|c| c.is_ascii_digit()) {
-                    if let Some(path) = base.strip_prefix("https://github.com/") {
-                        let take: usize = path.split_inclusive('/').take(2).map(|s| s.len()).sum();
-                        let base = &base[.."https://github.com/".len() + take];
-                        return Some((format!("{base}issues/{rest}"), String::new()));
-                    }
-                }
-            }
-            let ext = link_trimmed.rsplit_once('.').and_then(|(_, l)| l.split('?').next());
-            if ext.map_or(false, |ext| ["png","svg","gif","jpg","jpeg","webp","avif","jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
-                base = image_base;
-            }
-            if ext.is_none() && !link_trimmed.contains('/') {
-                return None;
-            }
-            base = base.trim_end_matches('/');
-            link_trimmed = link_trimmed.trim_start_matches('/');
-
-            return Some((format!("{base}/{link_trimmed}"), String::new()));
-        }
-        None
-    }
-}
 
 #[inline(always)]
 fn is_send<T: Send>(t: T) -> T {t}

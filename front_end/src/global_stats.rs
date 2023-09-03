@@ -1,8 +1,8 @@
 use ahash::HashMap;
 use ahash::HashMapExt;
-use categories::CATEGORIES;
-use categories::Category;
-use categories::CategoryMap;
+
+
+
 use chrono::prelude::*;
 use crate::Page;
 use crate::templates;
@@ -15,8 +15,8 @@ use kitchen_sink::RendCtx;
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
-use util::smol_fmt;
-use util::SmolStr;
+
+
 
 #[derive(Debug)]
 pub struct GlobalStats {
@@ -41,7 +41,6 @@ pub struct GlobalStats {
     pub(crate) hs_languish: Histogram,
     pub(crate) hs_owner_crates: Histogram,
 
-    pub(crate) categories: Vec<TreeBox>,
 
     pub(crate) rustc_stats_all: Vec<Compat>,
     pub(crate) rustc_stats_recent: Vec<Compat>,
@@ -103,7 +102,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
 }
 
 pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink,  rend: &RendCtx) -> Result<(), anyhow::Error> {
-    let (categories, recent_crates) = try_join(
+    let (_, recent_crates) = try_join(
         category_stats(kitchen_sink),
         kitchen_sink.notable_recently_updated_crates(4100, rend)).await?;
 
@@ -207,7 +206,6 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         hs_age: Histogram::new(kitchen_sink.get_stats_histogram("age")?.expect("hs_age"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
         hs_languish: Histogram::new(kitchen_sink.get_stats_histogram("languish")?.expect("hs_languish"), false, &[5, 13, 26, 52, 52*2, 52*3, 52*4, 52*5, 52*7, 52*10], age_label),
         hs_owner_crates,
-        categories,
         rustc_stats_all,
         rustc_stats_recent,
         rustc_stats_recent_num,
@@ -219,7 +217,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         description: Some("How many packages there are? How many dependencies they have? Which crate is the oldest or biggest? Is Rust usage growing?".to_owned()),
         noindex: false,
         search_meta: true,
-        critical_css_data: Some("../../style/public/home.css"),
+        // critical_css_data: Some("../../style/public/home.css"),
         critical_css_dev_url: Some("/home.css"),
         ..Default::default()
     }, &dl, &stats, &urler)?;
@@ -315,238 +313,16 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
     Ok(rustc_versions)
 }
 
-fn cat_slugs(sub: &'static CategoryMap) -> Vec<TreeBox> {
-    let mut out = Vec::with_capacity(sub.len());
-    for c in sub.values() {
-        if c.slug == "uncategorized" || c.slug == "std" {
-            continue;
-        }
-        out.push(TreeBox {
-            cat: c,
-            label: c.name.to_string(),
-            title: c.name.to_string(),
-            count: 0,
-            weight: 0.,
-            bounds: treemap::Rect::new(),
-            color: SmolStr::new(),
-            font_size: 12.,
-            sub: cat_slugs(&c.sub),
-        });
-    }
-    out
-}
 
 #[derive(Debug, Clone)]
 pub struct TreeBox {
-    pub cat: &'static Category,
-    pub title: String,
-    pub label: String,
-    pub font_size: f64,
-    /// SVG fill
-    pub color: SmolStr,
-    pub count: u32,
-    pub weight: f64,
-    pub bounds: treemap::Rect,
-    pub sub: Vec<TreeBox>,
+
 }
 
-impl TreeBox {
-    #[must_use] pub(crate) fn line_y(&self, nth: usize) -> f64 {
-        self.bounds.y + 1. + self.font_size * 1.1 * (nth+1) as f64
-    }
-    #[must_use] pub(crate) fn can_fit_count(&self) -> bool {
-        self.line_y(self.label.lines().count()) + 1. - self.bounds.y < self.bounds.h
-    }
+async fn category_stats(_kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
+    Ok(vec![])
 }
 
-impl treemap::Mappable for TreeBox {
-    fn size(&self) -> f64 { self.weight }
-    fn bounds(&self) -> &treemap::Rect { &self.bounds }
-    fn set_bounds(&mut self, b: treemap::Rect) { self.bounds = b; }
-}
-
-async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
-    use treemap::*;
-
-    let mut roots = cat_slugs(&CATEGORIES.root);
-    #[track_caller]
-    fn take_cat(slug: &str, items: &mut Vec<TreeBox>) -> TreeBox {
-        let pos = items.iter().position(|i| i.cat.slug == slug).unwrap_or_else(|| panic!("{slug} in {items:?}"));
-        items.swap_remove(pos)
-    }
-    #[track_caller]
-    fn get_cat<'a>(slug: &str, items: &'a mut Vec<TreeBox>) -> &'a mut TreeBox {
-        let pos = items.iter().position(|i| i.cat.slug == slug).unwrap_or_else(|| panic!("{slug} in {items:?}"));
-        &mut items[pos]
-    }
-    fn new_cat(sub: Vec<TreeBox>) -> TreeBox {
-        TreeBox {
-            cat: CATEGORIES.root.values().next().unwrap(),
-            title: String::new(),
-            label: String::new(),
-            font_size: 0.,
-            color: SmolStr::new(),
-            count: 0,
-            weight: 0.,
-            bounds: Rect::new(),
-            sub,
-        }
-    }
-
-    // names don't fit
-    get_cat("database-implementations", &mut roots).label = "Database".into();
-    get_cat("simulation", &mut roots).label = "Sim".into();
-    get_cat("caching", &mut roots).label = "Cache".into();
-    get_cat("config", &mut roots).label = "Config".into();
-    get_cat("os", &mut roots).label = "OS".into();
-    get_cat("internationalization", &mut roots).label = "i18n".into();
-    get_cat("authentication", &mut roots).label = "Auth".into();
-    get_cat("visualization", &mut roots).label = "Visualize".into();
-    get_cat("accessibility", &mut roots).label = "a11y".into();
-    get_cat("science::robotics", &mut get_cat("science", &mut roots).sub).label = "Robots".into();
-    get_cat("science::geo", &mut get_cat("science", &mut roots).sub).label = "Geo".into();
-    get_cat("compilers", &mut roots).label = "Lang".into();
-    get_cat("os::macos-apis", &mut get_cat("os", &mut roots).sub).label = "Apple".into();
-    get_cat("rendering::engine", &mut get_cat("rendering", &mut roots).sub).label = "Engine".into();
-    get_cat("rendering::data-formats", &mut get_cat("rendering", &mut roots).sub).label = "Formats".into();
-
-    // group them in a more sensible way
-    let parsers = vec![take_cat("parsing", &mut roots), take_cat("parser-implementations", &mut roots)];
-    roots.push(new_cat(parsers));
-
-    let hw = vec![take_cat("embedded", &mut roots), take_cat("hardware-support", &mut roots), take_cat("no-std", &mut roots)];
-    roots.push(new_cat(hw));
-
-    let db = vec![take_cat("database", &mut roots), take_cat("database-implementations", &mut roots)];
-    roots.push(new_cat(db));
-
-    let gg = vec![take_cat("game-development", &mut roots), take_cat("games", &mut roots)];
-    roots.push(new_cat(gg));
-
-    let int = take_cat("command-line-interface", &mut roots);
-    let cli = vec![int, take_cat("command-line-utilities", &mut roots)];
-    roots.push(new_cat(cli));
-
-    let mut editors = take_cat("text-editors", &mut roots);
-    editors.label = "Editors".into();
-    let txt = vec![
-        take_cat("text-processing", &mut roots),
-        editors,
-        take_cat("template-engine", &mut roots),
-        take_cat("value-formatting", &mut roots),
-    ];
-    roots.push(new_cat(txt));
-
-    let wasm = take_cat("wasm", &mut roots);
-    get_cat("web-programming", &mut roots).sub.push(wasm);
-
-    let mut asyn = take_cat("asynchronous", &mut roots);
-    asyn.label = "Async".into();
-    get_cat("network-programming", &mut roots).sub.push(asyn);
-
-    let mut proc = take_cat("development-tools::procedural-macro-helpers", &mut get_cat("development-tools", &mut roots).sub);
-    proc.label = "Proc macros".into();
-    get_cat("rust-patterns", &mut roots).sub.push(proc);
-
-    let concurrency = take_cat("concurrency", &mut roots);
-    get_cat("rust-patterns", &mut roots).sub.push(concurrency);
-
-    let mut cr = get_cat("cryptography", &mut roots).sub.remove(0);
-    cr.label = "Crypto Magic Beans".into();
-    roots.push(cr);
-
-    // first layout of top-level boxes (won't be used for anything other than second layout)
-    for top in &mut roots {
-        let (count, weight) = if top.label.is_empty() { (0, 0.) } else { kitchen_sink.category_crate_count(&top.cat.slug).await? };
-        top.count = count;
-        top.weight = weight;
-
-        let mut top_copy = top.clone();
-        top_copy.sub = Vec::new();
-
-        for i in &mut top.sub {
-            let (count, weight) = kitchen_sink.category_crate_count(&i.cat.slug).await?;
-            i.count = count;
-            i.weight = weight;
-            top.count += i.count;
-            top.weight += i.weight;
-            assert!(i.sub.is_empty());
-        }
-        if top_copy.count > 0 {
-            top.sub.insert(0, top_copy);
-        }
-    }
-
-    let mut items_flattened = Vec::new();
-    let layout = TreemapLayout::new();
-    layout.layout_items(&mut roots, Rect::from_points(0.0, 0.0, 1000., 600.));
-
-    for parent in &mut roots {
-        let layout = TreemapLayout::new();
-        layout.layout_items(&mut parent.sub, parent.bounds);
-        items_flattened.append(&mut parent.sub);
-    }
-
-    postprocess_treebox_items(&mut items_flattened);
-
-    Ok(items_flattened)
-}
-
-fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
-    let colors = [
-        [0xff, 0xf1, 0xe6],
-        [0xe2, 0xec, 0xe9],
-        [0xDC, 0xED, 0xC1],
-        [0xcd, 0xda, 0xfd],
-        [0xbe, 0xe1, 0xe6],
-        [0xfd, 0xe2, 0xe4],
-        [0xdf, 0xe7, 0xfd],
-        [0xFF, 0xD3, 0xB6],
-        [0xea, 0xe4, 0xe9],
-        [0xd0, 0xd1, 0xff],
-        [0xf4, 0xda, 0xe2],
-        [0xde, 0xc3, 0xe1],
-        [0xd4, 0xe0, 0xf9],
-        [0xFF, 0xD3, 0xB6],
-        [0xDF, 0xCB, 0xD2],
-    ];
-    let len = items.len() as f32;
-    for (i, item) in &mut items.iter_mut().enumerate() {
-        let x = 0.8 + (i as f32 / len) * 0.2;
-        let c = colors[i % colors.len()];
-        let c = [
-            (c[0] as f32 * x + (1. - x) * 200.) as u8,
-            (c[1] as f32 * x + (1. - x) * 100.) as u8,
-            (c[2] as f32 * x + (1. - x) * 200.) as u8
-        ];
-        let mut l = lab::Lab::from_rgb(&c);
-        l.l = (l.l + 90.) * 0.5; // fix my bad palette
-        let c = l.to_rgb();
-        item.color = smol_fmt!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
-
-        let ideal_max_width = (item.bounds.w * 1.2 / (item.font_size / 1.7)) as usize;
-        let maybe_label = textwrap::wrap(&item.label, textwrap::Options::new(ideal_max_width).break_words(false));
-
-        let chars = maybe_label.iter().map(|w| w.len()).max().unwrap_or(1);
-        let lines = maybe_label.len();
-        let try_font_size = item.font_size
-            .min(item.bounds.h / (lines as f64 * 1.05) - 4.)
-            .min(item.bounds.w * 1.6 / chars as f64)
-            .max(4.);
-
-        let max_width = (item.bounds.w / (try_font_size / 1.7)) as usize;
-        let must_break = ideal_max_width < chars * 2 / 3 && item.bounds.h > item.font_size * 2.;
-
-        let label = textwrap::wrap(&item.label, textwrap::Options::new(max_width).break_words(must_break));
-        let chars = label.iter().map(|w| w.len()).max().unwrap_or(1);
-        let lines = label.len();
-        item.label = label.join("\n");
-        item.font_size = item.font_size
-            .min(item.bounds.h / (lines as f64 * 1.05) - 4.)
-            .min(item.bounds.w * 1.6 / chars as f64)
-            .max(4.);
-    }
-}
 
 async fn owner_stats(kitchen_sink: &KitchenSink, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     let all_owners = kitchen_sink.crate_all_owners().await?;

@@ -7,7 +7,7 @@ use categories::CATEGORIES;
 use categories::Category;
 use chrono::Duration;
 use chrono::prelude::*;
-use crate::base_urls_fallback;
+
 use crate::download_graph::DownloadsGraph;
 use crate::limit_text_len_mid;
 
@@ -27,7 +27,7 @@ use kitchen_sink::RendCtx;
 use kitchen_sink::RevDependencies;
 use kitchen_sink::Severity;
 use kitchen_sink::{DepTy, KitchenSink, Origin};
-use locale::Numeric;
+
 use log::warn;
 use manifest::IdentifiedBinFile;
 use rich_crate::MaintenanceStatus;
@@ -364,23 +364,8 @@ impl<'a> CratePage<'a> {
         self.parent_crate.as_deref()
     }
 
-    pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
-        let mut tmp = None;
-        let base_urls = base_urls_fallback(&self.ver, &mut tmp);
-        crate::render_maybe_markdown_str(s, base_urls, Some(self.ver.short_name()))
-    }
-
-    pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
-            let html = String::new();
-            Some(templates::Html(html))
-    }
-
     pub(crate) fn is_readme_short_or_irrelevant(&self) -> bool {
         false
-    }
-
-    fn exists_check(&self, name: &str) -> bool {
-        Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o))
     }
 
     pub(crate) fn rel_nofollow(&self) -> templates::Html<&'static str> {
@@ -405,18 +390,11 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn format_number(&self, num: impl Display) -> String {
-        Numeric::english().format_int(num)
+        num.to_string()
     }
 
-    pub(crate) fn format_knumber(&self, num: usize) -> (String, &'static str) {
-        let (num, unit) = match num {
-            0..=899 => (num, ""),
-            0..=8000 => return (format!("{}", ((num + 250) / 500) as f64 * 0.5), "K"), // 3.5K
-            0..=899_999 => ((num + 500) / 1000, "K"),
-            0..=9_999_999 => return (format!("{}", ((num + 250_000) / 500_000) as f64 * 0.5), "M"), // 3.5M
-            _ => ((num + 500_000) / 1_000_000, "M"),                                                // 10M
-        };
-        (Numeric::english().format_int(num), unit)
+    pub(crate) fn format_knumber(&self, _num: usize) -> (String, &'static str) {
+        (String::new(), "")
     }
 
     pub(crate) fn format_kbytes(&self, bytes: u64) -> String {
@@ -424,21 +402,11 @@ impl<'a> CratePage<'a> {
     }
 
     fn format_number_frac(num: f64) -> String {
-        if num > 0.05 && num < 10. && num.fract() > 0.09 && num.fract() < 0.9 {
             if num < 3. {
                 format!("{num:.1}")
             } else {
                 format!("{}", (num * 2.).round() / 2.)
             }
-        } else {
-            Numeric::english().format_int(if num > 500. {
-                (num / 10.).round() * 10.
-            } else if num > 100. {
-                (num / 5.).round() * 5.
-            } else {
-                num.round()
-            })
-        }
     }
 
     pub(crate) fn format_kbytes_range(&self, a: u64, b: u64) -> String {
@@ -464,11 +432,7 @@ impl<'a> CratePage<'a> {
 
     /// Display number 0..1 as percent
     pub(crate) fn format_fraction(&self, num: f64) -> String {
-        if num < 1.9 {
             format!("{num:0.1}%")
-        } else {
-            format!("{}%", Numeric::english().format_int(num.round() as usize))
-        }
     }
 
     pub(crate) fn format(date: &DateTime<Utc>) -> String {

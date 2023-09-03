@@ -1,4 +1,3 @@
-@use chrono_humanize::*;
 @use crate::AuthorPage;
 @use crate::iter::*;
 @use crate::limit_description_len;
@@ -40,11 +39,9 @@
     @if let Some(n) = p.name() {
       <p class=desc>@limit_description_len(n, 50, 100, &p.aut.github.login)</p>
     }
-    <p>@if let Some(d) = p.joined {
-        Joined crates-io @HumanTime::from(d).to_text_en(Accuracy::Rough, Tense::Past).
+    <p>@if let Some(_) = p.joined {
       }
-      @if let Some(d) = p.joined_github() {
-        Joined GitHub @HumanTime::from(d).to_text_en(Accuracy::Rough, Tense::Past).
+      @if let Some(_) = p.joined_github() {
       }
     </p>
 

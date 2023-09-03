@@ -11,7 +11,6 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
-use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
@@ -28,8 +27,7 @@ use kitchen_sink::running;
 use kitchen_sink::SpawnAbortOnDrop;
 use kitchen_sink::stop;
 use kitchen_sink::stopped;
-use locale::Numeric;
-use log::{debug, info, warn, error};
+use log::{debug, info, error};
 use once_cell::sync::Lazy;
 use repo_url::SimpleRepo;
 use std::convert::TryInto;
@@ -50,17 +48,6 @@ use util::CowAscii;
 
 mod writer;
 
-const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
-
-#[cfg(not(feature = "dhat-heap"))]
-use std::alloc::System as GlobalAlloc;
-
-#[cfg(feature = "dhat-heap")]
-use dhat::Alloc as GlobalAlloc;
-
-#[global_allocator]
-static ALLOCATOR: Cap<GlobalAlloc> = Cap::new(GlobalAlloc, MAX_MEM);
-
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
 /// Makes sure that the same page isn't rendered multiple times in parallel
@@ -80,9 +67,6 @@ struct ServerState {
 type AServerState = web::Data<ServerState>;
 
 fn main() -> ExitCode {
-    #[cfg(feature = "dhat-heap")]
-    let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
-
     let mut b = env_logger::Builder::from_default_env();
     b.filter_module("html5ever", log::LevelFilter::Error);
     b.filter_module("tokei", log::LevelFilter::Error);
@@ -154,7 +138,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         last_ok_response: AtomicU32::new(0),
     });
 
-    let timestamp = Arc::new(AtomicU32::new(0));
+    let _timestamp = Arc::new(AtomicU32::new(0));
     let enabled = Arc::new(AtomicBool::new(true));
 
     // event observer
@@ -205,147 +189,6 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             }
         }
     });
-
-    // refresher thread
-    let watchdog = state.rt.spawn({
-        let state = Arc::clone(&state);
-        let timestamp = timestamp.clone();
-        let enabled = enabled.clone();
-        async move {
-            let mut last_full_reload = Instant::now();
-            let mut last_quick_update = Instant::now();
-            state.crates.load().prewarm().await;
-            let mut latency_failures = 0;
-            loop {
-                if !enabled.load(Ordering::SeqCst) {
-                    info!("watchdog task end");
-                    return;
-                }
-                tokio::time::sleep(Duration::from_secs(2)).await;
-
-                // test that runtime hasn't deadlocked
-                let ls_start = Instant::now();
-                tokio::task::spawn(async {}).await.unwrap();
-                tokio::task::spawn_blocking(|| {}).await.unwrap();
-                let latency = ls_start.elapsed();
-                if latency > Duration::from_millis(500) {
-                    latency_failures += 1;
-                    warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}MB mem used; {latency_failures} failed in a row",
-                        latency.as_millis(),
-                        state.background_job.available_permits(),
-                        state.foreground_job.available_permits(),
-                        ALLOCATOR.allocated()/1_000_000);
-                    if latency_failures == 2 {
-                        eprintln!("Flushing due to async latency");
-                        tokio::task::block_in_place(|| state.crates.load().cleanup());
-                    } else if latency_failures > 4 {
-                        eprintln!("Aborting due to async latency");
-                        std::process::abort();
-                    }
-                } else {
-                    latency_failures = 0;
-                }
-
-                timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
-                let should_do_full_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
-                    info!("HUP!");
-                    true
-                } else if last_full_reload.elapsed() > Duration::from_secs(3 * 3600) {
-                    info!("Reloading state on a timer (3h)");
-                    true
-                } else {
-                    false
-                };
-                if should_do_full_reload {
-                    match KitchenSink::new(&data_dir, &github_token).await {
-                        Ok(k) => {
-                            let mem_before = ALLOCATOR.allocated() as isize;
-                            info!("Reloading state");
-                            // reload will take some time, this pauses watchdog for a bit
-                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 45, Ordering::SeqCst);
-
-                            tokio::task::block_in_place(|| {
-                                let old_crates = state.crates.load();
-                                old_crates.update_repositories(); // runs git update now, so that next instance will load fresh repos
-                                old_crates.cleanup();
-                            });
-                            let k = Arc::new(k);
-                            let preload = SpawnAbortOnDrop(state.rt.spawn({
-                                let k = k.clone();
-                                async move {
-                                    k.prewarm().await;
-                                }
-                            }));
-                            if let Err(e) = preload.await {
-                                error!("Reload failed: {e}");
-                                std::process::exit(5);
-                            }
-                            last_full_reload = Instant::now();
-                            let old = state.crates.swap(k);
-                            info!("Swapped state; old has {} ref", Arc::strong_count(&old));
-                            drop(old);
-                            let mem_after = ALLOCATOR.allocated() as isize;
-                            info!("Reloaded state; added {}KB mem", mem_after - mem_before);
-                        },
-                        Err(e) => {
-                            error!("Refresh failed: {e}");
-                            std::process::exit(1);
-                        },
-                    }
-                } else if last_quick_update.elapsed() > Duration::from_secs(15 * 60) {
-                    state.crates.load().update_crate_index();
-                    last_quick_update = Instant::now();
-                }
-
-                if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
-                    warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
-                    tokio::task::block_in_place(|| state.crates.load().cleanup());
-                    if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
-                        error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated()/1_000_000);
-                        std::process::exit(8);
-                    }
-                }
-            }
-        }});
-
-    // watchdog
-    std::thread::spawn({
-        let state = Arc::clone(&state);
-        let enabled = enabled.clone();
-        move || {
-        std::thread::sleep(Duration::from_secs(30)); // give startup some time
-        loop {
-            if !enabled.load(Ordering::SeqCst) {
-                info!("watchdog thread end");
-                return;
-            }
-            std::thread::sleep(Duration::from_secs(2));
-            let expected = state.start_time.elapsed().as_secs() as u32;
-            let rt_timestamp = timestamp.load(Ordering::SeqCst);
-            if rt_timestamp + 8 < expected {
-                warn!("Update loop is {}s behind; sem free: {}bg {}fg; {}MB mem used", expected - rt_timestamp,
-                    state.background_job.available_permits(),
-                    state.foreground_job.available_permits(),
-                    ALLOCATOR.allocated()/1_000_000);
-                if rt_timestamp + 90 < expected {
-                    error!("tokio is dead");
-                    kitchen_sink::stop();
-                    std::thread::sleep(Duration::from_secs(2));
-                    std::process::exit(4);
-                }
-            }
-            let response_timestamp = state.last_ok_response.load(Ordering::SeqCst);
-            if response_timestamp + 60*2 < expected {
-                warn!("no requests for 2 minutes? probably a deadlock");
-                // don't exit in debug mode, because it's legitimately idling
-                if !cfg!(debug_assertions) {
-                    kitchen_sink::stop();
-                    std::thread::sleep(Duration::from_secs(1));
-                    std::process::exit(2);
-                }
-            }
-        }
-    }});
 
     let server = HttpServer::new({
         let state = state.clone(); // not arc!
@@ -420,7 +263,6 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     info!("bye!");
 
     enabled.store(false, Ordering::SeqCst);
-    watchdog.abort();
 
     Ok(())
 }
@@ -463,8 +305,8 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     let total_crate_num = index.number_of_all_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
 
     let md = std::fs::read_to_string(md_path).context("reading static page")?
-        .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))
-        .replace("$TOTAL_CRATE_NUM", &Numeric::english().format_int(total_crate_num));
+        .replace("$CRATE_NUM", &crate_num.to_string())
+        .replace("$TOTAL_CRATE_NUM", &total_crate_num.to_string());
     let mut page = Vec::with_capacity(md.len() * 2);
     front_end::render_static_page(&mut page, path_capitalized)?;
     minify_html(&mut page);
@@ -984,7 +826,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let rend = RendCtx::new();
-            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &rend).await?;
+            is_send(front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &rend)).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
             if rend.is_incomplete() {
@@ -1501,15 +1343,9 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
     let extra_time = if last_modified_secs < 3600*24*365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
     let cache_time = cache_time.max(extra_time);
 
-    // last-modified is ambiguous, because it's modification of the content, not the whole state
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(if refresh { b"1" } else { b"0" });
-    hasher.update(&page);
-    let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
 
     let mut h = HttpResponse::Ok();
     h.content_type("text/html;charset=UTF-8");
-    h.insert_header((header::ETAG, etag));
     if !refresh {
         h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}, stale-while-revalidate={}, stale-if-error={err_max}", cache_time * 3)));
     }
@@ -1531,15 +1367,8 @@ fn serve_feed(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
         return page.into_response();
     };
 
-    // last-modified is ambiguous, because it's modification of the content, not the whole state
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(if refresh { b"1" } else { b"0" });
-    hasher.update(&page);
-    let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
-
     let mut h = HttpResponse::Ok();
     h.content_type("application/atom+xml;charset=UTF-8");
-    h.insert_header((header::ETAG, etag));
     if !refresh {
         h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}")));
         if let Some(l) = last_modified {
@@ -1743,14 +1572,8 @@ impl actix_web::ResponseError for ServerError {
     }
 }
 
-fn minify_html(page: &mut Vec<u8>) {
-    let mut m = html_minifier::HTMLMinifier::new();
-    // digest wants bytes anyway
-    if let Ok(()) = m.digest(&page) {
-        let out = m.get_html();
-        page.clear();
-        page.extend_from_slice(out);
-    }
+fn minify_html(_page: &mut Vec<u8>) {
+
 }
 
 #[inline(always)]

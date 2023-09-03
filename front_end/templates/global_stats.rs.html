@@ -165,33 +165,6 @@ display: -webkit-box;
             @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crate_owner_by_github_login)</section>
     </section>
 
-    <section id="categories">
-        <h2>Categories</h2>
-        <p>Number of crates in each category. Area is proportional to the number of crates weighed by their ranking (reduces spam). Colors are only for decoration.</p>
-        <svg viewBox="0 0 1000 600" width=1000 height=600 style="width:100%; margin: 1em auto 0">
-            <style>
-            rect.cat @{stroke: white;@}
-            @@media (prefers-color-scheme: dark) @{
-                rect.cat @{stroke: black;@}
-            @}
-            </style>
-            @for b in &stats.categories {
-                <rect class="cat" fill="@b.color" fill-opacity="0.7" x=@b.bounds.x y=@b.bounds.y width=@b.bounds.w height=@b.bounds.h>
-                    <title>@b.title (@b.count)</title></rect>
-                <a href="@url.category(&b.cat)">
-                @for (i, w) in b.label.lines().enumerate() {<text
-                    font-size="@b.font_size" fill="black" stroke="none" x="@(b.bounds.x + 3.)" y="@b.line_y(i)"
-                    text-anchor=start><title>@b.title (@b.count)</title>@w
-</text>}
-                </a>
-                @if b.can_fit_count() {
-                    <text font-size="@(b.font_size.min(10.5))" fill="black" opacity="0.5" stroke="none"
-                    x="@(b.bounds.x + 3.)" y="@b.line_y(b.label.lines().count())"
-                                    text-anchor=start>@b.count</text>
-                }
-            }
-        </svg>
-    </section>
     <section id="rustc">
         <h2>Rustc compatibility</h2>
         <p>Percentage of crates (in their current version) that can be compiled with a given Rust version. The data is based on sampling of <code>cargo check</code> on Linux/aarch64. Excludes crates that never built (e.g. because they need nightly, or Windows, or unusual C dependencies).</p>

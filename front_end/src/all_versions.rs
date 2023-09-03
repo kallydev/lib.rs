@@ -307,7 +307,7 @@ impl<'a> AllVersions<'a> {
             item_description: None,
             noindex: true,
             search_meta: false,
-            critical_css_data: Some("../../style/public/all_versions.css"),
+            // critical_css_data: Some("../../style/public/all_versions.css"),
             critical_css_dev_url: Some("/all_versions.css"),
             ..Default::default()
         }

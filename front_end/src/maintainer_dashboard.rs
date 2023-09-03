@@ -1,3 +1,4 @@
+use crate::is_send;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
@@ -51,9 +52,9 @@ impl<'a> MaintainerDashboard<'a> {
         pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
         let deadline = Instant::now() + Duration::from_secs(12);
-        let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
-            .map(move |(origin, crate_ranking, res)| {
-                elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend)
+        let tmp: Vec<_> = is_send(Self::look_up(kitchen_sink, rows, deadline))
+            .map(move |res| {
+                is_send(elaborate_warnings(Origin::from_crates_io_name("x"), 0., res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend))
             })
             .buffered(8)
             .collect().await;
@@ -115,19 +116,18 @@ impl<'a> MaintainerDashboard<'a> {
         })
     }
 
-    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>)> + '_ {
+    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>> + Send + '_ {
         futures::stream::iter(rows.into_iter())
-            .map(move |row| async move {
+            .map(move |row| is_send(async move {
                 let origin = row.origin;
-                let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
-                let cw = timeout_at(deadline.into(), async {
+                let _crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
+                let _cw = timeout_at(deadline.into(), async {
                     let c = kitchen_sink.rich_crate_version_async(&origin).await?;
                     let all = kitchen_sink.rich_crate_async(&origin).await?;
-                    let w = validator::warnings_for_crate(kitchen_sink, &c, &all).await?;
-                    Ok::<_, CError>((c, all, w))
+                    Ok::<_, CError>((c, all))
                 }).await.map_err(CError::from).and_then(|x| x);
-                (origin, crate_ranking, cw)
-            })
+                Err(anyhow::anyhow!("removed"))
+            }))
             .buffered(8)
     }
 
@@ -146,7 +146,7 @@ impl<'a> MaintainerDashboard<'a> {
     pub(crate) fn page(&self) -> Page {
         Page {
             title: format!("@{}'s Rust crates", self.login()),
-            critical_css_data: Some("../../style/public/maintainer_dashboard.css"),
+            // critical_css_data: Some("../../style/public/maintainer_dashboard.css"),
             critical_css_dev_url: Some("/maintainer_dashboard.css"),
             noindex: true,
             ..Default::default()
