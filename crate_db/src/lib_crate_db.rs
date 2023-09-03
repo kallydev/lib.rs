@@ -1125,16 +1125,8 @@ impl CrateDb {
     }
 
     /// Crates overdue for an update
-    pub async fn crates_to_reindex(&self, limit: u32) -> FResult<Vec<Origin>> {
-        self.with_read("crates_to_reindex", |conn| {
-            let mut q = conn.prepare("SELECT origin FROM crates WHERE next_update < ?1 LIMIT ?2")?;
-            let timestamp = Utc::now().timestamp() as u32;
-            let q = q.query_map([&timestamp, &limit], |r| {
-                let s = r.get_ref_unwrap(0).as_str()?;
-                Ok(Origin::from_str(s))
-            })?.filter_map(|r| r.map_err(|e| error!("reindx: {}", e)).ok());
-            Ok(q.collect())
-        }).await
+    pub async fn crates_to_reindex(&self, _limit: u32) -> FResult<Vec<Origin>> {
+       Ok(vec![])
     }
 
     pub async fn delete_crate(&self, origin: &Origin) -> FResult<()> {
