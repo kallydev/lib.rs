@@ -1,6 +1,5 @@
 use categories::Category;
 use kitchen_sink::CrateAuthor;
-use kitchen_sink::UserType;
 use rich_crate::Origin;
 use rich_crate::Repo;
 use rich_crate::RichCrateVersion;
@@ -196,17 +195,8 @@ impl Urler {
     /// Crate author's URL
     ///
     /// This will probably change to a listing page rather than arbitrary personal URL
-    pub fn author<'a>(&self, author: &'a CrateAuthor) -> Option<Cow<'a, str>> {
-        if let Some(gh) = &author.github {
-            Some(match (gh.user_type, author.owner) {
-                (UserType::User, true) => self.crate_owner_by_github_login(&gh.login).into(),
-                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", (&gh.login)).into(),
-            })
-        } else if let Some(_info) = &author.info {
-            None
-        } else {
-            None
-        }
+    pub fn author<'a>(&self, _author: &'a CrateAuthor) -> Option<Cow<'a, str>> {
+        None
     }
 
     pub fn crate_owner_by_github_login(&self, login: &str) -> String {

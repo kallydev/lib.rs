@@ -5,7 +5,7 @@ use chrono::prelude::*;
 use util::pick_top_n_unstable_by;
 use util::sort_top_n_unstable_by;
 use crate::Page;
-use crate::url_domain;
+
 use futures::stream::StreamExt;
 use kitchen_sink::ABlockReason;
 use kitchen_sink::ArcRichCrateVersion;
@@ -14,18 +14,15 @@ use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::CResult;
 use kitchen_sink::KitchenSink;
-use kitchen_sink::Org;
 use kitchen_sink::OwnerKind;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::Rustacean;
-use kitchen_sink::SocialAccount;
-use kitchen_sink::UserType;
 use rich_crate::MaintenanceStatus;
 use util::SmolStr;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::cmp::Reverse;
-use url::Url;
+
 
 pub struct OwnedCrate {
     pub(crate) krate: ArcRichCrateVersion,
@@ -41,8 +38,8 @@ pub struct AuthorPage<'a> {
     pub(crate) aut: &'a RichAuthor,
     pub(crate) founder_crates: Vec<OwnedCrate>,
     pub(crate) member_crates: Vec<OwnedCrate>,
-    pub(crate) orgs: Vec<Org>,
-    pub(crate) social: Vec<SocialAccount>,
+    pub(crate) orgs: Vec<()>,
+    pub(crate) social: Vec<()>,
     pub(crate) joined: Option<DateTime<Utc>>,
     pub(crate) founder_total: usize,
     pub(crate) member_total: usize,
@@ -57,19 +54,18 @@ pub struct AuthorPage<'a> {
 
 impl<'a> AuthorPage<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
-        let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login);
+        let rustacean = kitchen_sink.rustacean_for_github_login("");
         let synonyms = kitchen_sink.synonyms();
-        let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
-        let orgs = futures::stream::iter(orgs.unwrap_or_default()).map(|org| async move {
-            kitchen_sink.github_org(&org.login).await
-                .ok().and_then(|x| x)
+        let orgs = async { vec![()] }.await;
+        let orgs = futures::stream::iter(orgs).map(|org| async move {
+            Some(org)
         })
         .buffered(8)
         .filter_map(|c| async move {c})
         .collect().await;
         let joined = rows.iter().filter_map(|row| row.invited_at).min();
 
-        let social = kitchen_sink.github_social(&aut.github.login).await.unwrap_or_default();
+        let social = vec![];
 
         let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter().partition(|c| c.invited_by_github_id.is_none());
         let founder_total = founder.len();
@@ -116,7 +112,7 @@ impl<'a> AuthorPage<'a> {
                 }
             }
 
-            if let Some(the_owner) = all_human_owners.iter().find(|o| o.github_id == Some(aut.github.id)) {
+            if let Some(the_owner) = all_human_owners.iter().find(|_o| true) {
                 let owner_since = the_owner.invited_at.unwrap_or(ownership.oldest_release);
                 let oldest = all_human_owners.iter().filter_map(|o| o.invited_at).min()
                     .unwrap_or(ownership.oldest_release).min(ownership.oldest_release);
@@ -127,9 +123,6 @@ impl<'a> AuthorPage<'a> {
                     debug_assert!(!other.not_a_person);
                     debug_assert!(other.kind == OwnerKind::User);
                     let Some(login) = other.github_login() else { continue };
-                    if other.github_id == Some(aut.github.id) {
-                        continue;
-                    }
                     let Some(other_invited_at) = other.invited_at else { continue };
                     // How long co-owned together, relative to crate's age
                     let overlap = now.signed_duration_since(other_invited_at).num_days().min(own_days) as f32 / crates_age;
@@ -176,7 +169,7 @@ impl<'a> AuthorPage<'a> {
         collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let collab: Vec<_> = collab.into_iter().take(100).map(|(_, login, _, krate)| (login.into(), krate.into())).collect();
 
-        let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&aut.github.login);
+        let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&"x");
 
         Ok(Self {
             founder_crates, member_crates,
@@ -216,20 +209,11 @@ impl<'a> AuthorPage<'a> {
     }
 
     pub(crate) fn name(&self) -> Option<&str> {
-        let gh_name = self.aut.name();
-        if !gh_name.eq_ignore_ascii_case(&self.aut.github.login) {
-            return Some(gh_name);
-        }
-        self.rustacean.as_ref().and_then(|r| r.name.as_deref())
+        None
     }
 
     fn github_mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
-        let s = self.social.iter().find(|i| i.provider == "mastodon")?;
-        let url = Url::parse(&s.url).ok()?;
-        let host = url.host_str()?;
-        let user = url.path().trim_matches('/').trim_start_matches('@');
-
-        Some((s.url.as_str().into(), format!("@{user}@{host}").into()))
+        None
     }
 
     /// URL, label
@@ -251,38 +235,11 @@ impl<'a> AuthorPage<'a> {
 
     /// `(url, label)`
     pub(crate) fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
-        let url = self.aut.github.blog.as_deref()
-            .or_else(|| self.rustacean.as_ref().and_then(|r| r.website.as_deref()))
-            .or_else(|| self.rustacean.as_ref().and_then(|r| r.blog.as_deref()))
-            .or_else(|| self.social.iter().find(|r| r.provider == "generic").map(|r| r.url.as_str()));
-        if let Some(url) = url {
-            if url.starts_with("https://") || url.starts_with("http://") {
-                let label = url_domain(url)
-                    .map(|host| {
-                        format!("Home ({host})").into()
-                    })
-                    .unwrap_or_else(|| "Homepage".into());
-                return Some((url, label));
-            }
-        }
         None
     }
 
     pub(crate) fn joined_github(&self) -> Option<DateTime<FixedOffset>> {
-        if let Some(d) = &self.aut.github.created_at {
-            DateTime::parse_from_rfc3339(d).ok()
-        } else {
-            None
-        }
-    }
-
-    pub(crate) fn org_name(org: &Org) -> &str {
-        if let Some(name) = &org.name {
-            if name.eq_ignore_ascii_case(&org.login) {
-                return name;
-            }
-        }
-        &org.login
+        None
     }
 
     pub(crate) fn format_month(date: &DateTime<Utc>) -> String {
@@ -290,19 +247,15 @@ impl<'a> AuthorPage<'a> {
     }
 
     pub(crate) fn is_org(&self) -> bool {
-        self.aut.github.user_type == UserType::Org
+        false
     }
 
     pub(crate) fn github_url(&self) -> String {
-        format!("https://github.com/{}", self.aut.github.login)
+        String::new()
     }
 
     pub(crate) fn page(&self) -> Page {
         Page {
-            title: format!("@{}'s Rust crates", self.aut.github.login),
-            // critical_css_data: Some("../../style/public/author.css"),
-            critical_css_dev_url: Some("/author.css"),
-            noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
             ..Default::default()
         }
     }

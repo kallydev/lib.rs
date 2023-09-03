@@ -33,11 +33,9 @@
     </div>
 
     <h2>
-      @if p.orgs.iter().any(|o| o.login.eq_ignore_ascii_case("rust-lang")) {<span class=labels><span title="Member of the rust-lang org">Rust team</span></span>}
-      @p.aut.github.login
     </h2>
     @if let Some(n) = p.name() {
-      <p class=desc>@limit_description_len(n, 50, 100, &p.aut.github.login)</p>
+      <p class=desc>@limit_description_len(n, 50, 100, &"")</p>
     }
     <p>@if let Some(_) = p.joined {
       }
@@ -47,7 +45,7 @@
 
     <nav><ul>
       <li><a rel="me ugc nofollow" href="@p.github_url()">GitHub</a></li>
-      <li><a rel="ugc nofollow" href="https://crates.io/users/@p.aut.github.login">crates.io</a></li>
+      <li><a rel="ugc nofollow" href="https://crates.io/users/@""">crates.io</a></li>
       @if !p.must_hide_data {
       @if let Some((url, label)) = p.homepage_link() {
         <li><a href="@url" rel="ugc nofollow" >@limit_text_len(&label, 40, 60)</a></li>
@@ -59,7 +57,7 @@
         <li><a href="@url" rel="ugc nofollow">Forum (@limit_text_len_mid(&label, 60))</a></li>
       }
       @if p.founder_total != 0 || p.member_total != 0 {
-        <li><a rel="nofollow" href="@url.crate_maintainer_dashboard_by_github_login(&p.aut.github.login)">Maintainer dashboard</a></li>
+        <li><a rel="nofollow" href="@url.crate_maintainer_dashboard_by_github_login(&"")">Maintainer dashboard</a></li>
       }
       }
     </ul></nav>
@@ -80,7 +78,7 @@
             <h3>This page has been removed</h3>
             <blockquote>@reason@if let Some(url) = url {<a href="@url">*</a>}</blockquote>
             <hr>
-            <p><a href="https://crates.io/users/@p.aut.github.login">See the profile on crates.io</a></p>
+            <p><a href="https://crates.io/users/@""">See the profile on crates.io</a></p>
           <aside>
         }
         </section>
@@ -91,7 +89,6 @@
           <section>
             <h3>Member of GitHub orgs</h3>
             @for (last, org) in p.orgs.iter().identify_last() {
-              <a rel="ugc nofollow" href="@org.html_url">@limit_text_len(AuthorPage::org_name(org), 40, 60)</a>@if !last {,}
             }
           </section>
         }
@@ -113,7 +110,7 @@
             @if p.banned { <details class=reveal><summary>Show the crate@if (p.founder_total + p.member_total) != 1 {s}…</summary><div class=col-container> }
             @if p.founder_total > 0 {
               <section>
-                <h3>@limit_text_len(&p.aut.github.login, 15, 40) created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
+                <h3>@limit_text_len(&"", 15, 40) created @p.founder_total crate@if p.founder_total != 1 {s}</h3>
                 @:author_list_html(&p.founder_crates, url)
               </section>
             }

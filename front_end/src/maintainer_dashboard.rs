@@ -19,7 +19,6 @@ use kitchen_sink::RendCtx;
 use kitchen_sink::RichAuthor;
 use kitchen_sink::RichCrate;
 use kitchen_sink::SemVer;
-use kitchen_sink::UserType;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
 use std::borrow::Cow;
@@ -131,7 +130,7 @@ impl<'a> MaintainerDashboard<'a> {
     }
 
     pub(crate) fn is_org(&self) -> bool {
-        self.aut.github.user_type == UserType::Org
+        false
     }
 
     pub(crate) fn should_print_extended_description(&self, desc: &'static str) -> bool {
@@ -139,7 +138,7 @@ impl<'a> MaintainerDashboard<'a> {
     }
 
     pub(crate) fn login(&self) -> &str {
-        &self.aut.github.login
+        ""
     }
 
     pub(crate) fn page(&self) -> Page {

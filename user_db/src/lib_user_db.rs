@@ -1,8 +1,6 @@
 use util::CowAscii;
 use ahash::HashMap;
-use github_info::User;
-use github_info::UserType;
-use log::info;
+
 use parking_lot::Mutex;
 use rich_crate::CrateOwner;
 use rich_crate::Origin;
@@ -35,11 +33,11 @@ impl UserDb {
         get_email.exists([&&*email.as_ascii_lowercase()])
     }
 
-    pub fn user_by_github_login(&self, login: &str) -> Result<Option<User>> {
+    pub fn user_by_github_login(&self, login: &str) -> Result<Option<()>> {
         self.user_by_github_login_opt(login, false)
     }
 
-    pub fn user_by_github_login_opt(&self, login: &str, allow_stale: bool) -> Result<Option<User>> {
+    pub fn user_by_github_login_opt(&self, login: &str, allow_stale: bool) -> Result<Option<()>> {
         let res = self.user_by_query(r"SELECT
                 u.id,
                 u.login,
@@ -57,17 +55,16 @@ impl UserDb {
             WHERE u.id = (SELECT i.id FROM github_users i WHERE login = ?1 ORDER BY i.fetched_timestamp DESC, i.created_at DESC LIMIT 1)
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
             LIMIT 1", &login.as_ascii_lowercase());
-        Ok(if let Some((fetched_at, user)) = res? {
+        Ok(if let Some((fetched_at, _user)) = res? {
             if allow_stale || fetched_at + 3600*24*31 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
-                Some(user)
+                None
             } else {
-                info!("ignoring stale gh user data for {}", user.login);
                 None
             }
         } else { None })
     }
 
-    fn user_by_query(&self, query: &str, arg: &dyn ToSql) -> Result<Option<(u64, User)>> {
+    fn user_by_query(&self, query: &str, arg: &dyn ToSql) -> Result<Option<(u64, ())>> {
         let conn = self.conn.lock();
         let mut get_user = conn.prepare_cached(query)?;
         let mut res = get_user.query_map([arg], Self::read_user_row)?;
@@ -75,7 +72,7 @@ impl UserDb {
     }
 
     /// Timestamp + user
-    fn read_user_row(row: &Row) -> Result<(u64, User), Error> {
+    fn read_user_row(row: &Row) -> Result<(u64, ()), Error> {
         let fetched_at = row.get_ref(11)?
             .as_i64_or_null()?.unwrap_or(0) as u64;
         let mut login = row.get_ref(10)?.as_str_or_null()?.map(Ok::<_, Error>)
@@ -95,22 +92,7 @@ impl UserDb {
                 }
             }
         }
-        Ok((fetched_at, User {
-            id: row.get(0)?,
-            login: login.into(),
-            name: name.map(From::from),
-            avatar_url: row.get_unwrap::<_, Option<Box<str>>>(3).filter(|n| !n.is_empty()),
-            gravatar_id: row.get_unwrap::<_, Option<Box<str>>>(4).filter(|n| !n.is_empty()),
-            html_url,
-            user_type: match row.get_ref_unwrap(6).as_str().unwrap() {
-                "org" => UserType::Org,
-                "bot" => UserType::Bot,
-                _ => UserType::User,
-            },
-            two_factor_authentication: row.get_unwrap(7),
-            created_at: row.get_unwrap::<_, Option<Box<str>>>(8).filter(|n| !n.is_empty()),
-            blog: row.get_unwrap::<_, Option<Box<str>>>(9).filter(|n| !n.is_empty()),
-        }))
+        Ok((fetched_at, ()))
     }
 
     pub fn index_outdated_login(&self, old_login: &str, current_id: u64) -> Result<(), Error> {
@@ -129,7 +111,7 @@ impl UserDb {
         get_user.query_row([&id], |row| Ok(SmolStr::from(row.get_ref(0)?.as_str()?)))
     }
 
-    pub fn user_by_email(&self, email: &str) -> Result<Option<User>> {
+    pub fn user_by_email(&self, email: &str) -> Result<Option<()>> {
         let std_suffix = "@users.noreply.github.com";
         if let Some(rest) = email.strip_suffix(std_suffix) {
             if let Some(id) = rest.split('+').next().and_then(|id| id.parse().ok()) {
@@ -148,8 +130,8 @@ impl UserDb {
         Ok(None)
     }
 
-    fn user_by_email_inner(&self, email: &str) -> Result<Option<User>> {
-        let res = self.user_by_query(r"SELECT
+    fn user_by_email_inner(&self, email: &str) -> Result<Option<()>> {
+        let _res = self.user_by_query(r"SELECT
                 u.id,
                 u.login,
                 COALESCE(u.name, e.name) as name,
@@ -168,10 +150,10 @@ impl UserDb {
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
             LIMIT 1", &email.as_ascii_lowercase());
         // must allow stale data, beacuse the caller won't know which user to refresh!
-        Ok(res?.map(|(_, u)| u))
+        Ok(None)
     }
 
-    pub fn index_users(&self, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<()> {
+    pub fn index_users(&self, users: &[()], fetched_at: SystemTime, is_db_dump: bool) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction()?;
         Self::insert_users_inner(&tx, users, fetched_at, is_db_dump)?;
@@ -179,9 +161,9 @@ impl UserDb {
         Ok(())
     }
 
-    fn insert_users_inner(tx: &Transaction, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<(), Error> {
+    fn insert_users_inner(tx: &Transaction, _users: &[()], fetched_at: SystemTime, is_db_dump: bool) -> Result<(), Error> {
         // is_db_dump is for crates-io datadump, which may be stale, as well as other guessed data sources
-        let mut insert_user = tx.prepare_cached(if !is_db_dump {
+        let _insert_user = tx.prepare_cached(if !is_db_dump {
             "INSERT INTO github_users (
                 id, login, name, avatar_url, gravatar_id, html_url, type, two_factor_authentication, created_at, blog, login_case, fetched_timestamp)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
@@ -204,55 +186,11 @@ impl UserDb {
                 id, login, name, avatar_url, gravatar_id, html_url, type, two_factor_authentication, created_at, blog, login_case, fetched_timestamp)
                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
             "})?;
-        let timestamp = fetched_at.duration_since(SystemTime::UNIX_EPOCH).ok().unwrap_or_default().as_secs();
-        for user in users {
-            let login_lowercase = &*user.login.as_ascii_lowercase();
-            let args: &[&dyn ToSql] = &[
-                &user.id,
-                &login_lowercase,
-                &user.name.as_deref().map(|n| n.trim()).filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
-                &user.avatar_url.as_deref().filter(|n| !n.is_empty()),
-                &user.gravatar_id.as_deref().filter(|n| !n.is_empty()),
-                &user.html_url,
-                &match user.user_type {
-                    UserType::User => "user",
-                    UserType::Org => "org",
-                    UserType::Bot => "bot",
-                },
-                &user.two_factor_authentication,
-                &user.created_at.as_deref().filter(|n| !n.is_empty()),
-                &user.blog.as_deref().filter(|n| !n.is_empty()),
-                &(user.login != login_lowercase).then_some(user.login.as_str()),
-                &timestamp,
-            ];
-            insert_user.execute(args)?;
-        }
+        let _timestamp = fetched_at.duration_since(SystemTime::UNIX_EPOCH).ok().unwrap_or_default().as_secs();
+
         Ok(())
     }
 
-    pub fn index_user(&self, user: &User, email: Option<&str>, name: Option<&str>, fetched_at: SystemTime, low_quality_data: bool) -> Result<()> {
-        let mut conn = self.conn.lock();
-        let tx = conn.transaction()?;
-        {
-            Self::insert_users_inner(&tx, std::slice::from_ref(user), fetched_at, low_quality_data)?;
-            if let Some(e) = email {
-                let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
-                    github_id, email, name) VALUES (?1, ?2, ?3)")?;
-                let name = name.map(|n| n.trim()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&user.login));
-                let email = e.as_ascii_lowercase();
-                let email = &*email;
-                let args: &[&dyn ToSql] = &[&user.id, &email, &name];
-                insert_email.execute(args)?;
-
-                if let Some(plain) = unplussed(&email) {
-                    let args: &[&dyn ToSql] = &[&user.id, &plain.as_str(), &name];
-                    insert_email.execute(args)?;
-                }
-            }
-        }
-        tx.commit()?;
-        Ok(())
-    }
 
     pub fn set_user_crate_relevance(&self, github_id: u32, crates: &HashMap<Origin, f64>) -> Result<()> {
         let mut conn = self.conn.lock();
@@ -357,97 +295,4 @@ fn unplussed(email: &str) -> Option<String> {
     let u = parts.next()?;
     let rest = parts.next()?.split('@').nth(1)?;
     Some(format!("{u}@{rest}"))
-}
-
-#[test]
-fn gh_userdb() {
-    let _ = std::fs::remove_file("/tmp/userdbtest6.db");
-    let u = UserDb::new("/tmp/userdbtest6.db").unwrap();
-    u.index_users(&[User {
-        id: 1,
-        login: "HELLO".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla".into(),
-        blog: None,
-        two_factor_authentication: Some(false),
-        user_type: UserType::Org,
-        created_at: None,
-    }], SystemTime::now() - std::time::Duration::from_secs(3600), true).unwrap();
-    u.index_users(&[User {
-        id: 2345,
-        login: "second_user".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla".into(),
-        blog: None,
-        two_factor_authentication: Some(false),
-        user_type: UserType::Org,
-        created_at: None,
-    }], SystemTime::now(), true).unwrap();
-
-    assert_eq!("HELLO", u.login_by_github_id(1).unwrap());
-    let res = u.user_by_github_login("HellO").unwrap().unwrap();
-    assert_eq!("second_user", u.login_by_github_id(2345).unwrap());
-    assert_eq!("second_user", u.user_by_github_login("second_user").unwrap().unwrap().login);
-
-    assert_eq!(1, res.id);
-    assert_eq!("bla", &*res.html_url);
-    assert_eq!(UserType::Org, res.user_type);
-    assert_eq!(Some(false), res.two_factor_authentication);
-
-    u.index_users(&[User {
-        id: 1,
-        login: "HELlO".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla2".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2020-02-20".into()),
-    }], SystemTime::now() - std::time::Duration::from_secs(60), false).unwrap();
-    let res = u.user_by_github_login("HellO").unwrap().unwrap();
-
-    assert_eq!(1, res.id);
-    assert_eq!("bla2", &*res.html_url);
-    assert_eq!(UserType::User, res.user_type);
-    assert_eq!(Some(false), res.two_factor_authentication);
-    assert_eq!("2020-02-20", res.created_at.as_deref().unwrap());
-
-    assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
-
-    u.index_users(&[User {
-        id: 1,
-        login: "ruined login".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "wrong".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2030-02-20".into()),
-    }], SystemTime::now() - std::time::Duration::from_secs(3600 * 2), false).unwrap();
-    assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
-
-    u.index_users(&[User {
-        id: 1,
-        login: "changed_login".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla2".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2020-02-20".into()),
-    }], SystemTime::now(), false).unwrap();
-    assert_eq!("changed_login", u.login_by_github_id(1).unwrap());
-
-    assert_eq!("second_user", u.login_by_github_id(2345).unwrap());
-    assert_eq!(2345, u.user_by_github_login("second_user").unwrap().unwrap().id);
 }

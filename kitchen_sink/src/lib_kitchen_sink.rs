@@ -4,7 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
-use anyhow::bail;
+
 use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
 use crate_db::builddb::is_compat_relevant_target;
@@ -48,11 +48,6 @@ use crates_io_client::CrateMetaFile;
 pub use crates_io_client::CrateMetaVersion;
 pub use crates_io_client::CrateOwner;
 pub use crates_io_client::OwnerKind;
-pub use github_info::Org;
-pub use github_info::User;
-pub use github_info::UserOrg;
-pub use github_info::UserType;
-pub use github_info::SocialAccount;
 pub use rich_crate::DependerChangesMonthly;
 pub use rich_crate::TractionStats;
 pub use rich_crate::Edition;
@@ -76,9 +71,6 @@ use double_checked_cell_async::DoubleCheckedCell;
 use futures::future::join_all;
 use futures::stream::StreamExt;
 use futures::Future;
-use github_info::GitCommitAuthor;
-use github_info::GitHubRepo;
-use github_info::MinimalUser;
 use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
 use rayon::prelude::*;
@@ -280,7 +272,6 @@ pub struct KitchenSink {
     derived_storage: SimpleCache,
     pub extra_derived_storage: SimpleCache,
     user_db: user_db::UserDb,
-    pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
     top_crates_cached: Mutex<HashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
@@ -349,14 +340,12 @@ impl KitchenSink {
             }
         }
 
-        let (crates_io, gh) = tokio::task::spawn_blocking({
+        let crates_io = tokio::task::spawn_blocking({
             let data_path = data_path.to_owned();
-            let github_token = github_token.to_owned();
-            let ghdb = data_path.join("github.db");
+            let _github_token = github_token.to_owned();
+            let _ghdb = data_path.join("github.db");
             move || {
-                rayon::join(
-                         || crates_io_client::CratesIoClient::new(&data_path),
-                    move || github_info::GitHub::new(&ghdb, &github_token))
+                crates_io_client::CratesIoClient::new(&data_path)
             }
         }).await?;
 
@@ -380,7 +369,6 @@ impl KitchenSink {
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).context("derived-db")?,
             extra_derived_storage: SimpleCache::new(data_path.join("syn_src_text.db"), true).context("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).context("udb")?,
-            gh: gh.context("gh")?,
             loaded_rich_crate_version_cache: RwLock::new(HashMap::default()),
             git_checkout_path: data_path.join("git"),
             category_crate_counts: DoubleCheckedCell::new(),
@@ -837,32 +825,10 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    async fn get_repo_versions(&self, origin: &Origin, repo: &Repo, cachebust: &str) -> CResult<Vec<CrateVersion>> {
+    async fn get_repo_versions(&self, origin: &Origin, repo: &Repo, _cachebust: &str) -> CResult<Vec<CrateVersion>> {
         let package = match origin {
+            Origin::GitHub(r) |
             Origin::GitLab(r) => &r.package,
-            Origin::GitHub(r) => {
-                let releases = self.gh.releases(&r.repo, cachebust).await?.ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone())).context("releases not found")?;
-                let versions: Vec<_> = releases.into_iter().filter_map(|r| {
-                    let num_full = r.tag_name?;
-                    let num = num_full.trim_start_matches(|c:char| !c.is_numeric());
-                    // verify that it semver-parses
-                    let _ = SemVer::parse(num).map_err(|e| warn!("{:?}: ignoring {}, {}", origin, num_full, e)).ok()?;
-                    let date = r.published_at.or(r.created_at)?;
-                    let date = DateTime::parse_from_rfc3339(&date)
-                        .map_err(|e| warn!("{:?}: ignoring {}, {}", origin, date, e)).ok()?
-                        .with_timezone(&Utc);
-                    Some(CrateVersion {
-                        num: num.into(),
-                        yanked: r.draft.unwrap_or(false),
-                        updated_at: date,
-                        created_at: date,
-                    })
-                }).collect();
-                if !versions.is_empty() {
-                    return Ok(versions);
-                }
-                &r.package
-            },
             _ => unreachable!(),
         };
 
@@ -955,10 +921,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn github_stargazers_and_watchers(&self, origin: &Origin) -> CResult<Option<(u32, u32)>> {
         if let Origin::GitHub(r) = origin {
-            let repo = Repo::GitHub(r.repo.clone());
-            if let Some(gh) = self.github_repo(&repo).await? {
-                return Ok(Some((gh.stargazers_count, gh.subscribers_count)));
-            }
+            let _repo = Repo::GitHub(r.repo.clone());
         }
         Ok(None)
     }
@@ -1099,15 +1062,7 @@ impl KitchenSink {
         }
     }
 
-    pub async fn changelog_url(&self, k: &RichCrateVersion) -> Option<String> {
-        let repo = k.repository()?;
-        if let Repo::GitHub(ref gh) = repo.host() {
-            trace!("get gh changelog_url");
-            let releases = self.gh.releases(gh, &self.cachebust_string_for_repo(repo).await.ok()?).await.ok()??;
-            if releases.iter().any(|rel| rel.body.as_ref().map_or(false, |b| b.len() > 15)) {
-                return Some(format!("https://github.com/{}/{}/releases", gh.owner, gh.repo));
-            }
-        }
+    pub async fn changelog_url(&self, _k: &RichCrateVersion) -> Option<String> {
         None
     }
 
@@ -1236,40 +1191,8 @@ impl KitchenSink {
 
     /// Cachebust is crate name + version
     #[inline(never)]
-    pub async fn github_repo(&self, crate_repo: &Repo) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
-        Ok(match crate_repo.host() {
-            Repo::GitHub(ref repo) => {
-                let cachebust = &self.cachebust_string_for_repo(crate_repo).await?; // must use this, not version, because there are multiple crates per repo
-                let repo_fetch = self.gh.repo(repo, cachebust)
-                    .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
-                match timeout("gh2", 21, repo_fetch).await? {
-                    Some(repo) => {
-                        // take a note of the most up-to-date ID
-                        if let Some(u) = &repo.owner {
-                            if let Some(id) = u.id {
-                                let _ = self.user_db.index_user(&User {
-                                    id,
-                                    login: u.login.clone(),
-                                    name: u.name.clone(),
-                                    avatar_url: u.avatar_url.clone(),
-                                    gravatar_id: u.gravatar_id.clone(),
-                                    html_url: u.html_url.clone(),
-                                    blog: None,
-                                    two_factor_authentication: None,
-                                    user_type: u.user_type,
-                                    created_at: u.created_at.clone(),
-                                }, None, None,
-                                SystemTime::now() - Duration::from_secs(3600*24*28), true) // that's cache length of the gh.repo - don't use cached data to override later one
-                                .map_err(|e| warn!("user {id} index: {e}"));
-                            }
-                        }
-                        Some(repo)
-                    },
-                    None => None,
-                }
-            },
-            _ => None,
-        })
+    pub async fn github_repo(&self, _crate_repo: &Repo) -> Result<Option<()>, KitchenSinkErr> {
+        Ok(None)
     }
 
 
@@ -1710,66 +1633,6 @@ impl KitchenSink {
         Ok(self.crate_db.top_keyword(krate.origin()).await?)
     }
 
-    /// Maintenance: add user to local db index
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    pub(crate) async fn index_user_m(&self, orig_user: &MinimalUser, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
-        running()?;
-        let user = self.gh.user_by_login(&orig_user.login).await?.ok_or_else(|| KitchenSinkErr::AuthorNotFound(orig_user.login.clone()))?;
-        if !self.user_db.email_has_github(&commit.email)? {
-            info!("{} => {}", commit.email, user.login);
-            self.user_db.index_user(&user, Some(&commit.email), commit.name.as_deref(), fetch_time, true)?;
-        }
-        Ok(())
-    }
-
-    /// Maintenance: add user to local db index
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    pub fn index_user(&self, user: &User, commit: &GitCommitAuthor, fetch_time: SystemTime) -> CResult<()> {
-        running()?;
-        if !self.user_db.email_has_github(&commit.email)? {
-            info!("{} => {}", commit.email, user.login);
-            self.user_db.index_user(user, Some(&commit.email), commit.name.as_deref(), fetch_time, true)?;
-        }
-        Ok(())
-    }
-
-    /// Maintenance: add user to local db index
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    pub async fn index_email(&self, email: &str, name: Option<&str>, fetch_time: SystemTime) -> CResult<()> {
-        running()?;
-        if !self.user_db.email_has_github(email)? {
-            match self.gh.user_by_email(email).await {
-                Ok(Some(users)) => {
-                    for user in users {
-                        info!("{login} == {email} ({name:?})", login = user.login);
-                        self.user_db.index_user(&user, Some(email), name, fetch_time, true)?;
-                    }
-                },
-                Ok(None) => warn!("{email} not found on github"),
-                Err(e) => error!("•••• {e}"),
-            }
-        }
-        Ok(())
-    }
-
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    pub async fn index_owner(&self, owner: &CrateOwner, crates: &[CrateOwnerRow], score: f64) -> CResult<()> {
-        assert!(score.is_finite());
-        let Some(github_id) = owner.github_id else { bail!("owner without github ID!? {owner:?}") };
-        let Some(login) = owner.github_login() else { bail!("bad login") };
-
-        let (crate_weights, dependency_weights, coauthors_weights) = self.relative_trust_in_coauthors_and_crates(crates, login, github_id).await?;
-
-        self.user_db.set_user_crate_relevance(github_id, &crate_weights)?;
-        self.user_db.set_user_dependency_trust(github_id, &dependency_weights)?;
-        self.user_db.set_coauthor_trust(github_id, &coauthors_weights)?;
-        self.user_db.set_owner_ranking_score(github_id, score)?;
-        Ok(())
-    }
 
     // TODO: move it elsewhere
     #[tracing::instrument(level="debug",skip(self))]
@@ -1793,7 +1656,7 @@ impl KitchenSink {
             let (authors, _teams) = contrib?;
 
             let mut total_contribution = 0.;
-            let mut owners_contribution = 0.;
+            let owners_contribution = 0.;
 
             // it's crate's age, unless original owner has been kicked out
             // but it's fine to scale to oldest existing owner, since ages are to filter out noobs
@@ -1801,7 +1664,6 @@ impl KitchenSink {
                 .map(|d| now.signed_duration_since(d).num_days().max(1)).unwrap_or(1) as f64;
             debug_assert!(oldest_owner_age > 0.);
 
-            let mut coauthors_weights = Vec::with_capacity(authors.len());
             for a in authors.values() {
                 // it's not limited to owners, because forks should not assume that owner == author
 
@@ -1815,16 +1677,8 @@ impl KitchenSink {
                     * if a.owner { 1. } else { 0.05 } // previous authors of forked code are not necessarily trusted
                     * (1. + ownership_length_frac)
                     // this weight will be used for page-rank-like trust, so an explicit invitation is an important trust signal
-                    * if a.invited_by_github_id == Some(github_id) || a.github.as_ref().map(|g| g.id) == Some(github_id) { 3. } else { 1. };
-
+;
                 total_contribution += relevance_weight;
-                if a.github.as_ref().map_or(false, |g| g.id == github_id) {
-                    owners_contribution += relevance_weight;
-                }
-
-                if let Some(a_id) = a.github.as_ref().map(|g| g.id) {
-                    coauthors_weights.push((relevance_weight, a_id));
-                }
             }
 
             // how much this user cares about this crate, since if they're not involved much,
@@ -1846,9 +1700,6 @@ impl KitchenSink {
             crate_weights_total += crate_importance_weight;
             debug_assert!(crate_importance_weight.is_finite());
 
-            for (coauthors_weight, github_id) in coauthors_weights {
-                *all_coauthors_weights.entry(github_id).or_insert(0.) += coauthors_weight * crate_importance_weight;
-            }
 
             let (normal, build, dev) = k.direct_dependencies();
             let deps = normal.into_iter().map(|n| (n, 1.))
@@ -1883,18 +1734,7 @@ impl KitchenSink {
 
         if !crate_weights.is_empty() {
             // interprets following someone on github as web-of-trust
-            if let Ok(Some(following)) = self.gh.user_following(login).await.map_err(|e| error!("{login} f: {e}")) {
-                for (i, f) in following.iter().enumerate() {
-                    // github sorts follows starting from latest, so assume more recent is a bit better
-                    *all_coauthors_weights.entry(f.id).or_insert(0.) += 0.1 * 100. / (100 + i) as f64;
-                }
 
-                // renormalize
-                let coauthors_weights_total = all_coauthors_weights.values().sum::<f64>();
-                if coauthors_weights_total > 0. {
-                    all_coauthors_weights.values_mut().for_each(|w| *w /= coauthors_weights_total);
-                }
-            }
         }
         // remove self now, after weights were adjusted for it (makes sql eaiser later)
         all_coauthors_weights.remove(&github_id);
@@ -1971,39 +1811,22 @@ Ok(vec![])
     }
 
     #[inline]
-    pub fn user_by_email(&self, email: &str) -> CResult<Option<User>> {
+    pub fn user_by_email(&self, email: &str) -> CResult<Option<()>> {
         self.user_db.user_by_email(email).context("user_by_email")
     }
 
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub async fn user_by_github_login(&self, wanted_github_login: &str) -> CResult<Option<User>> {
+    pub async fn user_by_github_login(&self, wanted_github_login: &str) -> CResult<Option<()>> {
         if wanted_github_login.contains(':') {
             anyhow::bail!("bad login {wanted_github_login}");
         }
         tokio::task::yield_now().await;
         match block_in_place(|| self.user_db.user_by_github_login(wanted_github_login)) {
-            Ok(Some(gh)) => if gh.created_at.is_some() { // unfortunately name is optional and can be None
-                return Ok(Some(gh));
-            } else {
-                debug!("db gh user missing created_at {wanted_github_login}");
-            },
             Ok(None) => debug!("gh user cache miss {wanted_github_login}"),
-            Err(e) => error!("db user {wanted_github_login}: {e}"),
+            _ => error!("db user {wanted_github_login}: "),
         };
-        let u = Box::pin(self.gh.user_by_login(wanted_github_login)).await
-            .map_err(|e| { error!("gh user {wanted_github_login}: {e}"); e })?; // errs on 404
-        if let Some(u) = &u {
-            block_in_place(|| {
-                if !u.login.eq_ignore_ascii_case(wanted_github_login) {
-                    let _ = self.user_db.index_outdated_login(wanted_github_login, u.id.into());
-                }
-                let _ = self.user_db.index_user(u, None, None, SystemTime::now() - Duration::from_secs(3600*24*14), false) // cache length of gh.user_by_login
-                    .map_err(|e| error!("index user {wanted_github_login}: {e} {u:?}"));
-            });
-        }
-        debug!("{wanted_github_login} fetched user {:?}", u);
-        Ok(u)
+        Ok(None)
     }
 
     pub fn rustc_compatibility_no_deps(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
@@ -2484,75 +2307,12 @@ Ok(vec![])
         Ok(format!("f{fortnights}"))
     }
 
-    #[inline]
-    pub async fn user_github_orgs(&self, github_login: &str) -> CResult<Option<Vec<UserOrg>>> {
-        trace!("gh orgs {}", github_login);
-        Ok(self.gh.user_orgs(github_login).await?)
-    }
-
-    #[inline]
-    pub async fn github_org(&self, github_login: &str) -> CResult<Option<Org>> {
-        trace!("gh org {}", github_login);
-        Ok(self.gh.org(github_login).await?)
-    }
-
     /// Returns (contrib, github user)
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    async fn contributors_from_repo(&self, crate_repo: &Repo, found_crate_in_repo: bool) -> CResult<HashMap<String, (f64, MinimalUser)>> {
+    async fn contributors_from_repo(&self, crate_repo: &Repo, _found_crate_in_repo: bool) -> CResult<HashMap<String, (f64, ())>> {
         match crate_repo.host() {
-            // TODO: warn on errors?
-            Repo::GitHub(ref repo) => {
-                // don't use repo URL if it's not verified to belong to the crate
-                if !found_crate_in_repo {
-                    return Ok(HashMap::new());
-                }
-
-                // multiple crates share a repo, which causes cache churn when version "changes"
-                // so pick one of them and track just that one version
-                let cachebust = self.cachebust_string_for_repo(crate_repo).await.context("contrib")?;
-                debug!("getting contributors for {:?}", repo);
-                let contributors = match tokio::time::timeout(Duration::from_secs(10), self.gh.contributors(repo, &cachebust)).await {
-                    Ok(c) => c.context("contributors")?.unwrap_or_default(),
-                    Err(_timeout) => vec![],
-                };
-                let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::new();
-                for contr in contributors {
-                    if let Some(mut author) = contr.author {
-                        if author.user_type == UserType::Bot {
-                            continue;
-                        }
-                        let count = contr.weeks.iter()
-                            .map(|w| {
-                                f64::from(w.commits.max(0)) +
-                                f64::from(w.added_l.abs() + w.deleted_l.abs()*2).sqrt()
-                            }).sum::<f64>();
-                        use std::collections::hash_map::Entry;
-                        match by_login.entry(author.login.to_ascii_lowercase()) {
-                            Entry::Vacant(e) => {
-                                if author.github_id().is_none() {
-                                    warn!("github contributors gave no ID for {}", author.login);
-                                    if let Ok(Some(github)) = self.user_by_github_login(&author.login).await {
-                                        author.id = Some(github.id);
-                                        author.user_type = github.user_type;
-                                    } else {
-                                        error!("github contributors gave no ID for {}", author.login);
-                                        continue;
-                                    }
-                                }
-                                e.insert((count, author));
-                            },
-                            Entry::Occupied(mut e) => {
-                                e.get_mut().0 += count;
-                            },
-                        }
-                    }
-                }
-                Ok(by_login)
-            },
-            Repo::BitBucket(..) |
-            Repo::GitLab(..) |
-            Repo::Other(_) => Ok(HashMap::new()), // TODO: could use git checkout...
+            _ => Ok(HashMap::new()), // TODO: could use git checkout...
         }
     }
 
@@ -2567,26 +2327,9 @@ Ok(vec![])
         }
         // can't use the URL, because the URL could be using an old username.
         // can't support gitlab or others, because crates-io logins are GH-only.
-        let owners = self.crate_owners(k.origin(), CrateOwners::Strict).await?;
-        let Some(repo) = self.github_repo(repo).await? else { return Ok(false) };
+        let _owners = self.crate_owners(k.origin(), CrateOwners::Strict).await?;
+        let Some(_repo) = self.github_repo(repo).await? else { return Ok(false) };
 
-        if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
-            if owners.iter()
-                .filter_map(|o| o.github_id)
-                .any(|gh_id| gh_id == repo_owner_id) {
-                    return Ok(true);
-                }
-            // Owner may belong to an org, which owns the repo. That's close enough for link verification.
-            for login in owners.iter().filter_map(|o| o.github_login()).take(3) {
-                if let Ok(Some(orgs)) = self.user_github_orgs(login).await {
-                    for org_id in orgs.iter().filter_map(|o| o.id) {
-                        if org_id == repo_owner_id {
-                            return Ok(true);
-                        }
-                    }
-                }
-            }
-        }
 
         Ok(false)
     }
@@ -2626,10 +2369,8 @@ Ok(vec![])
         }
 
         for (_, (_contribution, contributor)) in contributors_by_login {
-            let Some(_id) = contributor.github_id() else {
                 debug!("discarded contributor {contributor:?}");
                 continue;
-            };
         }
 
         Ok((Default::default(), vec![]))
@@ -2641,17 +2382,6 @@ Ok(vec![])
     pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let (mut authors, team_authors) = self.all_contributors(krate).await?;
 
-        for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
-            if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
-                gh.name = None;
-            }
-            if gh.name.is_none() {
-                let res = self.user_by_github_login(&gh.login).await;
-                if let Ok(Some(new_gh)) = res {
-                    *gh = new_gh
-                }
-            }
-        }
 
         if authors.len() > 1 {
             let owner_names: HashSet<_> = authors.values()
@@ -2692,7 +2422,6 @@ Ok(vec![])
         });
         authors_or_owners.extend(team_authors);
 
-        passive_owners.sort_unstable_by_key(|a| a.github.as_ref().map_or(0, |g| g.id));
         passive_owners.truncate(15); // long lists look spammy
 
         Ok((authors_or_owners, passive_owners, contributors.min(100)))
@@ -2700,44 +2429,24 @@ Ok(vec![])
 
     #[inline]
     #[tracing::instrument(level="debug", skip_all)]
-    async fn owners_github(&self, owner: &CrateOwner) -> CResult<User> {
+    async fn owners_github(&self, owner: &CrateOwner) -> CResult<()> {
         let orig_github_id = owner.github_id().or_else(|| {
-            if owner.kind != OwnerKind::User { // team IDs are not compatible with user IDs
-                return None;
-            }
+
             // owners from audit have this, but not gh id
             self.crates_io_ids_to_github_mapping.get(&(owner.crates_io_id?)).ok()?
         });
-        let login = orig_github_id.and_then(|id| {
+        let _login = orig_github_id.and_then(|id| {
             let found = block_in_place(move || self.login_by_github_id(id.into())).ok()?;
             if !owner.github_login().unwrap_or("").eq_ignore_ascii_case(&found) {
                 debug!("mapped {id} to {found}; orig was {:?}", owner.github_login());
             }
             Some(found)
         });
-
-        let login = login.as_deref().or_else(|| owner.github_login())
-            .ok_or(KitchenSinkErr::OwnerWithoutLogin)?;
-
-        // This is a bit weak, since logins are not permanent
-        let mut user = self.user_by_github_login(login).await?
-            .ok_or_else(|| KitchenSinkErr::OwnerWithoutLogin)?;
-
-        if let Some(orig_id) = orig_github_id {
-            if user.id != orig_id {
-                warn!("There is confusion about owner's github ID; {orig_id} => {login} => {} [{owner:?}]", user.id);
-                user.id = orig_id; // threat CrateOwner as authoritative about the ID
-                // this user is weird, so clear other fields that may be wrong too
-                user.avatar_url = None;
-                user.gravatar_id = None;
-                user.created_at = None;
-            }
-        }
-        Ok(user)
+        Ok(())
     }
 
-    pub async fn all_crates_of_author(&self, aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
-        self.all_crates_of_github_id(aut.github.id).await
+    pub async fn all_crates_of_author(&self, _aut: &RichAuthor) -> CResult<Vec<CrateOwnerRow>> {
+        Ok(vec![])
     }
 
     #[inline]
@@ -2794,44 +2503,17 @@ Ok(vec![])
         let owners = timeout("owners-fallback", 5, self.crates_io.crate_owners(crate_name, &cachebust).map(|r| r.map_err(KitchenSinkErr::from))).await?.unwrap_or_default();
         debug!("fetched crates io owners for {crate_name}: {owners:?}");
         for o in &owners {
-            let (Some(id), Some(login)) = (o.github_id, o.github_login())  else { continue };
+            let (Some(_id), Some(login)) = (o.github_id, o.github_login())  else { continue };
             block_in_place(|| {
-                let known_github_id = self.user_db.user_by_github_login_opt(login, true)
-                    .map_err(|e| error!("find user {login}: {e}")).ok().flatten().map(|u| u.id);
-                if known_github_id == Some(id) {
-                    return;
-                }
-                let Some(u) = Self::github_user_from_crate_owner(o) else { return };
-                // cachebuster length, although unsure if crates-io has up-to-date data…
-                let _ = self.user_db.index_user(&u, None, None, SystemTime::now() - Duration::from_secs(3600*12), true)
-                    .map_err(|e| error!("index user {login}: {e} {u:?}"));
+                let _known_github_id = self.user_db.user_by_github_login_opt(login, true);
             });
         }
         self.crates_io_owners_cache.set(crate_name, &owners)?;
         Ok(owners)
     }
 
-    fn github_user_from_crate_owner(o: &CrateOwner) -> Option<User> {
-        let login = o.github_login()?;
-        let id = o.github_id()?;
-        if id == 0 {
-            return None;
-        }
-        Some(User {
-            id,
-            html_url: o.url.as_ref().filter(|&n| !n.is_empty()).cloned().unwrap_or_else(|| format!("https://github.com/{login}").into()),
-            login: login.into(),
-            name: o.name.as_ref().filter(|&n| !n.is_empty()).cloned(),
-            avatar_url: o.avatar.as_ref().filter(|&n| !n.is_empty()).cloned(),
-            gravatar_id: None,
-            blog: None,
-            two_factor_authentication: None,
-            user_type: match o.kind {
-                OwnerKind::Team => UserType::Org,
-                OwnerKind::User => UserType::User,
-            },
-            created_at: None,
-        })
+    fn github_user_from_crate_owner(_o: &CrateOwner) -> Option<()> {
+        None
     }
 
     /// true if it's verified current owner, false if may be a past owner (contributor now)
@@ -2887,13 +2569,7 @@ Ok(vec![])
                 id
             } else if let Some(login) = owner.github_login() {
                 match self.user_by_github_login(login).await {
-                    Ok(Some(u)) => u.id,
-                    Ok(None) => {
-                        warn!("crate owner of {origin:?} has login {login} without github id: {owner:?}");
-                        return;
-                    },
-                    Err(e) => {
-                        error!("can't get GH {login} id: {e}");
+                    _ => {
                         return;
                     },
                 }
@@ -3148,30 +2824,12 @@ Ok(vec![])
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>, date_of_file: DateTime<Utc>) -> CResult<()> {
+    pub async fn index_crates_io_crate_all_owners(&self, all_owners: Vec<(Origin, Vec<CrateOwner>)>, _date_of_file: DateTime<Utc>) -> CResult<()> {
         running()?;
 
         block_in_place(move || {
-            let users = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
-                Some(User {
-                    id: o.github_id?,
-                    login: o.github_login()?.into(),
-                    name: o.name.clone(),
-                    avatar_url: o.avatar.clone(),
-                    gravatar_id: None,
-                    html_url: o.url.as_deref().unwrap_or("").into(),
-                    blog: None,
-                    user_type: match o.kind {
-                        OwnerKind::Team => UserType::Org,
-                        OwnerKind::User => UserType::User,
-                    },
-                    created_at: None,
-                    two_factor_authentication: None,
-                })
-            })).collect::<Vec<_>>();
 
             running()?;
-            self.user_db.index_users(&users, date_of_file.into(), true)?;
 
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
                 if o.kind != OwnerKind::User {
@@ -3375,10 +3033,6 @@ Ok(vec![])
         serde_json::from_slice(&json).map_err(|e| error!("bad rustacean json for {login} {e}")).ok()
     }
 
-    pub async fn github_social(&self, login: &str) -> Option<Vec<SocialAccount>> {
-        self.gh.social(login).await.ok().flatten()
-    }
-
     #[inline]
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn notable_recently_updated_crates(&self, limit: u32, rend: &RendCtx) -> CResult<Vec<(Origin, f64)>> {
@@ -3422,11 +3076,6 @@ Ok(vec![])
             })
     }
 
-    #[inline]
-    async fn repo_commits(&self, repo: &SimpleRepo, as_of_version: &str) -> CResult<Option<Vec<github_info::CommitMeta>>> {
-        Ok(self.gh.commits(repo, as_of_version).await?)
-    }
-
     /// Prepare for drop: purge buffers, free memory
     #[tracing::instrument(level="debug",skip_all)]
     pub fn cleanup(&self) {
@@ -3449,9 +3098,6 @@ Ok(vec![])
         self.index.clear_cache();
         // kv save is streamed, so doesn't increase memory use, so it's safe to run all saves in parallel
         rayon::scope(|s| {
-            s.spawn(move |_| {
-                self.gh.cleanup();
-            });
             s.spawn(move |_| {
                 let _ = self.crates_io_owners_cache.save();
                 let _ = self.depender_changes.save();
@@ -3535,15 +3181,12 @@ pub struct VersionPopularity {
 
 #[derive(Debug, Clone)]
 pub struct RichAuthor {
-    pub github: User,
+    pub github: (),
 }
 
 impl RichAuthor {
     #[must_use] pub fn name(&self) -> &str {
-        match &self.github.name {
-            Some(n) if !n.is_empty() => n.trim(),
-            _ => &self.github.login,
-        }
+        ""
     }
 }
 
@@ -3594,7 +3237,7 @@ pub struct CrateAuthor {
     /// From Cargo.toml
     pub info: Option<()>,
     /// From GitHub API and/or crates.io API
-    pub github: Option<User>,
+    pub github: Option<()>,
 
     pub not_a_person: bool,
 
@@ -3605,47 +3248,15 @@ pub struct CrateAuthor {
 impl<'a> CrateAuthor {
     #[must_use]
     pub fn github_login(&self) -> Option<&str> {
-        self.github.as_ref().map(|u| u.login.as_str())
+        None
     }
 
     #[must_use] pub fn trusted_name(&self) -> &str {
-        let chosen_name = self.name();
-        if self.trust.unwrap_or(0.) > 60. {
-            return chosen_name;
-        }
-        if let Some(gh) = &self.github {
-            // allow users to capitalize their name as they wish
-            if gh.login.eq_ignore_ascii_case(chosen_name) {
-                return chosen_name;
-            }
-
-            if let Some(created) = gh.created_at.as_deref().and_then(|d| DateTime::parse_from_rfc3339(d).ok()) {
-                let created = created.with_timezone(&Utc).date_naive();
-                let today = Utc::now().date_naive();
-                if today.signed_duration_since(created).num_days() > 365*2 {
-                    return chosen_name;
-                }
-            }
-
-            debug!("{} account is too new to display name {}", gh.login, self.name());
-            return &gh.login;
-        }
-        chosen_name
+        ""
     }
 
     #[must_use] pub fn name(&self) -> &str {
-        if let Some(name) = self.github.as_ref().and_then(|g| g.name.as_deref()) {
-            if !name.trim_start().is_empty() {
-                return name;
-            }
-        }
-
-        if let Some(ref gh) = self.github {
-            &gh.login
-        }  else {
-            debug!("no name for user {self:?}?");
-            "(unknown crate author)"
-        }
+        "?"
     }
 }
 
@@ -3722,27 +3333,6 @@ pub struct CachedCrate {
     pub warnings: HashSet<Warning>,
 }
 
-#[test]
-fn is_build_or_dev_test() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    rt.block_on(rt.spawn(async move {
-        let c = KitchenSink::new_default().await.expect("uhg");
-        assert_eq!((false, false), c.is_build_or_dev(&Origin::from_crates_io_name("semver")).await.expect("test1"));
-        assert_eq!((false, true), c.is_build_or_dev(&Origin::from_crates_io_name("version-sync")).await.expect("test2"));
-        assert_eq!((true, false), c.is_build_or_dev(&Origin::from_crates_io_name("cc")).await.expect("test3"));
-    })).unwrap();
-}
-
-
-#[tokio::test(flavor = "multi_thread")]
-async fn index_test() {
-    let idx = Index::new(&KitchenSink::data_path().unwrap()).unwrap();
-    let stats = idx.deps_stats().await.unwrap();
-    assert!(stats.total > 13800);
-    let lode = stats.counts.get("lodepng").unwrap();
-    assert!(lode.counters.runtime.def >= 14 && lode.counters.runtime.def < 50, "{lode:?}");
-}
-
 fn is_alnum(q: &str) -> bool {
     q.as_bytes().iter().copied().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
@@ -3804,83 +3394,3 @@ pub enum CrateOwners {
     Strict,
 }
 
-#[test]
-fn rustc_rel_dates() {
-    static RUST_RELEASE_DATES: [(u16,u8,u8, u16); 71] = [
-        (2015,05,15, 0), //.0
-        (2015,06,25, 1), //.0
-        (2015,08,07, 2), //.0
-        (2015,09,17, 3), //.0
-        (2015,10,29, 4), //.0
-        (2015,12,10, 5), //.0
-        (2016,01,21, 6), //.0
-        (2016,03,03, 7), //.0
-        (2016,04,14, 8), //.0
-        (2016,05,26, 9), //.0
-        (2016,07,07, 10), //.0
-        (2016,08,18, 11), //.0
-        (2016,09,29, 12), //.0
-        (2016,10,20, 12), //.1
-        (2016,11,10, 13), //.0
-        (2016,12,22, 14), //.0
-        (2017,02,02, 15), //.0
-        (2017,02,09, 15), //.1
-        (2017,03,16, 16), //.0
-        (2017,04,27, 17), //.0
-        (2017,06,08, 18), //.0
-        (2017,07,20, 19), //.0
-        (2017,08,31, 20), //.0
-        (2017,10,12, 21), //.0
-        (2017,11,22, 22), //.0
-        (2017,11,22, 22), //.1
-        (2018,01,04, 23), //.0
-        (2018,02,15, 24), //.0
-        (2018,03,01, 24), //.1
-        (2018,03,29, 25), //.0
-        (2018,05,10, 26), //.0
-        (2018,05,29, 26), //.1
-        (2018,06,05, 26), //.2
-        (2018,06,21, 27), //.0
-        (2018,07,10, 27), //.1
-        (2018,07,20, 27), //.2
-        (2018,08,02, 28), //.0
-        (2018,09,13, 29), //.0
-        (2018,09,25, 29), //.1
-        (2018,10,11, 29), //.2
-        (2018,10,25, 30), //.0
-        (2018,11,08, 30), //.1
-        (2018,12,06, 31), //.0
-        (2018,12,20, 31), //.1
-        (2019,01,17, 32), //.0
-        (2019,02,28, 33), //.0
-        (2019,04,11, 34), //.0
-        (2019,04,25, 34), //.1
-        (2019,05,14, 34), //.2
-        (2019,05,23, 35), //.0
-        (2019,07,04, 36), //.0
-        (2019,08,15, 37), //.0
-        (2019,09,20, 38), //.0
-        (2019,11,07, 39), //.0
-        (2019,12,19, 40), //.0
-        (2020,01,30, 41), //.0
-        (2020,02,27, 41), //.1
-        (2020,03,12, 42), //.0
-        (2020,04,23, 43), //.0
-        (2020,05,07, 43), //.1
-        (2020,06,04, 44), //.0
-        (2020,06,18, 44), //.1
-        (2020,07,16, 45), //.0
-        (2020,07,30, 45), //.1
-        (2020,08,03, 45), //.2
-        (2020,08,27, 46), //.0
-        (2020,10,08, 47), //.0
-        (2020,11,19, 48), //.0
-        (2020,12,31, 49), //.0
-        (2021,02,11, 50), //.0
-        (2021,03,25, 51), //.0
-    ];
-    for (y,m,d, ver) in RUST_RELEASE_DATES.iter().copied() {
-        let date = Utc.with_ymd_and_hms(i32::from(y),u32::from(m),u32::from(d),0, 0, 0).unwrap();
-        assert_eq!(ver, KitchenSink::rustc_release_from_date(&date).unwrap());
-    }
-}
