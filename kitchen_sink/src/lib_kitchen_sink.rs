@@ -14,7 +14,6 @@ use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
 use futures::TryFutureExt;
-use manifest::IdentifiedBinFile;
 use parking_lot::RwLockWriteGuard;
 use std::collections::hash_map::Entry;
 use std::panic::RefUnwindSafe;
@@ -1485,8 +1484,6 @@ impl KitchenSink {
             vcs_info_git_sha1: files.vcs_info_git_sha1,
             readme_was_missing,
             canonical_http_url_sha1_broken,
-            features_comments: files.features_comments.filter(|f| !f.is_empty()),
-            suspicious_binary_files: files.suspicious_binary_files,
         };
         Ok((src, files.manifest, warnings))
 
@@ -2584,7 +2581,6 @@ impl KitchenSink {
             debug!("{}: {}", package.name, w);
         }
 
-        let crate_version = manifest.package().version().to_string();
         let cached = CachedCrate {
             manifest,
             cache_key,
@@ -2606,38 +2602,16 @@ impl KitchenSink {
                 is_yanked: source_data.is_yanked,
                 readme_was_missing: source_data.readme_was_missing,
                 canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
-                features_comments: source_data.features_comments,
             },
             warnings,
         };
         let origin_str = &*origin.to_str();
         self.derived_storage.set_serialize((origin_str, ""), &cached)?;
-        if !source_data.suspicious_binary_files.is_empty() {
-            self.extra_derived_storage.set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
-        }
 
         if !maintenance_only_reindexing {
             self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;
         }
         Ok(())
-    }
-
-    /// path -> type
-    pub fn get_suspicious_binary_files(&self, origin: &Origin, crate_version: &str) -> KResult<Vec<IdentifiedBinFile>> {
-        let origin_str = &*origin.to_str();
-        if let Some(mut res) = self.extra_derived_storage.get_deserialized::<Vec<IdentifiedBinFile>>((&format!("{origin_str}!bins"), crate_version))? {
-            if res.len() > 1 {
-                let biggest = res.iter().enumerate().max_by_key(|(_, b)| b.size).map(|(i, _)| i).unwrap_or(0);
-                if biggest > 0 {
-                    res.swap(0, biggest);
-                }
-                // Big ones to the front, but also look sorted by path
-                res[1..].sort_unstable_by(|a,b| (b.size.max(1<<14).next_power_of_two()).cmp(&(a.size.max(1<<14).next_power_of_two())).then_with(|| a.path.cmp(&b.path)));
-            }
-            return Ok(res);
-        }
-        // temporary fallback to previous key
-        Ok(self.extra_derived_storage.get_deserialized((&format!("{origin_str}-bins"), crate_version))?.unwrap_or_default())
     }
 
     fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>) -> std::io::Result<Vec<(f32, String)>> {

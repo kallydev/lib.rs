@@ -302,14 +302,6 @@
 
                 </p>
               }
-              @if !c.suspicious_binary_files.is_empty() {
-                <p class=sus-files>Contains
-                  @for (last, f) in c.suspicious_binary_files.iter().take(6).identify_last() {
-                    (<b>@f.kind</b>, @c.format_kbytes(f.size)) <span>@f.path.display()</span>@if !last {,}
-                  }
-                  @if c.suspicious_binary_files.len() > 6 { <a href="@url.reviews(c.ver.origin())">and @(c.suspicious_binary_files.len()-6) more</a>.}
-                </p>
-              }
             </section>
           </section>
 

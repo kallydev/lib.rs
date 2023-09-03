@@ -11,9 +11,7 @@ use kitchen_sink::DependencyKind;
 use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
-use manifest::is_no_std_feature;
 use rich_crate::Dependency;
-use rich_crate::DetailedFeatures;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
@@ -321,11 +319,8 @@ impl<'a> FeaturesPage<'a> {
             });
         });
 
-        let mut preface = String::new();
-        let mut deps_preface = String::new();
-        if let Some(d) = krate.detailed_features() {
-            Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut all_features, &mut all_deps)
-        }
+        let preface = String::new();
+        let deps_preface = String::new();
 
         let default_feature = all_features.get("default");
         let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.enables_features.iter().chain(f.enables_deps.keys()).copied()).collect();
@@ -499,46 +494,6 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, Feat<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
-        // Apply manual order and comments to [features] section
-        for (i, det) in details.features.iter().enumerate() {
-            if det.key != "" {
-                if let Some(f) = all_features.get_mut(&*det.key) {
-                    f.order = Order::Manual(i as _);
-                    f.set_comment(&det.comment);
-                }
-            } else {
-                *preface = det.comment.clone();
-            }
-        }
-
-        if let Some(det) = details.normal.iter().find(|d| d.key == "") {
-            *deps_preface = det.comment.clone();
-        }
-
-        // Apply manual order and comments to [dependencies] sections
-        let deps_comments = [
-            details.normal.as_slice(),
-            details.build.as_slice(),
-            details.dev.as_slice(),
-        ];
-        for (i, src) in deps_comments.into_iter().flat_map(|d| d).enumerate() {
-            if src.key == "" { continue; }
-
-            if !src.comment.is_empty() {
-                if let Some(dep) = all_deps.get_mut(&*src.key) {
-                    // TODO: don't use dev dep comment, unless only dep one is optional?
-                    dep.set_comment(&src.key, &src.comment);
-                }
-            }
-            if let Some(f) = all_features.get_mut(&*src.key) {
-                if matches!(f.order, Order::OtherDependency | Order::OtherImplicitLast) {
-                    f.order = Order::Dependency(i as _);
-                }
-            }
-        }
-    }
-
     pub(crate) fn items_enabled_by_feature(&self, _feature_key: &str) -> Option<&[String]> {
         None
     }
@@ -579,9 +534,6 @@ impl<'a> FeaturesPage<'a> {
     fn order_for_feature_name(key: &str, is_test_related_crate: bool, is_profiling_related_crate: bool) -> Option<Order> {
         if key == "default" {
             return Some(Order::Default);
-        }
-        if is_no_std_feature(key) {
-            return Some(if key.contains("alloc") { Order::Alloc } else { Order::Std });
         }
 
         if key.starts_with('_') || key.ends_with('_') {

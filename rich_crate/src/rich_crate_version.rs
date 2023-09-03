@@ -1,7 +1,5 @@
 pub use cargo_toml::Dependency;
 pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
-pub use manifest::Detail;
-pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
 
 use ahash::HashSet;
@@ -9,8 +7,6 @@ use cargo_toml::{Manifest, Package, OptionalFile};
 use crate::Author;
 use crate::Origin;
 use crate::SmolStr;
-use manifest::IdentifiedBinFile;
-use manifest::{is_no_std_feature, is_no_std_keyword};
 use repo_url::Repo;
 use serde::{Serialize, Deserialize};
 use std::borrow::Cow;
@@ -270,10 +266,6 @@ impl RichCrateVersion {
         self.derived.hidden
     }
 
-    /// With comments
-    #[must_use] pub fn detailed_features(&self) -> Option<&DetailedFeatures> {
-        self.derived.features_comments.as_ref()
-    }
 
     #[must_use] pub fn lib_name(&self) -> Cow<str> {
         self.manifest.lib.as_ref()
@@ -316,9 +308,7 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn is_no_std(&self) -> bool {
-        self.package().categories().iter().any(|c| c == "no-std" || c == "no-std::no-alloc") ||
-            self.package().keywords().iter().any(|c| is_no_std_keyword(c)) ||
-            self.features().keys().any(|k| is_no_std_feature(k))
+       false
     }
 
     #[must_use] pub fn is_sys(&self) -> bool {
@@ -569,8 +559,6 @@ pub struct Derived {
     #[serde(default)]
     pub canonical_http_url_sha1_broken: bool,
 
-    #[serde(default)]
-    pub features_comments: Option<DetailedFeatures>,
 }
 
 /// Metadata guessed
@@ -592,9 +580,6 @@ pub struct CrateVersionSourceData {
     pub is_yanked: bool,
     pub readme_was_missing: bool,
     pub canonical_http_url_sha1_broken: bool,
-    /// names (idents) and doctext weighed
 
-    pub features_comments: Option<DetailedFeatures>,
-    pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 

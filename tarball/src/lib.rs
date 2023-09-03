@@ -2,8 +2,6 @@ use cargo_toml::Manifest;
 use cargo_toml::Package;
 use libflate::gzip;
 use libflate::deflate;
-use log::{debug, warn, error};
-use manifest::IdentifiedBinFile;
 use std::collections::HashSet;
 use std::io::Read;
 use std::io;
@@ -16,7 +14,6 @@ use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
 use serde::Deserialize;
 
-pub use manifest::DetailedFeatures;
 
 
 #[derive(Debug, thiserror::Error)]
@@ -77,14 +74,12 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
 
 pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
-    debug!("untar {crate_name}-{ver} {}B", archive.len());
 
     let prefix = PathBuf::from(format!("{crate_name}-{ver}"));
     let mut collect = Collector::new(crate_name, archive.len() as _, true);
     let mut n = 0;
     read_archive_files(archive, |mut file| {
         if start.elapsed() > Duration::from_secs(60) || n > 1_000_000 {
-            error!("untar of {crate_name}-{ver} is taking too long {}B/{n}", archive.len());
             return Err(UnarchiverError::Timeout);
         }
         n += 1;
@@ -126,10 +121,7 @@ pub struct CrateFilesSummary {
     pub path_in_repo: Option<String>,
     pub vcs_info_git_sha1: Option<[u8; 20]>,
 
-    /// From all code-like files + extra parsing of Rust files
 
-    pub features_comments: Option<DetailedFeatures>,
-    pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 struct Collector {
@@ -137,11 +129,9 @@ struct Collector {
     expect_cargo_toml_orig: bool,
 
     manifest: Option<Manifest>,
-    features_comments: Option<DetailedFeatures>,
     lib_file: Option<String>,
     bin_file: Option<String>,
     files: Vec<PathBuf>,
-    suspicious_binary_files: Vec<(PathBuf, &'static str, u64)>,
     compressed_size: u64,
     decompressed_size: u64,
     is_nightly: bool,
@@ -158,7 +148,6 @@ impl Collector {
             expect_cargo_toml_orig,
             crate_name: crate_name.into(),
             manifest: None,
-            features_comments: None,
             files: Vec::new(),
             lib_file: None,
             bin_file: None,
@@ -167,7 +156,6 @@ impl Collector {
             is_nightly: false,
             vcs_info_path: None,
             vcs_info_git_sha1: None,
-            suspicious_binary_files: Vec::new(),
         }
     }
 
@@ -226,12 +214,6 @@ impl Collector {
             Ok(s) => s,
             Err(e) => {
                 let bytes = &*e.into_bytes();
-                if let Some(desc) = check_for_binaries(bytes, last_file_path) {
-                    self.suspicious_binary_files.push((last_file_path.to_owned(), desc, size));
-                    warn!("Found suspicious binary {desc} ({size}B) in {path_match:?} {}", last_file_path.display());
-                    return Ok(());
-                }
-                debug!("{} ({size}B {path_match:?}) is not UTF-8 encoded", last_file_path.display());
                 if content_is_irrelevant {
                     return Ok(());
                 }
@@ -287,10 +269,7 @@ impl Collector {
     }
 
     #[inline(never)]
-    fn read_features_comments(&mut self, data: &str) {
-        let Ok(feature_comments) = DetailedFeatures::from_toml(&data)
-            .map_err(|e| error!("{}'s toml.orig: {e}", self.crate_name)) else { return };
-        self.features_comments = Some(feature_comments);
+    fn read_features_comments(&mut self, _data: &str) {
     }
 
     fn finish(self) -> Result<CrateFilesSummary, UnarchiverError> {
@@ -313,14 +292,6 @@ impl Collector {
             is_nightly: self.is_nightly,
             path_in_repo: self.vcs_info_path,
             vcs_info_git_sha1: self.vcs_info_git_sha1,
-            features_comments: self.features_comments,
-            suspicious_binary_files: self.suspicious_binary_files.into_iter().map(|(path, kind, size)| {
-                IdentifiedBinFile {
-                    path,
-                    size,
-                    kind: kind.into(),
-                }
-            }).collect(),
         })
     }
 }

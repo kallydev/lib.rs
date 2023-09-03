@@ -9,7 +9,7 @@ use chrono::Duration;
 use chrono::prelude::*;
 
 use crate::download_graph::DownloadsGraph;
-use crate::limit_text_len_mid;
+
 
 use crate::Page;
 use crate::parsed_url_domain;
@@ -28,7 +28,6 @@ use kitchen_sink::RevDependencies;
 use kitchen_sink::Severity;
 use kitchen_sink::{DepTy, KitchenSink, Origin};
 
-use manifest::IdentifiedBinFile;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Repo;
 use rich_crate::RichCrate;
@@ -36,7 +35,7 @@ use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use semver::Version as SemVer;
 use std::borrow::Cow;
-use std::cmp::Ordering;
+
 
 use std::fmt::Display;
 use std::hash::Hash;
@@ -94,7 +93,6 @@ pub struct CratePage<'a> {
     nofollow: bool,
     pub(crate) is_unmaintained: bool,
     // path - type
-    pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
     deprecation_reason: Option<String>,
 }
 
@@ -208,16 +206,6 @@ impl<'a> CratePage<'a> {
         let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
         let nofollow = looks_barely_used && !any_owner_is_trusted;
 
-        let mut suspicious_binary_files = kitchen_sink.get_suspicious_binary_files(origin, ver.version())?;
-        suspicious_binary_files.iter_mut().take(10).for_each(|f| {
-            if let Some(path) = f.path.to_str() {
-                if path.len() > 40 {
-                    if let Some(fname) = f.path.file_name().and_then(|f| f.to_str()) {
-                        f.path = limit_text_len_mid(fname, 80).into_owned().into();
-                    }
-                }
-            }
-        });
 
         let mut page = Self {
             is_obsolete,
@@ -242,7 +230,7 @@ impl<'a> CratePage<'a> {
             ns_crates,
             keywords_populated,
             parent_crate,
-            show_audit_link: has_reviews || has_advisories || !suspicious_binary_files.is_empty(),
+            show_audit_link: has_reviews || has_advisories,
             blocklist_must_remove_data,
             blocklist_actions,
             banned,
@@ -251,7 +239,6 @@ impl<'a> CratePage<'a> {
             nofollow,
             is_unmaintained,
             deprecation_reason,
-            suspicious_binary_files,
         };
         page.top_versions = page.make_top_versions();
         let sizes = page.crate_size_and_viral_license(deps?, stats).await.context("Dependency checks")?;
@@ -422,10 +409,6 @@ impl<'a> CratePage<'a> {
         format!("{}–{}{unit}", Self::format_number_frac(low_val), Self::format_number_frac(high_val))
     }
 
-    /// Display number 0..1 as percent
-    pub(crate) fn format_fraction(&self, num: f64) -> String {
-            format!("{num:0.1}%")
-    }
 
     pub(crate) fn format(date: &DateTime<Utc>) -> String {
         date.format("%b %e, %Y").to_string()
@@ -989,58 +972,4 @@ impl ReleaseCounts {
             (format!("{} release{}", self.total, plural(self.total)), if !label.is_empty() { Some(format!("({n} {label})")) } else { None })
         }
     }
-}
-
-fn is_not_viral(l: &str) -> bool {
-    l.starts_with("MIT") || l.starts_with("Apache") || l.starts_with("BSD") || l.starts_with("Zlib") ||
-    l.starts_with("IJG") || l.starts_with("CC0") || l.starts_with("ISC") || l.starts_with("FTL") || l.starts_with("MPL")
-}
-
-// FIXME: this is very lousy parsing, but crates-io allows non-SPDX syntax, so I can't use a proper SPDX parser.
-fn virality_score(license: &str) -> u8 {
-    license.split("AND").filter_map(|l| {
-        l.split('/').flat_map(|l| l.split("OR"))
-        .filter_map(|l| {
-            let l = l.trim_start();
-            if is_not_viral(l) {
-                Some(0)
-            } else if l.starts_with("AGPL") {
-                Some(6)
-            } else if l.starts_with("GPL") {
-                Some(5)
-            } else if l.starts_with("CC-") {
-                Some(4)
-            } else if l.starts_with("LGPL") {
-                Some(2)
-            } else if l.starts_with("GFDL") {
-                Some(1)
-            } else {
-                None
-            }
-        }).min()
-    }).max().unwrap_or(0)
-}
-
-#[test]
-fn test_vir() {
-    assert_eq!(6, virality_score("AGPL AND MIT"));
-    assert_eq!(0, virality_score("FTL / GPL-2.0"));
-    assert_eq!(0, virality_score("AGPL OR MIT"));
-    assert_eq!(0, virality_score("MIT/Apache/LGPL"));
-    assert_eq!(0, virality_score("MPL/LGPL"));
-    assert_eq!(2, virality_score("Apache/MIT AND LGPL"));
-    assert_eq!(Ordering::Greater, compare_virality("LGPL", Some("MIT")));
-    assert_eq!(Ordering::Greater, compare_virality("AGPL", Some("LGPL")));
-    assert_eq!(Ordering::Equal, compare_virality("GPL-3.0", Some("GPL-2.0")));
-    assert_eq!(Ordering::Less, compare_virality("CC0-1.0 OR GPL", Some("LGPL-2.0+")));
-}
-
-#[test]
-fn counts() {
-    let r = ReleaseCounts { total: 10, stable: 0, major: 0, major_recent: 0, patch: 0, unstable: 9, breaking: 9, breaking_recent: 0 };
-    assert_eq!(r.summary(), ("9 breaking releases".to_string(), None));
-    let r = ReleaseCounts { total: 25, stable: 3, major: 0, major_recent: 0, patch: 7, unstable: 2, breaking: 1, breaking_recent: 2 };
-    assert_eq!(r.summary(), ("25 releases".to_string(), Some("(3 stable)".to_string())));
-    let r = ReleaseCounts { total: 27, stable: 0, major: 1, major_recent: 0, patch: 23, unstable: 13, breaking: 1, breaking_recent: 0 };
-    assert_eq!(r.summary(), ("27 releases".to_string(), None));
 }

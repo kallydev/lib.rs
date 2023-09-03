@@ -3,7 +3,6 @@ pub use kitchen_sink::Rating;
 use ahash::HashMap;
 use ahash::HashSet;
 use ahash::HashSetExt;
-use manifest::IdentifiedBinFile;
 use crate::Page;
 use crate::templates;
 use crate::urler::Urler;
@@ -41,7 +40,6 @@ pub struct ReviewsPage<'a> {
     pub(crate) cargo_vet_origin: Origin,
     pub(crate) cargo_audit_origin: Origin,
     pub(crate) crate_tarball_download_url: Option<String>,
-    pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
 pub(crate) struct Legend<'a> {
@@ -115,7 +113,6 @@ impl<'a> ReviewsPage<'a> {
             (!author_seen.insert(r.author_url.as_deref()), false, r)
         }).collect();
 
-        let suspicious_binary_files = k.get_suspicious_binary_files(ver.origin(), ver.version()).unwrap_or_default();
 
         // Eliminate reviews that are repetitive (some authors copypaste same boilerplate for every version)
         let mut review_author_repetition = HashMap::default();
@@ -225,7 +222,6 @@ impl<'a> ReviewsPage<'a> {
         advisories.sort_unstable_by_key(|a| Reverse(a.severity()));
 
         Self {
-            suspicious_binary_files,
             advisories,
             vet_legend: legend.finish(&vet_reviews),
             crev_reviews,

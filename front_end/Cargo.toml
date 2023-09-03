@@ -17,7 +17,6 @@ ructe = "0.16.0"
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
-manifest = { path = "../manifest" }
 util = { path = "../util" }
 chrono = { workspace = true }
 semver = "1.0.4"

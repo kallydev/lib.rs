@@ -187,16 +187,7 @@
             </p>
         }
 
-        @if !c.suspicious_binary_files.is_empty() {
-            <section>
-                <p>The crate tarball contains, among others, @if c.suspicious_binary_files.len()==1 {this file} else {these files}:</p>
-                <ul>
-                    @for f in &c.suspicious_binary_files {
-                        <li class="sus-files"><b>@f.kind</b>, @format_kbytes(f.size): <span>@f.path.display()</span></li>
-                    }
-                </ul>
-            </section>
-        }
+
     </div>
   </main>
 

@@ -2,7 +2,6 @@ use ahash::HashSet;
 use chrono::DateTime;
 use chrono::Utc;
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
-use itertools::Itertools;
 use kitchen_sink::CrateVersion;
 use kitchen_sink::CResult;
 use kitchen_sink::DepsStats;
@@ -17,7 +16,7 @@ use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
 use semver::Op;
 use semver::Version as SemVer;
-use std::collections::BTreeSet;
+
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
@@ -31,12 +30,6 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         warnings.insert(Warning::Chonky(tarball_byte_size));
     }
 
-    let sus_files = c.get_suspicious_binary_files(k.origin(), k.version())?;
-    if !sus_files.is_empty() {
-        let kinds = sus_files.iter().map(|f| &*f.kind).collect::<BTreeSet<_>>();
-        let kinds = kinds.into_iter().join(", ");
-        warnings.insert(Warning::ContainsBinaries(kinds.into()));
-    }
 
     if let Some(reason) = is_squatspam(k) {
         warnings.retain(|w| !matches!(w, Warning::NoKeywords | Warning::NoCategories | Warning::NoRepositoryProperty));
