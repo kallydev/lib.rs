@@ -30,12 +30,9 @@ assets = [
 
 [dependencies]
 actix-web = "4.2.1"
-env_logger = "0.10.0"
-log = "0.4.17"
 repo_url = { path = "../repo_url" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 front_end = { path = "../front_end", version = "0.4" }
-urlencoding = "2.1.0"
 tokio = { workspace = true }
 categories = { path = "../categories" }
 util = { path = "../util" }
@@ -43,7 +40,6 @@ arc-swap = "1.5.1"
 signal-hook = "0.3.14"
 futures = "0.3.24"
 actix-files = "0.6.2"
-qstring = "0.7.2"
 chrono = { workspace = true }
 base64 = "0.13.0"
 anyhow = "1.0.53"

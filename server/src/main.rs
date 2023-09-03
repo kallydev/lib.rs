@@ -11,7 +11,6 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
-use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
 use crate::writer::writer;
@@ -27,7 +26,6 @@ use kitchen_sink::running;
 use kitchen_sink::SpawnAbortOnDrop;
 use kitchen_sink::stop;
 use kitchen_sink::stopped;
-use log::{debug, info, error};
 use once_cell::sync::Lazy;
 use repo_url::SimpleRepo;
 use std::convert::TryInto;
@@ -42,8 +40,6 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 use tokio::runtime::Handle;
 use tokio::time::timeout;
-use urlencoding::decode;
-use urlencoding::Encoded;
 use util::CowAscii;
 
 mod writer;
@@ -67,15 +63,6 @@ struct ServerState {
 type AServerState = web::Data<ServerState>;
 
 fn main() -> ExitCode {
-    let mut b = env_logger::Builder::from_default_env();
-    b.filter_module("html5ever", log::LevelFilter::Error);
-    b.filter_module("tokei", log::LevelFilter::Error);
-    b.filter_module("hyper", log::LevelFilter::Warn);
-    b.filter_module("tantivy", log::LevelFilter::Error);
-    if cfg!(debug_assertions) {
-        b.filter_level(log::LevelFilter::Debug);
-    }
-    let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
 
 
     let sys = actix_web::rt::System::new();
@@ -92,8 +79,7 @@ fn main() -> ExitCode {
     rt.shutdown_timeout(Duration::from_secs(2));
 
     if let Err(e) = res {
-        for c in e.chain() {
-            error!("Sever Error: {}", c);
+        for _c in e.chain() {
         }
         return ExitCode::FAILURE;
     }
@@ -151,17 +137,14 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                 for _ in 0..300 {
                     use kitchen_sink::SharedEvent::*;
                     let Ok(batch) = subscriber.next_batch().await else { break; };
-                    debug!("Got events from the log {:?}", batch);
                     for ev in batch.filter_map(|e| e.ok()) {
                         match ev {
                             CrateUpdated(origin_str) => {
-                                info!("New crate updated {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
                                 let _ = std::fs::remove_file(cache_path);
                             },
                             CrateIndexed(origin_str) => {
-                                info!("Purging local cache {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 state.crates.load().reload_indexed_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
@@ -169,7 +152,6 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 background_refresh(state.clone(), cache_path, render_crate_page(state.clone(), o, 600));
                             },
                             CrateNeedsReindexing(origin_str) => {
-                                info!("Heard about outdated crate {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let s2 = state.clone();
                                 let _runs_in_bg = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
@@ -252,15 +234,12 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
     // handler installed late after actix hopefully is ready for it
     let _stopme = SpawnAbortOnDrop(state.rt.spawn(async {
         let _ = actix_web::rt::signal::ctrl_c().await;
-        info!("Actix got ctrl-c");
         tokio::time::sleep(Duration::from_millis(100)).await;
         stop();
     }));
 
-    info!("Starting HTTP server {} on http://127.0.0.1:32531", env!("CARGO_PKG_VERSION"));
     server.run().await?;
 
-    info!("bye!");
 
     enabled.store(false, Ordering::SeqCst);
 
@@ -272,18 +251,8 @@ fn mark_server_still_alive(state: &ServerState) {
     state.last_ok_response.store(elapsed, Ordering::SeqCst);
 }
 
-fn find_category<'a>(slugs: impl Iterator<Item = &'a str>) -> Option<&'static Category> {
-    let mut found = None;
-    let mut current_sub = &CATEGORIES.root;
-    for slug in slugs {
-        if let Some(cat) = current_sub.get(slug) {
-            found = Some(cat);
-            current_sub = &cat.sub;
-        } else {
-            return None;
-        }
-    }
-    found
+fn find_category<'a>(_slugs: impl Iterator<Item = &'a str>) -> Option<&'static Category> {
+    None
 }
 
 fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResponse>, ServerError> {
@@ -432,17 +401,17 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     if let Some((k, _is_good)) = found_crate {
         let show_crate = false;
         return Ok(if show_crate {
-            let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
+            let url = format!("/crates/{}{}{}", (k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
             HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
         } else {
-            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish()
+            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", (k.name())))).finish()
         })
     }
     if let Some(keyword) = found_keyword {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{}", Encoded(&keyword)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{}", (&keyword)))).finish());
     }
     if let Some(author) = found_author {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&author)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", (&author)))).finish());
     }
 
     render_404_page(state, path, "crate or category").await
@@ -454,8 +423,7 @@ fn invert_hyphens(name: &str) -> String {
 
 fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Future<Output = Result<HttpResponse, ServerError>> {
     let item_name = item_name.to_owned();
-    let decoded = decode(path).ok();
-    let rawtext = decoded.as_deref().unwrap_or(path);
+    let rawtext = path;
 
     let query = rawtext.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).take(100).collect::<String>();
     let _query = query.trim().to_owned();
@@ -619,7 +587,6 @@ fn get_origin_from_req_match(req: &HttpRequest) -> Result<Origin, &str> {
     let owner = inf.query("owner");
     let repo = inf.query("repo");
     let crate_name = inf.query("crate");
-    debug!("{} crate {}/{}/{}", slug, owner, repo, crate_name);
     if !is_alnum_dot(owner) || !is_alnum_dot(repo) || !is_alnum(crate_name) {
         return Err(crate_name);
     }
@@ -715,14 +682,12 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         async move { crates.author_by_login(&login).await }
     }).await {
         Ok(aut) => aut,
-        Err(e) => {
-            debug!("user fetch {} failed: {}", login, e);
+        Err(_e) => {
             return render_404_page(state, login, "user").await;
         }
     };
-    debug!("author page for {login:?}");
     if !aut.github.login.eq_ignore_ascii_case(login) {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}", (&aut.github.login)))).finish());
     }
 
     let crates = state.crates.load();
@@ -731,11 +696,10 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     rows.retain(|c| c.deleted_at.is_none());
 
     if rows.is_empty() {
-        debug!("author {:?} has 0 crates", aut.github.login);
         return Ok(HttpResponse::TemporaryRedirect()
             .insert_header((header::CACHE_CONTROL, "no-cache"))
             .insert_header(("X-Robots-Tag", "noindex, nofollow"))
-            .insert_header((header::LOCATION, format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
+            .insert_header((header::LOCATION, format!("https://github.com/{}", (&aut.github.login)))).finish());
     }
     let stale = is_bot(&req);
     let cache_time = 3600;
@@ -781,7 +745,6 @@ async fn author_by_crate_name(crate_name: &str, state: &ServerState) -> Option<S
 
 async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author").trim();
-    debug!("maintainer_dashboard for {:?}", login);
     let state: &AServerState = req.app_data().expect("appdata");
 
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
@@ -790,21 +753,20 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         async move { crates.author_by_login(&login).await }
     }).await {
         Ok(aut) => aut,
-        Err(e) => {
+        Err(_e) => {
             if let Some(gh) = author_by_crate_name(login, state).await {
-                return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
+                return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", (gh)))).finish());
             }
-            debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
         }
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", (&aut.github.login)))).finish());
     }
 
     let crates = state.crates.load();
     if crates.crates_io_login_on_blocklist(login).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", (&aut.github.login)))).finish());
     }
 
     let aut2 = aut.clone();
@@ -813,9 +775,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
 
     if rows.is_empty() {
         if let Some(gh) = author_by_crate_name(login, state).await {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
+            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", (gh)))).finish());
         }
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", (&aut.github.login)))).finish());
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
@@ -859,7 +821,6 @@ fn cache_file_name_for_origin(origin: &Origin) -> String {
 
 async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("crate page for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
@@ -886,7 +847,6 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
 
 async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("allver for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
@@ -909,9 +869,6 @@ async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerE
 
 async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    let qs = qstring::QString::from(req.query_string());
-    let at_ver = qs.get("at").unwrap_or_default();
-    debug!("git redirect for {:?} {:?}", crate_name, at_ver);
 
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
@@ -920,7 +877,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
         None => return render_404_page(state, crate_name, "git crate").await,
     };
 
-    let at_ver = at_ver.to_owned();
+    let at_ver = "x".to_owned();
     let state = Arc::clone(state);
     let git_url = rt_run_timeout(&state.clone().rt, "git revision lookup", 15, async move {
         let crates = state.crates.load();
@@ -932,7 +889,6 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
 
 async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("rev deps for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
@@ -944,12 +900,11 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
 
 async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
     let c = req.match_info().query("crate");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}/audit", Encoded(c)))).body(())
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}/audit", (c)))).body(())
 }
 
 async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("crev for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
@@ -963,8 +918,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             let ver = crates.rich_crate_version_async(&origin).await?;
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let reviews = crates.reviews_for_crate(ver.origin());
-            let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
-                error!("cargo vet fail: {e} {:?}", e.source())
+            let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|_e| {
             }).unwrap_or_default();
             front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates).await?;
             minify_html(&mut page);
@@ -1049,7 +1003,6 @@ impl<'k> RenderLock<'k> {
         let guard = match self.lock.try_lock() {
             Ok(g) => g,
             Err(_) => {
-                debug!("throttling rendering of {}, because one is already running", self.key);
                 self.lock.lock().await
             },
         };
@@ -1101,7 +1054,6 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
-            debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
 
             if !is_fresh && !allow_stale && !stopped() {
                 background_refresh(state.clone(), cache_file, generate);
@@ -1114,9 +1066,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
             });
         }
 
-        debug!("Cache miss {} {}", cache_file.display(), age_secs);
     } else {
-        debug!("Cache miss {} no file", cache_file.display());
     }
 
     let generate_spawned = state.rt.spawn({
@@ -1138,8 +1088,7 @@ async fn with_file_cache<F: Send>(state: &AServerState, cache_file_name: &str, c
 
         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
         page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
-        if let Err(e) = std::fs::write(&cache_file, &page) {
-            error!("warning: Failed writing to {}: {}", cache_file.display(), e);
+        if let Err(_e) = std::fs::write(&cache_file, &page) {
         }
         page.truncate(page.len() - 8);
     }
@@ -1152,32 +1101,26 @@ fn background_refresh<F>(state: AServerState, cache_file: PathBuf, generate: F)
     let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
         async move {
             running()?;
-            let start = Instant::now();
-            debug!("Bg refresh of {}", cache_file.display());
+            let _start = Instant::now();
             if let Ok(_s) = state.background_job.try_acquire() {
                 match generate.await {
                     Ok(Rendered { page: Page::Html(mut page), last_modified, .. }) => {
                         running()?;
-                        info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
 
                         let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
                         page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
                         page.extend_from_slice(&timestamp.to_le_bytes());
 
-                        if let Err(e) = std::fs::write(&cache_file, &page) {
-                            error!("warning: Failed writing to {}: {}", cache_file.display(), e);
+                        if let Err(_e) = std::fs::write(&cache_file, &page) {
                         }
                     }
                     Ok(Rendered { page: _, .. }) => {
-                        info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
                         let _ = std::fs::remove_file(&cache_file);
                     },
-                    Err(e) => {
-                        error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
+                    Err(_e) => {
                     }
                 }
             } else {
-                info!("Too busy to refresh {}", cache_file.display());
             }
             Ok(())
         }
@@ -1202,11 +1145,11 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         if redir {
             // if there's no message to print, do not collect $200, go to crates.io
-            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", (all.name()))), cache_time: 0, refresh: false, last_modified: None });
         }
 
         if ver.is_hidden() || ver.is_spam() {
-            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", Encoded(all.name()))), cache_time: 0, refresh: false, last_modified: None });
+            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", (all.name()))), cache_time: 0, refresh: false, last_modified: None });
         }
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
@@ -1279,14 +1222,10 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
 }
 
 async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let query = match decode(req.match_info().query("keyword")) {
-        Ok(q) if !q.is_empty() => q,
-        _ => return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, "/")).finish()),
-    };
 
     let state: &AServerState = req.app_data().expect("appdata");
 
-    let query = query.into_owned();
+    let query = "x".to_owned();
     let state2 = state.clone();
     let (query, page) = tokio::task::spawn_blocking(move || {
         if !is_alnum(&query) {
@@ -1305,7 +1244,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             .no_chunking(page.len() as u64)
             .body(page)
     } else {
-        HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(&query)))).finish()
+        HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", (&query)))).finish()
     })
 }
 
@@ -1391,9 +1330,7 @@ fn is_alnum_dot(q: &str) -> bool {
 }
 
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let qs = req.query_string().replace('+', "%20");
-    let qs = qstring::QString::from(qs.as_str());
-    let q = qs.get("q").unwrap_or("").trim_start();
+    let q = "x";
     if q.is_empty() {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
@@ -1493,13 +1430,11 @@ impl ServerError {
     pub fn new(err: anyhow::Error) -> Self {
         for cause in err.chain() {
             let mut s = cause.to_string();
-            error!("• {}", s);
             // The server is stuck and useless
             s.make_ascii_lowercase();
             if s.contains("too many open files") || s.contains("instance has previously been poisoned") ||
                s.contains("cannot allocate memory") ||
                s.contains("inconsistent park state") || s.contains("failed to allocate an alternative stack") {
-                error!("Fatal error: {}", s);
                 kitchen_sink::stop();
                 std::thread::sleep(Duration::from_secs(1));
                 std::process::exit(2);
