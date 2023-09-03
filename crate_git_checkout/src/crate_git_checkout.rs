@@ -175,7 +175,7 @@ fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Reposito
         shallow = true;
     }
 
-    let repo_path = base_path.join(&*urlencoding::encode(url));
+    let repo_path = base_path.join(&url);
 
     match Repository::open(&repo_path) {
         Ok(repo) => Ok(repo),

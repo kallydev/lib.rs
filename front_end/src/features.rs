@@ -23,7 +23,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
-use udedokei::synscrape::FeaturesEnableItems;
 use util::CowAscii;
 
 pub type FeaturesPageBorrow<'a> = &'a FeaturesPage<'a>;
@@ -103,7 +102,6 @@ pub struct FeaturesPage<'a> {
     kitchen_sink: &'a KitchenSink,
     pub(crate) default_feature_is_empty: bool,
 
-    pub(crate) items_enabled_by_features: &'a FeaturesEnableItems,
     all_deps: HashMap<&'a str, DepMetaKind<'a>>,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
@@ -191,7 +189,6 @@ impl<'a> FeaturesPage<'a> {
     pub(crate) fn new(krate: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _urler: &Urler) -> Result<Self, KitchenSinkErr> {
         let in_features = krate.features();
         let has_explicit_default = in_features.contains_key("default");
-        let items_enabled_by_features = krate.features_enable_items();
         let is_test_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::testing");
         let is_profiling_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::profiling");
 
@@ -302,7 +299,6 @@ impl<'a> FeaturesPage<'a> {
         let mut janky_features = HashMap::default();
         all_features.retain(|&k, f| if k.starts_with('_') &&
             f.enables_deps.is_empty() && // can't be bothered to merge actions properly
-            !items_enabled_by_features.contains_key(k) && // that is useful info
             !f.enables_features.iter().any(|k| k.starts_with('_')) // recursive bad features are too annoying to remove
             {
                 janky_features.insert(k, (std::mem::take(&mut f.enables_features), std::mem::take(&mut f.enabled_by))); false
@@ -349,10 +345,10 @@ impl<'a> FeaturesPage<'a> {
 
         let has_long_keys = features_resolved.iter().any(|f| f.key.len() > 30 || f.merged_keys.iter().any(|f| f.len() > 25));
         if features_resolved.len() >= 5 {
-            Self::merge(&mut features_resolved, items_enabled_by_features, has_long_keys);
+            Self::merge(&mut features_resolved, has_long_keys);
         }
 
-        let all_features_are_boring = only_dependencies.is_empty() && items_enabled_by_features.is_empty() &&
+        let all_features_are_boring = only_dependencies.is_empty() &&
             features_resolved.iter().all(|f| f.comment.is_empty() && f.required_by.is_empty())
             && all_deps.values().all(|d| d.comment.is_empty());
 
@@ -376,7 +372,6 @@ impl<'a> FeaturesPage<'a> {
             only_dependencies,
             cargo_toml_url: krate.cargo_toml_url(),
             ver: krate,
-            items_enabled_by_features,
             all_deps,
             features_enabled_by_default,
             all_features_are_boring,
@@ -415,7 +410,7 @@ impl<'a> FeaturesPage<'a> {
         Some((if !is_latest { Some(req) } else { None }, features))
     }
 
-    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
+    fn merge(features: &mut Vec<Feat<'a>>,  has_long_keys: bool) {
         let mut last: Option<&mut Feat<'a>> = None;
         let mut merged_some = false;
         for f in features.iter_mut() {
@@ -429,8 +424,8 @@ impl<'a> FeaturesPage<'a> {
                 f.enables_deps == last.enables_deps &&
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
-                f.required_by == last.required_by &&
-                items_enabled.get(f.key) == items_enabled.get(last.key) {
+                f.required_by == last.required_by
+                {
                     let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
                     if has_long_keys {
                         key_text_len = key_text_len * 2 / 3;
@@ -545,9 +540,8 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn items_enabled_by_feature(&self, feature_key: &str) -> Option<&[String]> {
-        let items = self.items_enabled_by_features.get(feature_key)?.as_slice();
-        if items.is_empty() { None } else { Some(items) }
+    pub(crate) fn items_enabled_by_feature(&self, _feature_key: &str) -> Option<&[String]> {
+        None
     }
 
     pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &Feat<'a>) -> Option<DepSummary<'a>> {
@@ -802,7 +796,7 @@ impl<'a> FeaturesPage<'a> {
                 let has_any_features_set = only.all_features().next().is_some();
                 intro_text = if has_any_features_set { "With" } else { "" };
 
-                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature.key).is_none() {
+                if !has_any_features_set && !only.show_comment{
                     return None; // default values, no deps no comments, nothing to show
                 }
                 only.hide_deps = true;

@@ -13,7 +13,6 @@
 @use rich_crate::Edition;
 @use rich_crate::MaintenanceStatus;
 @use std::ops::Div;
-@use udedokei::LanguageExt;
 @use kitchen_sink::ABlockAction;
 
 @(url: &Urler, c: &CratePage)
@@ -286,22 +285,9 @@
               <section id="license">
                 @if let Some(lic) = c.ver.license_name() {
                   <b property="license">@limit_text_len(lic, 10, 40)</b>
-                  @if lic.len() < 8 && c.viral_license.is_none() {
-                    license
-                  }
                 } else {
                   @if let Some(filename) = c.ver.license_file() {
                     <b title="@filename.display()">Custom license</b>
-                  }
-                }
-                @if let Some(ref vir) = c.viral_license {
-                  and
-                  @if vir.optional {
-                    maybe
-                  }
-                  <a href="@url.crate_by_origin(&vir.origin)">@limit_text_len(&vir.license, 10, 40)</a>
-                  @if !vir.optional && vir.license.len() < 8 {
-                    licenses
                   }
                 }
               </section>
@@ -313,37 +299,8 @@
                   } else {
                     @c.format_kbytes(sz.tarball.max(sz.uncompressed))
                   }</span>
-                  @if let Some((total, _)) = c.lang_stats {
-                    @if total >= 50 {
-                      <br>
-                      @if total >= 1000 {
-                        @if let Some((val, unit)) = Some(c.format_knumber(total)) {
-                          <span title="@c.format_number(total)">
-                            @if total > 20000 {
-                              <b>@val@unit</b>
-                            } else {
-                              @val@unit
-                            }
-                          </span>
-                          <abbr title="Lines of code, excluding comments">SLoC</abbr>
-                        }
-                      } else {
-                        @total <span title="Lines of code, excluding comments">lines</span>
-                      }
-                    }
-                  }
+
                 </p>
-                @if let Some((total, stats)) = &c.lang_stats {
-                  @if let Some(sloc) = c.langs_chart(stats, 360) {
-                    @if sloc.len() > 1 && *total > 1000 {
-                      <svg viewBox="-1 -1 59 59" width="60" height="60">
-                        @for (lang, lines, (x, w)) in sloc {
-                          <path d="@CratePage::svg_path_for_slice(x,if x+w < 359 {w+1} else {w},360,58)" fill="@lang.color()"><title>@lang.name() @if let Some((val,unit)) = Some(c.format_knumber(lines.code as usize)) {@val@unit} SLoC @if lines.comments > 1 { // @c.format_fraction(lines.comments as f64 / (lines.code+lines.comments) as f64) comments }</title></path>
-                        }
-                      </svg>
-                    }
-                  }
-                }
               }
               @if !c.suspicious_binary_files.is_empty() {
                 <p class=sus-files>Contains

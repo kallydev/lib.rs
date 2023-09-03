@@ -11,8 +11,6 @@ use simple_cache::SimpleFetchCache;
 use simple_cache::TempCacheJson;
 
 use std::path::Path;
-use urlencoding::Encoded;
-use urlencoding::encode;
 mod crate_deps;
 mod crate_meta;
 mod crate_owners;
@@ -91,12 +89,12 @@ impl CratesIoClient {
 
     pub async fn readme(&self, crate_name: &str, version: &str) -> Result<Option<Vec<u8>>, Error> {
         let key = format!("{crate_name}.html");
-        let url = format!("https://crates.io/api/v1/crates/{}/{}/readme", Encoded(crate_name), Encoded(version));
+        let url = format!("https://crates.io/api/v1/crates/{}/{}/readme", (crate_name), (version));
         self.readmes.get_cached((&key, version), &url).await
     }
 
     pub async fn crate_meta(&self, crate_name: &str, as_of_version: &str) -> Result<Option<CrateMetaFile>, Error> {
-        let encoded_name = encode(crate_name);
+        let encoded_name = crate_name;
         let cache_key = (&*encoded_name, as_of_version);
 
         let url = format!("https://crates.io/api/v1/crates/{encoded_name}");
@@ -104,8 +102,8 @@ impl CratesIoClient {
     }
 
     pub async fn crate_owners(&self, crate_name: &str, as_of_version: &str) -> Result<Option<Vec<CrateOwner>>, Error> {
-        let url1 = format!("{}/owner_user", Encoded(crate_name));
-        let url2 = format!("{}/owner_team", Encoded(crate_name));
+        let url1 = format!("{}/owner_user", (crate_name));
+        let url2 = format!("{}/owner_team", (crate_name));
         let (res1, res2) = futures::join!(
             self.get_json_from(&self.ownerscache1, (&url1, as_of_version), &url1),
             self.get_json_from(&self.ownerscache2, (&url2, as_of_version), &url2)

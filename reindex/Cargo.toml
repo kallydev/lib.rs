@@ -18,7 +18,6 @@ search_index = { path = "../search_index" }
 feat_extractor = { path = "../feat_extractor" }
 ranking = { path = "../ranking" }
 parking_lot = "0.12.0"
-udedokei = { path = "../udedokei" }
 tokio = { workspace = true }
 futures = "0.3.24"
 triomphe = "0.1.8"

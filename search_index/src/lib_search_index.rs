@@ -10,7 +10,6 @@ use rich_crate::Origin;
 use util::pick_top_n_unstable_by;
 use util::smol_fmt;
 use std::{fs, path::Path};
-use synscrape::TextFromSourceCode;
 use tantivy::collector::TopDocs;
 use tantivy::query::FuzzyTermQuery;
 use tantivy::query::MoreLikeThisQuery;
@@ -667,7 +666,6 @@ pub struct IndexerData<'a> {
     pub keywords: &'a [&'a str],
     pub readme: Option<&'a str>,
     pub monthly_downloads: u64,
-    pub source_code_texts: Option<TextFromSourceCode>,
     pub score: f64,
 }
 
@@ -677,7 +675,7 @@ impl Indexer {
     }
 
     /// score is float 0..=1 range
-    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads, source_code_texts: _, score}: IndexerData) -> Result<(), TantivyError> {
+    pub fn add(&mut self, IndexerData {origin, crate_name, version, description, keywords, readme, monthly_downloads,  score}: IndexerData) -> Result<(), TantivyError> {
         let origin = origin.to_str();
         // delete old doc if any
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);

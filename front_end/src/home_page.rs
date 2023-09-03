@@ -15,7 +15,6 @@ use kitchen_sink::CrateAuthor;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::RendCtx;
 use kitchen_sink::stopped;
-use locale::Numeric;
 use rich_crate::Origin;
 use rich_crate::RichCrate;
 use rich_crate::RichCrateVersion;
@@ -103,7 +102,7 @@ impl<'a> HomePage<'a> {
     }
 
     pub(crate) fn total_crates(&self) -> String {
-        Numeric::english().format_int(self.crates.index().unwrap().number_of_all_crates().unwrap())
+        "".into()
     }
 
     /// List of all categories, sorted, with their most popular and newest crates.

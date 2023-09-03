@@ -14,12 +14,10 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 use std::time::Instant;
 use tar::{Archive, Entry, EntryType};
-use udedokei::LanguageExt;
 use serde::Deserialize;
 
 pub use manifest::DetailedFeatures;
 
-pub use udedokei::synscrape::ModuleScrape;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UnarchiverError {
@@ -55,7 +53,6 @@ enum ReadAs {
     ReadmeRst(String),
     Lib,
     Bin,
-    GetStatsOfFile(udedokei::Language),
     CargoVcsInfo,
     Irrelevant,
     OtherFile,
@@ -130,8 +127,6 @@ pub struct CrateFilesSummary {
     pub vcs_info_git_sha1: Option<[u8; 20]>,
 
     /// From all code-like files + extra parsing of Rust files
-    pub language_stats: udedokei::Stats,
-    pub modules: Vec<ModuleScrape>,
 
     pub features_comments: Option<DetailedFeatures>,
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
@@ -155,8 +150,6 @@ struct Collector {
     vcs_info_path: Option<String>,
     vcs_info_git_sha1: Option<[u8; 20]>,
 
-    // From all code-like files
-    stats: udedokei::Collect,
 }
 
 impl Collector {
@@ -169,7 +162,6 @@ impl Collector {
             files: Vec::new(),
             lib_file: None,
             bin_file: None,
-            stats: udedokei::Collect::new(),
             decompressed_size: 0,
             compressed_size,
             is_nightly: false,
@@ -205,13 +197,7 @@ impl Collector {
                 p if p.starts_with("assets") || may_be_executable_path(p) => {
                     ReadAs::OtherFile
                 },
-                p => if let Some(lang) = is_source_code_file(p) {
-                    if lang.is_code() {
-                        ReadAs::GetStatsOfFile(lang)
-                    } else {
-                        ReadAs::Irrelevant
-                    }
-                } else {
+                _ => {
                     ReadAs::Irrelevant
                 },
             }
@@ -221,7 +207,7 @@ impl Collector {
 
         let last_file_path = self.files.last().map(|p| p.as_path()).unwrap_or("".as_ref());
         let module_file_stem = if last_file_path.file_name().unwrap_or_default() == "mod.rs" { last_file_path.parent().and_then(|s| s.file_name()) } else { last_file_path.file_stem() };
-        let module_file_stem = module_file_stem.and_then(|s| s.to_str()).unwrap_or("");
+        let _module_file_stem = module_file_stem.and_then(|s| s.to_str()).unwrap_or("");
 
         let content_is_irrelevant = matches!(path_match, ReadAs::Irrelevant | ReadAs::OtherFile);
 
@@ -264,14 +250,12 @@ impl Collector {
 
         match path_match {
             ReadAs::Lib => {
-                self.stats.add_to_stats(udedokei::from_path("lib.rs").unwrap(), &self.crate_name, &str_data);
                 if check_if_uses_nightly_features(&str_data) {
                     self.is_nightly = true;
                 }
                 self.lib_file = Some(str_data);
             },
             ReadAs::Bin => {
-                self.stats.add_to_stats(udedokei::from_path("main.rs").unwrap(), &self.crate_name, &str_data);
                 if check_if_uses_nightly_features(&str_data) {
                     self.is_nightly = true;
                 }
@@ -297,9 +281,6 @@ impl Collector {
             },
             ReadAs::ReadmeRst(_path_prefix) => {
             },
-            ReadAs::GetStatsOfFile(lang) => {
-                self.stats.add_to_stats(lang, module_file_stem, &str_data);
-            },
             ReadAs::Irrelevant | ReadAs::OtherFile => {}
         }
         Ok(())
@@ -322,9 +303,7 @@ impl Collector {
 
         // Something ends up reading symlinks as "../README.md" text!
 
-        let (language_stats, modules) = self.stats.finish();
         Ok(CrateFilesSummary {
-            language_stats, modules,
             manifest,
             decompressed_size: self.decompressed_size,
             compressed_size: self.compressed_size,
@@ -396,22 +375,6 @@ fn check_if_uses_nightly_features(lib_source: &str) -> bool {
         .map(|line| line.find('"').map_or(line, |pos| &line[0..pos])) // half-assed effort to ignore feature in strings
         .map(|line| line.find("//").map_or(line, |pos| &line[0..pos])) // half-assed effort to remove comments
         .any(|line| line.contains("#![feature("))
-}
-
-fn is_source_code_file(path: &Path) -> Option<udedokei::Language> {
-    use std::os::unix::ffi::OsStrExt;
-
-    if path.starts_with("tests") || path.starts_with("benches") || path.starts_with("docs") || path.starts_with("examples") {
-        return None;
-    }
-    if let Some(name) = path.file_name() {
-        if name.as_bytes().starts_with(b".") {
-            return None;
-        }
-    } else {
-        return None;
-    }
-    udedokei::from_path(path)
 }
 
 impl CrateFilesSummary {

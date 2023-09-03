@@ -14,7 +14,6 @@ use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
 use event_log::EventLog;
 use futures::TryFutureExt;
-use itertools::Itertools;
 use manifest::IdentifiedBinFile;
 use parking_lot::RwLockWriteGuard;
 use std::collections::hash_map::Entry;
@@ -23,8 +22,6 @@ use std::panic::UnwindSafe;
 use std::sync::atomic::AtomicU32;
 use tokio::task::block_in_place;
 use tokio::time::Instant;
-use udedokei::synscrape::extract_idents_enabled_by_features;
-use udedokei::synscrape::TextFromSourceCode;
 use util::CowAscii;
 use util::pick_top_n_unstable_by;
 use util::PushInCapacity;
@@ -1462,9 +1459,7 @@ impl KitchenSink {
         let readme_was_missing = true;
         let readme_is_short = false;
 
-        let features_enable_by_feature = extract_idents_enabled_by_features(&files.modules);
 
-        let text_from_source_code = feat_extractor::extract_text_from_source_code(files.modules);
 
         // lib file takes majority of space in cache, so remove it if it won't be used
         if !readme_was_missing && !readme_is_short {
@@ -1475,7 +1470,6 @@ impl KitchenSink {
         let crate_compressed_size = files.compressed_size.min(u32::MAX as _) as u32;
         let src = CrateVersionSourceData {
             capitalized_name,
-            language_stats: files.language_stats,
             crate_compressed_size,
             // sometimes uncompressed sources without junk are smaller than tarball with junk
             crate_decompressed_size: (files.decompressed_size as u32).max(crate_compressed_size),
@@ -1491,9 +1485,7 @@ impl KitchenSink {
             vcs_info_git_sha1: files.vcs_info_git_sha1,
             readme_was_missing,
             canonical_http_url_sha1_broken,
-            text_from_source_code,
             features_comments: files.features_comments.filter(|f| !f.is_empty()),
-            features_enable_items: features_enable_by_feature,
             suspicious_binary_files: files.suspicious_binary_files,
         };
         Ok((src, files.manifest, warnings))
@@ -1545,7 +1537,7 @@ impl KitchenSink {
                 return Ok(url);
             }
         }
-        let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.short_crate_name()), version = urlencoding::Encoded(crate_version));
+        let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = (origin.short_crate_name()), version = (crate_version));
         if let Some(sha) = ver.vcs_info_git_sha1 {
             use std::fmt::Write;
             let _ = write!(&mut url, "#{}", hex::encode(sha));
@@ -2570,11 +2562,6 @@ impl KitchenSink {
         bad_categories.append(&mut keywords_from_categories);
 
 
-        let  readme_text = Vec::new();
-
-        let ranked_phrases = self.extract_ranked_phrases(&manifest, &readme_text, source_data.github_description.as_deref(), &source_data.text_from_source_code)?;
-        let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
-
         let db_index = self.crate_db.index_latest(CrateVersionData {
             cache_key,
             category_slugs: &category_slugs,
@@ -2588,8 +2575,8 @@ impl KitchenSink {
             is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()).is_some(),
             manifest: &manifest,
             source_data: &source_data,
-            extracted_auto_keywords: &extracted_auto_keywords,
-            ranked_phrases: &ranked_phrases,
+            extracted_auto_keywords: &[],
+            ranked_phrases: &[],
         });
         let d = timeout("db-index", 16, db_index.map_err(anyhow::Error::from)).await?;
 
@@ -2608,7 +2595,6 @@ impl KitchenSink {
                 keywords: d.keywords,
                 path_in_repo: source_data.path_in_repo,
                 vcs_info_git_sha1: source_data.vcs_info_git_sha1,
-                language_stats: source_data.language_stats,
                 crate_compressed_size: source_data.crate_compressed_size,
                 crate_decompressed_size: source_data.crate_decompressed_size,
                 is_nightly: source_data.is_nightly,
@@ -2621,13 +2607,11 @@ impl KitchenSink {
                 readme_was_missing: source_data.readme_was_missing,
                 canonical_http_url_sha1_broken: source_data.canonical_http_url_sha1_broken,
                 features_comments: source_data.features_comments,
-                features_enable_items: source_data.features_enable_items,
             },
             warnings,
         };
         let origin_str = &*origin.to_str();
         self.derived_storage.set_serialize((origin_str, ""), &cached)?;
-        self.extra_derived_storage.set_serialize((origin_str, "1"), &source_data.text_from_source_code)?;
         if !source_data.suspicious_binary_files.is_empty() {
             self.extra_derived_storage.set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
         }
@@ -2656,27 +2640,15 @@ impl KitchenSink {
         Ok(self.extra_derived_storage.get_deserialized((&format!("{origin_str}-bins"), crate_version))?.unwrap_or_default())
     }
 
-    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> std::io::Result<Vec<(f32, String)>> {
-        let keywords_from_source_code;
+    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>) -> std::io::Result<Vec<(f32, String)>> {
         let mut readme_sections = feat_extractor::filter_sections_by_relevance(&manifest, readme_by_section);
 
-        let num_source_code_keywords = text_from_source_code.idents.len();
+        let num_source_code_keywords = 0;
         if num_source_code_keywords > 0 {
             let preferred_size = (num_source_code_keywords/4).max(25).min(150);
-            let chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
-            keywords_from_source_code = text_from_source_code.idents.chunks(chunk_size).map(|chunk| {
-                let avg = (chunk.iter().map(|&(w, _)| w as f64).sum::<f64>() / chunk.len() as f64) as f32;
-                let mut chunk_as_text = String::with_capacity(chunk.len()*8);
-                chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
-                (avg, chunk_as_text)
-            }).collect_vec();
-            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w, k.as_str())));
+            let _chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
         }
 
-        for (w, text) in &text_from_source_code.doc {
-            let w = *w as f32 / 24.;
-            readme_sections.push((w.min(0.4) + (w/16.), text));
-        }
         let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_data_dir())?;
         if !other_text.is_empty() {
             readme_sections.push((0.15, &other_text));

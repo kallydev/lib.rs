@@ -2,7 +2,7 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use categories::normalize_keyword;
-use heck::ToSnakeCase;
+
 use itertools::Itertools;
 use log::debug;
 use once_cell::sync::Lazy;
@@ -12,33 +12,14 @@ use rich_crate::Manifest;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use util::SmolStr;
-use util::pick_top_n_unstable_by;
+
 use std::io;
 use std::path::Path;
 use std::path::PathBuf;
-use synscrape::ItemKind;
-use synscrape::ModuleScrape;
-use synscrape::TextFromSourceCode;
 use util::CowAscii;
-use util::smol_fmt;
+
 
 pub mod wlita;
-
-/// ignore these as keywords
-pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
-    "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
-    "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
-    "max", "map", "tests", "build", "panic", "id", "print", "help", "usage", "main", "output", "do", "args", "cb", "callback", "function",
-    "extern", "ext", "result", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "safe", "unsafe", "start", "run",
-    "next", "reason", "source", "value", "values", "demo", "mod", "match", "fn", "common", "inner", "assign", "vec", "neg", "mul", "sub", "add",
-    "saturating", "check", "copy", "checked", "wrapping", "invert", "size", "err", "ok", "uninit", "init", "message", "data", "static", "total", "sum",
-    "unwind", "skip", "expand", "buffer", "buf", "exhaustive", "open", "close", "fix", "enumerate", "extend", "extended", "unchecked",
-    "const", "update", "full", "normal", "override", "type", "kind", "cmp", "issue", "null", "unknown", "list", "feature", "filter",
-    "handle", "enabled", "maximum", "minimum", "refs", "parent", "child", "children", "hint", "forget", "underlying", "util", "utils",
-    "old", "remove", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
-    "internal", "private", "unwrap", "let", "wrong", "nested", "empty", "example", "start", "end", "nonexhaustive", "opts", "prelude",
-    "default", "enabled", "rust", "after", "done", "partial-ord", "out", "pub", "structs", "struct", "usize", "extern", "assert",
-    ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs",
@@ -180,70 +161,6 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         (v, tmp.to_string())
     })
     .collect()
-}
-
-/// (names, docstrings)
-#[must_use] pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSourceCode {
-    let mut names = HashMap::with_capacity(modules.len() * 2);
-    let mut texts = Vec::with_capacity(modules.len() * 2);
-
-    for m in modules {
-        for item in m.items {
-            // ModuleScrape adds name of struct or trait before '.'
-            let (prefix, name) = item.name.rsplit_once('.')
-                .map(|(prefix, name)| (if !item.is_test { Some(categories::normalize_keyword(prefix)).filter(|w| !IDENT_STOPWORDS.contains(&**w)) } else { None }, name))
-                .unwrap_or((None, item.name.as_str()));
-            let prefix = prefix.as_deref().map(chop3words);
-            let weight = if item.public { 4u32 } else { 2 } + match item.kind {
-                ItemKind::Macro => 1, // Dunno, these are guesses
-                ItemKind::Module => 1, // Dunno, these are guesses
-                ItemKind::Fn => 4,
-                ItemKind::Const => 2,
-                ItemKind::Struct => 2,
-                ItemKind::Trait => 1,
-                ItemKind::Type => 2,
-                ItemKind::Field => 3,
-            };
-            let name = name.to_snake_case();
-            let name = ["_", "get_", "set_", "is_", "as_", "read_", "non_", "write_", "partial_", "max_", "num_", "bench_", "test_", "async_",  "should_", "my_", "to_", "try_", "into_", "from_", "map_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
-            let name = ["_", "_ref", "_mut", "_async", "_t", "_get", "_opt", "_generic", "_eq", "_ext", "_str", "_iter", "_bench", "_test", "_slice", "_only", "_tests", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
-
-            let mut prev_word = None;
-            for word in name.split('_').filter(|w| !w.is_empty() && !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w) && w.bytes().any(|b| !b.is_ascii_digit())) {
-                if word.len() > 1 {
-                    *names.entry(SmolStr::from(word)).or_insert(0) += 2 * weight;
-                }
-                if let Some(prev) = prev_word {
-                    if prev != word {
-                        *names.entry(smol_fmt!("{prev}-{word}")).or_insert(0) += 4 * weight;
-                    }
-                }
-                if let Some(prefix) = prefix {
-                    if !prefix.contains(word) {
-                        *names.entry(smol_fmt!("{prefix}-{word}")).or_insert(0) += 3 * weight;
-                    }
-                }
-                prev_word = Some(word);
-            }
-
-            if let Some(doc) = item.doc {
-                texts.push((if item.is_test { 1 } else { 2 } * weight, doc));
-            }
-        }
-        *names.entry(m.file_stem.into()).or_insert(0) += 1;
-        if names.len() > 10000 {
-            break;
-        }
-    }
-
-    let mut names = names.into_iter().map(|(k, v)| (v, k)).collect::<Vec<_>>();
-    let limit = names.len()/2 + 150;
-    pick_top_n_unstable_by(&mut names, limit, |a, b| b.0.cmp(&a.0));
-
-    TextFromSourceCode {
-        idents: names,
-        doc: texts,
-    }
 }
 
 #[must_use] pub fn auto_keywords(ranked_phrases: &[(f32, String)]) -> Vec<(f32, SmolStr)> {
@@ -437,8 +354,8 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
         return Some(reason);
     }
 
-    if let Some(l) = k.lib_file() {
-        let hash = blake3::hash(l.as_bytes());
+    if let Some(_l) = k.lib_file() {
+        let hash = "";
         if [
             [0x07,0xbc,0x44,0x9b,0xb2,0x62,0x3d,0xd1,0x8f,0x80,0xf4,0x1a,0xb0,0xa1,0xf8,0xd5,0x50,0x87,0x4a,0xe5,0xd0,0x2b,0xa2,0x9d,0x69,0xc2,0x40,0x27,0x11,0x3d,0x1e,0x4b],
             [0x25,0x80,0x23,0x73,0x7f,0xc5,0x1a,0xfb,0x32,0xfa,0x96,0xe7,0x53,0xbc,0x5d,0x7d,0xd6,0xcf,0x53,0x58,0x5a,0xec,0x10,0x0b,0x63,0x16,0xad,0x07,0x7e,0x91,0x30,0x9e],
@@ -453,8 +370,8 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
         }
     }
 
-    if let Some(l) = k.bin_file() {
-        let hash = blake3::hash(l.as_bytes());
+    if let Some(_l) = k.bin_file() {
+        let hash = &[0u8][..];
         if hash == [0xfb,0x5c,0xe9,0xdc,0xd7,0x94,0x90,0xba,0x25,0xa7,0x00,0x04,0x07,0x0b,0x11,0xe6,0x2e,0x7f,0xca,0x85,0xc1,0xf6,0x50,0xcb,0x44,0x3e,0x4d,0xd0,0x45,0xbc,0x9f,0xd9] {
             return Some("main.rs junk");
         }

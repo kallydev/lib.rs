@@ -41,8 +41,6 @@ use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fmt::Display;
 use std::hash::Hash;
-use udedokei::LanguageExt;
-use udedokei::{Language, Lines, Stats};
 
 pub(crate) struct CrateLicense {
     pub origin: Origin,
@@ -72,7 +70,6 @@ pub struct CratePage<'a> {
     pub(crate) crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
     /// own, deps (tarball, uncompressed source); last one is sloc
     pub(crate) sizes: Option<CrateSizes>,
-    pub(crate) lang_stats: Option<(usize, Stats)>,
     pub(crate) viral_license: Option<CrateLicense>,
     pub(crate) is_obsolete: bool,
     top_category: Option<(u32, &'static Category)>,
@@ -236,7 +233,6 @@ impl<'a> CratePage<'a> {
             ver,
             kitchen_sink,
             sizes: None,
-            lang_stats: None,
             viral_license: None,
             top_category,
             is_build_or_dev,
@@ -259,12 +255,9 @@ impl<'a> CratePage<'a> {
             suspicious_binary_files,
         };
         page.top_versions = page.make_top_versions();
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(deps?, stats).await.context("Dependency checks")?;
+        let sizes = page.crate_size_and_viral_license(deps?, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
-        page.viral_license = viral_license;
 
-        let total = lang_stats.langs.iter().filter(|(lang, _)| lang.is_code()).map(|(_, lines)| lines.code).sum::<u32>();
-        page.lang_stats = Some((total as usize, lang_stats));
         page.up_to_date_class_prefetch(stats).await;
         Ok(page)
     }
@@ -842,37 +835,6 @@ impl<'a> CratePage<'a> {
         kitchen_sink.related_crates(ver, min_recent_downloads, similar).await.map_err(|e| warn!("related crates fail: {e}")).ok().unwrap_or_default()
     }
 
-    /// data for piechart
-    pub(crate) fn langs_chart(&self, stats: &Stats, width_px: u32) -> Option<LanguageStats> {
-        let mut res: Vec<_> = stats.langs.iter().filter(|(lang, lines)| lines.code > 0 && lang.is_code()).map(|(a, b)| (*a, *b)).collect();
-        if !res.is_empty() {
-            res.sort_unstable_by_key(|(_, lines)| lines.code);
-            let biggest = res.last().copied().unwrap();
-            let total = res.iter().map(|(_, lines)| lines.code).sum::<u32>();
-            if biggest.0 != Language::Rust || biggest.1.code < total * 9 / 10 {
-                let mut remaining_px = width_px;
-                let mut remaining_lines = total;
-                let min_width = 3;
-                Some(
-                    res.into_iter()
-                        .map(|(lang, lines)| {
-                            let width = (lines.code * remaining_px / remaining_lines.max(1)).max(min_width);
-                            let xpos = width_px - remaining_px;
-                            remaining_px = remaining_px.saturating_sub(width);
-                            remaining_lines -= lines.code;
-                            (lang, lines, (xpos, width))
-                        })
-                        .rev()
-                        .collect(),
-                )
-            } else {
-                None // if crate is 90% Rust, don't bother with stats
-            }
-        } else {
-            None
-        }
-    }
-
     pub(crate) fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
         fn coords(val: u32, total: u32, radius: f64) -> (f64, f64) {
             ((2. * PI * f64::from(val) / f64::from(total)).sin() * radius + radius, (PI + 2. * PI * f64::from(val) / f64::from(total)).cos() * radius + radius)
@@ -893,10 +855,8 @@ impl<'a> CratePage<'a> {
     }
 
     /// analyze dependencies checking their weight and their license
-    async fn crate_size_and_viral_license(&self, deps: DepInfMap, stats: &DepsStats) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
-        let mut viral_license: Option<CrateLicense> = None;
+    async fn crate_size_and_viral_license(&self, deps: DepInfMap, stats: &DepsStats) -> CResult<CrateSizes> {
 
-        let mut main_lang_stats = self.ver.language_stats().clone();
         let mut main_crate_size = self.ver.crate_size();
         let mut deps_size_typical = DepsSize::default();
         let mut deps_size_minimal = DepsSize::default();
@@ -943,26 +903,10 @@ impl<'a> CratePage<'a> {
             .buffer_unordered(8)
             .for_each(|res| {
                 if let Some((depinf, krate, weight, weight_minimal)) = res {
-                    if let Some(dep_license) = krate.license() {
+                    if let Some(_dep_license) = krate.license() {
                         // if the parent crate itself is copyleft
                         // then there's no need to raise alerts about copyleft dependencies.
-                        if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
-                            let prev_license = viral_license.as_ref().map(|c| &*c.license);
-                            let virality = compare_virality(dep_license, prev_license);
-                            let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
-                            let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
-                            // Prefer showing non-optional, direct dependency
-                            if virality
-                                .then(if !new_is_optional && existing_is_optional {Ordering::Greater} else {Ordering::Equal})
-                                .then(if depinf.direct {Ordering::Greater} else {Ordering::Equal})
-                                == Ordering::Greater {
-                                viral_license = Some(CrateLicense {
-                                    origin: krate.origin().clone(),
-                                    optional: new_is_optional,
-                                    license: dep_license.into(),
-                                });
-                            }
-                        }
+
                     }
 
                     let crate_size = krate.crate_size();
@@ -970,19 +914,13 @@ impl<'a> CratePage<'a> {
                     let uncompr_weighed = (crate_size.1 as f32 * weight) as u64;
                     let tarball_weighed_minimal = (crate_size.0 as f32 * weight_minimal) as u64;
                     let uncompr_weighed_minimal = (crate_size.1 as f32 * weight_minimal) as u64;
-                    let crate_stats = krate.language_stats();
 
                     if depinf.direct && Self::is_same_project(self.ver, &krate) {
                         main_crate_size.0 += tarball_weighed;
                         main_crate_size.1 += uncompr_weighed;
 
-                        for (&lang, val) in &crate_stats.langs {
-                            let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
-                            e.code += (val.code as f32 * weight) as u32;
-                            e.comments += (val.comments as f32 * weight) as u32;
-                        }
                     } else {
-                        let sloc = crate_stats.langs.iter().filter(|(l, _)| l.is_code()).map(|(_, v)| v.code).sum::<u32>();
+                        let sloc = 0;
 
                         deps_size_typical.tarball += tarball_weighed;
                         deps_size_typical.uncompressed += uncompr_weighed;
@@ -995,12 +933,12 @@ impl<'a> CratePage<'a> {
                 async {}
             }).await;
 
-        Ok((CrateSizes {
+        Ok(CrateSizes {
             tarball: main_crate_size.0,
             uncompressed: main_crate_size.1,
             minimal: deps_size_minimal,
             typical: deps_size_typical,
-        }, main_lang_stats, viral_license))
+        })
     }
 
     async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> CResult<ArcRichCrateVersion> {
@@ -1034,7 +972,6 @@ pub struct DepsSize {
     pub lines: usize,
 }
 
-type LanguageStats = Vec<(Language, Lines, (u32, u32))>;
 
 fn plural(n: u32) -> &'static str {
     if n == 1 { "" } else { "s" }

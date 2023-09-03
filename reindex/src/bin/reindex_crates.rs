@@ -32,16 +32,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 use tokio::sync::mpsc;
 use triomphe::Arc;
-use udedokei::LanguageExt;
-use udedokei::synscrape::TextFromSourceCode;
 
 struct Reindexer {
     crates: KitchenSink,
     deblist: DebcargoList,
 }
 
-/// (ver, downloads_per_month, source_code_texts, score)
-type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
+type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<()>, f64);
 
 fn main() -> ExitCode {
     if let Err(e) = run() {
@@ -95,10 +92,10 @@ fn run() -> anyhow::Result<()> {
         async move {
             let mut n = 0usize;
             let mut next_n = 100usize;
-            while let Some((ver, downloads_per_month, source_code_texts, score)) = rx.recv().await {
+            while let Some((ver, downloads_per_month, _, score)) = rx.recv().await {
                 if stopped() {break;}
                 tokio::task::block_in_place(|| {
-                    index_search(&mut indexer, &lines, &ver, downloads_per_month, source_code_texts, score)?;
+                    index_search(&mut indexer, &lines, &ver, downloads_per_month, score)?;
                     n += 1;
                     if n == next_n {
                         next_n *= 2;
@@ -218,13 +215,12 @@ async fn index_crate(&self, origin: &Origin, search_sender: &mut mpsc::Sender<Se
         run_timeout("rcv", 45, is_send(crates.rich_crate_version_async(origin))),
     )?;
 
-    let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
 
     let (downloads_per_month, score) = run_timeout("score", 41, is_send(self.crate_overall_score(&k, &v))).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, async {
-            search_sender.send((v.clone(), downloads_per_month, source_code_texts, score)).await
+            search_sender.send((v.clone(), downloads_per_month, None, score)).await
                 .map_err(|e| {stop();e})
         }),
         run_timeout("ic", 50, crates.index_crate(&k, score))
@@ -234,7 +230,7 @@ async fn index_crate(&self, origin: &Origin, search_sender: &mut mpsc::Sender<Se
 }
 }
 
-fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
+fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, k: &RichCrateVersion, downloads_per_month: usize, score: f64) -> Result<(), anyhow::Error> {
     let keywords: Vec<_> = if !k.is_spam() { k.keywords().iter().map(|s| s.as_str()).collect() } else { Vec::new() };
     let version = k.version();
     let mut unique_text = String::with_capacity(4000);
@@ -289,7 +285,6 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         keywords: &keywords,
         readme: Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()),
         monthly_downloads: downloads_per_month as u64,
-        source_code_texts,
         score,
     })?;
     Ok(())
@@ -339,9 +334,8 @@ impl Reindexer {
 
         let contributors_count = contrib_info.0.len() as u32;
 
-        let langs = k.language_stats();
-        let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
-        let total_code_lines = langs.langs.iter().filter(|(k, _)| k.is_code()).map(|(_, l)| l.code).sum::<u32>();
+        let (rust_code_lines, rust_comment_lines) = (0,0);
+        let total_code_lines = 0;
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
             versions: all.versions(),
             description: k.description().unwrap_or(""),

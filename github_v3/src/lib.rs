@@ -103,7 +103,7 @@ impl Builder {
             self.url.push('/');
         }
         use std::fmt::Write;
-        write!(&mut self.url, "{}", urlencoding::Encoded(arg)).unwrap();
+        write!(&mut self.url, "{}", (arg)).unwrap();
         self
     }
 

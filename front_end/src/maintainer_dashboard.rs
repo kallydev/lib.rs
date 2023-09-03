@@ -153,12 +153,8 @@ impl<'a> MaintainerDashboard<'a> {
         }
     }
 
-    pub(crate) fn atom_id_for(&self, origin: &Origin, warn: &StructuredWarning) -> String {
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(warn.title.as_bytes());
-        hasher.update(origin.short_crate_name().as_bytes());
-        let hash = hasher.finalize().to_hex();
-        format!("https://lib.rs/crates/{}?atom-{hash}", origin.short_crate_name())
+    pub(crate) fn atom_id_for(&self, origin: &Origin, _warn: &StructuredWarning) -> String {
+        format!("https://lib.rs/crates/{}?atom-", origin.short_crate_name())
     }
 
     pub(crate) fn now(&self) -> String {

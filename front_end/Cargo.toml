@@ -17,15 +17,11 @@ ructe = "0.16.0"
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
-udedokei = { path = "../udedokei" }
 manifest = { path = "../manifest" }
 util = { path = "../util" }
 chrono = { workspace = true }
 semver = "1.0.4"
-lab = "0.11.0"
-urlencoding = "2.1.2"
 regex = { workspace = true }
-locale = "0.2.2"
 url = "2.1.0"
 parking_lot = "0.12.0"
 unicase = "2.6.0"
@@ -38,7 +34,6 @@ anyhow = "1.0.41"
 peeking_take_while = "1.0.0"
 rand = "0.8.4"
 textwrap = "0.16.0"
-blake3 = "1.3.1"
 ahash = "0.8.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
 itertools = "0.11.0"

@@ -13,7 +13,6 @@ use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RevDependencies;
 use kitchen_sink::SemVer;
-use locale::Numeric;
 use rich_crate::RichCrateVersion;
 use semver::VersionReq;
 use std::cmp::Reverse;
@@ -191,7 +190,7 @@ impl<'a> CratePageRevDeps<'a> {
     }
 
     pub(crate) fn format_number(&self, num: impl Display) -> String {
-        Numeric::english().format_int(num)
+        num.to_string()
     }
 
     // version, deps, normalized popularity 0..100

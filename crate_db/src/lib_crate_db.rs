@@ -284,7 +284,7 @@ impl CrateDb {
         let manifest = c.manifest;
         let package = manifest.package.as_ref().expect("package");
 
-        let mut insert_keyword = KeywordInsert::new(&c.source_data.text_from_source_code.idents)?;
+        let mut insert_keyword = KeywordInsert::new(&[])?;
 
         let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p.is_empty());
 
@@ -1362,8 +1362,8 @@ fn crates_io_name(name: &str) -> std::result::Result<Origin, rusqlite::Error> {
                     .ok_or_else(|| rusqlite::Error::ToSqlConversionFailure(format!("bad name {name}").into()))
 }
 
-fn hex_hash(s: &str) -> String {
-    format!("*{}", blake3::hash(s.as_bytes()).to_hex())
+fn hex_hash(_s: &str) -> String {
+    String::new()
 }
 
 struct CategoryCandidate {

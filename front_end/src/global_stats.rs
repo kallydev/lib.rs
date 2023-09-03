@@ -12,7 +12,6 @@ use kitchen_sink::CompatByCrateVersion;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::Origin;
 use kitchen_sink::RendCtx;
-use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
 
@@ -484,14 +483,9 @@ impl Histogram {
 }
 
 #[must_use] pub(crate) fn format_number(num: u32) -> String {
-    Numeric::english().format_int(num)
+    num.to_string()
 }
 
 #[must_use] pub(crate) fn format_bytes(bytes: u32) -> String {
-    let (num, unit) = match bytes {
-        0..=1_000_000 => ((bytes + 999) / 1024, "KB"),
-        0..=9_999_999 => return format!("{}MB", f64::from((bytes + 250_000) / 500_000) * 0.5),
-        _ => ((bytes + 500_000) / 1_000_000, "MB"),
-    };
-    format!("{}{unit}", Numeric::english().format_int(num))
+    bytes.to_string()
 }

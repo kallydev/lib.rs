@@ -8,7 +8,6 @@ use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use util::PushString;
 use std::borrow::Cow;
-use urlencoding::Encoded;
 
 /// One thing responsible for link URL scheme on the site.
 /// Should be used for every internal `<a href>`.
@@ -52,45 +51,45 @@ impl Urler {
         if let Some(git) = dep.dep.git() {
             if let Ok(repo) = Repo::new(git) {
                 return match repo.host() {
-                    Repo::GitHub(repo) => format!("/gh/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
-                    Repo::GitLab(repo) => format!("/lab/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
+                    Repo::GitHub(repo) => format!("/gh/{}/{}/{}", (&*repo.owner), (&*repo.repo), (&*dep.package)),
+                    Repo::GitLab(repo) => format!("/lab/{}/{}/{}", (&*repo.owner), (&*repo.repo), (&*dep.package)),
                     _ => repo.canonical_http_url("", dep.dep.git_rev()),
                 };
             }
         } else if dep.dep.detail().map_or(false, |d| d.path.is_some()) {
             if let Some(Origin::GitHub(r)) = &self.own_crate {
-                return format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
+                return format!("/gh/{}/{}/{}", (&*r.repo.owner), (&*r.repo.repo), (&*dep.package));
             }
             if let Some(Origin::GitLab(r)) = &self.own_crate {
-                return format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
+                return format!("/lab/{}/{}/{}", (&*r.repo.owner), (&*r.repo.repo), (&*dep.package));
             }
         }
-        format!("/crates/{}", Encoded(&*dep.package))
+        format!("/crates/{}", (&*dep.package))
     }
 
     /// Summary of all crate's features
     pub fn features(&self, krate: &RichCrateVersion) -> String {
         match krate.origin() {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}/features", Encoded::str(lowercase_name))
+                format!("/crates/{}/features", (lowercase_name))
             }
-            Origin::GitHub(r) => format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
-            Origin::GitLab(r) => format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
+            Origin::GitHub(r) => format!("https://deps.rs/repo/github/{}/{}", (&*r.repo.owner), (&*r.repo.repo)),
+            Origin::GitLab(r) => format!("https://deps.rs/repo/gitlab/{}/{}", (&*r.repo.owner), (&*r.repo.repo)),
         }
     }
 
     pub fn features_of_package(&self, krate: &str, feature: &str) -> String {
-        format!("/crates/{}/features#feature-{}", Encoded::str(krate), Encoded::str(feature))
+        format!("/crates/{}/features#feature-{}", (krate), (feature))
     }
 
     pub fn install(&self, origin: &Origin) -> String {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/install/{}", Encoded::str(lowercase_name))
+                format!("/install/{}", (lowercase_name))
             }
             Origin::GitHub(r)| Origin::GitLab(r)=> {
                 let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                format!("/install/{host}/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("/install/{host}/{}/{}/{}", (&*r.repo.owner), (&*r.repo.repo), (&r.package))
             }
         }
     }
@@ -98,11 +97,11 @@ impl Urler {
     pub fn all_versions(&self, origin: &Origin) -> Option<String> {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                Some(format!("/crates/{}/versions", Encoded::str(lowercase_name)))
+                Some(format!("/crates/{}/versions", (lowercase_name)))
             }
             Origin::GitHub(_) | Origin::GitLab(_) => {
                 // let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                // format!("/{}/{}/{}/{}/versions", host, Encoded(&*r.repo.owner), Encoded(&*repo.repo), Encoded::str(&package))
+                // format!("/{}/{}/{}/{}/versions", host, (&*r.repo.owner), (&*repo.repo), (&package))
                 None
             }
         }
@@ -111,7 +110,7 @@ impl Urler {
     pub fn reviews(&self, origin: &Origin) -> String {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}/audit", Encoded::str(lowercase_name))
+                format!("/crates/{}/audit", (lowercase_name))
             },
             _ => unreachable!(),
         }
@@ -119,7 +118,7 @@ impl Urler {
 
     pub fn reverse_deps(&self, origin: &Origin) -> Option<String> {
         match origin {
-            Origin::CratesIo(lowercase_name) => Some(format!("/crates/{}/rev", Encoded::str(lowercase_name))),
+            Origin::CratesIo(lowercase_name) => Some(format!("/crates/{}/rev", (lowercase_name))),
             Origin::GitHub { .. } | Origin::GitLab { .. } => None,
         }
     }
@@ -133,13 +132,13 @@ impl Urler {
 
     pub fn crates_io_crate_at_version(&self, origin: &Origin, version: &str) -> Option<String> {
         match origin {
-            Origin::CratesIo(lowercase_name) => Some(format!("https://crates.io/crates/{}/{}", Encoded::str(lowercase_name), Encoded(version))),
+            Origin::CratesIo(lowercase_name) => Some(format!("https://crates.io/crates/{}/{}", (lowercase_name), (version))),
             _ => None,
         }
     }
 
     fn crates_io_crate_by_lowercase_name(&self, crate_name: &str) -> String {
-        format!("https://crates.io/crates/{}", Encoded(crate_name))
+        format!("https://crates.io/crates/{}", (crate_name))
     }
 
     pub fn docs_rs_source(&self, crate_name: &str, version: &str) -> String {
@@ -149,7 +148,7 @@ impl Urler {
     pub fn git_source(&self, origin: &Origin, version: &str) -> String {
         let mut url = self.crate_abs_path_by_origin(origin);
         use std::fmt::Write;
-        let _ = write!(&mut url, "/source?at={}", Encoded(version));
+        let _ = write!(&mut url, "/source?at={}", (version));
         url
     }
 
@@ -169,20 +168,20 @@ impl Urler {
     pub fn crate_abs_path_by_origin(&self, o: &Origin) -> String {
         match o {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}", Encoded::str(lowercase_name))
+                format!("/crates/{}", (lowercase_name))
             }
             Origin::GitHub(r)=> {
-                format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("/gh/{}/{}/{}", (&*r.repo.owner), (&*r.repo.repo), (&r.package))
             }
             Origin::GitLab(r)=> {
-                format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("/lab/{}/{}/{}", (&*r.repo.owner), (&*r.repo.repo), (&r.package))
             }
         }
     }
 
     /// FIXME: it doesn't normalize keywords as well as the db inserter
     pub fn keyword(&self, name: &str) -> String {
-        format!("/keywords/{}", Encoded(&name.to_kebab_case()))
+        format!("/keywords/{}", (&name.to_kebab_case()))
     }
 
     /// First page of category listing
@@ -202,7 +201,7 @@ impl Urler {
         if let Some(gh) = &author.github {
             Some(match (gh.user_type, author.owner) {
                 (UserType::User, true) => self.crate_owner_by_github_login(&gh.login).into(),
-                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", Encoded(&gh.login)).into(),
+                (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", (&gh.login)).into(),
             })
         } else if let Some(info) = &author.info {
             if let Some(em) = &info.email {
@@ -223,26 +222,26 @@ impl Urler {
     }
 
     pub fn crate_owner_by_github_login(&self, login: &str) -> String {
-        format!("/~{}", Encoded(login))
+        format!("/~{}", (login))
     }
 
     pub fn crate_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
-        format!("/~{}/dash", Encoded(login))
+        format!("/~{}/dash", (login))
     }
 
     pub fn crate_maintainer_dashboard_github_login_atom_feed(&self, login: &str) -> String {
-        format!("/~{}/dash.xml", Encoded(login))
+        format!("/~{}/dash.xml", (login))
     }
 
     pub fn search_crates_io(&self, query: &str) -> String {
-        format!("https://crates.io/search?q={}", Encoded(query))
+        format!("https://crates.io/search?q={}", (query))
     }
 
     pub fn search_lib_rs(&self, query: &str) -> String {
-        format!("/search?q={}", Encoded(query))
+        format!("/search?q={}", (query))
     }
 
     pub fn search_ddg(&self, query: &str) -> String {
-        format!("https://duckduckgo.com/?q=site%3Alib.rs+{}", Encoded(query))
+        format!("https://duckduckgo.com/?q=site%3Alib.rs+{}", (query))
     }
 }

@@ -16,8 +16,6 @@ use serde::{Serialize, Deserialize};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
-use udedokei::synscrape::FeaturesEnableItems;
-use udedokei::synscrape::TextFromSourceCode;
 use util::{CowAscii};
 
 #[derive(Debug, Clone)]
@@ -277,11 +275,6 @@ impl RichCrateVersion {
         self.derived.features_comments.as_ref()
     }
 
-    /// Feature to item mapping
-    #[must_use] pub fn features_enable_items(&self) -> &FeaturesEnableItems {
-        &self.derived.features_enable_items
-    }
-
     #[must_use] pub fn lib_name(&self) -> Cow<str> {
         self.manifest.lib.as_ref()
             .and_then(|l| l.name.as_deref().map(Cow::Borrowed))
@@ -365,9 +358,6 @@ impl RichCrateVersion {
         &self.manifest.build_dependencies
     }
 
-    #[must_use] pub fn language_stats(&self) -> &udedokei::Stats {
-        &self.derived.language_stats
-    }
 
     #[must_use] pub fn explicit_msrv(&self) -> Option<&str> {
         self.package().rust_version()
@@ -554,7 +544,6 @@ pub struct Derived {
     pub categories: Vec<SmolStr>,
     pub keywords: Vec<SmolStr>,
     pub path_in_repo: Option<String>,
-    pub language_stats: udedokei::Stats,
     pub crate_compressed_size: u32,
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,
@@ -582,8 +571,6 @@ pub struct Derived {
 
     #[serde(default)]
     pub features_comments: Option<DetailedFeatures>,
-    #[serde(default)]
-    pub features_enable_items: FeaturesEnableItems,
 }
 
 /// Metadata guessed
@@ -591,7 +578,6 @@ pub struct Derived {
 pub struct CrateVersionSourceData {
     pub github_keywords: Option<Vec<String>>,
     pub github_description: Option<String>,
-    pub language_stats: udedokei::Stats,
     pub crate_compressed_size: u32,
     pub crate_decompressed_size: u32,
     pub is_nightly: bool,
@@ -607,10 +593,8 @@ pub struct CrateVersionSourceData {
     pub readme_was_missing: bool,
     pub canonical_http_url_sha1_broken: bool,
     /// names (idents) and doctext weighed
-    pub text_from_source_code: TextFromSourceCode,
 
     pub features_comments: Option<DetailedFeatures>,
-    pub features_enable_items: FeaturesEnableItems,
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 

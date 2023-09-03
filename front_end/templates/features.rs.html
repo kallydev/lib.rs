@@ -142,13 +142,6 @@
 
   <footer>
     <div class="inner-col">
-        <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
-          including TOML comments@if c.all_features_are_boring { (if present)}. @if !c.items_enabled_by_features.is_empty() {
-          Affected code identifiers are only an approximation and a sample.
-        }
-        @if c.removed_underscore_features { Features starting with underscore were inlined and hidden. }
-        @if c.features.iter().any(|f| !f.merged_keys.is_empty()) { Multiple features listed on one line are only for compact screen layout. }
-        </p>
         <p>Back to <a href="@url.crate_by_origin(&c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>
     </div>
   </footer>
