@@ -3,12 +3,10 @@
 resolver = "2"
 default-members = ["server"]
 members = [
-"cargo_author",
 "cargo_toml",
 "categories",
 "crate_db",
 "crates_io_client",
-"creviews",
 "docs_rs_client",
 "event_log",
 "fetcher",
@@ -46,4 +44,3 @@ debug = false
 
 [patch.crates-io]
 cargo_toml = { path = "cargo_toml" }
-cargo_author = { path = "cargo_author" }

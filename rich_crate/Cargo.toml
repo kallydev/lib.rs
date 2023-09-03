@@ -10,7 +10,6 @@ publish = false
 [dependencies]
 crates_io_client = { path = "../crates_io_client", version = "0.8.2" }
 util = { path = "../util" }
-cargo_author = "1.0.6"
 cargo_toml = "0.15"
 repo_url = { path = "../repo_url" }
 semver = "1.0.14"

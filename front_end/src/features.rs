@@ -77,19 +77,6 @@ impl<'a> Feat<'a> {
     pub(crate) fn referenced(&self) -> bool {
         !self.enabled_by.is_empty()
     }
-
-    fn set_comment(&mut self, comment: &'a str) {
-        if !self.comment.is_empty() {
-            return;
-        }
-        // skip trivial repetition
-        let trimmed_comment = comment.trim();
-        // TODO: check against target package name too
-        if trimmed_comment == self.key || self.enables_deps.contains_key(trimmed_comment) || self.enables_features.contains(trimmed_comment) {
-            return;
-        }
-        self.comment = comment;
-    }
 }
 
 pub struct FeaturesPage<'a> {

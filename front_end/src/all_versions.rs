@@ -10,7 +10,6 @@ use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
 use kitchen_sink::Origin;
-use kitchen_sink::Severity;
 use ahash::HashMap;
 use ahash::HashSet;
 use util::SmolStr;
@@ -71,7 +70,7 @@ impl<'a> AllVersions<'a> {
                 }
             }
         );
-        let advisories = kitchen_sink.advisories_for_crate(&origin)?;
+        let _advisories = kitchen_sink.advisories_for_crate(&origin)?;
         let mut all_owners = all_owners.unwrap_or_default();
         let only_owner = if all_owners.len() == 1 { all_owners.pop() } else { None };
         let mut release_meta: HashMap<_, _> = release_meta.into_iter()
@@ -134,10 +133,6 @@ impl<'a> AllVersions<'a> {
         let mut prev_features = None::<HashSet<_>>;
         let mut prev_semver = None::<SemVer>;
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
-            let advisory = advisories.iter()
-                .filter(|a| !a.withdrawn() && a.severity().is_some() && a.versions.is_vulnerable(&version))
-                .max_by_key(|a| a.severity().unwrap_or(Severity::None));
-            let security_advisory_url = advisory.and_then(|a| a.id().url());
 
             let yanked = version_meta.is_yanked();
 
@@ -173,7 +168,7 @@ impl<'a> AllVersions<'a> {
                 // that only stable compares with stable
                 return VerRow {
                     yanked,
-                    security_advisory_url,
+                    security_advisory_url: None,
                     version,
                     release_date,
                     is_semver_major_change,
@@ -234,7 +229,7 @@ impl<'a> AllVersions<'a> {
             });
 
             VerRow {
-                security_advisory_url,
+                security_advisory_url: None,
                 yanked,
                 version,
                 release_date,

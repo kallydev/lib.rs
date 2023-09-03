@@ -202,19 +202,8 @@ impl Urler {
                 (UserType::User, true) => self.crate_owner_by_github_login(&gh.login).into(),
                 (UserType::User | UserType::Org | UserType::Bot, _) => format!("https://github.com/{}", (&gh.login)).into(),
             })
-        } else if let Some(info) = &author.info {
-            if let Some(em) = &info.email {
-                Some(format!("mailto:{em}").into()) // add name? encode?
-            } else if let Some(url) = &info.url {
-                if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
-                    Some(url.into())
-                } else {
-                    println!("bad info url: {author:?}");
-                    None
-                }
-            } else {
-                None
-            }
+        } else if let Some(_info) = &author.info {
+            None
         } else {
             None
         }

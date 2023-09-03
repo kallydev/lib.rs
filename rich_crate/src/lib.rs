@@ -1,5 +1,4 @@
 use util::CowAscii;
-pub use cargo_author::*;
 use std::fmt;
 mod rich_crate;
 pub use crate::rich_crate::*;

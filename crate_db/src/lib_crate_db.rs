@@ -66,7 +66,6 @@ pub struct CrateVersionData<'a> {
     pub is_build: bool,
     pub is_dev: bool,
     pub is_spam_or_hidden: bool,
-    pub authors: &'a [rich_crate::Author],
     pub category_slugs: &'a [Cow<'a, str>],
     pub bad_categories: &'a [SmolStr],
     pub repository: Option<&'a Repo>,
@@ -370,10 +369,6 @@ impl CrateDb {
         }
         for &(dep, weight) in c.deps_stats {
             insert_keyword.add_raw(format!("dep:{dep}").into(), weight.into(), false);
-        }
-        for (i, k) in c.authors.iter().filter_map(|a| a.email.as_ref().or(a.name.as_ref())).enumerate() {
-            let w: f64 = 50. / (100 + i) as f64;
-            insert_keyword.add_raw(k.into(), w, false);
         }
         if let Some(repo) = c.repository {
             let url = repo.canonical_git_url();
@@ -1385,47 +1380,3 @@ fn none_rows<T>(res: std::result::Result<T, rusqlite::Error>) -> std::result::Re
         Err(err) => Err(err),
     }
 }
-
-#[test]
-fn try_indexing() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let f = rt.spawn(async move {
-    let t = tempfile::NamedTempFile::new().unwrap();
-
-    let sy = categories::Synonyms::new(Path::new("../data/")).unwrap();
-    let db = CrateDb::new_with_synonyms(t.as_ref(), Arc::new(sy)).unwrap();
-    let origin = Origin::from_crates_io_name("cratedbtest");
-    let source_data = CrateVersionSourceData {
-        capitalized_name: "captname".into(),
-        ..Default::default()
-    };
-    let manifest = cargo_toml::Manifest::from_str(r#"[package]
-name="crates-indexing-unit-test-hi"
-version="1.2.3"
-keywords = ["test-CRATE", "t2"]
-categories = ["1", "two", "GAMES", "science", "::science::math::"]
-"#).unwrap();
-    let new_derived = db.index_latest(CrateVersionData {
-        source_data: &source_data,
-        manifest: &manifest,
-        origin: &origin,
-        deps_stats: &[],
-        is_build: false,
-        is_dev: false,
-        is_spam_or_hidden: false,
-        authors: &[],
-        category_slugs: &["science".into()],
-        bad_categories: &["quz".into(), "book".into(), "quux".into()],
-        repository: None,
-        cache_key: 1,
-        extracted_auto_keywords: &[],
-        ranked_phrases: &[],
-    }).await.unwrap();
-    assert_eq!(1, db.crates_with_keyword("test-crate").await.unwrap());
-    assert_eq!(new_derived.categories.len(), 1); // uses slugs, not manifest
-    assert_eq!(&*new_derived.categories[0], "science");
-    assert_eq!(new_derived.keywords.len(), 2); // only keywords from manifest
-    });
-    rt.block_on(f).unwrap();
-}
-

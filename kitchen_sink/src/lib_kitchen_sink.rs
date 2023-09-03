@@ -11,8 +11,8 @@ use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
 use event_log::EventLog;
 use futures::TryFutureExt;
-use parking_lot::RwLockWriteGuard;
-use std::collections::hash_map::Entry;
+
+
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::sync::atomic::AtomicU32;
@@ -49,12 +49,6 @@ use crates_io_client::CrateMetaFile;
 pub use crates_io_client::CrateMetaVersion;
 pub use crates_io_client::CrateOwner;
 pub use crates_io_client::OwnerKind;
-pub use creviews::Level;
-pub use creviews::Rating;
-pub use creviews::Review;
-pub use creviews::vet;
-pub use creviews::security::Advisory;
-pub use creviews::security::Severity;
 pub use github_info::Org;
 pub use github_info::User;
 pub use github_info::UserOrg;
@@ -79,7 +73,6 @@ use categories::Category;
 use chrono::prelude::*;
 use chrono::DateTime;
 use crate_db::{builddb::BuildDb, CrateDb};
-use creviews::Creviews;
 use double_checked_cell_async::DoubleCheckedCell;
 use futures::future::join_all;
 use futures::stream::StreamExt;
@@ -92,7 +85,6 @@ use parking_lot::RwLock;
 use rayon::prelude::*;
 use repo_url::Repo;
 use repo_url::SimpleRepo;
-pub use rich_crate::Author;
 pub use rich_crate::CrateVersion;
 pub use semver::VersionReq;
 use simple_cache::SimpleCache;
@@ -246,8 +238,6 @@ pub enum KitchenSinkErr {
     BorkedCache(String),
     #[error("Event log error")]
     Event(#[from] #[source] Arc<event_log::Error>),
-    #[error("RustSec: {}", _0)]
-    RustSec(#[from] #[source] Arc<creviews::security::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
     #[error("Internal error: {}", _0)]
@@ -307,9 +297,6 @@ pub struct KitchenSink {
     stats_histograms: TempCache<StatsHistogram>,
     throttle: tokio::sync::Semaphore,
     auto_indexing_throttle: tokio::sync::Semaphore,
-    crev: Arc<Creviews>,
-    vet: DoubleCheckedCell<creviews::vet::AuditSources>,
-    rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<BuildDb>,
     data_path: PathBuf,
@@ -367,25 +354,17 @@ impl KitchenSink {
             }
         }
 
-        let ((crates_io, gh), crev) = tokio::task::spawn_blocking({
+        let (crates_io, gh) = tokio::task::spawn_blocking({
             let data_path = data_path.to_owned();
             let github_token = github_token.to_owned();
             let ghdb = data_path.join("github.db");
             move || {
-                rayon::join(|| rayon::join(
+                rayon::join(
                          || crates_io_client::CratesIoClient::new(&data_path),
-                    move || github_info::GitHub::new(&ghdb, &github_token)),
-                Creviews::new)
+                    move || github_info::GitHub::new(&ghdb, &github_token))
             }
         }).await?;
 
-        let crev = Arc::new(crev.context("crev")?);
-        std::thread::spawn({
-            let crev = crev.clone();
-            move || {
-                let _ = crev.setup().map_err(|e| error!("crev setup failed: {e}"));
-            }
-        });
 
         let synonyms = Arc::new(Synonyms::new(data_path)?);
 
@@ -395,9 +374,6 @@ impl KitchenSink {
         }
 
         block_in_place(move || Ok(Self {
-            crev,
-            vet: DoubleCheckedCell::new(),
-            rustsec: Default::default(),
             crates_io: crates_io.context("crates_io")?,
             index: Index::new(&data_path)?,
             url_check_cache: TempCache::new(data_path.join("url_check2.db"), Duration::from_secs(3600*24*11)).context("urlcheck")?,
@@ -1148,25 +1124,6 @@ impl KitchenSink {
 
 
 
-
-    pub fn is_unmaintained_in_advisories(&self, origin: &Origin, advisories: &[Advisory], crev_reviews: &[Review], version: &SemVer) -> Result<bool, KitchenSinkErr> {
-        let rustsec_flag = advisories.iter()
-            .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(version))
-            .filter_map(|a| a.metadata.informational.as_ref())
-            .any(|a| a.is_unmaintained());
-        if rustsec_flag {
-            debug!("rustsec says {origin:?} is unmaintained");
-            return Ok(rustsec_flag);
-        }
-
-        let crev_flag = crev_reviews.iter()
-            .filter(|r| r.version == *version).any(|r| r.unmaintained);
-        if crev_flag {
-            debug!("crev says {origin:?} is unmaintained");
-        }
-        Ok(crev_flag)
-    }
-
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
         format!("{}-{crate_version}", origin.short_crate_name())
     }
@@ -1488,15 +1445,7 @@ impl KitchenSink {
     /// Not including crates main index
     #[tracing::instrument(level="debug",skip_all)]
     pub fn update_repositories(&self) {
-        let crev = Arc::clone(&self.crev);
-        let rustsec = Arc::clone(&self.rustsec);
-        rayon::join(move || {
-            if let Some(rustsec) = rustsec.try_write_for(Duration::from_secs(10)).unwrap().as_mut() {
-                let _ = rustsec.update().map_err(|e| error!("rustsec update: {e}"));
-            }
-        }, move || {
-            let _ = crev.update().map_err(|e| error!("crev update: {e}"));
-        });
+
     }
 
     #[tracing::instrument(level="debug",skip_all)]
@@ -1529,51 +1478,20 @@ impl KitchenSink {
     }
 
     /// cargo-vet reviews
-    pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
-        match origin {
-            Origin::CratesIo(name) => {
-                let all = self.vet.get_or_try_init(async move {
-                    let v = creviews::vet::Vetter::new();
-                    v.fetch_all(&|id| {
-                        if let Ok(Some(gh_id)) = self.crates_io_ids_to_github_mapping.get(&(id as u32)) {
-                            if let Ok(login) = self.user_db.login_by_github_id(gh_id.into()) {
-                                return format!("\"{login}\" (https://github.com/{login})");
-                            }
-                        }
-                        format!("crates-io user id {id}")
-                    }).await
-                }).await?;
-                Ok(all.for_crate(name))
-            },
-            _ => Ok(vec![]),
-        }
+    pub async fn vets_for_crate(&self, _origin: &Origin) -> CResult<Vec<()>> {
+        Ok(vec![])
     }
 
     #[tracing::instrument(level="debug",skip(self))]
-    pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<creviews::Review> {
-        match origin {
-            Origin::CratesIo(name) => self.crev.reviews_for_crate(name).unwrap_or_default(),
-            _ => vec![],
-        }
+    pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<()> {
+        vec![]
     }
 
     /// Rustsec reviews
     #[inline(never)]
     #[tracing::instrument(level="debug",skip(self))]
-    pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<creviews::security::Advisory>, KitchenSinkErr> {
-        match origin {
-            Origin::CratesIo(name) => {
-                let mut r = self.rustsec.read();
-                if r.is_none() {
-                    drop(r);
-                    let mut w = self.rustsec.write();
-                    *w = Some(creviews::security::RustSec::new(&self.data_path).map_err(Arc::from)?);
-                    r = RwLockWriteGuard::downgrade(w);
-                }
-                Ok(r.as_ref().unwrap().advisories_for_crate(name).into_iter().cloned().collect())
-            },
-            _ => Ok(vec![]),
-        }
+    pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<()>, KitchenSinkErr> {
+        Ok(vec![])
     }
 
     /// (latest, pop)
@@ -2692,147 +2610,25 @@ Ok(vec![])
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await?;
 
         let has_verified_repo = self.has_verified_repository_link(krate).await?;
-        let mut contributors_by_login = match krate.repository() {
+        let contributors_by_login = match krate.repository() {
             // Only get contributors from github if the crate has been found in the repo,
             // otherwise someone else's repo URL can be used to get fake contributor numbers
             Some(crate_repo) if has_verified_repo => watch("contrib", self.contributors_from_repo(crate_repo, has_verified_repo)).await?,
             _ => HashMap::new(),
         };
 
-        let mut authors = HashMap::with_capacity(krate.authors().len());
-        let mut team_authors = Vec::new();
-        for (i, author) in krate.authors().iter().enumerate() {
-            let mut ca = CrateAuthor {
-                nth_author: Some(i),
-                contribution: 0.,
-                invited_at: None,
-                invited_by_github_id: None,
-                info: Some(author.clone()),
-                github: None,
-                owner: false,
-                not_a_person: false,
-                trust: None,
-            };
-            if let Some(ref email) = author.email {
-                if let Ok(Some(github)) = self.user_by_email(email) {
-                    let id = github.id;
-                    ca.github = Some(github);
-                    authors.insert(id, ca);
-                    continue;
-                }
-            }
-            if let Some(ref url) = author.url {
-                if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
-                    let login = rest.split(|c: char| c == '/' || c == ':').next().unwrap_or_default(); // ':' because user_by_github_login panics on it
-                    if let Ok(Some(gh)) = self.user_by_github_login(login).await {
-                        let id = gh.id;
-                        ca.github = Some(gh);
-                        authors.insert(id, ca);
-                        continue;
-                    }
-                }
-            }
-            if let Some(name) = author.name.as_deref().or_else(|| author.email.as_deref().map(|e| e.split('@').next().unwrap())) {
-                let mut lc_ascii_name = deunicode::deunicode(name.trim());
-                lc_ascii_name.make_ascii_lowercase();
-                if let Some((contribution, contr)) = contributors_by_login.remove(&lc_ascii_name) {
-                    if let Ok(github) = User::try_from(contr) {
-                        let id = github.id;
-                        ca.github = Some(github);
-                        ca.info = None; // was useless; just a login; TODO: only clear name once it's Option
-                        ca.contribution = contribution;
-                        authors.insert(id, ca);
-                    }
-                    continue;
-                }
-            }
-
-            if let Some(name) = author.name.as_deref() {
-                if author.email.is_none() && author.url.is_none() {
-                    let name = name.as_ascii_lowercase();
-                    if name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team")  || name.ends_with(" members") {
-                        if team_authors.len() < 3 {
-                            ca.not_a_person = true;
-                            ca.nth_author = None;
-                            team_authors.push(ca);
-                        }
-                    }
-                }
-            }
-        }
-
         let owner_trust = self.crate_owners_trust(&owners).unwrap_or_default()
             .into_iter().map(Some).chain(std::iter::repeat(None)); // zip needs this
 
-        let mut borked_owners_github = false;
-        for (owner, trust) in owners.into_iter().zip(owner_trust) {
-            let user = match self.owners_github(&owner).await {
+        let borked_owners_github = false;
+        for (owner, _trust) in owners.into_iter().zip(owner_trust) {
+            let _user = match self.owners_github(&owner).await {
                 Ok(u) => u,
-                Err(e) => {
-                    // This usually happens when owner has changed their username, and we haven't fetched the new username yet
-                    borked_owners_github = true;
-                    warn!("discarded owner no gh {owner:?}: {e}");
-                    team_authors.push(CrateAuthor {
-                        owner: false,
-                        invited_at: owner.invited_at,
-                        invited_by_github_id: owner.invited_by_github_id,
-                        nth_author: None,
-                        contribution: 0.,
-                        info: Some(Author {
-                            name: Some(owner.name().unwrap_or(&owner.crates_io_login).into()),
-                            url: None,
-                            email: None,
-                        }),
-                        github: None, // login was 404, so can't be trusted
-                        not_a_person: false,
-                        trust: Some(0.),
-                    });
+                Err(_e) => {
+
                     continue;
                 },
             };
-            match authors.entry(user.id) {
-                Occupied(mut e) => {
-                    let e = e.get_mut();
-                    if !owner.contributor_only {
-                        e.owner = true;
-                    }
-                    let info = e.info.get_or_insert(Author { name: None, email: None, url: None, });
-                    if info.name.is_none() {
-                        info.name = owner.name().map(String::from);
-                    }
-                    if info.url.is_none() && owner.url.is_some() {
-                        info.url = owner.url.as_deref().map(|u| u.into());
-                    }
-                    let gh = e.github.get_or_insert(user);
-                    if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
-                        gh.name = None;
-                    }
-                    if gh.name.is_none() && owner.name().is_some() {
-                        gh.name = owner.name().map(From::from);
-                    }
-                    if gh.user_type == UserType::Bot {
-                        e.not_a_person = true;
-                    }
-                    e.trust = trust;
-                },
-                Vacant(e) => {
-                    e.insert(CrateAuthor {
-                        contribution: 0.,
-                        invited_at: owner.invited_at,
-                        invited_by_github_id: owner.invited_by_github_id,
-                        not_a_person: owner.not_a_person || user.user_type == UserType::Bot,
-                        github: Some(user),
-                        info: Some(Author {
-                            name: owner.name().map(String::from),
-                            email: None,
-                            url: owner.url.map(|u| u.to_string()),
-                        }),
-                        nth_author: None,
-                        owner: !owner.contributor_only,
-                        trust,
-                    });
-                },
-            }
         }
         if borked_owners_github {
             debug!("discarding broken owners for {:?}", krate.origin());
@@ -2840,33 +2636,14 @@ Ok(vec![])
             Box::pin(self.fallback_fetch_owners_from_crates_io(krate.short_name())).await?;
         }
 
-        for (_, (contribution, contributor)) in contributors_by_login {
-            let Some(id) = contributor.github_id() else {
+        for (_, (_contribution, contributor)) in contributors_by_login {
+            let Some(_id) = contributor.github_id() else {
                 debug!("discarded contributor {contributor:?}");
                 continue;
             };
-            match authors.entry(id) {
-                Entry::Occupied(mut e) => {
-                    e.get_mut().contribution += contribution;
-                },
-                Entry::Vacant(e) => {
-                    let Ok(github) = User::try_from(contributor) else { continue; };
-                    e.insert(CrateAuthor {
-                        nth_author: None,
-                        invited_at: None,
-                        invited_by_github_id: None,
-                        contribution,
-                        info: None,
-                        not_a_person: github.user_type == UserType::Bot,
-                        github: Some(github),
-                        owner: false,
-                        trust: None,
-                    });
-                },
-            }
         }
 
-        Ok((authors, team_authors))
+        Ok((Default::default(), vec![]))
     }
 
     // User-facing cleaned up version of all_contributors
@@ -3681,8 +3458,6 @@ Ok(vec![])
             c.shrink_to(0);
         });
         self.index.clear_cache();
-        let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
-        self.crev.cleanup();
         // kv save is streamed, so doesn't increase memory use, so it's safe to run all saves in parallel
         rayon::scope(|s| {
             s.spawn(move |_| {
@@ -3828,7 +3603,7 @@ pub struct CrateAuthor {
     /// Arbitrary value derived from number of commits. The more the better.
     pub contribution: f64,
     /// From Cargo.toml
-    pub info: Option<Author>,
+    pub info: Option<()>,
     /// From GitHub API and/or crates.io API
     pub github: Option<User>,
 
@@ -3875,16 +3650,10 @@ impl<'a> CrateAuthor {
                 return name;
             }
         }
-        if let Some(name) = self.info.as_ref().and_then(|i| i.name.as_deref()) {
-            if !name.trim_start().is_empty() {
-                return name;
-            }
-        }
+
         if let Some(ref gh) = self.github {
             &gh.login
-        } else if let Some(email) = self.info.as_ref().and_then(|i| i.email.as_deref()) {
-            email.split('@').next().unwrap()
-        } else {
+        }  else {
             debug!("no name for user {self:?}?");
             "(unknown crate author)"
         }

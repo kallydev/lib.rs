@@ -4,7 +4,6 @@ pub use parse_cfg::{Cfg, Target};
 
 use ahash::HashSet;
 use cargo_toml::{Manifest, Package, OptionalFile};
-use crate::Author;
 use crate::Origin;
 use crate::SmolStr;
 use repo_url::Repo;
@@ -18,7 +17,6 @@ use util::{CowAscii};
 pub struct RichCrateVersion {
     origin: Origin,
     derived: Derived,
-    authors: Vec<Author>,
     repo: Option<Repo>,
 
     // Manifest content
@@ -43,10 +41,6 @@ impl RichCrateVersion {
         let s = Self {
             origin,
             repo: package.repository().and_then(|r| Repo::new(r).ok()),
-            authors: match package.authors() {
-                [one] => one.split(',').map(Author::new).collect(), // common mistake to use comma-separated string
-                rest => rest.iter().map(|a| Author::new(a)).collect(),
-            },
             derived,
             manifest,
         };
@@ -145,11 +139,6 @@ impl RichCrateVersion {
         }
         Some(d.trim_end_matches('.'))
             .filter(|&d| d != self.short_name()) // spams
-    }
-
-    /// Only explicitly-specified authors
-    #[must_use] pub fn authors(&self) -> &[Author] {
-        &self.authors
     }
 
     #[inline]

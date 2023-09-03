@@ -41,9 +41,7 @@ use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
 use kitchen_sink::RendCtx;
-use kitchen_sink::Review;
 use kitchen_sink::RichAuthor;
-use kitchen_sink::vet::Review as VetReview;
 
 use maintainer_dashboard::MaintainerDashboard;
 use rich_crate::Origin;
@@ -226,10 +224,10 @@ pub async fn render_features_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kit
 }
 
 /// See `crev.rs.html`
-pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_crate_reviews(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, &urler).await;
+    let c = crate::crev::ReviewsPage::new( ver, kitchen_sink, &urler).await;
     templates::crev_html(out, &urler, &c).context("crev page io")?;
     Ok(())
 }
