@@ -88,8 +88,6 @@ fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
 
-    console_subscriber::init();
-
     let mut b = env_logger::Builder::from_default_env();
     b.filter_module("html5ever", log::LevelFilter::Error);
     b.filter_module("tokei", log::LevelFilter::Error);
