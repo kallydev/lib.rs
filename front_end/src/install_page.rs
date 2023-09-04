@@ -24,7 +24,7 @@ pub struct InstallPage<'a> {
 
 impl<'a> InstallPage<'a> {
     pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> InstallPage<'a> {
-        let (is_build, is_dev) = kitchen_sink.is_build_or_dev(ver.origin()).await.expect("deps");
+        let (is_build, is_dev) = kitchen_sink.is_build_or_dev(ver.origin()).expect("deps");
         let api_reference_url = if kitchen_sink.has_docs_rs(ver.origin(), ver.short_name(), ver.version()).await {
             Some(format!("https://docs.rs/{}", ver.short_name()))
         } else {

@@ -106,7 +106,7 @@ impl<'a> CratePageRevDeps<'a> {
         let crate_name = ver.short_name();
         let own_name_lowercase = &*crate_name.as_ascii_lowercase();
 
-        let all_deps_stats = index.deps_stats().await?;
+        let all_deps_stats = index.deps_stats()?;
         let stats = all_deps_stats.counts.get(own_name_lowercase);
 
         let (ref latest_stable_semver, ref latest_unstable_semver) = {

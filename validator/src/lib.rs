@@ -153,7 +153,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if !k.is_app() && !c.has_docs_rs(k.origin(), k.short_name(), k.version()).await {
         warnings.insert(Warning::DocsRs);
     }
-    let stats = c.index()?.deps_stats().await?;
+    let stats = c.index()?.deps_stats()?;
     let (runtime, dev, build) = k.direct_dependencies();
     warn_outdated_deps(&runtime, &mut warnings, c, stats).await;
     warn_outdated_deps(&build, &mut warnings, c, stats).await;

@@ -563,7 +563,7 @@ impl KitchenSink {
                 Origin::CratesIo(name) => Some(name.clone()),
                 _ => None,
         }).collect();
-        if let Ok(stats) = self.index()?.deps_stats().await {
+        if let Ok(stats) = self.index()?.deps_stats() {
             for (o, score) in &mut top {
                 if let Origin::CratesIo(name) = o {
                     if let Some(s) = stats.counts.get(&**name) {
@@ -1039,7 +1039,7 @@ impl KitchenSink {
             krate.most_recent_version().version().to_string() // most recently published version
         };
         let not_found_err = || KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name));
-        let mut meta = watch("meta-retry", self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
+        let mut meta = watch("meta-1", self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
             .await?.ok_or_else(not_found_err)?;
         if !meta.versions.iter().any(|v| v.num == latest_in_index) {
             warn!("Crate data missing latest version {}@{}", name, latest_in_index);
@@ -1047,6 +1047,7 @@ impl KitchenSink {
                 .await?.ok_or_else(not_found_err)?;
             if !meta.versions.iter().any(|v| v.num == latest_in_index) {
                 error!("Error: crate data is borked {}@{}. Has only: {:?}", name, latest_in_index, meta.versions.iter().map(|v| &v.num).collect::<Vec<_>>());
+                return Err(not_found_err());
             }
         }
         Ok(meta)
@@ -1122,7 +1123,7 @@ impl KitchenSink {
                         .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
                         .with_context(|| format!("reindexing {origin:?}"))?;
                 }
-                self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::DerivedDataMissing)?
+                self.rich_crate_version_data_derived(origin, false)?.expect("crate must be in cache after indexing")
             },
         };
 
@@ -1791,8 +1792,8 @@ impl KitchenSink {
 
     /// `(is_build, is_dev)` based only on usage stats
     #[inline(never)]
-    pub async fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
-        let stats = self.index()?.deps_stats().await?;
+    pub fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
+        let stats = self.index()?.deps_stats()?;
         Ok(stats.crates_io_dependents_stats_of(k)
         .map_or((false, false), |d| {
             // direct deps are more relevant, but sparse data gives wrong results
@@ -1969,6 +1970,7 @@ impl KitchenSink {
     }
 
     pub fn all_dependencies_flattened(&self, krate: &RichCrateVersion) -> Result<DepInfMap, KitchenSinkErr> {
+        tokio::task::block_in_place(|| {
         let index = self.index()?;
         let locked;
         match krate.origin() {
@@ -1979,6 +1981,7 @@ impl KitchenSink {
             },
             _ => index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps),
         }
+        })
     }
 
     pub fn all_crates_io_versions(&self, origin: &Origin) -> Result<Vec<CratesIndexVersion>, KitchenSinkErr> {
@@ -1991,9 +1994,8 @@ impl KitchenSink {
     }
 
     #[inline]
-    #[tracing::instrument(level="debug",skip_all)]
-    pub async fn prewarm(&self) {
-        let _ = self.index().unwrap().deps_stats().await;
+    pub fn prewarm(&self) {
+        let _ = self.index().unwrap().deps_stats();
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
@@ -2043,7 +2045,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn crates_io_all_rev_deps_counts(&self) -> Result<StatsHistogram, KitchenSinkErr> {
         let index = self.index()?;
-        let stats = index.deps_stats().await.map_err(KitchenSinkErr::Deps)?;
+        let stats = index.deps_stats().map_err(KitchenSinkErr::Deps)?;
         let mut tmp = HashMap::new();
         for (o, r) in &stats.counts {
             let cnt = r.counters.runtime.all() + r.counters.build.all() + u32::from(r.counters.dev);
@@ -2597,6 +2599,7 @@ impl KitchenSink {
         let index = self.index()?;
         if !index.crate_exists(origin) {
             let _ = self.crate_db.delete_crate(origin).await;
+            debug!("reindexing non-existent create; purged {origin:?}");
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
 
@@ -2608,7 +2611,7 @@ impl KitchenSink {
 
         // direct deps are used as extra keywords for similarity matching,
         // but we're taking only niche deps to group similar niche crates together
-        let raw_deps_stats = timeout("raw-r-deps", 25, index.deps_stats().map_err(KitchenSinkErr::Deps)).await?;
+        let raw_deps_stats = index.deps_stats().map_err(KitchenSinkErr::Deps)?;
         let mut weighed_deps = Vec::<(&str, f32)>::new();
         let all_deps = manifest.direct_dependencies();
         let all_deps = [(all_deps.0.as_slice(), 1.0), (all_deps.2.as_slice(), 0.33)];
@@ -2624,7 +2627,7 @@ impl KitchenSink {
                 }
             }
         }
-        let (is_build, is_dev) = self.is_build_or_dev(origin).await?;
+        let (is_build, is_dev) = self.is_build_or_dev(origin)?;
 
         let mut keywords_from_categories = Vec::new();
         Self::override_bad_categories(&mut manifest, &mut keywords_from_categories);
@@ -4213,7 +4216,7 @@ impl KitchenSink {
 
     #[inline(never)]
     pub async fn traction_stats(&self, origin: &Origin) -> CResult<Option<TractionStats>> {
-        let stats = self.index()?.deps_stats().await?;
+        let stats = self.index()?.deps_stats()?;
         let (direct_rev_deps, mut res) = self.traction_stats_inner(origin, stats)?;
 
         if let Some(res) = &mut res {
@@ -4904,9 +4907,9 @@ fn is_build_or_dev_test() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(rt.spawn(async move {
         let c = KitchenSink::new_default().await.expect("uhg");
-        assert_eq!((false, false), c.is_build_or_dev(&Origin::from_crates_io_name("semver")).await.expect("test1"));
-        assert_eq!((false, true), c.is_build_or_dev(&Origin::from_crates_io_name("version-sync")).await.expect("test2"));
-        assert_eq!((true, false), c.is_build_or_dev(&Origin::from_crates_io_name("cc")).await.expect("test3"));
+        assert_eq!((false, false), c.is_build_or_dev(&Origin::from_crates_io_name("semver")).expect("test1"));
+        assert_eq!((false, true), c.is_build_or_dev(&Origin::from_crates_io_name("version-sync")).expect("test2"));
+        assert_eq!((true, false), c.is_build_or_dev(&Origin::from_crates_io_name("cc")).expect("test3"));
     })).unwrap();
 }
 
@@ -4929,7 +4932,7 @@ fn fetch_uppercase_name_and_tarball() {
 #[tokio::test(flavor = "multi_thread")]
 async fn index_test() {
     let idx = Index::new(&KitchenSink::data_path().unwrap()).unwrap();
-    let stats = idx.deps_stats().await.unwrap();
+    let stats = idx.deps_stats().unwrap();
     assert!(stats.total > 13800);
     let lode = stats.counts.get("lodepng").unwrap();
     assert!(lode.counters.runtime.def >= 14 && lode.counters.runtime.def < 50, "{lode:?}");

@@ -11,7 +11,6 @@ use crate::DepsErr;
 use crate::git_crates_index::GitIndex;
 pub use crates_index::Crate;
 use crates_index::Dependency;
-use double_checked_cell_async::DoubleCheckedCell;
 use log::{debug, warn, info};
 use parking_lot::RwLock;
 use rich_crate::Origin;
@@ -278,7 +277,7 @@ pub struct Index {
 
     pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
     pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
-    deps_stats: DoubleCheckedCell<DepsStats>,
+    deps_stats: once_cell::sync::OnceCell<DepsStats>,
 }
 
 impl Index {
@@ -288,8 +287,8 @@ impl Index {
             git_index: GitIndex::new(data_dir)?,
             deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: RwLock::new(StringInterner::new()),
-            deps_stats: DoubleCheckedCell::new(),
-            indexed_crates_lazy: Default::default(),
+            deps_stats: once_cell::sync::OnceCell::new(),
+            indexed_crates_lazy: RwLock::default(),
             crates_index_path,
         })
     }
@@ -336,12 +335,12 @@ impl Index {
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
     pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<CratesIoIndexLookup>, DepsErr> {
         loop {
-            let r = self.indexed_crates_lazy.read();
+            let r = self.indexed_crates_lazy.try_read_for(Duration::from_secs(15)).expect("r-deadlock in crates_io_crates");
             if !r.is_empty() {
                 return Ok(r);
             } else {
                 drop(r);
-                let mut w = self.indexed_crates_lazy.write();
+                let mut w = self.indexed_crates_lazy.try_write_for(Duration::from_secs(30)).expect("w-deadlock in crates_io_crates");
                 if w.is_empty() {
                     let new_index = Self::scan_crates_index(&self.crates_index_path, false)?;
                     assert!(!new_index.is_empty());
@@ -371,17 +370,10 @@ impl Index {
         Ok(self.git_index.len() + self.crates_io_crates()?.len())
     }
 
-    #[tracing::instrument(skip_all)]
-    #[inline(never)]
-    pub async fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
-        tokio::time::timeout(Duration::from_secs(60), self.deps_stats.get_or_init(async {
-            tokio::task::yield_now().await;
-            tokio::task::block_in_place(|| {
-                self.get_deps_stats()
-            })
+    pub fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
+        Ok(tokio::task::block_in_place(|| {
+            self.deps_stats.get_or_init(|| self.get_deps_stats())
         }))
-        .await
-        .map_err(|_| DepsErr::DepsNotAvailable)
     }
 
     /// Changes when crates-io metadata changes (something is published or yanked)
@@ -615,7 +607,7 @@ impl Index {
     }
 
     pub fn clear_cache(&self) {
-        let mut interner = self.inter.write();
+        let mut interner = self.inter.try_write_for(Duration::from_secs(30)).expect("interner deadlock");
         self.deps_set_cache.clear();
         self.deps_set_cache.shrink_to_fit();
         *interner = StringInterner::new();

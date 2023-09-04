@@ -229,7 +229,13 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
         async move {
             let mut last_full_reload = Instant::now();
             let mut last_quick_update = Instant::now();
-            state.crates.load().prewarm().await;
+            state.rt.spawn_blocking({
+                let state = state.clone();
+                move || {
+                    state.crates.load().prewarm();
+                }
+            }).await;
+            info!("prewarmed initial data, starting async watchdog");
             let mut latency_failures = 0;
             loop {
                 if !enabled.load(Ordering::SeqCst) {
@@ -285,13 +291,14 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
                                 old_crates.cleanup();
                             });
                             let k = Arc::new(k);
-                            let preload = SpawnAbortOnDrop(state.rt.spawn({
+                            let preload_result = state.rt.spawn_blocking({
                                 let k = k.clone();
-                                async move {
-                                    k.prewarm().await;
+                                move || {
+                                    k.prewarm();
+                                    info!("prewarmed");
                                 }
-                            }));
-                            if let Err(e) = preload.await {
+                            }).await;
+                            if let Err(e) = preload_result {
                                 error!("Reload failed: {e}");
                                 std::process::exit(5);
                             }

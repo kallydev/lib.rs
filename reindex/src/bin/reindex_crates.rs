@@ -120,7 +120,10 @@ fn run() -> anyhow::Result<()> {
         }
     }));
 
-    rt.block_on(r.crates.prewarm());
+    rt.spawn_blocking({
+        let r = r.clone();
+        move || r.crates.prewarm()
+    });
 
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter())
@@ -405,7 +408,7 @@ impl Reindexer {
 
         let (runtime, _, build) = k.direct_dependencies();
         let index = crates.index()?;
-        let stats = index.deps_stats().await?;
+        let stats = index.deps_stats()?;
 
         // outdated dev deps don't matter
         let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(move |richdep| {
