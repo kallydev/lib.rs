@@ -385,7 +385,7 @@ impl Index {
     }
 
     /// Changes when crates-io metadata changes (something is published or yanked)
-    pub fn cache_key_for_crate(&self, name: &str) -> Result<u64, DepsErr> {
+    pub fn cache_key_for_crates_io_index_state(&self, name: &str) -> Result<u64, DepsErr> {
         use std::hash::Hash;
         use std::hash::Hasher;
         let mut hasher = util::FxHasher::default();

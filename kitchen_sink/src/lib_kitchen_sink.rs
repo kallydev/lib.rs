@@ -1074,10 +1074,23 @@ impl KitchenSink {
         watch("r-stale", self.rich_crate_version_async_opt(origin, true, false)).map(|res| res.map(|(k,_)| k))
     }
 
-    fn rich_crate_version_data_derived(&self, origin: &Origin) -> KResult<Option<CachedCrate>> {
+    fn rich_crate_version_data_derived(&self, origin: &Origin, allow_stale: bool) -> KResult<Option<CachedCrate>> {
         let origin_str = origin.to_str();
         let key = (origin_str.as_str(), "");
-        Ok(self.derived_storage.get_deserialized(key)?)
+        let maybe_data: Option<CachedCrate> = self.derived_storage.get_deserialized(key)?;
+
+        if !allow_stale {
+            if let Some(cached) = &maybe_data {
+                if let Origin::CratesIo(name) = origin {
+                    let expected_cache_key = self.index()?.cache_key_for_crates_io_index_state(name)?;
+                    if expected_cache_key != cached.cache_key {
+                        info!("Ignoring derived cache of {}, because it changed", name);
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        Ok(maybe_data)
     }
 
     #[inline(never)]
@@ -1092,24 +1105,7 @@ impl KitchenSink {
             trace!("rich_crate_version_async MISS {:?}", origin);
         }
 
-        let mut maybe_data = self.rich_crate_version_data_derived(origin)?;
-
-        if let Some(cached) = &maybe_data {
-            match origin {
-                Origin::CratesIo(name) => {
-                    if !allow_stale {
-                        let expected_cache_key = self.index()?.cache_key_for_crate(name).context("error finding crates-io index data")?;
-                        if expected_cache_key != cached.cache_key {
-                            info!("Ignoring derived cache of {}, because it changed", name);
-                            maybe_data = None;
-                        }
-                    }
-                },
-                _ => {}, // TODO: figure out when to invalidate cache of git-repo crates
-            }
-        }
-
-        let mut data = match maybe_data {
+        let mut data = match self.rich_crate_version_data_derived(origin, allow_stale)? {
             Some(data) => data,
             None => {
                 if !self.crate_exists(origin) {
@@ -1126,7 +1122,7 @@ impl KitchenSink {
                         .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
                         .with_context(|| format!("reindexing {origin:?}"))?;
                 }
-                self.rich_crate_version_data_derived(origin)?.ok_or(KitchenSinkErr::DerivedDataMissing)?
+                self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::DerivedDataMissing)?
             },
         };
 
@@ -2028,13 +2024,20 @@ impl KitchenSink {
         });
     }
 
-    #[tracing::instrument(level="debug",skip_all)]
-    pub fn update_crate_index(&self) {
+    fn clear_loaded_rich_crate_version_cache(&self) {
         let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
-        let index = self.index().unwrap();
         locked.clear();
         locked.shrink_to(0);
+    }
+
+    #[tracing::instrument(level="debug",skip_all)]
+    pub fn update_crate_index(&self) {
+        self.clear_loaded_rich_crate_version_cache();
+        let index = self.index().unwrap();
         let _ = index.update_crate_index().map_err(|e| error!("index update: {e}"));
+        // something new could have been cached while the index has been updating
+        // clearing twice is better than holding a lock over network access time
+        self.clear_loaded_rich_crate_version_cache();
     }
 
     #[inline(never)]
@@ -2795,7 +2798,7 @@ impl KitchenSink {
                 let (name, version, is_yanked, cache_key) = {
                     let index = self.index()?;
                     let crates = index.crates_io_crates()?;
-                    let cache_key = index.cache_key_for_crate(name)?;
+                    let cache_key = index.cache_key_for_crates_io_index_state(name)?;
                     let ver = crates.highest_version_by_lowercase_name(name, false).context("rich_crate_version2")?;
                     let name = ver.name().to_string();
                     let version = ver.version().to_string();
