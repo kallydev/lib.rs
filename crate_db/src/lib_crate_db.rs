@@ -120,7 +120,7 @@ impl CrateDb {
             let res = cb(conn);
             let elapsed = now.elapsed();
             if elapsed > std::time::Duration::from_secs(1) {
-                warn!("{context} read callback took {}s", elapsed.as_secs());
+                warn!("{context} read callback took {}ms", elapsed.as_millis() as u32);
             }
             res
         })
@@ -138,7 +138,7 @@ impl CrateDb {
             tx.commit().map_err(|e| Error::Db(e, context))?;
             let elapsed = now.elapsed();
             if elapsed > std::time::Duration::from_secs(2) {
-                warn!("{context} write callback took {}s", elapsed.as_secs());
+                warn!("{context} write callback took {}ms", elapsed.as_millis() as u32);
             }
             Ok(res)
         })
