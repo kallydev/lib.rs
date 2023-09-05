@@ -162,7 +162,6 @@ impl<'a> CratePage<'a> {
             },
             kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()),
         );
-        let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
 
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
@@ -226,6 +225,7 @@ impl<'a> CratePage<'a> {
             }
         });
 
+        let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
         let mut page = Self {
             is_obsolete,
