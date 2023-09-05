@@ -13,6 +13,7 @@ path = "src/lib_crate_db.rs"
 rusqlite = "0.30.0"
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
+blocking = { path = "../blocking" }
 util = { path = "../util" }
 lazy_static = "1.4.0"
 chrono = { workspace = true }

@@ -18,6 +18,8 @@ rmp-serde = "1.0.0"
 parking_lot = "0.12.0"
 ahash = "0.8.0"
 fetcher = { path = "../fetcher/" }
+blocking = { path = "../blocking/" }
 brotli = "3.3.0"
 tokio = { workspace = true }
 log = "0.4.14"
+tracing = "0.1.33"

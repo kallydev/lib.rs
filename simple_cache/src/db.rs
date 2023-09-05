@@ -1,16 +1,14 @@
+use blocking::block_in_place;
+use brotli::BrotliCompress;
+use brotli::BrotliDecompress;
 use crate::error::Error;
 use fetcher::Fetcher;
-use std::sync::Arc;
-
-use rusqlite::types::ToSql;
 use rusqlite::Connection;
 use rusqlite::Error::SqliteFailure;
 use rusqlite::ErrorCode::DatabaseLocked;
-
-use brotli::BrotliCompress;
-use brotli::BrotliDecompress;
-
+use rusqlite::types::ToSql;
 use std::path::Path;
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 use thread_local::ThreadLocal;
@@ -112,7 +110,7 @@ impl SimpleCache {
 
     #[inline]
     fn with_connection<F, T>(&self, cb: F) -> Result<T, Error> where F: FnOnce(&Connection) -> Result<T, Error> {
-        tokio::task::block_in_place(|| {
+        block_in_place("dbkvconn", || {
             let conn = self.conn.get_or(|| self.connect().map_err(Arc::new));
             match conn {
                 Ok(conn) => cb(conn),
@@ -123,17 +121,19 @@ impl SimpleCache {
 
     #[inline(never)]
     pub fn get(&self, key: (&str, &str)) -> Result<Option<Vec<u8>>, Error> {
-        Self::with_retries(|| self.get_inner(key))
+        let span = tracing::debug_span!("get", k=key.0, v=key.1);
+        let _s = span.enter();
+        Self::with_retries(&format!("get {key:?}"), || self.get_inner(key))
     }
 
-    fn with_retries<T>(mut cb: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
+    fn with_retries<T>(label: &str, mut cb: impl FnMut() -> Result<T, Error>) -> Result<T, Error> {
         let mut retries = 5;
         loop {
-            match tokio::task::block_in_place(&mut cb) {
+            match block_in_place(label, &mut cb) {
                 Err(Error::Db(_, ref e)) if retries > 0 && matches!(**e, SqliteFailure(ref e, _) if e.code == DatabaseLocked) => {
                     eprintln!("Retrying: {e}");
                     retries -= 1;
-                    tokio::task::block_in_place(|| thread::sleep(Duration::from_secs(1)));
+                    block_in_place("sleep", || thread::sleep(Duration::from_secs(1)));
                 },
                 err => return err,
             }
@@ -207,7 +207,7 @@ impl SimpleCache {
         } else {
             data_in
         };
-        Self::with_retries(|| self.set_inner(key, data))
+        Self::with_retries("set", || self.set_inner(key, data))
     }
 
     fn set_inner(&self, key: (&str, &str), data: &[u8]) -> Result<(), Error> {

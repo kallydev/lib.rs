@@ -106,7 +106,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
                 return Ok(inner);
             }
         }
-        tokio::task::block_in_place(|| {
+        blocking::block_in_place("lfw", || {
             let mut inner = self.inner.try_write_for(Duration::from_secs(6)).ok_or(Error::Timeout)?;
             if inner.data.is_none() {
                 let (size, data) = self.load_data()?;
@@ -127,7 +127,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
                 return Ok(inner);
             }
         }
-        tokio::task::block_in_place(|| {
+        blocking::block_in_place("lfr", || {
             for _ in 0..5 {
                 let inner = self.inner.try_read_for(Duration::from_secs(8)).ok_or(Error::Timeout)?;
                 if inner.data.is_some() {
@@ -224,7 +224,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         w.next_autosave *= 2;
         w.next_save_time = now + Duration::from_secs(20);
         drop(w); // unlock writes
-        tokio::task::block_in_place(move || {
+        blocking::block_in_place("save", move || {
             let d = self.lock_for_read()?;
             if !self.save_unlocked(&d)? {
                 let mut w = self.inner.try_write_for(Duration::from_secs(20)).ok_or(Error::Timeout)?;
@@ -237,7 +237,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     #[track_caller]
     pub fn for_each(&self, mut cb: impl FnMut(&K, T)) -> Result<(), Error> {
-        tokio::task::block_in_place(|| {
+        blocking::block_in_place("fore", || {
             let kw = self.lock_for_read()?;
             kw.data.as_ref().unwrap().iter().try_for_each(|(k, v)| {
                 let v = Self::unbr(&v.compressed)?;
@@ -275,7 +275,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     pub fn save(&self) -> Result<(), Error> {
-        tokio::task::block_in_place(|| {
+        blocking::block_in_place("sav3", || {
             let mut data = self.inner.try_write_for(Duration::from_secs(8)).ok_or(Error::Timeout)?;
             if data.writes > 0 {
                 self.expire_old(&mut data);

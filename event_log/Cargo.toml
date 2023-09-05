@@ -13,3 +13,4 @@ serde_json = "1.0.66"
 thiserror = "1.0.26"
 tokio = { workspace = true }
 rmpv = { version = "1.0.0", features = ["with-serde"] }
+blocking = { path = "../blocking" }

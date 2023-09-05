@@ -103,7 +103,7 @@ fn run() -> anyhow::Result<()> {
             let mut next_n = 100usize;
             while let Some((ver, downloads_per_month, source_code_texts, score)) = rx.recv().await {
                 if stopped() {break;}
-                tokio::task::block_in_place(|| {
+                blocking::block_in_place("indxsear", || {
                     index_search(&mut indexer, &lines, &renderer, &ver, downloads_per_month, source_code_texts, score)?;
                     n += 1;
                     if n == next_n {
@@ -114,7 +114,7 @@ fn run() -> anyhow::Result<()> {
                     Ok::<_, anyhow::Error>(())
                 })?;
             }
-            tokio::task::block_in_place(|| indexer.commit())?;
+            blocking::block_in_place("indx-cmmit", || indexer.commit())?;
             let _ = indexer.bye()?;
             Ok::<_, anyhow::Error>(())
         }
@@ -529,7 +529,7 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
 
 async fn run_timeout<'a, T, E>(label: &'static str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>) -> Result<T, anyhow::Error>
     where anyhow::Error: From<E> {
-    let res = tokio::time::timeout(Duration::from_secs(secs), fut).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
+    let res = tokio::time::timeout(Duration::from_secs(secs), blocking::awatch(label, fut)).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
     res.map_err(From::from)
 }
 

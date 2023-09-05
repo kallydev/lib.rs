@@ -111,7 +111,7 @@ impl<'a> HomePage<'a> {
         let seen = &mut HashSet::with_capacity(5000);
         let deadline = Instant::now() + Duration::from_secs(48);
         let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline, rend).await;
-        self.add_updated_to_all_categories(&mut all, seen).await;
+        blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen)).await;
         all
     }
 
@@ -179,8 +179,8 @@ impl<'a> HomePage<'a> {
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
             let mut c = futures::future::join_all(c.into_iter().map(|cat| async move {
-                let top = self.crates.top_crates_in_category(&cat.cat.slug, rend).await;
-                (cat, top)
+                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, rend)).await;
+                (cat, top.map_err(anyhow::Error::from).and_then(|x| x))
             })).await;
 
             // mark seen from least popular (assuming they're more specific)

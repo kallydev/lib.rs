@@ -15,7 +15,7 @@ use kitchen_sink::Severity;
 use ahash::HashMap;
 use ahash::HashSet;
 use util::SmolStr;
-
+use log::debug;
 use rich_crate::{RichCrate, RichCrateVersion};
 use semver::Version as SemVer;
 use std::mem;
@@ -74,6 +74,7 @@ impl<'a> AllVersions<'a> {
             }
         );
         let advisories = kitchen_sink.advisories_for_crate(&origin)?;
+        debug!("advisories for {}: {advisories:?}", krate.short_name());
         let mut all_owners = all_owners.unwrap_or_default();
         let only_owner = if all_owners.len() == 1 { all_owners.pop() } else { None };
         let mut release_meta: HashMap<_, _> = release_meta.into_iter()

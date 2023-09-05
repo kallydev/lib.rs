@@ -151,37 +151,37 @@ impl<'a> CratePage<'a> {
     pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
         let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs) = futures::join!(
-            kitchen_sink.is_crate_obsolete(all),
-            kitchen_sink.top_category(ver, rend),
-            Box::pin(kitchen_sink.parent_crate(ver)),
-            Box::pin(kitchen_sink.keywords_populated(ver)),
-            async move {
+            blocking::awatch("%1", kitchen_sink.is_crate_obsolete(all)),
+            blocking::awatch("%2", kitchen_sink.top_category(ver, rend)),
+            blocking::awatch("%3", Box::pin(kitchen_sink.parent_crate(ver))),
+            blocking::awatch("%4", Box::pin(kitchen_sink.keywords_populated(ver))),
+            blocking::awatch("%5", async move {
                 let downloads_per_month_or_equivalent = kitchen_sink.downloads_per_month_or_equivalent(origin).await.ok().and_then(|x| x);
                 let (related_crates, ns_crates) = Self::make_related_crates(kitchen_sink, ver, downloads_per_month_or_equivalent, similar).await;
                 (related_crates, ns_crates, downloads_per_month_or_equivalent)
-            },
-            kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version()),
+            }),
+            blocking::awatch("%6", kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version())),
         );
 
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
-            kitchen_sink.traction_stats(origin, stats),
-            kitchen_sink.top_keyword(all),
-            kitchen_sink.crate_owners_and_contributors(ver),
-            async {
+            blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
+            blocking::awatch("%C", kitchen_sink.top_keyword(all)),
+            blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver)),
+            blocking::awatch("%7", async {
                 Ok(kitchen_sink.downloads_per_month(origin).await?)
-            },
-            kitchen_sink.github_stargazers_and_watchers(origin),
-            kitchen_sink.vets_for_crate(origin),
-            kitchen_sink.has_verified_repository_link(ver).map_err(From::from),
+            }),
+            blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
+            blocking::awatch("%9", kitchen_sink.vets_for_crate(origin)),
+            blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver).map_err(From::from)),
         )?;
-        let (all_owners_match, blocklist_actions) = kitchen_sink.crate_blocklist_actions(all).await;
+        let (all_owners_match, blocklist_actions) = blocking::awatch("%F", kitchen_sink.crate_blocklist_actions(all)).await;
 
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 
-        let crev_reviews = kitchen_sink.reviews_for_crate(origin);
-        let advisories = kitchen_sink.advisories_for_crate(origin)?;
+        let crev_reviews = blocking::block_in_place("%r", || kitchen_sink.reviews_for_crate(origin));
+        let advisories = blocking::block_in_place("%R", || kitchen_sink.advisories_for_crate(origin))?;
         let semver: SemVer = ver.version().parse()?;
         let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
         let advisory = advisories.into_iter()
@@ -215,7 +215,7 @@ impl<'a> CratePage<'a> {
         let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
         let nofollow = looks_barely_used && !any_owner_is_trusted;
 
-        let mut suspicious_binary_files = kitchen_sink.get_suspicious_binary_files(origin, ver.version())?;
+        let mut suspicious_binary_files = blocking::block_in_place("sus", || kitchen_sink.get_suspicious_binary_files(origin, ver.version()))?;
         suspicious_binary_files.iter_mut().take(10).for_each(|f| {
             if let Some(path) = f.path.to_str() {
                 if path.len() > 40 {
@@ -227,7 +227,7 @@ impl<'a> CratePage<'a> {
         });
 
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
-        let dependents_stats = stats.crates_io_full_dependents_stats_of(origin).cloned();
+        let dependents_stats = blocking::block_in_place("fdso", || stats.crates_io_full_dependents_stats_of(origin).cloned());
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),
@@ -265,7 +265,7 @@ impl<'a> CratePage<'a> {
             suspicious_binary_files,
             deadline: Instant::now() + std::time::Duration::from_secs(4),
         };
-        page.up_to_date_class_prefetch(stats).await;
+        blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(ver)?, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
@@ -411,9 +411,11 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
+        blocking::block_in_place("rr", move || {
         let k = &self.ver;
         let mut tmp = None;
         let base_url = readme.base_urls().or_else(|| base_urls_fallback(k, &mut tmp));
+        log::debug!("readme base {base_url:?} of {}", k.short_name());
         let own_crate_name = Some(k.short_name());
         let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
             base_url,
@@ -426,6 +428,7 @@ impl<'a> CratePage<'a> {
             warn!("{} readme: {:?}", k.short_name(), warnings);
         }
         templates::Html(html)
+        })
     }
 
     fn exists_check(&self, name: &str) -> bool {
@@ -995,7 +998,7 @@ impl<'a> CratePage<'a> {
         let mut deps_size_typical = DepsSize::default();
         let mut deps_size_minimal = DepsSize::default();
 
-        futures::stream::iter(deps.into_iter().filter(|(_, (depinf, _))| depinf.ty != DepTy::Dev)
+        blocking::awatch("crate_size_and_viral_license", futures::stream::iter(deps.into_iter().filter(|(_, (depinf, _))| depinf.ty != DepTy::Dev)
             .map(move |(name, (depinf, semver))| async move {
                 let krate = self.get_crate_of_dependency(&name, ()).await
                     .map_err(|e| warn!("bad dep not counted: {name} {e}")).ok()?;
@@ -1073,7 +1076,7 @@ impl<'a> CratePage<'a> {
                     deps_size_minimal.lines += (sloc as f32 * weight_minimal) as usize;
                 }
                 async {}
-            }).await;
+            })).await;
 
         Ok((CrateSizes {
             tarball: main_crate_size.0,

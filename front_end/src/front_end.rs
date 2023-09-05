@@ -65,6 +65,7 @@ use urlencoding::Encoded;
 use util::CowAscii;
 use util::PushInCapacity;
 use util::PushString;
+use blocking::awatch;
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
@@ -117,7 +118,7 @@ impl Page {
 /// See `cat_page.rs.html`
 pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = cat_page::CatPage::new(cat, crates, renderer, rend).await.context("Category page data loading")?;
+    let page = awatch(format!("cat {}", cat.slug), cat_page::CatPage::new(cat, crates, renderer, rend)).await.context("Category page data loading")?;
     templates::cat_page_html(out, &page, &urler)?;
     Ok(())
 }
@@ -126,7 +127,7 @@ pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &Kitchen
 pub async fn render_homepage(out: &mut Vec<u8>, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
-    let all = home.all_categories(rend).await;
+    let all = blocking::awatch("all_cat", home.all_categories(rend)).await;
     templates::homepage_html(out, &home, &all, &urler)?;
     Ok(())
 }
@@ -190,7 +191,7 @@ pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCra
     running()?;
 
     let urler = Urler::new(Some(ver.origin().clone()));
-    let c = CratePage::new(all, ver, kitchen_sink, similar, renderer, rend).await.context("Can't load data for crate page")?;
+    let c = awatch(format!("crpage {}", ver.short_name()), CratePage::new(all, ver, kitchen_sink, similar, renderer, rend)).await.context("Can't load data for crate page")?;
     templates::crate_page_html(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }
@@ -200,7 +201,7 @@ pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrat
     running()?;
     let urler = Urler::new(None);
     let index = kitchen_sink.index()?;
-    let c = reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, index, renderer).await.context("Rev deps data loading")?;
+    let c = awatch(format!("rev {}", ver.short_name()), reverse_dependencies::CratePageRevDeps::new(ver, kitchen_sink, index, renderer)).await.context("Rev deps data loading")?;
     templates::reverse_dependencies_html(out, &urler, &c)?;
     Ok(())
 }

@@ -94,21 +94,26 @@ impl ImageOptimAPIFilter {
     #[tracing::instrument(level = "debug", skip(self, deadline))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
-        if let Ok(Some(ImageOptimImageMeta { width, height })) = self.cache.get(image_url) {
+        let c = blocking::block_in_place(&image_url, || { self.cache.get(image_url) });
+        if let Ok(Some(ImageOptimImageMeta { width, height })) = c {
             return Some((width, height));
         }
         debug!("is uncached, needs fetching: {image_url}");
-        let rt = self.handle.enter();
-        let _g = block_on(self.throttle.acquire());
-        let image_url_owned = image_url.to_owned();
-        let cache = Arc::clone(&self.cache);
-        let cache_future = self.handle.spawn(timeout_at(deadline.into(), async move { cache.get_json(&image_url_owned, api_url, |f| f).await }));
-        let ImageOptimImageMeta { width, height } = block_on(cache_future)
-            .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?
-            .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}")).ok()?
-            .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
-            .ok()??;
-        drop(rt);
-        Some((width, height))
+        blocking::watch(format!("img miss {image_url}"), move || {
+            let rt = self.handle.enter();
+            let _g = block_on(blocking::awatch("throtl", timeout_at(deadline.into(), self.throttle.acquire()))).ok()?;
+            let image_url_owned = image_url.to_owned();
+            let cache = Arc::clone(&self.cache);
+            let cache_future = blocking::awatch("spw1n", self.handle.spawn(timeout_at(deadline.into(), async move {
+                blocking::awatch(&format!("inner img {image_url_owned}"), cache.get_json(&image_url_owned, api_url, |f| f)).await
+            })));
+            let ImageOptimImageMeta { width, height } = blocking::watch("blockon im", || block_on(cache_future))
+                .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?
+                .map_err(|e| warn!("image req to meta of {image_url} timed out: {e}")).ok()?
+                .map_err(|e| warn!("image req to meta of {image_url} failed: {e}"))
+                .ok()??;
+            drop(rt);
+            Some((width, height))
+        })
     }
 }

@@ -1,3 +1,4 @@
+use blocking::block_in_place;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
 use actix_web::guard::fn_guard;
@@ -15,6 +16,7 @@ use cap::Cap;
 use categories::CATEGORIES;
 use categories::Category;
 use chrono::prelude::*;
+use tracing::Instrument;
 use crate::writer::writer;
 use futures::future::Future;
 use futures::future::FutureExt;
@@ -88,18 +90,17 @@ fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
 
+    // let mut b = env_logger::Builder::from_default_env();
+    // b.filter_module("html5ever", log::LevelFilter::Error);
+    // b.filter_module("tokei", log::LevelFilter::Error);
+    // b.filter_module("hyper", log::LevelFilter::Warn);
+    // b.filter_module("tantivy", log::LevelFilter::Error);
+    // if cfg!(debug_assertions) {
+    //     b.filter_level(log::LevelFilter::Debug);
+    // }
+    // let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
+
     console_subscriber::init();
-
-    let mut b = env_logger::Builder::from_default_env();
-    b.filter_module("html5ever", log::LevelFilter::Error);
-    b.filter_module("tokei", log::LevelFilter::Error);
-    b.filter_module("hyper", log::LevelFilter::Warn);
-    b.filter_module("tantivy", log::LevelFilter::Error);
-    if cfg!(debug_assertions) {
-        b.filter_level(log::LevelFilter::Debug);
-    }
-    let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
-
 
     let sys = actix_web::rt::System::new();
 
@@ -224,7 +225,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
             }
-        }
+        }.instrument(tracing::info_span!("events"))
     });
 
     // refresher thread
@@ -237,10 +238,10 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             let mut last_quick_update = Instant::now();
             state.rt.spawn_blocking({
                 let state = state.clone();
-                move || {
+                blocking::closure("prewarm", move || {
                     state.crates.load().prewarm();
-                }
-            }).await;
+                })
+            }).await.expect("prewarm");
             info!("prewarmed initial data, starting async watchdog");
             let mut latency_failures = 0;
             loop {
@@ -264,9 +265,11 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                         ALLOCATOR.allocated()/1_000_000);
                     if latency_failures == 2 {
                         eprintln!("Flushing due to async latency");
-                        tokio::task::block_in_place(|| state.crates.load().cleanup());
+                        blocking::dump_all();
+                        blocking::block_in_place("cleanupf", || state.crates.load().cleanup());
                     } else if latency_failures > 4 {
                         eprintln!("Aborting due to async latency");
+                        blocking::dump_all();
                         std::process::abort();
                     }
                 } else {
@@ -284,14 +287,15 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     false
                 };
                 if should_do_full_reload {
-                    match KitchenSink::new(&data_dir, &github_token).await {
+                    // reload will take some time, this pauses watchdog for a bit
+                    timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
+                    match blocking::awatch("loading newksink", KitchenSink::new(&data_dir, &github_token)).await {
                         Ok(k) => {
                             let mem_before = ALLOCATOR.allocated() as isize;
                             info!("Reloading state");
-                            // reload will take some time, this pauses watchdog for a bit
-                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 45, Ordering::SeqCst);
+                            timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
 
-                            tokio::task::block_in_place(|| {
+                            blocking::block_in_place("upd_repos", || {
                                 let old_crates = state.crates.load();
                                 old_crates.update_repositories(); // runs git update now, so that next instance will load fresh repos
                                 old_crates.cleanup();
@@ -299,10 +303,10 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             let k = Arc::new(k);
                             let preload_result = state.rt.spawn_blocking({
                                 let k = k.clone();
-                                move || {
+                                blocking::closure("prewarm2", move || {
                                     k.prewarm();
                                     info!("prewarmed");
-                                }
+                                })
                             }).await;
                             if let Err(e) = preload_result {
                                 error!("Reload failed: {e}");
@@ -321,27 +325,32 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                         },
                     }
                 } else if last_quick_update.elapsed() > Duration::from_secs(15 * 60) {
-                    state.crates.load().update_crate_index();
+                    info!("Periodic index update");
+                    timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
+                    blocking::watch("updindx", || state.crates.load().update_crate_index());
                     last_quick_update = Instant::now();
                 }
 
                 if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
-                    tokio::task::block_in_place(|| state.crates.load().cleanup());
+                    timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
+                    blocking::block_in_place("mem-clean", || state.crates.load().cleanup());
                     if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
+                        blocking::dump_all();
                         error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated()/1_000_000);
                         std::process::exit(8);
                     }
                 }
             }
-        }});
+        }.instrument(tracing::info_span!("watchdog"))
+    });
 
     // watchdog
     std::thread::spawn({
         let state = Arc::clone(&state);
         let enabled = enabled.clone();
         move || {
-        std::thread::sleep(Duration::from_secs(30)); // give startup some time
+        std::thread::sleep(Duration::from_secs(60)); // give startup some time
         loop {
             if !enabled.load(Ordering::SeqCst) {
                 info!("watchdog thread end");
@@ -351,12 +360,18 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             let expected = state.start_time.elapsed().as_secs() as u32;
             let rt_timestamp = timestamp.load(Ordering::SeqCst);
             if rt_timestamp + 8 < expected {
+
+                if rt_timestamp + 16 == expected {
+                    blocking::dump_all();
+                }
+
                 warn!("Update loop is {}s behind; sem free: {}bg {}fg; {}MB mem used", expected - rt_timestamp,
                     state.background_job.available_permits(),
                     state.foreground_job.available_permits(),
                     ALLOCATOR.allocated()/1_000_000);
-                if rt_timestamp + 90 < expected {
+                if rt_timestamp + 45 < expected {
                     error!("tokio is dead");
+                    blocking::dump_all();
                     kitchen_sink::stop();
                     std::thread::sleep(Duration::from_secs(2));
                     std::process::exit(4);
@@ -367,6 +382,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 warn!("no requests for 2 minutes? probably a deadlock");
                 // don't exit in debug mode, because it's legitimately idling
                 if !cfg!(debug_assertions) {
+                    blocking::dump_all();
                     kitchen_sink::stop();
                     std::thread::sleep(Duration::from_secs(1));
                     std::process::exit(2);
@@ -652,10 +668,10 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
         let show_crate = if is_good { true } else {
             let name = k.name().to_owned();
             let state = state.clone();
-            tokio::task::spawn_blocking(move || {
+            tokio::task::spawn_blocking(blocking::closure("defsearch", move || {
                 // if search just find this crate (+ its -derive or -core or such), there's no point showing the search
                 state.index.search(&name, 4, false).unwrap_or_default().crates.len() <= 2
-            }).await.unwrap()
+            })).await.unwrap()
         };
         return Ok(if show_crate {
             let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
@@ -687,12 +703,12 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box
     let query = query.trim().to_owned();
     let state = state.clone();
 
-    Box::pin(tokio::task::spawn_blocking(move || {
+    Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
         let results = state.index.search(&query, 7, false).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
         Ok(page)
-    }).map(|res| {
+    })).map(|res| {
         res?.map(|page| {
             HttpResponse::NotFound()
                 .content_type("text/html;charset=UTF-8")
@@ -933,9 +949,9 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state = state2.clone();
     let rendered = rt_run_timeout(&state2.rt, "instpage", 30, async move {
         let crates = state.crates.load();
-        let ver = crates.rich_crate_version_async(&origin).await?;
+        let ver = blocking::awatch(format!("get {origin:?}"), crates.rich_crate_version_async(&origin)).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_install_page(&mut page, &ver, &crates, &state.markup).await?;
+        blocking::awatch(format!("inst for {origin:?}"), front_end::render_install_page(&mut page, &ver, &crates, &state.markup)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
@@ -982,7 +998,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(
         with_file_cache(state, &format!("@{}.html", aut.github.login.as_ascii_lowercase()), cache_time, stale, {
             let state = state.clone();
-            run_timeout("authorpage", 60, async move {
+            run_timeout(format!("authorpage {}", aut.github.login), 60, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
@@ -1065,7 +1081,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let mut cache_time = if atom_feed { 3 * 3600 } else { 600 };
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
-        run_timeout("maintainer_dashboard2", 60, async move {
+        run_timeout(format!("maintainer_dashboard2 {} {atom_feed}", aut.github.login), 60, async move {
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let rend = RendCtx::new();
@@ -1255,7 +1271,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     Ok(serve_page(
         with_file_cache(state, "_stats_.html", cache_time, false, {
             let state = state.clone();
-            run_timeout("trendpage", 90, async move {
+            run_timeout("globstats", 90, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
@@ -1340,7 +1356,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u
 #[inline(never)]
 async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>) -> Result<Rendered, anyhow::Error> {
     let l = RenderLock::new(cache_file_name);
-    let _g = l.lock().await;
+    let _g = blocking::awatch(format!("render lock {cache_file_name}"), l.lock()).await;
 
     let cache_file = state.page_cache_dir.join(cache_file_name);
     if let Ok(modified) = std::fs::metadata(&cache_file).and_then(|m| m.modified()) {
@@ -1376,16 +1392,21 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 
     let generate_spawned = state.rt.spawn({
         let state = state.clone();
+        let cache_file_name2 = cache_file_name.to_string();
         async move {
             let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
-                .context("The server is too busy to generate this page")?;
+                .context("The server is too busy to generate this page")
+                .map_err(|e| { warn!("too busy for {cache_file_name2}"); e })?;
             running()?;
-            generate.await
-        }});
+            blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
+        }.instrument(tracing::debug_span!("g", cache_file_name))});
 
     let mut rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
         Ok(ran) => ran??,
-        Err(_) => return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into()),
+        Err(_) => {
+            warn!("{cache_file_name} is slow to generate");
+            return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into())
+        },
     };
 
     let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
@@ -1412,7 +1433,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
             let start = Instant::now();
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
-                match generate.await {
+                match blocking::awatch(format!("bg {}", cache_file.display()), generate).await {
                     Ok(Rendered { page: Page::Html(mut page), last_modified, .. }) => {
                         running()?;
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
@@ -1456,7 +1477,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
 #[tracing::instrument(level = "debug", skip(state))]
 #[inline(never)]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
-    run_timeout("cratepage", 60, async move {
+    run_timeout(format!("cratepage {origin:?}"), 60, async move {
         let crates = state.crates.load();
         let (_, redir, all, ver) = load_crate(&crates, &origin).await?;
 
@@ -1471,8 +1492,9 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
-        let similar = state.index.similar_crates(&origin).map_err(|e| error!("similar: {e}")).unwrap_or_default();
-        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend)).await?;
+        let similar = block_in_place("similarc", || state.index.similar_crates(&origin))
+            .map_err(|e| error!("similar: {e}")).unwrap_or_default();
+        let last_modified = Box::pin(blocking::awatch("fcp", front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend))).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         if rend.is_incomplete() {
@@ -1556,7 +1578,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let query = query.into_owned();
     let state2 = state.clone();
-    let (query, page) = tokio::task::spawn_blocking(move || {
+    let (query, page) = tokio::task::spawn_blocking(blocking::closure("hkw", move || {
         if !is_alnum(&query) {
             return Ok::<_, anyhow::Error>((query, None));
         }
@@ -1574,7 +1596,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         } else {
             Ok((query, None))
         }
-    }).await??;
+    })).await??;
 
     Ok(if let Some(page) = page {
         HttpResponse::Ok()
@@ -1697,7 +1719,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = q.to_owned();
     Ok(serve_page(tokio::task::spawn_blocking({
         let state = state.clone();
-        move || {
+        blocking::closure(format!("search {q}"), move || {
             let mut results = state.index.search(&query, 150, true).context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
@@ -1713,7 +1735,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None})
-        }
+        })
     }).await??))
 }
 
@@ -1761,11 +1783,13 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
 #[tracing::instrument(level = "debug", skip(secs, fut))]
 #[inline]
-fn run_timeout<R, T: 'static + Send>(label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'static>>
+fn run_timeout<'a, S, R, T: 'static + Send>(label: S, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'a>>
 where
+    S: 'a + fmt::Debug + AsRef<str> + Send + fmt::Display + tracing::Value + Clone,
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
+    let fut = tokio::time::timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
+    let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
     let timeout = fut.map(move |res| {
         res.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     });
@@ -1773,26 +1797,33 @@ where
 }
 
 #[inline]
+#[track_caller]
 fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output=Result<T, anyhow::Error>> + 'static + Send>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    Box::pin(SpawnAbortOnDrop(rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut))))
+    Box::pin(SpawnAbortOnDrop(tokio::task::Builder::new()
+            .name(label)
+            .spawn_on(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)), rt).unwrap())
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
-    }))
+    }).instrument(tracing::debug_span!("a", label)))
 }
 
 #[tracing::instrument(level = "debug", skip(rt, secs, fut))]
+#[track_caller]
 #[inline]
 fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    rt.spawn(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)))
+    tokio::task::Builder::new()
+            .name(label)
+            .spawn_on(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)), rt)
+            .unwrap()
     .map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{label} timed out after >{secs}s"))?
-    })
+    }).instrument(tracing::debug_span!("b", label))
 }
 
 /// jobs in queue
@@ -1896,6 +1927,7 @@ impl actix_web::ResponseError for ServerError {
 
 #[inline(never)]
 fn minify_html(page: &mut Vec<u8>) {
+    blocking::watch("minify", || {
     let mut m = html_minifier::HTMLMinifier::new();
     // digest wants bytes anyway
     if let Ok(()) = m.digest(&page) {
@@ -1903,4 +1935,5 @@ fn minify_html(page: &mut Vec<u8>) {
         page.clear();
         page.extend_from_slice(out);
     }
+    })
 }

@@ -115,7 +115,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let end = Utc::now().date_naive() - chrono::Duration::days(2);
 
     let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
-    let mut compat_data = tokio::task::block_in_place(|| kitchen_sink.all_crate_compat())?;
+    let mut compat_data = blocking::block_in_place("allcomp", || kitchen_sink.all_crate_compat())?;
     let rustc_stats_all = rustc_stats(&compat_data, latest_rustc_version as u16)?;
     let mut recent_compat = HashMap::with_capacity(recent_crates.len());
     let mut rustc_stats_recent_num = 0;

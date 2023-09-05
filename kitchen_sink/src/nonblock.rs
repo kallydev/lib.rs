@@ -4,33 +4,35 @@ use std::task::Poll;
 
 use crate::stopped;
 
-pub struct NonBlock<F> {
+pub struct NonBlock<S, F> {
     future: F,
-    label: &'static str,
+    label: S,
 }
 
-impl<F: Future> NonBlock<F> {
+impl<S: AsRef<str>, F: Future> NonBlock<S, F> {
     #[inline]
-    pub fn new(label: &'static str, future: F) -> Self {
+    pub fn new(label: S, future: F) -> Self {
         Self { future, label }
     }
 }
 
-impl<F: Future> Future for NonBlock<F> {
+impl<S: AsRef<str>, F: Future> Future for NonBlock<S, F> {
     type Output = F::Output;
-    fn poll(self: Pin<&mut Self>, ctx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
+    fn poll(mut self: Pin<&mut Self>, ctx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         let start = std::time::Instant::now();
-        let label = self.label;
-        let projected = unsafe { self.map_unchecked_mut(|s| &mut s.future) };
-        let res = projected.poll(ctx);
+        let res = blocking::watch(format!("longpoll! {}", self.label.as_ref()), || {
+            unsafe { self.as_mut().map_unchecked_mut(|s| &mut s.future) }.poll(ctx)
+        });
         let elapsed = start.elapsed();
         if elapsed.as_secs() >= 1 {
+            let label = self.label.as_ref();
             eprintln!("blocking poll: {label} took {}ms", elapsed.as_millis() as u32);
         }
         match res {
             ready @ Poll::Ready(_) => ready,
             pending => {
                 if stopped() {
+                    let label = self.label.as_ref();
                     panic!("Aborting {label}; the process is being stopped");
                 }
                 pending

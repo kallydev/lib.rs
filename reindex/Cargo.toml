@@ -10,6 +10,7 @@ default-run = "reindex_crates"
 crate_db = { path = "../crate_db", version = "0.4.0" }
 github_info = { path = "../github_info", version = "0.9" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
+blocking = { path = "../blocking" }
 repo_url = { path = "../repo_url" }
 util = { path = "../util" }
 categories = { path = "../categories" }

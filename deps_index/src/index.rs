@@ -11,7 +11,7 @@ use crate::DepsErr;
 use crate::git_crates_index::GitIndex;
 pub use crates_index::Crate;
 use crates_index::Dependency;
-use log::{debug, warn, info};
+use log::{debug, warn, info, error};
 use parking_lot::RwLock;
 use rich_crate::Origin;
 use rich_crate::RichCrateVersion;
@@ -322,8 +322,8 @@ impl Index {
     }
 
     pub fn update_crate_index(&self) -> Result<(), DepsErr> {
-        let new_index = Self::scan_crates_index(&self.crates_index_path, true)?;
-        let mut locked_index = self.indexed_crates_lazy.try_write_for(Duration::from_secs(60))
+        let new_index = blocking::watch("idx", || Self::scan_crates_index(&self.crates_index_path, true))?;
+        let mut locked_index = blocking::watch("idxlock", || self.indexed_crates_lazy.try_write_for(Duration::from_secs(25)))
             .expect("can't replace crates index copy due to a weirdly long-lived lock");
         *locked_index = new_index;
         Ok(())
@@ -334,21 +334,27 @@ impl Index {
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
     pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<CratesIoIndexLookup>, DepsErr> {
-        loop {
+        let mut retry = 3;
+        while retry > 0 {
+            retry -= 1;
             let r = self.indexed_crates_lazy.try_read_for(Duration::from_secs(15)).expect("r-deadlock in crates_io_crates");
             if !r.is_empty() {
                 return Ok(r);
             } else {
                 drop(r);
-                let mut w = self.indexed_crates_lazy.try_write_for(Duration::from_secs(30)).expect("w-deadlock in crates_io_crates");
+                let mut w = blocking::watch("cl2", || {
+                    self.indexed_crates_lazy.try_write_for(Duration::from_secs(30))
+                }).expect("w-deadlock in crates_io_crates");
                 if w.is_empty() {
-                    let new_index = Self::scan_crates_index(&self.crates_index_path, false)?;
+                    let new_index = blocking::watch("idxs2", || Self::scan_crates_index(&self.crates_index_path, false))
+                        .map_err(|e| { error!("scan_crates_index failure! {e}"); e })?;
                     assert!(!new_index.is_empty());
                     *w = new_index;
                 }
                 drop(w);
             }
         }
+        panic!("CratesIoIndexLookup lock is broken");
     }
 
     pub fn crate_exists(&self, origin: &Origin) -> bool {
@@ -371,7 +377,7 @@ impl Index {
     }
 
     pub fn deps_stats(&self) -> Result<&DepsStats, DepsErr> {
-        Ok(tokio::task::block_in_place(|| {
+        Ok(blocking::block_in_place("deps_stats", || {
             self.deps_stats.get_or_init(|| self.get_deps_stats())
         }))
     }
