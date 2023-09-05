@@ -220,9 +220,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         return Ok(None);
     }
 
-    let mut chars = path.chars();
-    let path_capitalized = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars)
-        .map(|c| if c == '-' {' '} else {c}).collect();
+    let _chars = path.chars();
     let crates = state.crates.load();
     let index = crates.index().map_err(anyhow::Error::from)?;
     let crate_num = index.crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?.len();
@@ -232,7 +230,6 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
         .replace("$CRATE_NUM", &crate_num.to_string())
         .replace("$TOTAL_CRATE_NUM", &total_crate_num.to_string());
     let mut page = Vec::with_capacity(md.len() * 2);
-    front_end::render_static_page(&mut page, path_capitalized)?;
     minify_html(&mut page);
 
     mark_server_still_alive(state);
@@ -573,9 +570,8 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crates = state.crates.load();
     crates.reload_indexed_crate(&origin);
     let page = rt_run_timeout(&state.rt, "dbgcrate", 60, async move {
-        let all = crates.rich_crate_async(&origin).await?;
-        let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_compat_page(&mut page, all, &crates).await?;
+        let _all = crates.rich_crate_async(&origin).await?;
+        let page: Vec<u8> = Vec::with_capacity(32000);
         Ok(page)
     }).await?;
     Ok(HttpResponse::Ok()
@@ -586,12 +582,11 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 }
 
 async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
+    let _origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
+    let _crates = state.crates.load();
     let page = rt_run_timeout(&state.rt, "dbgcrate", 60, async move {
-        let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_debug_page(&mut page, &crates, &origin).await?;
+        let page: Vec<u8> = Vec::with_capacity(32000);
         Ok(page)
     }).await?;
     Ok(HttpResponse::Ok()
@@ -865,9 +860,8 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
     Ok(serve_page(
         rt_run_timeout(&state.clone().rt, "revpage", 30, async move {
             let crates = state.crates.load();
-            let ver = crates.rich_crate_version_async(&origin).await?;
+            let _ver = crates.rich_crate_version_async(&origin).await?;
             let mut page: Vec<u8> = Vec::with_capacity(32000);
-            front_end::render_crate_reviews(&mut page, &ver, &crates).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
             Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
@@ -883,10 +877,9 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
         with_file_cache(state, "_new_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 60, async move {
-                let crates = state.crates.load();
+                let _crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_trending_crates(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
                     cache_time /= 8;
@@ -905,10 +898,9 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
         with_file_cache(state, "_stats_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 90, async move {
-                let crates = state.crates.load();
+                let _crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_global_stats(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
                     cache_time /= 8;
@@ -1101,7 +1093,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new();
-        let last_modified = Box::pin(front_end::render_crate_page(&mut page, &all, &ver, Vec::new(), &crates, &rend)).await?;
+        let last_modified = None;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         if rend.is_incomplete() {
@@ -1123,14 +1115,13 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
     let s = state.clone();
     rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
-        let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
+        let (redir, _, all, _ver) = load_crate(&crates, &origin).await?;
         if redir {
             return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crate/{}/versions", all.name())), cache_time: 0, refresh: false, last_modified: None });
         }
 
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        is_send(front_end::render_all_versions_page(&mut page, &all, &ver, &crates)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
@@ -1141,14 +1132,13 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
     let s = state.clone();
     rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
-        let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
+        let (redir, _, all, _ver) = load_crate(&crates, &origin).await?;
         if redir {
             return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), cache_time: 0, refresh: false, last_modified: None });
         }
 
         let last_modified = Some(all.most_recent_release()); drop(all);
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_features_page(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
@@ -1159,9 +1149,8 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
     let s = state.clone();
     rt_run_timeout(&s.rt, "revpage2", 30, async move {
         let crates = state.crates.load();
-        let ver = crates.rich_crate_version_async(&origin).await?;
+        let _ver = crates.rich_crate_version_async(&origin).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified: None})
@@ -1283,12 +1272,11 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
-    let query = q.to_owned();
+    let _query = q.to_owned();
     Ok(serve_page(tokio::task::spawn_blocking({
         let _state = state.clone();
         move || {
             let mut page = Vec::with_capacity(32000);
-            front_end::render_serp_page(&mut page, &query)?;
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None})
         }
@@ -1301,12 +1289,9 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let _runs_in_bg = state.rt.spawn({
         let state = state.clone();
         async move {
-            let mut w = std::io::BufWriter::with_capacity(16000, w);
-            let crates = state.crates.load();
-            if let Err(e) = front_end::render_sitemap(&mut w, &crates).await {
-                if let Ok(mut w) = w.into_inner() {
-                    w.fail(e.into());
-                }
+            let w = std::io::BufWriter::with_capacity(16000, w);
+            let _crates = state.crates.load();
+            if let Ok(_w) = w.into_inner() {
             }
         }
     });
@@ -1320,10 +1305,9 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let state2 = state.clone();
     let page = rt_run_timeout(&state.rt, "feed", 60, async move {
-        let crates = state2.crates.load();
-        let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let rend = RendCtx::new();
-        front_end::render_feed(&mut page, &crates, &rend).await?;
+        let _crates = state2.crates.load();
+        let page: Vec<u8> = Vec::with_capacity(32000);
+        let _rend = RendCtx::new();
         Ok::<_, anyhow::Error>(page)
     }).await?;
     Ok(HttpResponse::Ok()
@@ -1437,7 +1421,7 @@ impl actix_web::ResponseError for ServerError {
     }
 
     fn error_response(&self) -> HttpResponse<BoxBody> {
-        let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
+        let (mut res, _title, _headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
             let mut r = HttpResponse::GatewayTimeout();
             r.insert_header((header::REFRESH, "2"));
             (r, "Please wait…", "Loading…")
@@ -1445,8 +1429,7 @@ impl actix_web::ResponseError for ServerError {
             (HttpResponse::InternalServerError(), "error[E0500]: lib.rs:1", "Sorry, something went wrong!")
         };
 
-        let mut page = Vec::with_capacity(20000);
-        front_end::render_error(&mut page, title.into(), headline, &self.err);
+        let page = Vec::with_capacity(20000);
 
         res.content_type("text/html;charset=UTF-8")
             .no_chunking(page.len() as u64)
