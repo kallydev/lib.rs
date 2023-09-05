@@ -607,9 +607,8 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state = state2.clone();
     let rendered = rt_run_timeout(&state2.rt, "instpage", 30, async move {
         let crates = state.crates.load();
-        let ver = crates.rich_crate_version_async(&origin).await?;
+        let _ver = crates.rich_crate_version_async(&origin).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_install_page(&mut page, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
@@ -652,9 +651,8 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         with_file_cache(state, &format!("@{}.html", "login"        .as_ascii_lowercase()), cache_time, stale, {
             let state = state.clone();
             run_timeout("authorpage", 60, async move {
-                let crates = state.crates.load();
+                let _crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
@@ -730,10 +728,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
         run_timeout("maintainer_dashboard2", 60, async move {
-            let crates = state.crates.load();
+            let _crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let rend = RendCtx::new();
-            is_send(front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &rend)).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
             if rend.is_incomplete() {
