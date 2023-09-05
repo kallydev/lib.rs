@@ -262,16 +262,7 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{u}/dash"))).finish());
     }
 
-    let mut page = Vec::with_capacity(5000);
-    front_end::render_static_trusted_html(&mut page, "Maintainer dashboard".into(), r##"
-        <h1>Hello Rustaceans</h1>
-        <p>Have you published any Rust crates? Find your profile page and dashboard on lib.rs. The dashboard lets you validate your crates' metadata and dependencies.</p>
-        <form>
-        <p><label>Your <strong>GitHub username</strong>: <input type="text" name="username"></label><p>
-        <p><button type="submit">Go to the Dashboard</button></p>
-        </form>
-    "##.into())?;
-
+    let page = Vec::with_capacity(5000);
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
