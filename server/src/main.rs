@@ -360,7 +360,7 @@ fn invert_hyphens(name: &str) -> String {
 }
 
 fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Future<Output = Result<HttpResponse, ServerError>> {
-    let item_name = item_name.to_owned();
+    let _item_name = item_name.to_owned();
     let rawtext = path;
 
     let query = rawtext.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).take(100).collect::<String>();
@@ -368,8 +368,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> impl Fu
     let _state = state.clone();
 
     tokio::task::spawn_blocking(move || {
-        let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_404_page(&mut page, &query, &item_name, &[])?;
+        let page: Vec<u8> = Vec::with_capacity(32000);
         Ok(page)
     }).map(|res| {
         res?.map(|page| {
@@ -424,10 +423,9 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("homepage", 300, async move {
-                let crates = state.crates.load();
+                let _crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_homepage(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 if rend.is_incomplete() {
