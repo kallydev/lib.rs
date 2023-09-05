@@ -71,7 +71,6 @@ impl DepsStats {
 
 
     /// How likely it is that this exact crate will be installed in any project
-    #[tracing::instrument(skip(self, version))]
     pub fn version_global_popularity(&self, crate_name: &str, version: &MiniVer) -> Result<Option<f32>, DepsErr> {
         match crate_name {
             // bindings' SLoC looks heavier than actual overhead of standard system libs
