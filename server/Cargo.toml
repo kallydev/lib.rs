@@ -32,7 +32,6 @@ assets = [
 actix-web = "4.2.1"
 repo_url = { path = "../repo_url" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
-front_end = { path = "../front_end", version = "0.4" }
 tokio = { workspace = true }
 categories = { path = "../categories" }
 util = { path = "../util" }

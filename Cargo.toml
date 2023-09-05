@@ -8,7 +8,6 @@ members = [
 "crate_db",
 "crates_io_client",
 "fetcher",
-"front_end",
 "kitchen_sink",
 "repo_url",
 "rich_crate",
