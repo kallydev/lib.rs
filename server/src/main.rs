@@ -389,7 +389,7 @@ fn is_bot(req: &HttpRequest) -> bool {
 
 async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
+    let _crates = state.crates.load();
     let stale = is_bot(&req);
     let mut cache_time = 1800;
     Ok(serve_page(
@@ -398,7 +398,6 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 let rend = RendCtx::new();
-                front_end::render_category(&mut page, cat, &crates, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 if rend.is_incomplete() {
