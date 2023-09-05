@@ -1999,8 +1999,9 @@ impl KitchenSink {
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
-        self.loaded_rich_crate_version_cache.write().remove(origin);
-        self.crate_rustc_compat_cache.write().remove(origin);
+        let timeout = Duration::from_secs(25);
+        self.loaded_rich_crate_version_cache.try_write_for(timeout).unwrap().remove(origin);
+        self.crate_rustc_compat_cache.try_write_for(timeout).unwrap().remove(origin);
     }
 
     pub fn force_crate_reindexing(&self, origin: &Origin) {
