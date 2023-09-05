@@ -241,13 +241,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
 }
 
 async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let mut page = Vec::with_capacity(5000);
-    front_end::render_static_trusted_html(&mut page, "Wrong domain".into(), r##"
-        <h1>The domain is <b>lib.rs</b>, singular</h1>
-        <p>You've navigated to lib<mark>s</mark>.rs, but the site uses <b>lib.rs</b> domain (3-letter name, like src/lib.rs).</p>
-        <p>Please update your links/bookmarks/muscle memory, because the longer alias domain may stop working.</p>
-    "##.into())?;
-
+    let page = Vec::with_capacity(5000);
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
