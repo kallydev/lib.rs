@@ -105,11 +105,17 @@ fn main() -> ExitCode {
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .thread_name("server-bg")
+        .thread_name("server")
         .build()
         .unwrap();
 
-    let res = sys.block_on(run_server(rt.handle().clone()));
+    let img_rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("images")
+        .build()
+        .unwrap();
+
+    let res = sys.block_on(run_server(rt.handle().clone(), img_rt.handle().clone()));
 
     kitchen_sink::stop();
     rt.shutdown_timeout(Duration::from_secs(2));
@@ -125,7 +131,7 @@ fn main() -> ExitCode {
 
 const FOREGROUND_JOB_MAX_PERMITS: usize = 32;
 
-async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
+async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     unsafe { signal_hook::low_level::register(signal_hook::consts::SIGHUP, || HUP_SIGNAL.store(1, Ordering::SeqCst)) }?;
     unsafe { signal_hook::low_level::register(signal_hook::consts::SIGUSR1, || HUP_SIGNAL.store(1, Ordering::SeqCst)) }?;
 
@@ -151,7 +157,7 @@ async fn run_server(rt: Handle) -> Result<(), anyhow::Error> {
             KitchenSink::new(&data_dir, &github_token).await
         }
     })).await??;
-    let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_data_dir().join("images.db"), rt.clone()).await?);
+    let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_data_dir().join("images.db"), img_rt).await?);
     let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
 
     let index = CrateSearchIndex::new(&data_dir)?;
