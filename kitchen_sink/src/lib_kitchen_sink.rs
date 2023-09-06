@@ -1214,17 +1214,17 @@ impl KitchenSink {
         let _f = self.throttle.acquire().await;
         running()?;
 
-        let mut meta = self.crate_files_summary_from_repo(origin.clone()).await?;
+        let mut files = self.crate_files_summary_from_repo(origin.clone()).await?;
 
-        let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+        let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         let mut warnings = HashSet::new();
-        let has_readme = meta.readme.is_some();
+        let has_readme = files.readme.is_some();
         if !has_readme {
             let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
             warnings.insert(Warning::NoReadmeProperty);
-            warnings.extend(Box::pin(self.add_readme_from_repo(&mut meta, maybe_repo.as_ref())).await);
+            warnings.extend(Box::pin(self.add_readme_from_repo(&mut files, maybe_repo.as_ref())).await);
         }
-        watch("data-common", self.rich_crate_version_data_common(origin.clone(), meta, false, warnings)).await
+        watch("data-common", self.rich_crate_version_data_common(origin.clone(), files, false, warnings)).await
     }
 
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
@@ -1262,9 +1262,9 @@ impl KitchenSink {
             timeout("cio meta fetch", 16, self.crates_io_meta(name_lower)),
         );
 
-        let mut meta = meta?;
+        let mut files = meta?;
         let crates_io_krate = crates_io_meta?.krate;
-        let package = meta.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+        let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
 
         // it may contain data from "nowhere"! https://github.com/rust-lang/crates.io/issues/1624
         if package.homepage().is_none() {
@@ -1311,9 +1311,9 @@ impl KitchenSink {
         }
 
         let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
-        let has_readme_file = meta.readme.is_some();
+        let has_readme_file = files.readme.is_some();
         if !has_readme_file {
-            let has_readme_prop = meta.manifest.package.as_ref().map_or(false, |p| p.readme().is_some());
+            let has_readme_prop = files.manifest.package.as_ref().map_or(false, |p| p.readme().is_some());
             if has_readme_prop {
                 warnings.insert(Warning::NoReadmePackaged);
             } else {
@@ -1321,22 +1321,23 @@ impl KitchenSink {
             }
             // readmes in form of readme="../foo.md" are lost in packaging,
             // and the only copy exists in crates.io own api
-            watch("readme", self.add_readme_from_crates_io(&mut meta, name, ver)).await;
-            let has_readme = meta.readme.is_some();
+            watch("readme", self.add_readme_from_crates_io(&mut files, name, ver)).await;
+            let has_readme = files.readme.is_some();
             if !has_readme {
-                warnings.extend(Box::pin(self.add_readme_from_repo(&mut meta, maybe_repo.as_ref())).await);
+                warnings.extend(Box::pin(self.add_readme_from_repo(&mut files, maybe_repo.as_ref())).await);
+                debug!("repo fixed readme? {}", files.readme.is_some());
             }
         }
 
         running()?;
 
-        if meta.path_in_repo.is_none() {
+        if files.path_in_repo.is_none() {
             if let Some(r) = maybe_repo.as_ref() {
-                meta.path_in_repo = self.crate_db.path_in_repo(r, name).await?;
+                files.path_in_repo = self.crate_db.path_in_repo(r, name).await?;
             }
         }
 
-        watch("data-common", self.rich_crate_version_data_common(origin, meta, is_yanked, warnings)).await
+        watch("data-common", self.rich_crate_version_data_common(origin, files, is_yanked, warnings)).await
     }
 
     ///// Fixing and faking the data
@@ -1521,6 +1522,7 @@ impl KitchenSink {
                 },
                 None => (None, None),
             };
+            debug!("got readme at {:?} {:?}", base_url, base_image_url);
             Readme {
                 markup,
                 base_url,
@@ -1811,9 +1813,9 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level="debug",skip_all)]
-    async fn add_readme_from_repo(&self, meta: &mut CrateFilesSummary, maybe_repo: Option<&Repo>) -> Warnings {
+    async fn add_readme_from_repo(&self, files: &mut CrateFilesSummary, maybe_repo: Option<&Repo>) -> Warnings {
         let mut warnings = HashSet::new();
-        let Some(package) = meta.manifest.package.as_ref() else {
+        let Some(package) = files.manifest.package.as_ref() else {
             warnings.insert(Warning::NotAPackage);
             return warnings;
         };
@@ -1823,13 +1825,13 @@ impl KitchenSink {
                 .map(|checkout| block_in_place(|| crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
                 Ok(Ok(Some((mut path, markup, found_relevant, git_sha1)))) => {
-                    debug!("scanned repo of {} for readme match={found_relevant}", package.name);
+                    debug!("scanned repo of {} for readme best={found_relevant}; path={}", package.name, path.display());
                     // Make the path absolute, because the readme is now absolute relative to repo root,
                     // rather than relative to crate's dir within the repo
                     if !path.is_absolute() {
                         path = Path::new("/").join(path);
                     }
-                    meta.readme = Some(tarball::Readme {
+                    files.readme = Some(tarball::Readme {
                         rel_path: path.display().to_string(), markup, found_relevant,
                         git_sha1,
                     });
@@ -4279,6 +4281,8 @@ impl KitchenSink {
         // smooth spikes out
         let peak_active_users = depender_changes.windows(2)
             .map(|m| m[0].users_total + m[1].users_total).max().unwrap_or(0) / 2;
+
+            // TODO: count WHEN was the peak, and discount if it was recently
         let current_active_users = current_active.users_total;
         let current_active_crates = current_active.running_total();
         // laplace smooth unpopular crates. if peak num of users was always small, assume it's noisy, and don't penalize (fltk issue).
