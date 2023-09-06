@@ -449,7 +449,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
 
     let f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
     let prefix = Path::new(f.as_ref().map_or("", |f| f.inner_path.as_str()));
-    debug!("repo prefix of {} is {}", package.name, prefix.display());
+    debug!("repo prefix of {} is {} [{commit_id}]", package.name, prefix.display());
 
     iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
@@ -458,7 +458,6 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
         if found_best {
             return Ok(()); // done
         }
-
 
         let base = Path::new(base);
         let stripped = base.strip_prefix(prefix).ok();
@@ -471,9 +470,10 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             return Ok(()); // don't search bad dirs if there's some readme already
         };
         let rel_path_name = rel_path.join(name);
-        if is_readme_filename(&rel_path_name, Some(package)) {
+        if is_readme_filename(&rel_path_name, Some(package), is_correct_dir) {
             let text = String::from_utf8_lossy(blob.content()).into_owned();
             if text.trim_start().is_empty() {
+                debug!("found readme, but it's an empty file? {}", rel_path_name.display());
                 return Ok(()); // skip
             }
             let ext = rel_path_name.extension().unwrap_or("".as_ref());
@@ -484,6 +484,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
             } else {
                 Markup::Markdown(text)
             };
+            debug!("found a readme in repo at {} (best={is_correct_dir})", rel_path_name.display());
             readme = Some((base.to_owned(), markup, is_correct_dir, commit_id.as_bytes().try_into().ok()));
             found_best = is_correct_dir;
         }
@@ -493,15 +494,21 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
 }
 
 /// Check if given filename is a README. If `package` is missing, guess.
-fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
-    path.to_str().map_or(false, |s| {
-        if let Some(r) = package.map(|p| p.readme()).and_then(|p| p.as_path()).and_then(|p| p.to_str()) {
-            let r = r.trim_start_matches('.').trim_start_matches('/'); // hacky hack for ../readme
-            r.eq_ignore_ascii_case(s) // crates published on Mac have this
-        } else {
-            render_readme::is_readme_filename(path)
+fn is_readme_filename(path: &Path, package: Option<&Package>, is_correct_dir: bool) -> bool {
+    let Some(s) = path.to_str() else { return false };
+    let package_specified_name = package.map(|p| p.readme()).and_then(|p| p.as_path()).and_then(|p| p.to_str());
+
+    if let Some(r) = package_specified_name {
+        let r = r.trim_start_matches('.').trim_start_matches('/'); // hacky hack for ../readme
+        if r.eq_ignore_ascii_case(s) { // crates published on Mac have this
+            return true;
         }
-    })
+        // if the package specified a file name, and it isn't there, then don't fall back to something else
+        if is_correct_dir {
+            return false;
+        }
+    }
+    render_readme::is_readme_filename(path)
 }
 
 #[test]
