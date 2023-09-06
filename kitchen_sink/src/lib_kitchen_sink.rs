@@ -4,6 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
 use feat_extractor::is_deprecated_requirement;
 use anyhow::bail;
@@ -1537,7 +1538,8 @@ impl KitchenSink {
         }
 
         // a good lib.rs text is better than bad readme text
-        if readme_was_missing && files.lib_file.as_ref().map_or(false, |txt| txt.len() > 1000) {
+        if readme_was_missing && files.lib_file.as_ref().map_or(false, |txt| extract_doc_comments(txt).len() > 1000) {
+            debug!("dropping bad readme! got good lib");
             readme = None;
         }
 

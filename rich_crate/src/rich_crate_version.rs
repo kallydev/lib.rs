@@ -639,7 +639,7 @@ pub struct CrateVersionSourceData {
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
-fn extract_doc_comments(code: &str) -> String {
+pub fn extract_doc_comments(code: &str) -> String {
     let mut out = String::with_capacity(code.len() / 2);
     let mut is_in_block_mode = false;
     for l in code.lines() {
