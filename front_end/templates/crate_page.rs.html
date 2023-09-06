@@ -467,13 +467,15 @@
 
   <footer>
     <div class="inner-col">
-      @if let Some(crates) = c.same_namespace_crates() {
-          <nav class=seealso aria-label="Related">
-            Related:
-            @for (last, cra) in crates.iter().identify_last() {
-              <a href="@url.krate(cra)">@cra.short_name()</a>@if !last {,}
-            }
-          </nav>
+      @if !c.blocklist_must_remove_data {
+        @if let Some(crates) = c.same_namespace_crates() {
+            <nav class=seealso aria-label="Related">
+              Related:
+              @for (last, cra) in crates.iter().identify_last() {
+                <a href="@url.krate(cra)">@cra.short_name()</a>@if !last {,}
+              }
+            </nav>
+        }
       }
       @if let Some(crates) = c.related_crates() {
           <nav class=seealso aria-label="See also">
