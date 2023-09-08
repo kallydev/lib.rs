@@ -3681,8 +3681,11 @@ impl KitchenSink {
 
             if let Some(name) = author.name.as_deref() {
                 if author.email.is_none() && author.url.is_none() {
-                    let name = name.as_ascii_lowercase();
-                    if (name.ends_with(" developers") || name.ends_with(" contributors") || name.ends_with(" team") || name.ends_with(" members")) && team_authors.len() < 3 {
+                    let name = &*name.as_ascii_lowercase();
+                    let name = name.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
+                    let looks_like_team = [" developers", " contributors", " team", " members", " inc", " inc", " corp"]
+                        .into_iter().any(|s| name.ends_with(s));
+                    if looks_like_team && team_authors.len() < 3 {
                         ca.not_a_person = true;
                         ca.nth_author = None;
                         team_authors.push(ca);
