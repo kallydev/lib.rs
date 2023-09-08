@@ -39,18 +39,18 @@ RUN rustup set profile minimal
 
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
-const RUST_VERSIONS: [RustcMinorVersion; 11] = [
-    31+1,
-    35+1,
-    39+1,
-    44+1,
-    49+1,
-    54+1,
-    57+1,
-    62+1,
-    64+1,
-    66+1,
-    67+1,
+const RUST_VERSIONS: &[RustcMinorVersion] = &[
+    31+2,
+    35+2,
+    39+2,
+    44+2,
+    49+2,
+    54+2,
+    57+2,
+    62+2,
+    64+2,
+    67+2,
+    71,
 ];
 
 use crate_db::builddb::*;
@@ -449,7 +449,7 @@ fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> 
 
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(DOCKERFILE_PRELUDE.as_bytes())?;
-    for v in RUST_VERSIONS {
+    for v in RUST_VERSIONS.iter().copied() {
         if v != DOCKERFILE_DEFAULT_RUSTC {
             writeln!(stdin, "RUN rustup toolchain add {}", rustc_minor_ver_to_version(v))?;
         }
