@@ -132,10 +132,19 @@ impl UserDb {
     pub fn user_by_email(&self, email: &str) -> Result<Option<User>> {
         let std_suffix = "@users.noreply.github.com";
         if let Some(rest) = email.strip_suffix(std_suffix) {
-            if let Some(id) = rest.split('+').next().and_then(|id| id.parse().ok()) {
+            // it's id+login@users
+            let mut parts = rest.split('+');
+            if let Some(id) = parts.next().and_then(|id| id.parse().ok()) {
                 if let Ok(login) = self.login_by_github_id(id) {
                     // don't lose reliable association only because other metadata is stale
-                    return self.user_by_github_login_opt(&login, true);
+                    if let ok @ Ok(Some(_)) = self.user_by_github_login_opt(&login, true) {
+                        return ok;
+                    }
+                }
+                if let Some(login) = parts.next() {
+                    if let ok @ Ok(Some(_)) = self.user_by_github_login_opt(login, true) {
+                        return ok;
+                    }
                 }
             }
         }
@@ -353,10 +362,9 @@ impl UserDb {
 }
 
 fn unplussed(email: &str) -> Option<String> {
-    let mut parts = email.split('+');
-    let u = parts.next()?;
-    let rest = parts.next()?.split('@').nth(1)?;
-    Some(format!("{u}@{rest}"))
+    let (u, rest) = email.split_once('+')?;
+    let host = rest.split_once('@')?.1;
+    Some(format!("{u}@{host}"))
 }
 
 #[test]
