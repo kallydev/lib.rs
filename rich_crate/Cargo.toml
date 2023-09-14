@@ -13,7 +13,7 @@ render_readme = { path = "../render_readme" }
 udedokei = { path = "../udedokei" }
 util = { path = "../util" }
 cargo_author = "1.0.6"
-cargo_toml = "0.15"
+cargo_toml = "0.16"
 repo_url = { path = "../repo_url" }
 manifest = { path = "../manifest" }
 semver = "1.0.14"

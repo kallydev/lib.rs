@@ -3,6 +3,7 @@ use rustsec::database::Query;
 use rustsec::repository::git::DEFAULT_URL;
 use rustsec::{Database, Repository, Collection};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 pub struct RustSec {
     path: PathBuf,
@@ -22,7 +23,7 @@ impl RustSec {
     }
 
     fn db_at_path(path: &Path) -> Result<Database, Error> {
-        let r = Repository::fetch(DEFAULT_URL, path, true)?;
+        let r = Repository::fetch(DEFAULT_URL, path, true, Duration::from_secs(60))?;
         Database::load_from_repo(&r)
     }
 
@@ -42,6 +43,8 @@ fn rustsec_test() {
     assert!(path.exists());
     let d = RustSec::new(path).unwrap();
     let a = d.advisories_for_crate("rgb");
+    assert_eq!(1, a.len());
+    let a = d.advisories_for_crate("libwebp-sys2");
     assert_eq!(1, a.len());
 }
 

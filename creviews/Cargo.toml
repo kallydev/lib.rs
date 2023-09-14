@@ -9,10 +9,10 @@ util = { path = "../util" }
 crev-lib = "0.24.0"
 crev-data = "0.24.0"
 crev-wot = "0.24.0"
-rustsec = { version = "0.27.0", package = "rustsec-with-git2-v16" }
+rustsec = "0.28"
 log = "0.4.19"
 reqwest = "0.11.18"
-toml = "0.7.6"
+toml = "0.8.0"
 serde = { workspace = true }
 quick-error = "2.0.1"
 ahash = { version = "0.8.3", features = ["serde"] }

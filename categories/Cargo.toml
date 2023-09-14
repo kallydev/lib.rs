@@ -13,7 +13,7 @@ path = "src/categories.rs"
 [dependencies]
 serde = { workspace = true }
 util = { path = "../util" }
-toml = "0.7.1"
+toml = "0.8.0"
 quick-error = "2.0.1"
 heck = "0.4.0"
 ahash = "0.8.0"
