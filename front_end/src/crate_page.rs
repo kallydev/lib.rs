@@ -187,7 +187,7 @@ impl<'a> CratePage<'a> {
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
             .max_by_key(|a| a.severity().unwrap_or(Severity::None));
         let has_advisories = advisory.is_some();
-        let security_advisory_url = advisory.filter(|a| a.severity().is_some()).and_then(|a| a.id().url());
+        let security_advisory_url = advisory.filter(|a| a.severity().is_some() || a.metadata.informational.is_none()).and_then(|a| a.id().url());
 
         let top_category = top_category
             .and_then(|(top, slug)| CATEGORIES.from_slug(slug).0.last().map(|&c| (top, c)));
