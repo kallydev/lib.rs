@@ -555,6 +555,9 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                 let invited_by_github_id = o.created_by_id.and_then(|id| users.get(&id).and_then(|u| u.github_id.try_into().ok()));
                 let mut o = match o.owner_kind {
                     0 => {
+                        if o.owner_id == 21274 { // rust-bus
+                            return None;
+                        }
                         let u = users.get(&o.owner_id).expect("owner consistency");
                         if u.github_id <= 0 {
                             return None;
@@ -575,6 +578,9 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                         }
                     },
                     1 => {
+                        if o.owner_id == 362 {
+                            return None;
+                        }
                         let u = match teams.get(&o.owner_id) {
                             Some(t) => t,
                             None => {

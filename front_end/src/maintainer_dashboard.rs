@@ -369,7 +369,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::Reserved(reason) => {
                     extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                    (1, "Crate is 'reserved'".into(), format!("(identified by: {reason}). Please be respectful of crates.io and don't squat crate names. You can ensure the crate can be given to someone else by co-owners, e.g. rust-bus org maintainers: cargo owner --add rust-bus-owner").into(), None)
+                    (1, "Crate is 'reserved'".into(), format!("(identified by: {reason}). Please be respectful of crates.io and don't squat crate names.").into(), None)
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
                     if k.is_nightly() {
