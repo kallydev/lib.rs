@@ -2107,7 +2107,10 @@ impl KitchenSink {
                 if r.is_none() {
                     drop(r);
                     let mut w = self.rustsec.write();
-                    *w = Some(creviews::security::RustSec::new(&self.data_path).map_err(Arc::from)?);
+                    *w = Some(creviews::security::RustSec::new(&self.data_path).map_err(|e| {
+                        error!("Rustsec failed to load: {e}");
+                        Arc::from(e)
+                    })?);
                     r = RwLockWriteGuard::downgrade(w);
                 }
                 Ok(r.as_ref().unwrap().advisories_for_crate(name).into_iter().cloned().collect())

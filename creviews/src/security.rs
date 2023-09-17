@@ -19,11 +19,15 @@ impl RustSec {
 
     pub fn update(&mut self) ->  Result<(), Error> {
         self.db = Self::db_at_path(&self.path)?;
+        if self.advisories_for_crate("libwebp-sys2").is_empty() {
+            return Err(Error::new(rustsec::ErrorKind::Registry, &"rustsec repo missing expected advisory"));
+        }
         Ok(())
     }
 
     fn db_at_path(path: &Path) -> Result<Database, Error> {
         let r = Repository::fetch(DEFAULT_URL, path, true, Duration::from_secs(60))?;
+        log::info!("Fetched rustsec from {} at {}", DEFAULT_URL, path.display());
         Database::load_from_repo(&r)
     }
 
