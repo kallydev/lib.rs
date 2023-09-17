@@ -3671,9 +3671,9 @@ impl KitchenSink {
                 }
             }
             if let Some(name) = author.name.as_deref().or_else(|| author.email.as_deref().map(|e| e.split('@').next().unwrap())) {
-                let mut lc_ascii_name = deunicode::deunicode(name.trim());
-                lc_ascii_name.make_ascii_lowercase();
-                if let Some((contribution, contr)) = contributors_by_login.remove(&lc_ascii_name) {
+                let lc_ascii_name = deunicode::deunicode_with_tofu_cow(name.trim(), "");
+                let lc_ascii_name = lc_ascii_name.as_ascii_lowercase();
+                if let Some((contribution, contr)) = contributors_by_login.remove(&*lc_ascii_name) {
                     if let Ok(github) = User::try_from(contr) {
                         let id = github.id;
                         ca.github = Some(github);
