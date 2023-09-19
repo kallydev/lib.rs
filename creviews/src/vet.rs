@@ -482,19 +482,17 @@ impl AuditSources {
 
                 // Fix deltas
                 audits.retain_mut(|a| {
-                    if let Some((mut f, mut t)) = a.delta() {
-                        let Ok(mut f_semver) = SemVer::parse(f.version) else {
+                    if let Some((f, t)) = a.delta() {
+                        let Ok(f_semver) = SemVer::parse(f.version) else {
                             return false;
                         };
-                        let Ok(mut t_semver) = SemVer::parse(t.version) else {
+                        let Ok(t_semver) = SemVer::parse(t.version) else {
                             return false;
                         };
-                        let mut new_delta = None;
                         if t_semver < f_semver {
-                            std::mem::swap(&mut t_semver, &mut f_semver);
-                            std::mem::swap(&mut f, &mut t);
-                            debug!("Fixed flipped delta in {t}->{f} {crate_name}@{}", s.name);
-                            new_delta = Some(format!("{f} -> {t}"));
+                            // cargo-vet supports reverse deltas (approving an older version based on newer)
+                            // but this is too weird for this implementation.
+                            return false;
                         }
 
                         // if a delta review has a full review as a base, pretend it's a full review too
@@ -505,12 +503,8 @@ impl AuditSources {
                                 debug!("found base for {f} -> {t} in {max} in {crate_name}@{}", s.name);
                                 a.version = Some(t.to_string());
                                 a.delta = None;
-                                new_delta = None;
                                 has_full_reviews_up_to = Some(t_semver);
                             }
-                        }
-                        if new_delta.is_some() {
-                            a.delta = new_delta; // f and t were borrowed from delta
                         }
                     }
                     true
