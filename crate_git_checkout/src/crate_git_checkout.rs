@@ -226,7 +226,7 @@ struct GitFS<'a, 'repo> {
     current_dir: &'a str,
     repo: &'a Repository,
     tree: &'a Tree<'repo>,
-    workspaces: &'a BTreeMap<PathBuf, Vec<u8>>,
+    workspaces: &'a BTreeMap<PathBuf, Manifest<cargo_toml::Value>>,
 }
 
 impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
@@ -234,11 +234,11 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
         self.file_names_in_tree(self.tree, Some(dir_path))
     }
 
-    fn read_root_workspace(&self, rel_path_hint: Option<&str>) -> io::Result<(Vec<u8>, PathBuf)> {
+    fn parse_root_workspace(&self, rel_path_hint: Option<&str>) -> Result<(Manifest<cargo_toml::Value>, PathBuf), cargo_toml::Error> {
         let path = if let Some(rel) = rel_path_hint {
             let wanted_path = Path::new(self.current_dir).join(rel);
-            if let Some((w_dir, blob)) = self.workspaces.get_key_value(&wanted_path) {
-                return Ok((blob.to_vec(), w_dir.into()));
+            if let Some((w_dir, w_manifest)) = self.workspaces.get_key_value(&wanted_path) {
+                return Ok((w_manifest.clone(), w_dir.into()));
             }
             debug!("Needed {}/{rel} for workspace, not found in {} workspaces", self.current_dir, self.workspaces.len());
             wanted_path
@@ -246,10 +246,10 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
             self.current_dir.into()
         };
         // btreemap helps iterate over parent dirs, rev() from longest
-        if let Some((w_dir, blob)) = self.workspaces.range::<PathBuf, _>(..=&path).rev().find(|(w_dir, _)| path.starts_with(w_dir)) {
-            Ok((blob.to_vec(), w_dir.into()))
+        if let Some((w_dir, w_manifest)) = self.workspaces.range::<PathBuf, _>(..=&path).rev().find(|(w_dir, _)| path.starts_with(w_dir)) {
+            Ok((w_manifest.clone(), w_dir.into()))
         } else {
-            Err(io::ErrorKind::NotFound.into())
+            Err(cargo_toml::Error::Io(io::ErrorKind::NotFound.into()))
         }
     }
 }
@@ -303,7 +303,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
                 Ok(mut toml) => {
                     // A package may inherit from itself!
                     if toml.workspace.is_some() {
-                        workspaces.insert(inner_dir_path.into(), blob_content.into());
+                        workspaces.insert(inner_dir_path.into(), toml.clone());
                     }
                     toml.complete_from_abstract_filesystem::<(), _>(GitFS { current_dir: inner_dir_path, repo, tree: inner_tree, workspaces: &workspaces }, None)?;
                     if toml.package.is_some() {
