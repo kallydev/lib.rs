@@ -13,6 +13,7 @@ pub struct RustSec {
 impl RustSec {
     pub fn new(root: &Path) -> Result<Self, Error> {
         let path = root.join("rustsec");
+        let _ = std::fs::remove_file(path.join("rustsec.rustsec.lock"));
         let db = Self::db_at_path(&path)?;
         Ok(Self { path, db })
     }
