@@ -1999,7 +1999,8 @@ impl KitchenSink {
 
     #[inline]
     pub fn prewarm(&self) {
-        let _ = self.index().unwrap().deps_stats();
+        let _ = self.index().unwrap().deps_stats().map_err(|e| error!("prewarm {e}"));
+        let _ = self.advisories_for_crate(&Origin::from_crates_io_name("libc")).map_err(|e| error!("prewarm {e}"));
     }
 
     pub fn reload_indexed_crate(&self, origin: &Origin) {
