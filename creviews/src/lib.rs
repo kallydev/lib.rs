@@ -35,7 +35,9 @@ impl Creviews {
     pub fn setup(&self) -> Result<(), Error> {
         if self.crev_local.get_current_userid().is_err() {
             warn!("no identity in crev, making new");
-            let locked_id = self.crev_local.generate_id(None, false, || Ok(String::new()))?;
+            let mut warnings = Vec::new();
+            let locked_id = self.crev_local.generate_id(None, false, || Ok(String::new()), &mut warnings)?;
+            for w in warnings { warn!("crev: {w}"); }
             let unlocked = locked_id.to_unlocked("")?;
             let draft = self.crev_local.build_trust_proof(&unlocked.id, vec![
                 Id::crevid_from_str("u29pQAWxKpw1aLrmramSI9CiN8MQflnsFwo_b3leURY")?,
@@ -55,8 +57,10 @@ impl Creviews {
 
     pub fn update(&self) -> Result<(), Error> {
         debug!("fetching all creviews");
-        self.crev_local.fetch_all()
+        let mut warnings = Vec::new();
+        self.crev_local.fetch_all(&mut warnings)
             .map_err(|e| {error!("crev {e}"); e})?;
+        for w in warnings { warn!("crev: {w}"); }
         self.cleanup();
         Ok(())
     }

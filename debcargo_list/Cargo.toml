@@ -8,6 +8,6 @@ edition = "2021"
 
 [dependencies]
 ahash = "0.8.0"
-git2 = "0.17.2"
+git2 = "0.18.1"
 quick-error = "2.0.0"
 smartstring = { version = "1.0.1", features = ["serde"] }

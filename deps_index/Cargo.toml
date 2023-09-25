@@ -5,7 +5,8 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 
 [dependencies]
-crates-index = "1"
+crates-index.workspace = true
+flate2 = { version = "1.0.27", features = ["cloudflare_zlib"], default-features = false } # for crates-index
 rich_crate = { path = "../rich_crate", version = "0.6" }
 repo_url = { path = "../repo_url", version = "0.3.0" }
 util = { path = "../util" }

@@ -17,7 +17,7 @@ scopeguard = "1.1.0"
 rand = "0.8.5"
 crate_db = { path = "../crate_db", version = "0.4.5" }
 util = { path = "../util" }
-crates-index = "1"
+crates-index.workspace = true
 tokio = { workspace = true }
 crossbeam-channel = "0.5.6"
 fs4 = "0.6"
