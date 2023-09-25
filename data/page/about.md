@@ -21,7 +21,7 @@ Lib.rs is a catalog of programs and libraries written in the [Rust programming l
 
 ## Ranking algorithm
 
-Sorting crates just by their download numbers has some downsites:
+Sorting crates just by their download numbers has some downsides:
 
  * it tends to favor old crates and incumbents, and makes it more difficult for new, high-quality crates to gain users.
  * crates.io download counter has no throttling nor anti-spam measures, so the metric can be easily inflated (not only maliciously, but by uncached CI builds too).
@@ -62,7 +62,7 @@ Crate pages highlight out-of-date dependency versions:
 
 lib.rs is not a package registry itself, only a view into crates published elsewhere. Majority of the crates come from crates-io, and therefore are subject to their policies. All crates are subject to Rust's [Code of Conduct](https://www.rust-lang.org/policies/code-of-conduct).
 
-While lib.rs shows almost all crates from crates-io, it reserves the right to omit/hide crates it deems inapproriate or were subject of a takedown request. The site disapproves of cryptocurrencies, and such crates may be downranked or hidden. Presence of crates on lib.rs is not an endorsement (they're allowed by default). [Policies on data processing](/data-processing).
+While lib.rs shows almost all crates from crates-io, it reserves the right to omit/hide crates it deems inappropriate or were subject of a takedown request. The site disapproves of cryptocurrencies, and such crates may be downranked or hidden. Presence of crates on lib.rs is not an endorsement (they're allowed by default). [Policies on data processing](/data-processing).
 
 ### Name squatting
 
