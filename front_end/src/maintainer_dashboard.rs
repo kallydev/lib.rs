@@ -352,8 +352,8 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::NotAPackage => (3, "Cargo.toml parse error".into(), w.to_string().into(), None),
                 Warning::CryptocurrencyBS => {
-                    extended_desc = Some("Author of this site is firmly convinced that all cryptocurrencies have a net-negative effect on the society, and asks you to reconsider your choices.");
-                    (3, "Cryptocurrency crate".into(), "This crate has been classified as related to the planet-incinerating mania. If you believe this categorization is a mistake, then review crate's categories and keywords, or file a bug. If it is related, then please yank it.".into(), None)
+                    extended_desc = Some("Author of this site is firmly convinced that cryptocurrencies have a net-negative effect on society.");
+                    (3, "Cryptocurrency crate".into(), "This crate has been classified as related to cyrptocurrencies. If you believe this categorization is a mistake, then please review crate's categories and keywords, or file a bug. If it is related, then please reconsider your choices, and yank it.".into(), None)
                 },
                 Warning::ContainsBinaries(kinds) => {
                     (1, "Published crate contains binary files".into(), format!("The crate contains binary files ({kinds}). Crates are meant to be compiled from source. Please check that you haven't published temporary build files by accident. If you have test fixtures, consider excluding them from crates-io tarball, since Cargo doesn't run tests from crates-io packages.").into(),
