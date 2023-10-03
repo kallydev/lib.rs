@@ -22,7 +22,7 @@ const CONCURRENCY: usize = 6; // builds in parallel
 const MAX_OLD_VERSIONS: usize = 3;
 
 const DOCKER_NAME: &str = "rustesting2";
-const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 68;
+const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
 const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
@@ -32,7 +32,7 @@ RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
 USER rustyuser
 WORKDIR /home/rustyuser
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.68.0 --verbose
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.72.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
 "#; // must have newline!
@@ -40,17 +40,17 @@ RUN rustup set profile minimal
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    31+2,
-    35+2,
-    39+2,
-    44+2,
-    49+2,
-    54+2,
-    57+2,
-    62+2,
-    64+2,
-    67+2,
-    71,
+    31+3,
+    35+3,
+    39+3,
+    44+3,
+    49+3,
+    54+3,
+    57+3,
+    62+3,
+    64+3,
+    67+3,
+    29,
 ];
 
 use crate_db::builddb::*;
