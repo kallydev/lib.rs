@@ -622,6 +622,14 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (72, "mpsc_sender_sync"),
 (72, "string_leak"),
 (72, "str_tryfrom_osstr_impl"),
+(73, "cstr_from_bytes_until_nul"),
+(73, "empty_write"),
+(73, "int_roundings1"),
+(73, "io_traits_arc"),
+(73, "local_key_cell_methods"),
+(73, "process-exitcode-default"),
+(73, "slice_index_str_with_ops_bound_pair"),
+(73, "unix_chown"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

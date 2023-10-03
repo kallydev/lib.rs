@@ -26,7 +26,7 @@ const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
 const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl git ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
 RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
@@ -567,6 +567,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         .arg("-v").arg(format!("{TEMP_JUNK_DIR}/target:/home/rustyuser/cargo_target"))
         .arg("-v").arg(format!("{}:/home/rustyuser/job_inputs:ro", job_inputs_root.display()))
         .arg("-e").arg("CARGO_INCREMENTAL=0")
+        .arg("-e").arg("CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git") // sparse duplicates data
         .arg("-e").arg("CARGO_UNSTABLE_BINDEPS=true")
         .arg("-e").arg("CARGO_BUILD_JOBS=2") // Not CONCURRENCY, because multiple builds run at the same time
         .arg("-m3000m")
