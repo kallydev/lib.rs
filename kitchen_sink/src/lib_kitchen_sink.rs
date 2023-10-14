@@ -568,10 +568,18 @@ impl KitchenSink {
 
     // Get top n crates-io crates with most sharply increasing downloads
     #[inline(never)]
-    pub async fn trending_crates(&self, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
-        let mut top = block_in_place("trend", || {
-            self.trending_crates_raw(top_n)
-        })?;
+    pub async fn trending_crates(self: std::sync::Arc<Self>, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
+        let crates = self.clone();
+        let deadline = Instant::now() + Duration::from_secs(40);
+        let mut top = blocking::awatch("trb", spawn_blocking(move || {
+            static CPU_HEAVY: Mutex<()> = Mutex::new(());
+            let _c = CPU_HEAVY.lock().unwrap();
+            if Instant::now() > deadline {
+                panic!("trb took too long");
+            }
+            running()?;
+            crates.trending_crates_raw(top_n)
+        })).await.unwrap()?;
 
         let stats = self.index()?.deps_stats()?;
         // apply some rank weight to downgrade spam, and pull main crates before their -sys or -derive
@@ -589,7 +597,7 @@ impl KitchenSink {
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
 
-        watch("knock_duplicates", self.knock_duplicates(&mut top, rend)).await;
+        watch("tr-dupe", self.knock_duplicates(&mut top, rend)).await;
         top.truncate(top_n);
         Ok(top)
     }
@@ -663,13 +671,20 @@ impl KitchenSink {
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
         }
 
-        let all_crates = self.index()?.all_crates()?;
+        let index = self.index()?;
+        let all_crates = blocking::block_in_place("all_c", || index.all_crates())?;
         let mut ratios = Vec::new();
         ratios.try_reserve(all_crates.len())?;
 
+        let _ = self.summed_year_downloads("libc", curr_year); // prefetch outside of par_iter reduce locking there
+
+        let deadline = Instant::now() + Duration::from_secs(10);
         ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
+                    if Instant::now() > deadline {
+                        return None;
+                    }
                     let d = self.summed_year_downloads(crate_name, curr_year).ok()?;
                     let prev_week_avg = average_nonzero(&d[day_of_year-shortlen*2 .. day_of_year-shortlen], 7, true);
                     if prev_week_avg < 70. * missing_data_factor { // it's too easy to trend from zero downloads!
@@ -705,6 +720,11 @@ impl KitchenSink {
             }
         }));
 
+
+        if Instant::now() > deadline {
+            warn!("trending cut short due to deadline");
+        }
+
         if ratios.is_empty() {
             warn!("no trending crates");
             return Ok(Vec::new());
@@ -721,7 +741,7 @@ impl KitchenSink {
             Origin::CratesIo(name) => Some(name.clone()),
             _ => None,
         }).collect();
-        let stats = self.index()?.deps_stats()?;
+        let stats = index.deps_stats()?;
         top.retain_mut(|(o, score)| {
             if let Origin::CratesIo(name) = o {
                 if let Some(s) = stats.counts.get(&**name) {

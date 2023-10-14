@@ -23,12 +23,15 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
+use log::warn;
+use futures::future::join_all;
+use std::sync::Arc;
 use blocking::block_in_place;
 use kitchen_sink::running;
 pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
-
+use tokio::time::timeout_at;
 use ahash::HashSet;
 use ahash::HashSetExt;
 use anyhow::Context;
@@ -37,7 +40,6 @@ use chrono::prelude::*;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
 use crate::urler::Urler;
-use futures::future::try_join_all;
 use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
@@ -248,29 +250,44 @@ pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], ve
     Ok(())
 }
 
-pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
-    let (top, upd) = futures::join!(kitchen_sink.trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(70, rend)));
+pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<KitchenSink>, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+    let (top, upd) = futures::join!(kitchen_sink.clone().trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(100, rend)));
+    let kitchen_sink = &*kitchen_sink;
     let upd = upd?;
     let top = top?;
 
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut seen = HashSet::new();
     let mut tmp1 = Vec::with_capacity(upd.len().min(40));
     for (k, _) in &upd {
         if seen.insert(k) {
-            let f1 = kitchen_sink.rich_crate_version_async(k);
-            let f2 = kitchen_sink.rich_crate_async(k);
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
             tmp1.push(async move { futures::try_join!(f1, f2) });
             if tmp1.len() >= 40 {
                 break;
             }
         }
     }
+    let mut updated = blocking::awatch("tren-1", join_all(tmp1)).await.into_iter().filter_map(|res| {
+        match res {
+            Ok(res) => Some(res),
+            Err(e) => {
+                rend.set_incomplete();
+                warn!("new skips1: {e}");
+                None
+            },
+        }
+    }).collect::<Vec<_>>();
+    if updated.is_empty() {
+        anyhow::bail!("failed to load recently updated crates");
+    }
 
     let mut tmp2 = Vec::with_capacity(top.len().min(40));
     for (k, _) in &top {
         if seen.insert(k) {
-            let f1 = kitchen_sink.rich_crate_version_async(k);
-            let f2 = kitchen_sink.rich_crate_async(k);
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
             tmp2.push(async move { futures::try_join!(f1, f2) });
             if tmp2.len() >= 40 {
                 break;
@@ -278,7 +295,23 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
         }
     }
 
-    let (mut updated, trending) = futures::try_join!(try_join_all(tmp1), try_join_all(tmp2))?;
+    let trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| {
+        match res {
+            Ok(res) => Some(res),
+            Err(e) => {
+                rend.set_incomplete();
+                warn!("new skips2: {e}");
+                None
+            },
+        }
+    }).collect::<Vec<_>>();
+    if trending.is_empty() {
+        anyhow::bail!("failed to load trending crates");
+    }
+
+    drop(seen);
+    drop(upd);
+    drop(top);
 
     // updated were sorted by rank…
     updated.sort_by_cached_key(|(_, all)| {

@@ -1252,7 +1252,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new();
-                front_end::render_trending_crates(&mut page, &crates, &state.markup, &rend).await?;
+                front_end::render_trending_crates(&mut page, Arc::clone(&crates), &state.markup, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
                     cache_time /= 8;
