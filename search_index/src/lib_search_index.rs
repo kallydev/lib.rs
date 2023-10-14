@@ -209,7 +209,6 @@ impl CrateSearchIndex {
     pub fn similar_crates(&self, origin: &Origin) -> tantivy::Result<Vec<(Origin, f32)>> {
         let reader = self.tantivy_index.reader()?;
         let searcher = reader.searcher();
-        // let origin = origin.to_str();
         let crate_name = origin.short_crate_name();
         let pkey = Term::from_field_text(self.crate_name_field, crate_name);
         let query = TermQuery::new(
