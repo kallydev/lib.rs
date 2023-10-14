@@ -297,7 +297,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: &KitchenSin
 
 pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
     let stats = kitchen_sink.index()?.deps_stats()?;
-    let t = kitchen_sink.traction_stats(origin).await?;
+    let t = kitchen_sink.traction_stats(origin, stats).await?;
     let r = kitchen_sink.crate_ranking_for_builder(origin).await?;
     let dl = kitchen_sink.downloads_per_month_or_equivalent(origin).await?.unwrap_or(0);
     let dep = stats.crates_io_dependents_stats_of(origin);

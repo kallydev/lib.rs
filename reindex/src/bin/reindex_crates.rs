@@ -322,9 +322,10 @@ impl Reindexer {
         let crates = &self.crates;
         let origin = all.origin();
         let image_deadline = Instant::now() + Duration::from_secs(2);
+        let stats = crates.index()?.deps_stats()?;
 
         let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews) = futures::join!(
-            run_timeout("ts", 10, Box::pin(crates.traction_stats(origin))),
+            run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
@@ -407,8 +408,6 @@ impl Reindexer {
         });
 
         let (runtime, _, build) = k.direct_dependencies();
-        let index = crates.index()?;
-        let stats = index.deps_stats()?;
 
         // outdated dev deps don't matter
         let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(move |richdep| {

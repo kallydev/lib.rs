@@ -164,8 +164,9 @@ impl<'a> CratePage<'a> {
         );
 
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
+        let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
-            kitchen_sink.traction_stats(origin),
+            kitchen_sink.traction_stats(origin, stats),
             kitchen_sink.top_keyword(all),
             kitchen_sink.crate_owners_and_contributors(ver),
             async {

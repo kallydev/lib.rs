@@ -570,38 +570,13 @@ impl KitchenSink {
         let mut top = block_in_place(|| {
             self.trending_crates_raw(top_n)
         })?;
-        let crates_present: HashSet<_> = top.iter().filter_map(|(o, _)| match o {
-                Origin::CratesIo(name) => Some(name.clone()),
-                _ => None,
-        }).collect();
-        if let Ok(stats) = self.index()?.deps_stats() {
-            for (o, score) in &mut top {
-                if let Origin::CratesIo(name) = o {
-                    if let Some(s) = stats.counts.get(&**name) {
-                        // if it's a dependency of another top crate, its not trending, it's riding that crate
-                        if s.rev_dep_names_default.iter().any(|parent| crates_present.contains(parent)) {
-                            *score = 0.;
-                        } else {
-                            // it should be trending users, not just download hits
-                            if s.counters.direct.all() > 10 {
-                                *score *= 1.1;
-                            }
-                            if s.counters.direct.all() > 100 {
-                                *score *= 1.1;
-                            }
-                        }
-                    }
-                }
-            }
 
-            top.retain(|&(_, score)| score > 0.);
-        }
-
+        let stats = self.index()?.deps_stats()?;
         // apply some rank weight to downgrade spam, and pull main crates before their -sys or -derive
         for (origin, score) in &mut top {
             let (rank, traction) = futures::join!(
                 self.crate_db.crate_rank(origin),
-                self.traction_stats(origin),
+                self.traction_stats(origin, stats),
             );
             *score *= 0.2 + rank.unwrap_or(0.);
             if let Ok(Some(t)) = traction {
@@ -731,6 +706,31 @@ impl KitchenSink {
         sort_top_n_unstable_by(rest_ratios, top_n, |a, b| b.2.partial_cmp(&a.2).unwrap_or(Ordering::Equal));
         top.try_reserve(rest_ratios.len().min(top_n))?;
         top.extend(rest_ratios.iter().take(top_n).map(|&(o, _, s)| (o.clone(), f64::from(s))));
+
+        let crates_present: HashSet<_> = top.iter().filter_map(|(o, _)| match o {
+            Origin::CratesIo(name) => Some(name.clone()),
+            _ => None,
+        }).collect();
+        let stats = self.index()?.deps_stats()?;
+        top.retain_mut(|(o, score)| {
+            if let Origin::CratesIo(name) = o {
+                if let Some(s) = stats.counts.get(&**name) {
+                    // if it's a dependency of another top crate, its not trending, it's riding that crate
+                    if s.rev_dep_names_default.iter().any(|parent| crates_present.contains(parent)) {
+                        return false;
+                    }
+
+                    // it should be trending users, not just download hits
+                    if s.counters.direct.all() > 10 {
+                        *score *= 1.1;
+                    }
+                    if s.counters.direct.all() > 100 {
+                        *score *= 1.1;
+                    }
+                }
+            }
+            true
+        });
         Ok(top)
     }
 
@@ -2156,7 +2156,7 @@ impl KitchenSink {
             }
         };
 
-        if let Some(s) = self.traction_stats(origin).await? {
+        if let Some(s) = self.traction_stats(origin, stats).await? {
             if s.former_glory < 0.5 {
                 lost_popularity = true;
             }
@@ -4248,8 +4248,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn traction_stats(&self, origin: &Origin) -> CResult<Option<TractionStats>> {
-        let stats = self.index()?.deps_stats()?;
+    pub async fn traction_stats(&self, origin: &Origin, stats: &DepsStats) -> CResult<Option<TractionStats>> {
         let (direct_rev_deps, mut res) = self.traction_stats_inner(origin, stats)?;
 
         if let Some(res) = &mut res {
