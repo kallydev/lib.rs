@@ -10,6 +10,7 @@ use feat_extractor::is_deprecated_requirement;
 use anyhow::bail;
 use anyhow::Context;
 use core::sync::atomic::Ordering::AcqRel;
+use std::collections::TryReserveError;
 use crate_db::builddb::is_compat_relevant_target;
 use crate_db::builddb::RustcMinorVersion;
 use crate_git_checkout::FoundManifest;
@@ -264,6 +265,8 @@ pub enum KitchenSinkErr {
     RustSec(#[from] #[source] Arc<creviews::security::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
+    #[error("OOM")]
+    OOM,
     #[error("Internal error: {}", _0)]
     Internal(std::sync::Arc<dyn std::error::Error + Send + Sync>),
 }
@@ -275,6 +278,13 @@ impl From<crates_io_client::Error> for KitchenSinkErr {
             crates_io_client::Error::NotInCache => Self::CacheExpired,
             other => Self::BorkedCache(other.to_string()),
         }
+    }
+}
+
+impl From<TryReserveError> for KitchenSinkErr {
+    #[cold]
+    fn from(e: TryReserveError) -> Self {
+        Self::OOM
     }
 }
 
@@ -670,7 +680,7 @@ impl KitchenSink {
 
         let all_crates = self.index()?.all_crates()?;
         let mut ratios = Vec::new();
-        ratios.reserve(all_crates.len());
+        ratios.try_reserve(all_crates.len())?;
 
         ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
             match &origin {
@@ -719,7 +729,7 @@ impl KitchenSink {
         let (top_ratios, rest_ratios) = ratios.split_at_mut(split_pos);
         let mut top: Vec<_> = top_ratios.iter().map(|&(o, s, _)| (o.clone(), f64::from(s))).collect();
         sort_top_n_unstable_by(rest_ratios, top_n, |a, b| b.2.partial_cmp(&a.2).unwrap_or(Ordering::Equal));
-        top.reserve(rest_ratios.len().min(top_n));
+        top.try_reserve(rest_ratios.len().min(top_n))?;
         top.extend(rest_ratios.iter().take(top_n).map(|&(o, _, s)| (o.clone(), f64::from(s))));
         Ok(top)
     }
@@ -839,7 +849,7 @@ impl KitchenSink {
                 .collect::<HashSet<_>>().await
         };
         let rest = self.crate_db.crates_to_reindex(limit).await?;
-        crates.reserve(rest.len());
+        crates.try_reserve(rest.len())?;
         crates.extend(rest);
         Ok(crates)
     }
