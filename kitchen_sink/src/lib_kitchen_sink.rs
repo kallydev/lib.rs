@@ -283,7 +283,7 @@ impl From<crates_io_client::Error> for KitchenSinkErr {
 
 impl From<TryReserveError> for KitchenSinkErr {
     #[cold]
-    fn from(e: TryReserveError) -> Self {
+    fn from(_: TryReserveError) -> Self {
         Self::OOM
     }
 }
@@ -2591,9 +2591,14 @@ impl KitchenSink {
         Ok(())
     }
 
-    pub fn mark_deprecated(&self, origin: &Origin, reason: &str) {
-        let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
-            .map_err(|e| error!("depr: {e}"));
+    pub fn update_deprecation_status(&self, origin: &Origin, reason: Option<&str>) {
+        if let Some(reason) = reason {
+            let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
+                .map_err(|e| error!("depr: {e}"));
+        } else {
+            let _ = self.is_deprecated_crate.delete(origin.to_str().as_str())
+                .map_err(|e| error!("undepr: {e}"));
+        }
     }
 
     pub fn is_marked_deprecated(&self, origin: &Origin) -> bool {

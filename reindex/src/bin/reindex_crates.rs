@@ -478,10 +478,9 @@ impl Reindexer {
             let biggest = tmp.into_iter().max().unwrap_or(0);
             temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month.saturating_sub(biggest as u32);
         }
+
         let is_deprecated = is_deprecated(k);
-        if let Some(reason) = is_deprecated {
-            crates.mark_deprecated(k.origin(), reason);
-        }
+        crates.update_deprecation_status(k.origin(), is_deprecated);
 
         let temp_score = ranking::crate_score_temporal(&temp_inp);
         let overall = OverallScoreInputs {
