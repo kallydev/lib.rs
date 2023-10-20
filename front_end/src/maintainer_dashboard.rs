@@ -301,7 +301,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some(if upgrade_version.starts_with("0.") {
                             "In Cargo, different 0.x versions are considered incompatible, so this is a semver-major upgrade."
                         } else {
-                            "Easy way to bump dependencies: cargo install cargo-edit; cargo upgrade; Also check out Dependabot service on GitHub."
+                            "Easy way to bump dependencies: cargo install cargo-edit; cargo upgrade -i; Also check out Dependabot service on GitHub."
                         });
                     (1+severity/40, format!("Dependency {name} {req} is {}outdated", match severity {
                         0..=10 => "slightly ",

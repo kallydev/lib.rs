@@ -129,24 +129,25 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
     let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
-    let verified_msrv = newest_bad.min(oldest_ok);
-    let displayed_msrv = compat.values().rev().find_map(|c| c.newest_bad()).unwrap_or(0);
+    let verified_breaking = newest_bad.min(oldest_ok.saturating_sub(1));
+    let estimated_real_msrv = compat.values().rev().find_map(|c| c.newest_bad()).map(|bad| bad+1).unwrap_or(0);
 
     // if it's not compatible with the old compiler, there's no point using an old-compiler edition
-    if (verified_msrv >= 55 && k.edition() < Edition::E2021) || (verified_msrv >= 30 && k.edition() < Edition::E2018) {
-        warnings.insert(Warning::EditionMSRV(k.edition(), displayed_msrv+1));
+    if (verified_breaking >= 55 && k.edition() < Edition::E2021) || (verified_breaking >= 30 && k.edition() < Edition::E2018) {
+        warnings.insert(Warning::EditionMSRV(k.edition(), estimated_real_msrv));
     }
 
     // rust-version should be set for msrv > 1.56
     // but not if it's the deps that cause the breakage - then it's up to the deps to declare correctly
     let explicit_msrv = k.explicit_msrv()
-        .and_then(|v| v.split('.').nth(1))
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(0);
-    if explicit_msrv <= verified_msrv {
-        let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0);
-        if msrv_no_deps >= 56 {
-            warnings.insert(Warning::BadMSRV(displayed_msrv+1, explicit_msrv)); // for UI consistency display MSRV with deps
+        .and_then(|v| v.strip_prefix("1."))
+        .and_then(|v| v.parse().ok());
+    if let Some(explicit_msrv) = explicit_msrv {
+        if explicit_msrv < verified_breaking {
+            let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0);
+            if msrv_no_deps >= 56 {
+                warnings.insert(Warning::BadMSRV(estimated_real_msrv, explicit_msrv)); // for UI consistency display MSRV with deps
+            }
         }
     }
 
