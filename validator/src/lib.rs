@@ -156,13 +156,13 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
     let stats = c.index()?.deps_stats()?;
     let (runtime, dev, build) = k.direct_dependencies();
-    warn_outdated_deps(&runtime, &mut warnings, c, stats).await;
-    warn_outdated_deps(&build, &mut warnings, c, stats).await;
+    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
+    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
     warn_bad_requirements(k, &runtime, &mut warnings, c).await;
     warn_bad_requirements(k, &build, &mut warnings, c).await;
     // dev deps are very low priority, so don't warn about them unless there's nothing else to do
     if warnings.is_empty() {
-        warn_outdated_deps(&dev, &mut warnings, c, stats).await;
+        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
     }
     Ok(warnings)
 }
@@ -222,21 +222,41 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
     }
 }
 
-async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats) {
+async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16) {
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse() {
-            if is_deprecated_requirement(&richdep.package, &req) {
-                warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
+            let package = richdep.package.as_str();
+            if is_deprecated_requirement(package, &req) {
+                warnings.insert(Warning::DeprecatedDependency(package.into(), richdep.dep.req().into()));
                 continue;
+            }
+            match package {
+                "matches" if msrv >= 42 => {
+                    warnings.insert(Warning::ObsoleteDependency(package.into(), "matches! macro in the standard library".into()));
+                    continue;
+                },
+                "try_from" => {
+                    warnings.insert(Warning::ObsoleteDependency(package.into(), "try_from is in the standard library".into()));
+                    continue;
+                },
+                "is-terminal" if msrv >= 70 => {
+                    warnings.insert(Warning::ObsoleteDependency(package.into(), "IsTerminal trait is in the standard library".into()));
+                    continue;
+                },
+                "file" => {
+                    warnings.insert(Warning::ObsoleteDependency(package.into(), "std::fs::read is in the standard library".into()));
+                    continue;
+                },
+                _ => {}
             }
             let origin = Origin::from_crates_io_name(&richdep.package);
             if let Ok(Some(pop)) = c.version_popularity(&origin, &req, stats).await {
                 if pop.deprecated {
-                    warnings.insert(Warning::DeprecatedDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
+                    warnings.insert(Warning::DeprecatedDependency(package.into(), richdep.dep.req().into()));
                     continue;
                 }
                 if pop.lost_popularity && pop.pop < 0.2 {
-                    warnings.insert(Warning::UnpopularDependency(richdep.package.as_str().into(), richdep.dep.req().into()));
+                    warnings.insert(Warning::UnpopularDependency(package.into(), richdep.dep.req().into()));
                     continue;
                 }
                 if pop.matches_latest {
