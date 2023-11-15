@@ -92,10 +92,6 @@ pub struct Page {
 }
 
 impl Page {
-    #[must_use] pub(crate) fn site_twitter_handle(&self) -> &str {
-        "@kornelski"
-    }
-
     #[must_use] pub(crate) fn critical_css(&self) -> templates::Html<&'static str> {
         #[cfg(debug_assertions)]
         {
