@@ -278,6 +278,8 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn page(&self, url: &Urler) -> Page {
         let keywords = self.ver.keywords().join(", ");
+        let c = self.all_contributors();
+        let author = c.authors.iter().chain(c.owners).find(|a| a.owner).map(|a| a.trusted_name().to_string());
         Page {
             title: self.page_title(),
             keywords: if !keywords.is_empty() { Some(keywords) } else { None },
@@ -289,6 +291,7 @@ impl<'a> CratePage<'a> {
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
             noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_must_remove_data,
             search_meta: false,
+            author,
             ..Default::default()
         }
     }

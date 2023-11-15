@@ -73,6 +73,7 @@ include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 pub struct Page {
     title: String,
     description: Option<String>,
+    author: Option<String>,
     item_name: Option<String>,
     item_description: Option<String>,
     keywords: Option<String>,

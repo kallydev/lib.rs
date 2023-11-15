@@ -61,6 +61,9 @@
     <meta name="og:type" content=website>
     <meta name="og:determiner" content="">
     <meta name="og:site_name" content="Lib.rs">
+    @if let Some(ref a) = props.author {
+      <meta name="article:author" content="@a">
+    }
     @if props.search_meta {
       <link title="Lib.rs" type="application/opensearchdescription+xml" rel=search href="@props.url_prefix()/opensearch.xml">
     }
