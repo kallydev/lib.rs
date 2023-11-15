@@ -11,7 +11,7 @@ path = "src/front_end.rs"
 doctest = false # ructe templates emit broken doctest
 
 [build-dependencies]
-ructe = "0.17.0"
+ructe = "0.16.0"
 
 [dependencies]
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
