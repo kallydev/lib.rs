@@ -628,8 +628,18 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (73, "io_traits_arc"),
 (73, "local_key_cell_methods"),
 (73, "process-exitcode-default"),
+(73, "process_exitstatus_default"),
 (73, "slice_index_str_with_ops_bound_pair"),
 (73, "unix_chown"),
+(74, "child_stream_from_fd"),
+(74, "io_error_other"),
+(74, "os_str_bytes"),
+(74, "saturating_int_assign_impl"),
+(74, "saturating_int_impl"),
+(74, "shared_from_array"),
+(74, "stdio_from_stdio"),
+(74, "u16_from_char"),
+(74, "vec_from_array_ref"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
