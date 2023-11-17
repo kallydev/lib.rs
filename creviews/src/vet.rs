@@ -42,8 +42,14 @@ struct Registry {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(untagged)]
 pub enum StrOrVec {
-    Str(String),
     Vec(Vec<String>),
+    Str(String),
+}
+
+impl Default for StrOrVec {
+    fn default() -> Self {
+        Self::Vec(Vec::new())
+    }
 }
 
 impl AsRef<[String]> for StrOrVec {
@@ -119,7 +125,7 @@ impl fmt::Display for VetVersionRef<'_> {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Audit {
-    pub aggregated_from: Option<String>,
+    pub aggregated_from: StrOrVec,
     pub version: Option<String>,
     pub delta: Option<String>,
     pub violation: Option<VersionReq>,
@@ -164,7 +170,7 @@ pub struct WildcardAudit {
     pub end: Option<String>,
     pub renew: Option<bool>,
     pub notes: Option<String>,
-    pub aggregated_from: Option<String>,
+    pub aggregated_from: StrOrVec,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -175,7 +181,8 @@ pub struct Trusted {
     pub start: Option<String>,
     pub end: Option<String>,
     pub notes: Option<String>,
-    pub aggregated_from: Option<String>,
+    #[serde(default)]
+    pub aggregated_from: StrOrVec,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -184,7 +191,8 @@ pub struct Criterion {
     pub description: Option<String>,
     pub description_url: Option<String>,
     pub implies: Option<StrOrVec>,
-    pub aggregated_from: Option<String>,
+    #[serde(default)]
+    pub aggregated_from: StrOrVec,
 }
 
 #[derive(Debug, Clone, Hash, Eq, PartialEq, serde::Deserialize)]
@@ -261,16 +269,16 @@ impl<'a> Review<'a> {
         }
     }
 
-    pub fn aggregated_from(&self) -> Option<&str> {
+    pub fn aggregated_from(&self) -> &[String] {
         match self.audit {
-            AuditKind::Audit(a) => a.aggregated_from.as_deref(),
-            AuditKind::WildcardAudit(a) => a.aggregated_from.as_deref(),
-            AuditKind::Trusted(a) => a.aggregated_from.as_deref(),
+            AuditKind::Audit(a) => a.aggregated_from.as_ref(),
+            AuditKind::WildcardAudit(a) => a.aggregated_from.as_ref(),
+            AuditKind::Trusted(a) => a.aggregated_from.as_ref(),
         }
     }
 
     pub fn aggregated_from_host(&self) -> Option<&str> {
-        let url = self.aggregated_from()?;
+        let url = self.aggregated_from().get(0)?;
         if let Some(gh) = url.strip_prefix("https://raw.githubusercontent.com/") {
             // second slash
             if let Some((pos, _)) = gh.bytes().enumerate().filter(|&(_, c)| c == b'/').nth(1) {
@@ -579,14 +587,13 @@ impl Vetter {
 
     #[inline]
     pub async fn fetch_all(&self, resolve_crates_io_id: &(dyn Fn(i64) -> String + Send + Sync)) -> Result<AuditSources, Error> {
-        let all = self.fetch_registry_from_url("https://raw.githubusercontent.com/bholley/cargo-vet/main/registry.toml").await?;
-        // let mut googlesource = self.fetch_registry(Registry {
-        //     registry: [
-        //         ("chromeos".into(), AuditsUrl { url: StrOrVec::Str("https://chromium.googlesource.com/chromiumos/third_party/rust_crates/+/main/cargo-vet/audits.toml?format=TEXT".into())}),
-        //         ("fuchsia".into(), AuditsUrl { url: StrOrVec::Str("https://fuchsia.googlesource.com/fuchsia/+/refs/heads/main/third_party/rust_crates/supply-chain/audits.toml?format=TEXT".into())}),
-        //     ].into_iter().collect(),
-        // }).await?;
-        // all.append(&mut googlesource);
+        let mut all = self.fetch_registry_from_url("https://raw.githubusercontent.com/bholley/cargo-vet/main/registry.toml").await?;
+        let mut debian = self.fetch_registry(Registry {
+            registry: [
+                ("debian".into(), AuditsUrl { url: StrOrVec::Str("https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/debian.toml".into())}),
+            ].into_iter().collect(),
+        }).await?;
+        all.append(&mut debian);
         Ok(AuditSources {
             all,
         }.cleaned(resolve_crates_io_id))

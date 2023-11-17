@@ -73,7 +73,7 @@ struct LegendAccumulator<'a> {
 impl<'a> LegendAccumulator<'a> {
     fn add(&mut self, criterion_name: &'a str, src: &'a AuditSource, fold: bool) {
         let real_criterion = src.audits.criteria.get(criterion_name);
-        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.as_deref());
+        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.as_ref().get(0));
 
         // different sources may use same key name, need separate descriptions
         if self.added_to_legend.insert((src.url.as_str(), criterion_name)) && aggregated_from.map_or(true, |a| self.added_to_legend.insert((a, criterion_name))) {
