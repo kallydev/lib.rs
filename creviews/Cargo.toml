@@ -6,7 +6,7 @@ edition = "2021"
 
 [dependencies]
 util = { path = "../util" }
-rustsec = "0.28"
+rustsec = { verison = "0.28", package = "rustsec-with-git2-v16" }
 crev-lib = "0.25.1"
 crev-data = "0.25.0"
 crev-wot = "0.25.0"

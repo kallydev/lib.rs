@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 util = { path = "../util" }
 synscrape = { path = "../synscrape" }
-tokei = "12.1.2"
+tokei = "13.0.0-alpha.0"
 ignore = "0.4.18"
 serde = { workspace = true }
 ahash = "0.8.0"
