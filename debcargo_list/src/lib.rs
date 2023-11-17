@@ -1,22 +1,19 @@
-#![allow(unused)]
-use git2::Repository;
-use git2::RepositoryInitOptions;
-use quick_error::quick_error;
 use ahash::HashSet;
-use std::io;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::RwLock;
+use index_debcargo::Index;
+use quick_error::quick_error;
 use smartstring::alias::String as SmolStr;
-
-const DEBCARGO_CONF_REPO_URL: &str = "https://salsa.debian.org/rust-team/debcargo-conf.git";
+use std::io;
+use std::path::Path;
+use std::sync::RwLock;
+use std::sync::RwLockWriteGuard;
 
 quick_error! {
     #[derive(Debug)]
     pub enum Error {
-        Git(err: git2::Error) {
+        Git(err: index_debcargo::Error) {
             display("{}", err)
             from()
+            source(err)
         }
         Other(s: &'static str) {
             display("{}", s)
@@ -26,7 +23,7 @@ quick_error! {
 }
 
 pub struct DebcargoList {
-    repo: Repository,
+    index: Index,
     list: RwLock<HashSet<SmolStr>>,
 }
 
@@ -36,55 +33,40 @@ unsafe impl Send for DebcargoList {}
 
 impl DebcargoList {
     pub fn new(cache_dir: &Path) -> Result<Self, Error> {
-        let repo_path = cache_dir.join("debcargo-conf");
+        let index = Index::new(cache_dir)?;
 
-        let (needs_update, repo) = match Repository::open(&repo_path) {
-            Ok(repo) => (false, repo),
-            Err(_) => {
-                let mut opts = RepositoryInitOptions::new();
-                opts.external_template(false);
-                opts.bare(true);
-                (true, Repository::init_opts(&repo_path, &opts)?)
-            }
-        };
-        let list = Self { repo, list: RwLock::default() };
-        if needs_update {
-            list.update()?;
-        }
+        let list = Self { index, list: RwLock::default() };
         Ok(list)
     }
 
     pub fn update(&self) -> Result<(), Error> {
-        let mut remote = self.repo.remote_anonymous(DEBCARGO_CONF_REPO_URL)?;
-        remote.fetch(&["HEAD:refs/remotes/origin/HEAD"], None, None)?;
-        drop(remote);
-        self.read_list()?;
+        self.index.update(None)?;
+        let mut locked_list = self.list.write().unwrap();
+        locked_list.clear();
+        self.fill_list(locked_list)?;
         Ok(())
     }
 
-    fn read_list(&self) -> Result<(), Error> {
-        // Lock early just in case libgit2 isn't thread-safe
-        let mut locked_list = self.list.write().unwrap();
+    fn fill_list(&self, mut locked_list: RwLockWriteGuard<HashSet<SmolStr>>) -> Result<(), Error> {
+        if !locked_list.is_empty() {
+            return Ok(());
+        }
 
-        let head = self.repo.refname_to_id("FETCH_HEAD")?;
-        let commit = self.repo.find_commit(head)?;
-        let tree = commit.tree()?;
-        let src = tree.get_name("src").ok_or("oops, borked repo")?.to_object(&self.repo)?.peel_to_tree()?;
-        let data: HashSet<_> = src.iter().filter_map(|e| e.name().map(SmolStr::from)).collect();
+        let data = self.index.list_all()?;
         if data.is_empty() {
             return Err("unexpectedly empty".into());
         }
-        *locked_list = data;
+
+        locked_list.extend(data.into_iter().map(|e| SmolStr::from(e.name)));
         Ok(())
     }
 
     pub fn has(&self, crate_name: &str) -> Result<bool, Error> {
-        // there are packages in format crate-version, but they can be ignored,
-        // because Debian has a rule that there's always also a package without the version suffix
         let mut l = self.list.read().unwrap();
         if l.is_empty() {
             drop(l);
-            self.read_list()?;
+            let locked_list = self.list.write().unwrap();
+            self.fill_list(locked_list)?;
             l = self.list.read().unwrap();
         }
         Ok(l.contains(crate_name))
@@ -93,12 +75,13 @@ impl DebcargoList {
 
 #[test]
 fn is_send() {
-    fn check<T: Send + Sync>() {};
+    fn check<T: Send + Sync>() {}
     check::<DebcargoList>();
 }
 
 #[test]
 fn debcargo_test() {
+    std::fs::create_dir_all("/tmp/debcargo-conf-test").unwrap();
     let l = DebcargoList::new(Path::new("/tmp/debcargo-conf-test")).unwrap();
     assert!(l.has("rand").unwrap());
     assert!(!l.has("").unwrap());
