@@ -1497,7 +1497,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
-            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crate/{}/versions", all.name())), cache_time: 0, refresh: false, last_modified: None });
+            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}/versions", all.name())), cache_time: 0, refresh: false, last_modified: None });
         }
 
         let last_modified = Some(all.most_recent_release());
