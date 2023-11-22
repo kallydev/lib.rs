@@ -2,7 +2,6 @@ use ahash::HashSet;
 use index_debcargo::Index;
 use quick_error::quick_error;
 use smartstring::alias::String as SmolStr;
-use std::io;
 use std::path::Path;
 use std::sync::RwLock;
 use std::sync::RwLockWriteGuard;

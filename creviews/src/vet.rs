@@ -125,13 +125,14 @@ impl fmt::Display for VetVersionRef<'_> {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct Audit {
-    pub aggregated_from: StrOrVec,
     pub version: Option<String>,
     pub delta: Option<String>,
     pub violation: Option<VersionReq>,
     pub criteria: StrOrVec,
     pub who: Option<StrOrVec>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub aggregated_from: StrOrVec,
 }
 
 impl Audit {
@@ -170,6 +171,7 @@ pub struct WildcardAudit {
     pub end: Option<String>,
     pub renew: Option<bool>,
     pub notes: Option<String>,
+    #[serde(default)]
     pub aggregated_from: StrOrVec,
 }
 
@@ -591,6 +593,7 @@ impl Vetter {
         let mut debian = self.fetch_registry(Registry {
             registry: [
                 ("debian".into(), AuditsUrl { url: StrOrVec::Str("https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/debian.toml".into())}),
+                ("guix".into(), AuditsUrl { url: StrOrVec::Str("https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/guix.toml".into())}),
             ].into_iter().collect(),
         }).await?;
         all.append(&mut debian);

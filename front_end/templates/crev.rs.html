@@ -152,11 +152,11 @@
                     </p>
                     <p class=by>
                         From @if let Some((u, repo)) = r.r.src.github_repo() { <a rel="nofollow ugc noopener" href="@url.crate_owner_by_github_login(u)" title="@r.r.src.name">@u</a>/<a rel="nofollow ugc noopener" href="@r.r.src.url">@repo</a>} else { <a rel="nofollow ugc noopener" href="@r.r.src.view_url()" title="@r.r.src.name">@r.r.src.host()</a>}@if let Some(ag) = &r.r.aggregated_from_host() { copy of <a rel="nofollow ugc noopener" href="@r.r.aggregated_from().as_ref().get(0).map(|s| s.as_str()).unwrap_or_default()">@ag</a>}.
-                        @if r.r.notes().is_none() { @r.r.audit_type_label() without comment by } else { By }
+                        @if r.r.notes().is_none() { @r.r.audit_type_label() without comment by } else { @if !r.authors.is_empty() { By } }
                         @for (last, (a_url, a_name)) in r.authors.iter().identify_last() {
                             @if let Some(a_url) = a_url {
                                 <a rel="nofollow ugc noopener" href="@a_url">@a_name</a>} else {
-                                @a_name}@if !last {,}}@if let Some(s) = r.r.start() { on @s}.
+                                @a_name}@if !last {,}}@if let Some(s) = r.r.start() { on @s}@if !r.authors.is_empty() || r.r.start().is_some() {.}
                     </p>
                 </div>
                 @if let Some(notes) = r.r.notes() {
