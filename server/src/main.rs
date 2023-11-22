@@ -434,6 +434,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/install/{crate:.*}", web::get().to(handle_install))
             .route("/compat/{crate:.*}", web::get().to(handle_compat))
             .route("/debug/{crate:.*}", web::get().to(handle_debug))
+            .route("/_status", web::get().to(handle_status))
             .route("/{host}/{owner}/{repo}/{crate}", web::get().to(handle_repo_crate))
             .route("/{host}/{owner}/{repo}/{crate}/versions", web::get().to(handle_repo_crate_all_versions))
             .route("/atom.xml", web::get().to(handle_feed))
@@ -933,6 +934,27 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
+        .insert_header((header::CACHE_CONTROL, "no-cache"))
+        .no_chunking(page.len() as u64)
+        .body(page))
+}
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_status(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let state: &AServerState = req.app_data().expect("appdata");
+    let page = format!("
+up: {} min
+bg: {}
+fg: {}
+mem: {}MB",
+    state.start_time.elapsed().as_secs()/60,
+    state.background_job.available_permits(),
+    state.foreground_job.available_permits(),
+    ALLOCATOR.allocated()/1_000_000);
+
+    let page: Vec<_> = page.into();
+    Ok(HttpResponse::Ok()
+        .content_type("text/plain;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "no-cache"))
         .no_chunking(page.len() as u64)
         .body(page))
