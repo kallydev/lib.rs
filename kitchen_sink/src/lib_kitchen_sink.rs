@@ -4638,10 +4638,66 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn notable_recently_updated_crates(&self, limit: u32, rend: &RendCtx) -> CResult<Vec<(Origin, f64)>> {
         let mut crates = self.crate_db.recently_updated_crates(limit).await?;
+
         if limit < 750 {
+            let now = Utc::now();
+            let deadline = Instant::now() + Duration::from_millis(2500 + crates.len() as u64 * 16);
+            futures::stream::iter(crates.iter_mut()).for_each_concurrent(Some(20), |(o, rel)| async move {
+                *rel *= 0.1 + self.notable_recently_updated_big_update_score(o, now, deadline).await;
+            }).await;
             self.knock_duplicates(&mut crates, rend).await;
         }
         Ok(crates)
+    }
+
+    // An update stays relevant for time proportional to time between previous updates
+    // so frequently released crates aren't shown for long, rare big releases stick for longer.
+    async fn notable_recently_updated_big_update_score(&self, o: &Origin, now: DateTime<Utc>, deadline: Instant) -> f64 {
+        let deadline = (Instant::now() + Duration::from_secs(2)).min(deadline);
+        let Ok(Ok(all)) = tokio::time::timeout_at(deadline, self.rich_crate_async(o)).await else { return 0.25 };
+        // take up to 20 most recent releases
+        let versions: Vec<_> = all.versions().iter().filter_map(|release| {
+            let ver = SemVer::parse(&release.num).ok()?;
+            let age = now.signed_duration_since(&release.created_at).num_hours();
+            Some((ver, age))
+        }).take(20).collect();
+        let Some(last) = versions.last() else { return 0. };
+
+        let mut prev_patch = last;
+        let mut prev_minor = last;
+        let mut prev_major = last;
+        let mut most_relevant = 0.;
+
+        // iterate from the end
+        for v in versions.iter().rev().skip(1) {
+            // 0.x is not special-cased as major, so it makes 1.0.0 release bigger
+            let time_between_releases = 1 + if prev_major.0.major < v.0.major {
+                let t = prev_major.1 - v.1;
+                prev_major = v;
+                prev_minor = v;
+                prev_patch = v;
+                t
+            } else if prev_minor.0.minor < v.0.minor {
+                let t = prev_minor.1 - v.1;
+                prev_minor = v;
+                prev_patch = v;
+                t
+            } else {
+                let t = prev_patch.1 - v.1;
+                prev_patch = v;
+                t
+            };
+            let end_of_relevance = v.1 - (time_between_releases/4);
+            if end_of_relevance < 0 { // in the future
+                let remaining = end_of_relevance.abs();
+                let remaining_frac = remaining as f64 / time_between_releases as f64;
+                if remaining_frac > most_relevant {
+                    most_relevant = remaining_frac;
+                }
+            }
+        }
+        debug!("{}: update importance = {most_relevant:0.3}", all.name());
+        most_relevant
     }
 
     #[inline]
