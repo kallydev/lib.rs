@@ -58,7 +58,7 @@ impl UserDb {
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
             LIMIT 1", &login.as_ascii_lowercase());
         Ok(if let Some((fetched_at, user)) = res? {
-            if allow_stale || fetched_at + 3600*24*31 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
+            if allow_stale || fetched_at + 3600*24*12 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
                 Some(user)
             } else {
                 info!("ignoring stale gh user data for {}", user.login);
