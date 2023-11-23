@@ -270,7 +270,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     fn unbr(data: &[u8]) -> Result<T, Error> {
-        let unbr = brotli::Decompressor::new(data, 1<<16);
+        let unbr = brotli::Decompressor::new(data, (1<<16).min(1024+data.len()*3));
         Ok(rmp_serde::decode::from_read(unbr)?)
     }
 
