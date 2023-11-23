@@ -645,11 +645,19 @@ impl KitchenSink {
             slice.iter().copied().max().unwrap_or(0)
         }
 
-        fn average_nonzero(slice: &[u32], min_days: u32) -> f32 {
+        fn average_nonzero(slice: &[u32], min_days: u32, is_previous: bool) -> f32 {
             let mut sum = 0u32;
             let mut n = 0u32;
+            let mut max = 0;
             for val in slice.iter().copied().filter(|&n| n > 0) {
-                sum += val;
+                if is_previous {
+                    // past peaks set a new baseline, artificially inflating last week's data
+                    // making it less likely to be trending if it already had high/noisy traffic in the past
+                    max = val.max(max);
+                    sum += max;
+                } else {
+                    sum += val
+                }
                 n += 1;
             }
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
@@ -663,13 +671,13 @@ impl KitchenSink {
             match &origin {
                 Origin::CratesIo(crate_name) => {
                     let d = self.summed_year_downloads(crate_name, curr_year).ok()?;
-                    let prev_week_avg = average_nonzero(&d[day_of_year-shortlen*2 .. day_of_year-shortlen], 7);
+                    let prev_week_avg = average_nonzero(&d[day_of_year-shortlen*2 .. day_of_year-shortlen], 7, true);
                     if prev_week_avg < 70. * missing_data_factor { // it's too easy to trend from zero downloads!
                         return None;
                     }
 
                     let this_week = &d[day_of_year-shortlen .. day_of_year];
-                    let this_week_avg = average_nonzero(this_week, 8);
+                    let this_week_avg = average_nonzero(this_week, 8, false);
 
                     if prev_week_avg * missing_data_factor >= this_week_avg {
                         return None;
@@ -679,16 +687,16 @@ impl KitchenSink {
                     let prev_max = slice_max(&d[.. day_of_year-longerlen*2]);
                     let not_really_trending = if prev_max > this_week_max { 0.3 } else { 1. };
 
-                    let prev_4w_avg = average_nonzero(&d[day_of_year-longerlen*2 .. day_of_year-longerlen], 7).max(average_nonzero(&d[.. day_of_year-longerlen*2], 7));
-                    let this_4w_avg = average_nonzero(&d[day_of_year-longerlen .. day_of_year], 14);
+                    let prev_4w_avg = average_nonzero(&d[day_of_year-longerlen*2 .. day_of_year-longerlen], 7, true).max(average_nonzero(&d[.. day_of_year-longerlen*2], 7, true));
+                    let this_4w_avg = average_nonzero(&d[day_of_year-longerlen .. day_of_year], 14, false);
                     if prev_4w_avg * missing_data_factor >= this_4w_avg || prev_4w_avg * missing_data_factor >= prev_week_avg || prev_4w_avg * missing_data_factor >= this_week_avg {
                         return None;
                     }
 
 
                     let ratio1 = not_really_trending * (800. + this_week_avg) / (900. + prev_week_avg) * prev_week_avg.sqrt().min(10.);
-                    // 0.75, because it's less interesting
-                    let ratio4 = not_really_trending * 0.75 * (700. + this_4w_avg) / (600. + prev_4w_avg) * prev_4w_avg.sqrt().min(9.);
+                    // 0.8, because it's less interesting
+                    let ratio4 = not_really_trending * 0.8 * (700. + this_4w_avg) / (600. + prev_4w_avg) * prev_4w_avg.sqrt().min(9.);
 
                     // combine short term and long term trends
                     Some((origin, ratio1, ratio4))
