@@ -1130,6 +1130,28 @@ impl CrateDb {
         }).await
     }
 
+    /// When crates were first created, by category
+    pub async fn category_first_published_timestamps(&self) -> FResult<HashMap<SmolStr, Vec<u64>>> {
+        self.with_read("category_pubs", |conn| {
+            let mut q = conn.prepare(r#"
+                SELECT max(relevance_weight) as group_sort_only_hack, c.slug, min(created) FROM categories c JOIN crate_versions v USING(crate_id) GROUP BY c.crate_id
+            "#).map_err(|e| Error::Db(e, "ccp"))?;
+            let mut out = HashMap::default();
+            let mut q = q.query([])?;
+            while let Some(row) = q.next()? {
+                let slug = row.get_ref_unwrap(1).as_str().unwrap();
+                let v = match out.get_mut(slug) {
+                    Some(v) => v,
+                    None => out.entry(SmolStr::from(slug)).or_insert_with(|| Vec::with_capacity(512)),
+                };
+                v.push(row.get_unwrap(2));
+            }
+            Ok(out)
+        }).await
+    }
+
+
+
     /// Crates overdue for an update
     pub async fn crates_to_reindex(&self, limit: u32) -> FResult<Vec<Origin>> {
         self.with_read("crates_to_reindex", |conn| {

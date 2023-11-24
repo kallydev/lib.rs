@@ -3225,6 +3225,10 @@ impl KitchenSink {
         Ok(self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap())
     }
 
+    pub async fn category_first_published_timestamps(&self) -> CResult<HashMap<SmolStr, Vec<u64>>> {
+        Ok(self.crate_db.category_first_published_timestamps().await?)
+    }
+
     pub async fn all_crate_compat(&self) -> CResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
         spawn_blocking(move || {
