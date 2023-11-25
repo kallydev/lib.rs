@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use blocking::block_in_place;
@@ -5,6 +6,7 @@ use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
 use chrono::prelude::*;
+use kitchen_sink::DepsStats;
 use crate::Page;
 use crate::templates;
 use crate::Urler;
@@ -42,6 +44,8 @@ pub struct GlobalStats {
     pub(crate) hs_age: Histogram,
     pub(crate) hs_languish: Histogram,
     pub(crate) hs_owner_crates: Histogram,
+
+    pub(crate) vs: Vec<Vs>,
 
     pub(crate) categories: Vec<TreeBox>,
 
@@ -104,6 +108,13 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
     Ok(dl)
 }
 
+#[derive(Debug)]
+pub(crate) struct Vs {
+    pub label: &'static str,
+    pub labels: Vec<&'static str>,
+    pub values: Vec<(f32, u32)>,
+}
+
 pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
     let end = Utc::now().date_naive() - chrono::Duration::days(2);
@@ -133,7 +144,6 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         (a_sum, b_sum)
     }
     let max_daily_downloads_rate = this_year.iter().map(move |(d, e)| (d/5).max(e/2)).max().unwrap_or(0) as u32;
-    let mut tmp_sum = 0;
     let downloads_this_year = sum2(this_year);
     let downloads_last_year = sum2(last_year);
     let max_downloads_per_week = dl.iter().map(|(a, b)| a + b).max().unwrap_or(0);
@@ -164,8 +174,32 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
 
+    let index = kitchen_sink.index()?;
+    let deps_stats = index.deps_stats()?;
+    let vs = vec![
+        vsm(deps_stats, "Runtimes", &["tokio", "async-std", "smol", "pollster"]).unwrap(),
+        vsm(deps_stats, "Web frameworks", &["rocket", "actix-web", "axum", "tower", "warp", "poem", "gotham", "rouille"]).unwrap(),
+        vsm(deps_stats, "TLS clients", &["rustls", "openssl", "native-tls"]).unwrap(),
+        vsm(deps_stats, "git clients", &["gix", "git2"]).unwrap(),
+        vsm(deps_stats, "Loggers", &["tracing", "log", "slog"]).unwrap(),
+        vsm(deps_stats, "Error handling", &["thiserror", "anyhow", "quick-error", "eyre", "miette"]).unwrap(),
+        vsm(deps_stats, "Argument parsers", &["getopts", "clap", "pico-args", "argh", "argparse"]).unwrap(),
+        vsm(deps_stats, "Markdown parsers", &["comrak", "markdown", "pulldown-cmark"]).unwrap(),
+        vsm(deps_stats, "TOML parsers", &["toml", "toml_edit", "basic-toml"]).unwrap(),
+        // vsm(deps_stats, "Windows API", &["windows", "windows-sys", "winapi"]).unwrap(), // needs better platform-specific resolution
+        vsm(deps_stats, "Binary encoders", &["capnp", "protobuf", "rmp-serde", "bincode", "ciborium"]).unwrap(),
+        vsm(deps_stats, "JSON parsers", &["serde_json", "simd-json", "json5", "tinyjson", "miniserde"]).unwrap(),
+        // vsm(deps_stats, "Text format", &["serde_yaml", "toml", "serde_json", "serde_urlencoded", "csv"]).unwrap(),
+        vsm(deps_stats, "Parser generators", &["nom", "pom", "pest", "combine", "lalrpop", "peg"]).unwrap(),
+        vsm(deps_stats, "XML parsers", &["quick-xml", "xml-rs", "xmlparser", "xml5ever", "elementtree", "rxml", "libxml"]).unwrap(),
+        vsm(deps_stats, "Temp files", &["tempfile", "tempdir"]).unwrap(),
+        // vsm(deps_stats, "Sortable floats", &["ordered-float", "noisy_float"]).unwrap(),
+        // vsm(deps_stats, "System dirs", &["directories", "dirs", "directories-next", "dirs-next"]).unwrap(),
+    ];
+
     let start_week_offset = start.ordinal0()/7;
-    let total_crate_num = kitchen_sink.index()?.number_of_all_crates()? as u32;
+    let total_crate_num = index.number_of_all_crates()? as u32;
+    let mut tmp_sum = 0;
     let stats = GlobalStats {
         total_crate_num,
         total_owners_at_month,
@@ -201,6 +235,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         rustc_stats_recent,
         rustc_stats_recent_num,
         hs_rev_deps,
+        vs,
     };
 
     block_in_place("globhtml", move || {
@@ -216,6 +251,112 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         }, &dl, &stats, &urler)
     })?;
     Ok(())
+}
+
+fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> Option<Vs> {
+    let mut pairs = crates.into_iter().filter_map(|&c| {
+        let v = deps_stats.crates_io_dependents_stats_of(&Origin::from_crates_io_name(c))?.runtime.def;
+        Some((c, v))
+    }).collect::<Vec<_>>();
+    pairs.sort_by_key(|&(_, v)| Reverse(v));
+    let sum: u32 = pairs.iter().map(|&(_, v)| v).sum();
+    let values = pairs.iter().map(|&(_, v)| (v as f32 * 100. / sum as f32, v)).collect::<Vec<_>>();
+
+    let labels = pairs.iter().map(|&(l, _)| l).collect::<Vec<_>>();
+    Some(Vs {
+        label,
+        labels,
+        values,
+    })
+}
+
+
+impl Vs {
+    pub fn fg(n: usize) -> &'static str {
+        if n&1 != 0 { "#fff" } else { "#000" }
+    }
+    pub fn bg(n: usize) -> &'static str {
+        const PAL: &[&str] = &[
+           "#e4f1f0",      //$azure-web:
+           "#197278",      //$caribbean-current:
+           "#ffefd6",      //$papaya-whip:
+           "#151e3f",      //$space-cadet:
+           "#f3edfc",      //$lilac-haze:
+           "#950952",      //$murrey:
+        ];
+        PAL[n % PAL.len()]
+    }
+}
+
+
+#[derive(Debug)]
+pub(crate) struct CatByTime {
+    pub columns: Vec<SmolStr>,
+    pub rows: Vec<(SmolStr, SmolStr, Vec<CatByTimeItem>)>,
+}
+
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct CatByTimeItem {
+    pub num: u32,
+    pub pos: u32,
+}
+
+fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
+
+    let now = Utc::now();
+    let current_year = now.year();
+    // 2015 was wild and noisy
+    let max_years = current_year as usize - 2016 + 1;
+    let year_ago = now.timestamp() as u64 - 365 * 24 * 3600;
+    let mut by_year = cat_ts.into_iter().enumerate().map(|(cat_i, (k, ts))| {
+        let mut by_year = vec![CatByTimeItem { num:0, pos:0, }; max_years];
+        for t in ts.iter().copied() {
+            if t > year_ago {
+                by_year[0].num += 1u32;
+            }
+            let year = Utc.timestamp_opt(t as _, 0).unwrap().year();
+            if year < current_year && year >= 2016 {
+                let bucket_id = current_year - year;
+                by_year[bucket_id as usize].num += 1;
+            }
+        }
+        let colors = [
+            [0xff, 0xf1, 0xe6],
+            [0xe2, 0xec, 0xe9],
+            [0xDC, 0xED, 0xC1],
+            [0xcd, 0xda, 0xfd],
+            [0xbe, 0xe1, 0xe6],
+            [0xfd, 0xe2, 0xe4],
+            [0xdf, 0xe7, 0xfd],
+            [0xFF, 0xD3, 0xB6],
+            [0xea, 0xe4, 0xe9],
+            [0xd0, 0xd1, 0xff],
+            [0xf4, 0xda, 0xe2],
+            [0xde, 0xc3, 0xe1],
+            [0xd4, 0xe0, 0xf9],
+            [0xFF, 0xD3, 0xB6],
+            [0xDF, 0xCB, 0xD2],
+        ];
+        let c = colors[cat_i % colors.len()];
+        let color = smol_fmt!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
+
+        (k, color, by_year)
+    }).collect::<Vec<_>>();
+
+    for y in (0..max_years).rev() {
+        by_year.sort_unstable_by_key(|(_, _, v)| {
+            Reverse(v[y].num)
+        });
+        by_year.iter_mut().enumerate().for_each(|(i, (_, _, v))| {
+            v[y].pos = (1+i) as u32;
+        })
+    }
+
+
+    CatByTime {
+        columns: (0..max_years).map(|y| if y == 0 { "last 365d".into() } else { smol_fmt!("{}", current_year - y as i32) }).collect(),
+        rows: by_year
+    }
 }
 
 fn recent_rustc_stats(start: NaiveDate, end: NaiveDate, recent_crates: Vec<(Origin, f64)>, mut compat_data: HashMap<Origin, CompatByCrateVersion>) -> Result<(Vec<Compat>, usize, Vec<Compat>), anyhow::Error> {

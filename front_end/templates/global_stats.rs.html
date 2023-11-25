@@ -2,6 +2,7 @@
 @use crate::format_downloads_verbose;
 @use crate::GlobalStats;
 @use crate::global_stats::format_number;
+@use crate::global_stats::Vs;
 @use crate::global_stats::url_for_crate_name;
 @use crate::global_stats::url_for_rev_deps;
 @use crate::global_stats::versions_for_crate_name;
@@ -191,6 +192,37 @@ display: -webkit-box;
                 }
             }
         </svg>
+    </section>
+    <section id="vs">
+        <style>
+            #vs caption @{ font-weight: bold; @}
+            #vs th @{ font-weight: normal; vertical-align: bottom; padding-top:0; @}
+            #vs th:first-child @{ text-align: left; @}
+            #vs th:last-child @{ text-align: right; @}
+            #vs table @{ border-collapse: collapse; font-size:0.9em; width:100%; margin: 2em auto 1em @}
+            #vs td @{ font-size:0.9em; background:rgb(217,225,221); color:black; padding:0.2em 0; text-align:center @}
+            #vs td:first-child @{ background:rgb(234,207,166); @}
+            #vs .bar @{ display: table; width: 100%; white-space: nowrap; @}
+            #vs tfoot.bar th @{  border-right: 2px solid transparent @}
+            #vs tfoot.bar th:last-child @{  border-right: none @}
+            #vs a:not(:hover) @{ color:inherit @}
+            @@media screen and (max-width: 1000px) @{
+                #vs .tiny @{display:none;@}
+            @}
+        </style>
+        <h2>Ecosystem</h2>
+        <p>Number of crates that have each of the alternatives in their dependencies. More popular doesn't mean better. These crates and categories were hand-picked.</p>
+        @for vs in &stats.vs {
+            <table>
+                <caption>@vs.label</caption>
+                <tbody class="bar">
+                <tr>@for (i, (prc, v)) in vs.values.iter().enumerate() {<td @if i > 2 && *prc < 2.0 {class="tiny"} width="@(prc)%" style="color:@Vs::fg(i);background:@Vs::bg(i)">@v</td>}</tr>
+                <tfoot class="bar">
+                <tr>@for (i, (l, (prc, _))) in vs.labels.iter().zip(&vs.values).enumerate() {<th @if i > 2 && *prc < 2.0 {class="tiny"} width="@(prc)%"><a href="/crates/@l">@l</a></th>}</tr></tfoot>
+                </tbody>
+            </table>
+        }
+
     </section>
     <section id="rustc">
         <h2>Rustc compatibility</h2>
