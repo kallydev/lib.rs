@@ -3,13 +3,10 @@ rustflags = ["--remap-path-prefix", "/Users/kornel=~"]
 
 [target.x86_64-unknown-linux-gnu]
 linker = "/usr/bin/x86_64-linux-gnu-gcc"
-rustflags = ["--cfg", "tokio_unstable"]
+rustflags = ["--cfg", "tokio_unstable", "-Zthreads=12"]
 
 [target.aarch64-unknown-linux-gnu]
-rustflags = ["--cfg", "tokio_unstable"]
+rustflags = ["--cfg", "tokio_unstable", "-Zthreads=12"]
 
 [target.aarch64-apple-darwin]
 rustflags = ["-C", "target-cpu=native", "--cfg", "tokio_unstable"]
-
-[registries.crates-io]
-protocol = "sparse"
