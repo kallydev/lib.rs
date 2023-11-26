@@ -149,14 +149,14 @@ pub struct GitCommitAuthor {
 pub struct GitCommit {
     pub author: GitCommitAuthor,
     pub committer: GitCommitAuthor,
-    pub message: String,
+    // pub message: String,
     pub comment_count: u32,
     // tree.sha
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommitMeta {
-    pub sha: String, // TODO: deserialize to bin
+    // pub sha: String, // TODO: deserialize to bin
     pub author: Option<MinimalUser>,
     pub committer: Option<MinimalUser>,
     pub commit: GitCommit,
