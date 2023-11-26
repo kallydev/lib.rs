@@ -91,7 +91,8 @@ impl<'a> HomePage<'a> {
         Ok(futures::stream::iter(recents)
             .map(move |(o, _)| async move {
                 let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_async(&o)).ok()?;
-                let authors = self.crates.crate_owners_and_contributors(&v).await.ok().map(|(mut a, mut o, ..)| {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let authors = self.crates.crate_owners_and_contributors(&v, deadline).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
                     }).unwrap_or_default();

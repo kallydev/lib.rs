@@ -3726,7 +3726,7 @@ impl KitchenSink {
             if let Some(ref url) = author.url {
                 if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
                     let login = rest.split(|c: char| c == '/' || c == ':').next().unwrap_or_default(); // ':' because user_by_github_login panics on it
-                    if let Ok(Some(gh)) = Box::pin(self.user_by_github_login(login)).await {
+                    if let Ok(Some(gh)) = Box::pin(blocking::awatch(login, self.user_by_github_login(login))).await {
                         let id = gh.id;
                         ca.github = Some(gh);
                         authors.insert(id, ca);
@@ -3874,15 +3874,15 @@ impl KitchenSink {
 
     // User-facing cleaned up version of all_contributors
     #[tracing::instrument(level="debug",skip_all)]
-    pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion, deadline: Instant) -> CResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let (mut authors, team_authors) = Box::pin(blocking::awatch("alc", self.all_contributors(krate))).await?;
 
         for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
             if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
                 gh.name = None;
             }
-            if gh.name.is_none() {
-                let res = Box::pin(self.user_by_github_login(&gh.login)).await;
+            if gh.name.is_none() && Instant::now() < deadline {
+                let res = Box::pin(timeout("ghu", 5, self.user_by_github_login(&gh.login))).await;
                 if let Ok(Some(new_gh)) = res {
                     *gh = new_gh
                 }

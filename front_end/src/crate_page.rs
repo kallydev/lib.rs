@@ -163,12 +163,13 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%6", kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version())),
         );
 
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
             blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
             blocking::awatch("%C", kitchen_sink.top_keyword(all)),
-            blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver)),
+            blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
             blocking::awatch("%7", async {
                 Ok(kitchen_sink.downloads_per_month(origin).await?)
             }),
