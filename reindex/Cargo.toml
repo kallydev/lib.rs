@@ -33,6 +33,7 @@ anyhow = "1.0.41"
 console-subscriber = "0.2.0"
 ahash = "0.8.0"
 itertools = "0.12"
+rich_crate = { path = "../rich_crate" }
 
 [dev-dependencies]
 ahash = "0.8.0"

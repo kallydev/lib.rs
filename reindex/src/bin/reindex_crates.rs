@@ -411,6 +411,9 @@ impl Reindexer {
 
         // outdated dev deps don't matter
         let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(move |richdep| {
+                if let rich_crate::Dependency::Inherited(_) = &richdep.dep {
+                    return None;
+                }
                 if !richdep.dep.is_crates_io() {
                     return None;
                 }
