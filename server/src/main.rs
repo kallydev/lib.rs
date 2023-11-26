@@ -100,7 +100,7 @@ fn main() -> ExitCode {
     // }
     // let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
 
-    console_subscriber::init();
+    // console_subscriber::init();
 
     let sys = actix_web::rt::System::new();
 
