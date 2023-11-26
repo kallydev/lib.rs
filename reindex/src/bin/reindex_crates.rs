@@ -159,7 +159,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
         if stopped() {return;}
         println!("{i}…");
         if !search_only {
-            match run_timeout("hv", 62, Box::pin(r.crates.index_crate_highest_version(&origin, skip_heavy_indexing))).await {
+            match run_timeout(&format!("hv-{origin:?}"), 62, Box::pin(r.crates.index_crate_highest_version(&origin, skip_heavy_indexing))).await {
                 Ok(()) => {},
                 err => {
                     print_res(err);
@@ -173,7 +173,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout("rc", 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx)))).await {
+        match run_timeout(&format!("rc-{origin:?}"), 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx)))).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -188,7 +188,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
                         }
                         let _finished = repo_concurrency.acquire().await;
                         if stopped() {return;}
-                        print_res(run_timeout("rep", 500, Box::pin(r.crates.index_repo(&repo, v.version()))).await);
+                        print_res(run_timeout(&format!("rep-{repo:?}"), 500, Box::pin(r.crates.index_repo(&repo, v.version()))).await);
                     }
                 }
             },
@@ -530,7 +530,7 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
     }
 }
 
-async fn run_timeout<'a, T, E>(label: &'static str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>) -> Result<T, anyhow::Error>
+async fn run_timeout<'a, 'b, T, E>(label: &'b str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>) -> Result<T, anyhow::Error>
     where anyhow::Error: From<E> {
     let res = tokio::time::timeout(Duration::from_secs(secs), blocking::awatch(label, fut)).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
     res.map_err(From::from)
