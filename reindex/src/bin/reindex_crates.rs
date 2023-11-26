@@ -7,6 +7,7 @@ use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
 use futures::Future;
 use futures::stream::StreamExt;
+use itertools::Itertools;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::RichCrate;
@@ -303,6 +304,12 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         anyhow::bail!("aborted");
     }
 
+    let extra_keywords = source_code_texts.map(|t| {
+        Itertools::intersperse(t.doc.iter().map(|(_, s)| s.as_str())
+            .chain(t.idents.iter().map(|(_, s)| s.as_str())), " ")
+        .collect::<String>()
+    });
+
     indexer.add(IndexerData {
         origin: k.origin(),
         crate_name: k.short_name(),
@@ -311,7 +318,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         keywords: &keywords,
         readme: Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()),
         monthly_downloads: downloads_per_month as u64,
-        source_code_texts,
+        extra_keywords,
         score,
     })?;
     Ok(())

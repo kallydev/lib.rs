@@ -10,7 +10,7 @@ name = "search_index"
 path = "src/lib_search_index.rs"
 
 [dependencies]
-tantivy = "0.20.2"
+tantivy = "0.21.1"
 rich_crate = { path = "../rich_crate" }
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
