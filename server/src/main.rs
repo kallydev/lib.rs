@@ -421,6 +421,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/crates/{crate}/versions", web::get().to(handle_crate_all_versions))
             .route("/crates/{crate}/source", web::get().to(handle_crate_source_redirect))
             .route("/crates/{crate}/rev", web::get().to(handle_crate_reverse_dependencies))
+            .route("/api/crates/{crate}/downloads.json", web::get().to(handle_crate_api_downloads))
             .route("/crates/{crate}/reverse_dependencies", web::get().to(handle_crate_reverse_dependencies_redir))
             .route("/crates/{crate}/crev", web::get().to(handle_crate_reviews_redirect))
             .route("/crates/{crate}/audit", web::get().to(handle_crate_reviews))
@@ -1195,6 +1196,16 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
+async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::Data<ServerState>) -> Result<web::Json<HashMap<String, u32>>, ServerError> {
+    let origin = Origin::try_from_crates_io_name(&crate_name).ok_or_else(|| anyhow!("bad crate name"))?;
+    let dl = rt_run_timeout(&state.clone().rt, "api dl", 30, async move {
+        let kitchen_sink = state.crates.load();
+        kitchen_sink.recent_downloads_by_version(&origin).await.map_err(anyhow::Error::from)
+    }).await?;
+    let dl = dl.into_iter().map(|(k, v)| (k.to_semver().to_string(), v)).collect();
+    Ok(web::Json(dl))
+}
+
 async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("rev deps for {:?}", crate_name);
@@ -1467,7 +1478,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
     let ((bans, all), ver) = futures::try_join!(async move {
         let all = crates.rich_crate_async(origin).await.context("Loading crate versions")?;
         Ok((crates.crate_blocklist_actions(&all).await, all))
-    }, crates.rich_crate_version_async(origin).map_err(|e| e.context("Loading crate details")))?;
+    }, crates.rich_crate_version_async(origin).map_err(|e| e.context("Can't load crate's details")))?;
 
     let (matches, actions) = bans;
     let redir = matches && actions.iter().all(|a| a.is_redirect());
