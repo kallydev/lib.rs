@@ -4690,7 +4690,12 @@ impl KitchenSink {
             let end_of_relevance = v.1 - (time_between_releases/4);
             if end_of_relevance < 0 { // in the future
                 let remaining = end_of_relevance.abs();
-                let remaining_frac = remaining as f64 / time_between_releases as f64;
+                let remaining_frac = remaining as f64 / time_between_releases as f64 *
+                    // rare releases are much more notable than daily ones
+                    if time_between_releases > 60*24 { 1. }
+                    else if time_between_releases > 14*24 { 0.75 }
+                    else if time_between_releases > 48 { 0.5 }
+                    else { 0.25 };
                 if remaining_frac > most_relevant {
                     most_relevant = remaining_frac;
                 }
