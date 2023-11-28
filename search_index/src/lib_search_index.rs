@@ -325,6 +325,10 @@ impl CrateSearchIndex {
     }
 
     fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
+        if query_text == "tokyo" {
+            return Ok(vec!["tokio".into()]);
+        }
+
         // docs are still sorted by tantivy here, which is pure textual relevance, without quality ranking
         // so sometimes the first result is a pretty bad crate
         let top_results_score = docs.iter().take(3).fold(0f32, |a, b| a.max(b.crate_base_score));
@@ -442,7 +446,7 @@ impl CrateSearchIndex {
         // bonus if keyword pair exists
         let mut dupes = HashSet::with_capacity(results.len());
         let mut keyword_sets = results.iter().enumerate().filter_map(|(i, found)| {
-                if !dupes.insert(found.keywords_normalized_s.as_str()) { // some crate families have all the same keywords, which is spammy and biases the results
+                if !dupes.insert(found.keywords_s.as_str()) { // some crate families have all the same keywords, which is spammy and biases the results
                     return None;
                 }
                 let mut k_set: HashSet<_> = found.keywords_normalized().collect();
