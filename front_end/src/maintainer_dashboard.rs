@@ -284,7 +284,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::DeprecatedDependency(name, req) => {
                     let origin = Origin::from_crates_io_name(&name);
-                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider replacing the dependency or replace it with a different crate.".into(),
+                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider replacing it with a different crate.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::ObsoleteDependency(name, why) => {
@@ -294,7 +294,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::UnpopularDependency(name, req) => {
                     let origin = Origin::from_crates_io_name(&name);
-                    (3, format!("Dependency {name} {req} has issues").into(), "It appears to be losing active users, which may be a sign it's deprecated or obsolete. Consider replacing the dependency or replace it with a different crate.".into(),
+                    (3, format!("Dependency {name} {req} has issues").into(), "It has been losing active users, which may be a sign it's deprecated or obsolete. Consider replacing it with a different crate.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::OutdatedDependency(name, req, severity) => {
