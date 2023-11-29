@@ -88,7 +88,6 @@ impl Repo {
     fn gitlab_repo_from_path<'a>(mut path: impl Iterator<Item = &'a str>) -> GResult<SimpleRepo> {
         let mut segments = vec![
             path.next().ok_or(GitError::IncompleteUrl)?,
-            path.next().ok_or(GitError::IncompleteUrl)?,
         ];
         let mut seen_end = false;
         segments.extend(path
@@ -321,6 +320,9 @@ fn repo_parse() {
     assert_eq!("https://gitlab.com/user/sub/project/-/tree/HEAD/sub/dir", repo.canonical_http_url("sub/dir", None));
     assert_eq!("user", repo.url_owner_name().unwrap());
     assert_eq!("sub/project", repo.repo_name().unwrap());
+
+    let repo = Repo::new("https://gitlab.com/kornelski/exclude_from_backups.git").unwrap();
+    assert_eq!("https://gitlab.com/kornelski/exclude_from_backups.git", repo.canonical_git_url());
 
     let repo = Repo::new("http://priv@example.com/#111").unwrap();
     assert_eq!("http://priv@example.com/#111", repo.canonical_git_url());
