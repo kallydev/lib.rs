@@ -1,11 +1,12 @@
 [package]
 name = "creviews"
-version = "0.1.6"
+version = "0.1.7"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 
 [dependencies]
 util = { path = "../util" }
+mini-vet = "1"
 rustsec = "0.28.4"
 crev-lib = "0.25.1"
 crev-data = "0.25.0"

@@ -2117,18 +2117,29 @@ impl KitchenSink {
     pub async fn vets_for_crate(&self, origin: &Origin) -> CResult<Vec<vet::Review<'_>>> {
         match origin {
             Origin::CratesIo(name) => {
-                let all = self.vet.get_or_try_init(blocking::awatch("vet", async move {
-                    let v = creviews::vet::Vetter::new();
-                    Box::pin(v.fetch_all(&|id| {
-                        blocking::block_in_place("vetf", || {
-                            if let Ok(Some(gh_id)) = self.crates_io_ids_to_github_mapping.get(&(id as u32)) {
-                                if let Ok(login) = self.user_db.login_by_github_id(gh_id.into()) {
-                                    return format!("\"{login}\" (https://github.com/{login})");
+                let all = self.vet.get_or_try_init::<_, CError>(blocking::awatch("vet", async move {
+                    let v = creviews::vet::MiniVet::new();
+                    Box::pin(async move {
+                        let mut sources = v.fetch_registry_from_url("https://raw.githubusercontent.com/bholley/cargo-vet/main/registry.toml").await?;
+                        let mut debian = v.fetch_registry(creviews::vet::Registry {
+                            registry: [
+                                ("debian".into(), creviews::vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/debian.toml".into()] }),
+                                ("guix".into(), creviews::vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/guix.toml".into()] }),
+                            ].into_iter().collect(),
+                        }).await?;
+                        sources.all.append(&mut debian.all);
+                        let sources = blocking::block_in_place("vetf", || {
+                            sources.normalized(&|id| {
+                                if let Ok(Some(gh_id)) = self.crates_io_ids_to_github_mapping.get(&(id as u32)) {
+                                    if let Ok(login) = self.user_db.login_by_github_id(gh_id.into()) {
+                                        return Some(format!("\"{login}\" (https://github.com/{login})"));
+                                    }
                                 }
-                            }
-                            format!("crates-io user id {id}")
-                        })
-                    })).await
+                                Some(format!("crates-io user id {id}"))
+                            })
+                        });
+                        Ok(sources)
+                    }).await
                 })).await?;
                 Ok(all.for_crate(name))
             },

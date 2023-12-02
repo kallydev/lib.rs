@@ -13,10 +13,9 @@ use parking_lot::MappedRwLockReadGuard;
 use parking_lot::RwLock;
 use parking_lot::RwLockReadGuard;
 use std::time::Duration;
+pub use mini_vet as vet;
 
 pub mod security;
-
-pub mod vet;
 
 pub struct Creviews {
     crev_local: Local,

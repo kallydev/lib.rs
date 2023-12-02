@@ -73,13 +73,13 @@ struct LegendAccumulator<'a> {
 impl<'a> LegendAccumulator<'a> {
     fn add(&mut self, criterion_name: &'a str, src: &'a AuditSource, fold: bool) {
         let real_criterion = src.audits.criteria.get(criterion_name);
-        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.as_ref().get(0));
+        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.get(0));
 
         // different sources may use same key name, need separate descriptions
         if self.added_to_legend.insert((src.url.as_str(), criterion_name)) && aggregated_from.map_or(true, |a| self.added_to_legend.insert((a, criterion_name))) {
             let desc = real_criterion.and_then(|c| {
                 c.description.as_deref().map(|d| {
-                    let implies = c.implies.iter().flat_map(|c| c.as_ref()).map(|s| s.as_str()).collect();
+                    let implies = c.implies.iter().map(|s| s.as_str()).collect();
                     (implies, d)
                 })
             }).or_else(|| match criterion_name {
@@ -271,7 +271,7 @@ impl<'a> ReviewsPage<'a> {
                 if a.violation.is_some() {
                     Rating::Negative
                 } else {
-                    a.criteria.as_ref().iter().filter_map(|c| Some(match c.as_str() {
+                    a.criteria.iter().filter_map(|c| Some(match c.as_str() {
                         "safe-to-deploy" | "rule-of-two-safe-to-deploy" => Rating::Strong,
                         "safe-to-run" => Rating::Positive,
                         "ub-risk-2" | "ub-risk-1" => Rating::Neutral,
