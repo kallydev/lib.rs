@@ -96,7 +96,7 @@ fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<
 pub fn checkout(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, Error> {
     if let Ok(size) = fs4::available_space(base_path) {
         let free_mib = size / (1024 * 1024);
-        if free_mib < 1000 {
+        if free_mib < 3000 {
             error!("Refusing to git clone due to lack of free disk space {free_mib}MB on {}", base_path.display());
             return Err(Error::NoDiskSpace)
         }
