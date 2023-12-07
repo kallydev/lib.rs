@@ -258,13 +258,13 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut seen = HashSet::new();
-    let mut tmp1 = Vec::with_capacity(upd.len().min(40));
+    let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
             let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
             let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
             tmp1.push(async move { futures::try_join!(f1, f2) });
-            if tmp1.len() >= 40 {
+            if tmp1.len() >= 45 {
                 break;
             }
         }
@@ -283,19 +283,19 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         anyhow::bail!("failed to load recently updated crates");
     }
 
-    let mut tmp2 = Vec::with_capacity(top.len().min(40));
+    let mut tmp2 = Vec::with_capacity(top.len().min(45));
     for (k, _) in &top {
         if seen.insert(k) {
             let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
             let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
             tmp2.push(async move { futures::try_join!(f1, f2) });
-            if tmp2.len() >= 40 {
+            if tmp2.len() >= 45 {
                 break;
             }
         }
     }
 
-    let trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| {
+    let mut trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| {
         match res {
             Ok(res) => Some(res),
             Err(e) => {
@@ -312,6 +312,13 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     drop(seen);
     drop(upd);
     drop(top);
+
+    updated.retain(|(k, _)| {
+        !k.category_slugs().iter().any(|c| c == "cryptography::cryptocurrencies")
+    });
+    trending.retain(|(k, _)| {
+        !k.category_slugs().iter().any(|c| c == "cryptography::cryptocurrencies")
+    });
 
     // updated were sorted by rank…
     updated.sort_by_cached_key(|(_, all)| {
