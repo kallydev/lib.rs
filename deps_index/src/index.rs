@@ -277,7 +277,7 @@ pub struct Index {
 
     pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
     pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
-    deps_stats: once_cell::sync::OnceCell<DepsStats>,
+    deps_stats: std::sync::OnceLock<DepsStats>,
 }
 
 impl Index {
@@ -287,7 +287,7 @@ impl Index {
             git_index: GitIndex::new(data_dir)?,
             deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: RwLock::new(StringInterner::new()),
-            deps_stats: once_cell::sync::OnceCell::new(),
+            deps_stats: std::sync::OnceLock::new(),
             indexed_crates_lazy: RwLock::default(),
             crates_index_path,
         })
