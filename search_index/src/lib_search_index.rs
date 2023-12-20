@@ -714,4 +714,10 @@ impl Indexer {
         self.writer.wait_merging_threads()?;
         Ok(self.index)
     }
+
+    pub fn delete(&self, origin: &Origin) {
+        let origin = origin.to_str();
+        let pkey = Term::from_field_text(self.index.origin_pkey, &origin);
+        self.writer.delete_term(pkey);
+    }
 }

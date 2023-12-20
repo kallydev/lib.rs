@@ -246,11 +246,21 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 }
 
 fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
+    let to_delete = k.is_spam() || k.is_hidden();
+
+    if to_delete {
+        indexer.delete(k.origin());
+        return Ok(());
+    }
+
+    if stopped() {
+        anyhow::bail!("aborted");
+    }
+
     let keywords: Vec<_> = if !k.is_spam() { k.keywords().iter().map(|s| s.as_str()).collect() } else { Vec::new() };
     let version = k.version();
     let mut unique_text = String::with_capacity(4000);
 
-    if !k.is_spam() {
         let mut variables = Vec::with_capacity(15);
         variables.push(k.short_name());
         let repo;
@@ -298,11 +308,6 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
                 dedup.add_text(par);
             }
         }
-    }
-
-    if stopped() {
-        anyhow::bail!("aborted");
-    }
 
     let extra_keywords = source_code_texts.map(|t| {
         Itertools::intersperse(t.doc.iter().map(|(_, s)| s.as_str())
