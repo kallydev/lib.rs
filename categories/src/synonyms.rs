@@ -60,7 +60,6 @@ impl Synonyms {
     }
 }
 
-
 #[must_use]
 pub fn normalize_keyword(k: &str) -> SmolStr {
     let mut k: SmolStr = k.trim_end_matches("'s").chars().filter(|&c| c != '\'' && c != '`').collect();
@@ -70,12 +69,23 @@ pub fn normalize_keyword(k: &str) -> SmolStr {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
-    if k == "SSDs" || k == "APIs" {
-        k = k.trim_end_matches('s').into();
+    // SSDs, APIs, etc.
+    let mut chars = k.chars();
+    if let Some((last, before_last)) = chars.next_back().zip(chars.next_back()) {
+        if k.len() > 2 && last == 's' && before_last.is_ascii_uppercase() {
+            k = k.trim_end_matches('s').into();
+        }
+    }
+
+    let mut chars = k.chars();
+    if let Some((first, second)) = chars.next().zip(chars.next()) {
+        if first.is_ascii_lowercase() && second.is_ascii_uppercase() {
+            k.make_ascii_lowercase();
+        }
     }
 
     // i-os and java-script look bad
-    if k.starts_with("eBPF") || k.starts_with("iOS") || k.starts_with("IoT") || k.starts_with("LaTeX") || k.starts_with("iP") || k.starts_with("iM") || k.ends_with("Script") {
+    if k.starts_with("IoT") || k.starts_with("LaTeX") || k.ends_with("Script") {
         k.make_ascii_lowercase();
     }
     smol_fmt!("{}", AsKebabCase(k.as_str()))
