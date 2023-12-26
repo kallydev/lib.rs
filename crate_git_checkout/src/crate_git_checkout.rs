@@ -41,6 +41,8 @@ const HECK_NO: &[&str] = &[
     "https://github.com/paomianzuis/rust-numerical-library.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
+    "https://github.com/yangkx-1024/mmkv.git",
+    "https://github.com/mechiru/google-api-proto.git",
     "https://github.com/rust-lang/rust.git",
     "https://github.com/atsam-rs/atsam-pac.git",
     "https://github.com/singularity-data/risingwave.git",

@@ -22,6 +22,7 @@ github:appflowy-io/appflowy/flowy-sdk
 github:arkworks-rs/pcd/ark-pcd
 github:arthrp/consoletimer/consoletimer
 github:arthrp/quick-skeleton/quickskeleton
+github:torrust/torrust-index/torrust-index
 github:atom-archive/xray/xray_cli
 github:atom-archive/xray/xray_core
 github:atom-archive/xray/xray_server
@@ -126,7 +127,6 @@ github:facebookexperimental/eden/bonsai_git_mapping
 github:facebookexperimental/eden/commitcloudsubscriber
 github:facebookexperimental/eden/dag
 github:facebookexperimental/eden/eden_mononoke
-github:facebookexperimental/eden/hgcli
 github:facebookexperimental/eden/hgmain
 github:facebookexperimental/eden/hgproto
 github:facebookexperimental/eden/mononoke_api
@@ -238,9 +238,6 @@ github:lucianobestia/cargo_crev_web/cargo_crev_web
 github:lumen/lumen/firefly_bytecode
 github:lumen/lumen/firefly_emulator
 github:lumen/lumen/firefly_parser
-github:lumen/lumen/liblumen_beam
-github:lumen/lumen/liblumen_compiler
-github:lumen/lumen/liblumen_core
 github:lumen/lumen/lumen
 github:lumen/lumen/lumen_runtime
 github:lumen/lumen/stackmaps
@@ -256,7 +253,6 @@ github:maikklein/unreal-rust/unreal-ffi
 github:maikklein/unreal-rust/unreal-movement
 github:maikklein/unreal-rust/unreal-reflect
 github:makepad/makepad/makepad-editor-core
-github:makepad/makepad/makepad-rope
 github:makepad/makepad/makepad-studio
 github:makepad/makepad/makepad-web-server
 github:maps4print/azul/azul-core
@@ -506,7 +502,6 @@ github:thinkofname/rust-quake/quake
 github:thinkofname/univercity/think_ecs
 github:thinkofname/univercity/univercity
 github:thinkofname/univercity/univercity_server
-github:tikv/tikv/tidb_query
 github:tikv/tikv/tikv
 github:timberio/vector/file-source
 github:timberio/vector/tracing-limit
@@ -586,7 +581,6 @@ github:xixixao/shader-roy/rust_to_metal_sl
 github:xixixao/shader-roy/shader_roy
 github:xldenis/creusot/creusot
 github:xldenis/creusot/creusot-contracts
-github:xldenis/creusot/pearlite
 github:xou816/spot/spot
 github:y2z/monolith/monolith
 github:yaa110/rubigo/rubigo
@@ -610,8 +604,6 @@ gitlab:ilari_l/btls/btls
 gitlab:ilari_l/btls/btls-aux-aead
 gitlab:ilari_l/btls/btls-aux-signature-ed25519
 gitlab:imaprogrammer/ruststationx/ruststationx
-gitlab:jdavidls/axis/axis
-gitlab:jdavidls/axis/axis-core
 gitlab:laundry-96/pape-gen/papegen
 gitlab:lib.rs/lib.rs/crates-server
 gitlab:lib.rs/lib.rs/kitchen_sink

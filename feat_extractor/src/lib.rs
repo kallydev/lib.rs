@@ -30,7 +30,7 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "ref", "name", "entry", "iter", "new", "test", "self", "this", "struct", "vec", "string", "str", "raw", "ptr", "pos", "len",
     "u8", "f32", "f64", "u32", "usize", "impls", "impl", "bool", "cow", "count", "fmt", "borrow", "none", "delegate", "void",
     "max", "map", "tests", "build", "panic", "id", "print", "help", "usage", "main", "output", "do", "args", "cb", "callback", "function",
-    "extern", "ext", "result", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "safe", "unsafe", "start", "run",
+    "extern", "ext", "result", "res", "err", "assert", "assert-eq", "error", "mut", "try", "bench", "add", "remove", "boxed", "box", "slice", "safe", "unsafe", "start", "run",
     "next", "reason", "source", "value", "values", "demo", "mod", "match", "fn", "common", "inner", "assign", "vec", "neg", "mul", "sub", "add",
     "saturating", "check", "copy", "checked", "wrapping", "invert", "size", "err", "ok", "uninit", "init", "message", "data", "static", "total", "sum",
     "unwind", "skip", "expand", "buffer", "buf", "exhaustive", "open", "close", "fix", "enumerate", "extend", "extended", "unchecked",
@@ -39,7 +39,9 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "old", "remove", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
     "internal", "private", "unwrap", "let", "wrong", "nested", "empty", "example", "start", "end", "nonexhaustive", "opts", "prelude",
     "default", "enabled", "rust", "after", "done", "partial-ord", "out", "pub", "structs", "struct", "usize", "extern", "assert",
-    "equals", "two", "plus", "four",
+    "equals", "two", "plus", "four", "options", "types", "last", "number", "selection", "writer", "int", "float", "base", "gets",
+    "timeout", "curr", "prev", "rev", "spawn", "first", "off", "global", "and", "or", "not", "true", "false", "id", "op", "added",
+    "removed", "check", "multi", "derive", "lifetime", "state", "let", "mut", "self", "mode", "module", "func",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
@@ -48,32 +50,32 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "already", "also", "alternative", "always", "an", "and", "any", "appropriate",
     "arbitrary", "are", "as", "at", "available", "based", "be", "because", "been",
     "both", "but", "by", "can", "certain", "changes", "comes", "contains", "core", "cost",
-    "crate", "crates.io", "current", "currently", "custom", "dependencies",
+    "crate", "crates.io", "current", "currently", "custom", "dependencies", "others",
     "dependency", "developers", "do", "don't", "e.g", "easily", "easy", "either",
     "enables", "etc", "even", "every", "example", "examples", "features", "feel",
     "files", "for", "from", "fully", "function", "get", "given", "had", "has",
-    "have", "here", "if", "implementing", "implements", "in", "includes",
+    "have", "here", "if", "implementing", "implements", "in", "includes", "invalid",
     "including", "incurring", "installation", "interested", "into", "is", "it",
-    "it's", "its", "itself", "just", "known", "large", "later", "library",
+    "it's", "its", "itself", "just", "known", "large", "later", "library", "another",
     "license", "lightweight", "like", "made", "main", "make", "makes", "many",
     "may", "me", "means", "method", "minimal", "mit", "more", "mostly", "much",
     "need", "needed", "never", "new", "no", "noop", "not", "of", "on", "one",
     "only", "or", "other", "over", "plausible", "please", "possible", "program",
     "provides", "put", "readme", "release", "runs", "rust", "rust's", "same",
     "see", "selected", "should", "similar", "simple", "simply", "since", "small", "so",
-    "some", "specific", "still", "stuff", "such", "take", "than", "that", "the",
+    "some", "specific", "still", "stuff", "such", "take", "than", "that", "the", "requirements",
     "their", "them", "then", "there", "therefore", "these", "they", "things",
-    "this", "those", "to", "todo", "too", "travis", "two", "under", "us",
+    "this", "those", "to", "todo", "too", "travis", "two", "under", "us", "unofficial",
     "usable", "use", "used", "useful", "using", "usage", "v1", "v2", "v3", "v4", "various",
     "very", "via", "want", "way", "well", "we'll", "what", "when", "where", "which",
     "while", "will", "wip", "with", "without", "working", "works", "writing",
-    "written", "yet", "you", "your", "build status", "meritbadge", "common",
-    "file was generated", "easy to use", "blazingly fast", "built with rust",
-    "visitor", "visit", "pure-rust", "evenly", "maybe", "off", "peculiar",
+    "written", "yet", "you", "your", "build status", "meritbadge", "common", "during",
+    "file was generated", "easy to use", "blazingly fast", "built with rust", "fixme",
+    "visitor", "visit", "pure-rust", "evenly", "maybe", "off", "peculiar", "supported",
     "within", "misc", "outside", "description", "github-issue", "wanted", "hence",
     "needs", "created", "previous", "initialized", "prior", "won-t", "don-t",
     "ambiguous", "matches", "rust-lang", "how", "however", "provided", "return", "most",
-    "instead", "along", "consisting", "correctly", "vs", "few", "uses", "does",
+    "instead", "along", "consisting", "correctly", "vs", "few", "uses", "does", "hello",
     "dont", "doesnt", "thus", "super-easy", "would", "thanks", "our", "goes", "hello-world",
     "must", "cannot", "another", "unwrap", "thank", "yourself", "implementations", "was",
     ].into_iter().collect());
@@ -215,8 +217,8 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
                 ItemKind::Field => 3,
             };
             let name = name.to_snake_case();
-            let name = ["_", "get_", "set_", "is_", "as_", "read_", "non_", "write_", "partial_", "max_", "num_", "bench_", "test_", "async_",  "should_", "my_", "to_", "try_", "into_", "from_", "map_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
-            let name = ["_", "_ref", "_mut", "_async", "_t", "_get", "_opt", "_generic", "_eq", "_ext", "_str", "_iter", "_bench", "_test", "_slice", "_only", "_tests", "_at"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
+            let name = ["_", "get_", "set_", "is_", "as_", "parse_", "read_", "non_", "write_", "partial_", "max_", "build_", "num_", "bench_", "test_", "async_",  "should_", "temp_", "my_", "to_", "try_", "into_", "from_", "map_", "with_", "new_"].into_iter().fold(name.as_str(), |name, pref| name.strip_prefix(pref).unwrap_or(name));
+            let name = ["_", "_ref", "_mut", "_async", "_t", "_get", "_opt", "_num", "_generic", "_eq", "_ext", "_str", "_iter", "_bench", "_write", "_test", "_int", "_char", "_slice", "_only", "_tests", "_at", "_options"].into_iter().fold(name, |name, pref| name.strip_suffix(pref).unwrap_or(name));
 
             let mut prev_word = None;
             for word in name.split('_').filter(|w| !w.is_empty() && !STOPWORDS.contains(w) && !IDENT_STOPWORDS.contains(w) && w.bytes().any(|b| !b.is_ascii_digit())) {
@@ -427,7 +429,13 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
 }
 
 #[must_use] pub fn is_autopublished(k: &RichCrateVersion) -> bool {
-    k.description().map_or(false, |d| d.starts_with("Automatically published ")) || k.short_name().starts_with("rustc-ap-")
+    let d = k.description().unwrap_or_default();
+    let name = k.short_name();
+
+    d.starts_with("Automatically published ") ||
+        name.starts_with("rustc-ap-") ||
+        name.starts_with("ra-ap-") ||
+        name.starts_with("huaweicloud-sdk-")
 }
 
 #[must_use] pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> Option<&'static str> {

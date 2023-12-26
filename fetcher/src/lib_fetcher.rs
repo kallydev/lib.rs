@@ -53,7 +53,7 @@ impl Fetcher {
 
         Self {
             client,
-            sem_timeout: (max_concurrent + 3).max(5),
+            sem_timeout: (max_concurrent + 4).max(5),
             sem: tokio::sync::Semaphore::new(max_concurrent.into()),
         }
     }

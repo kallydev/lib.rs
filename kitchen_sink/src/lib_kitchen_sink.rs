@@ -1889,6 +1889,9 @@ impl KitchenSink {
                     ))) {
                 *cat = "parser-implementations".into();
             }
+            if *cat == "email" && keywords.iter().any(|k| k == "bitmessage" || k == "telegram" || k == "peer-to-peer" || k == "knowledge-management") {
+                *cat = "network-programming".into();
+            }
             if (cat == "cryptography" || cat == "database" || cat == "finance" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "cryptocurrency") || eq(k, "solana") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
                 *cat = "cryptography::cryptocurrencies".into();
             }
@@ -5100,7 +5103,7 @@ fn not_a_personal_login(login: &str) -> bool {
     // crates-io convention
     let login = login.strip_prefix("github:").and_then(|l| l.split(':').next()).unwrap_or(login);
 
-    login.eq_ignore_ascii_case("aws-sdk-rust-ci") ||
+    if login.eq_ignore_ascii_case("aws-sdk-rust-ci") ||
     login.eq_ignore_ascii_case("rust-bus-owner") ||
     login.eq_ignore_ascii_case("rust-lang") ||
     login.eq_ignore_ascii_case("rust-lang-owner") ||
@@ -5112,11 +5115,16 @@ fn not_a_personal_login(login: &str) -> bool {
     login.eq_ignore_ascii_case("wasmtime-publish") ||
     login.eq_ignore_ascii_case("nearprotocol-ci") ||
     login.eq_ignore_ascii_case("parity-crate-owner") ||
-    login.eq_ignore_ascii_case("bgeron-typosquatting-protect") ||
+    login.eq_ignore_ascii_case("bgeron-typosquatting-protect") {
+        return true;
+    }
+    let login = login.as_ascii_lowercase();
     login.contains("release-automation") ||
     login.ends_with("-buildbot") ||
     login.ends_with("wasmcloud-automation") ||
     login.ends_with("-release-bot") ||
+    login.ends_with("-ci-runner") ||
+    login.ends_with("-github-automation") ||
     login.ends_with("-cratesio-bot") ||
     login.ends_with("-publish-bot") // could it always be -bot?
 }

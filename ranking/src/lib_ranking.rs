@@ -491,7 +491,12 @@ pub struct OverallScoreInputs {
 
 #[must_use] pub fn combined_score(base_score: &Score, temp_score: &Score, f: &OverallScoreInputs) -> f64 {
     let base_score = base_score.total(); debug_assert!(base_score >= 0. && base_score <= 1.);
-    let temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
+    let mut temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
+
+    if f.is_autopublished {
+        temp_score *= 0.8;
+    }
+
     let excels = base_score.max(temp_score);
     let mut score = base_score * 0.4 + temp_score * 0.5 + if excels > 0.3 { excels * 0.1 } else { 0. };
 
@@ -523,10 +528,6 @@ pub struct OverallScoreInputs {
 
     if f.is_internal  {
         score *= 0.5;
-    }
-
-    if f.is_autopublished {
-        score *= 0.8;
     }
 
     if f.is_deprecated {
