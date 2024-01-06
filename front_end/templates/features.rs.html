@@ -65,7 +65,7 @@
                   <span class="feature label-default" title="use default-features = false">default</span>
                 }
                 @if let Some(f_dep) = &f_dep {
-                  @for t in &f_dep.m.only_for_targets {
+                  @for t in &f_dep.detail.only_for_targets {
                     <span class="feature cfg label-optional" title="platform-specific">@t</span>
                   }
                 }
@@ -147,7 +147,7 @@
           including TOML comments@if c.all_features_are_boring { (if present)}. @if !c.items_enabled_by_features.is_empty() {
           Affected code identifiers are only an approximation and a sample.
         }
-        @if c.removed_underscore_features { Features starting with underscore were inlined and hidden. }
+        @if c.removed_hidden_features { Features starting with underscore were inlined and hidden. }
         @if c.features.iter().any(|f| !f.merged_keys.is_empty()) { Multiple features listed on one line are only for compact screen layout. }
         </p>
         <p>Back to <a href="@url.crate_by_origin(c.ver.origin())" rel="up">@c.ver.capitalized_name()</a>.</p>

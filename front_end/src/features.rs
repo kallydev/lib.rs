@@ -2,7 +2,7 @@ use ahash::HashMap;
 use ahash::HashSet;
 use rich_crate::Repo;
 use crate::base_urls_fallback;
-use crate::features_resolver::{DepMeta, DepMetaKind, Feature, FeaturesResolver};
+use cargo_toml::features::{FeatureDependencyDetail, FeatureDependency, Feature, Features, Resolver};
 use crate::make_link_fixer;
 use crate::Page;
 use crate::render_maybe_markdown_paragraph;
@@ -58,7 +58,7 @@ pub struct FeaturesPage<'a> {
     pub(crate) cargo_toml_url: Option<String>,
     pub(crate) has_long_keys: bool,
     pub(crate) all_features_are_boring: bool,
-    pub(crate) removed_underscore_features: bool,
+    pub(crate) removed_hidden_features: bool,
     pub(crate) preface: String,
     pub(crate) deps_preface: String,
     /// Key is package name
@@ -67,7 +67,8 @@ pub struct FeaturesPage<'a> {
 
 pub(crate) struct DepSummary<'a> {
     pub origin: Origin,
-    pub m: &'a DepMeta<'a>,
+    pub d: &'a FeatureDependency<'a>,
+    pub detail: &'a FeatureDependencyDetail<'a>,
     pub dep_kind: DependencyKind,
     pub comment: &'a str,
     /// If req matches old ver
@@ -75,9 +76,8 @@ pub(crate) struct DepSummary<'a> {
     target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
-#[derive(Default)]
 struct DepMetaKindExtra<'a> {
-    d: DepMetaKind<'a>,
+    d: FeatureDependency<'a>,
     comment: &'a str,
     /// req matches old dep
     not_latest: Option<VersionReq>,
@@ -85,7 +85,7 @@ struct DepMetaKindExtra<'a> {
 }
 
 impl<'a> DepMetaKindExtra<'a> {
-    pub(crate) fn best(&self, prefer_optional: bool) -> Option<(&DepMeta<'a>, DependencyKind)> {
+    pub(crate) fn best(&self, prefer_optional: bool) -> Option<(&FeatureDependencyDetail<'a>, DependencyKind)> {
         [
             (&self.d.normal, DependencyKind::Normal),
             (&self.d.build, DependencyKind::Build),
@@ -100,14 +100,8 @@ impl<'a> DepMetaKindExtra<'a> {
             return;
         }
         let trimmed_comment = comment.trim();
-        if trimmed_comment == key {
+        if trimmed_comment == key || trimmed_comment == self.d.crate_name {
             return;
-        }
-        // skip trivial repetition
-        if let Some((d, _)) = self.best(false) {
-            if d.dep.package().map_or(false, move |p| p == trimmed_comment) {
-                return;
-            }
         }
         self.comment = comment;
     }
@@ -155,9 +149,9 @@ impl<'a> FeaturesPage<'a> {
         let is_test_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::testing");
         let is_profiling_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::profiling");
 
-        let FeaturesResolver { all_features, all_deps, removed_underscore_features } = FeaturesResolver::new(krate.manifest(), &|k| {
+        let Features { features: all_features, dependencies: all_deps, removed_hidden_features } = Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|k| {
             items_enabled_by_features.contains_key(k)
-        });
+        }).parse(krate.manifest());
         let mut all_deps = all_deps.into_iter().map(|(k, d)| {
             (k, DepMetaKindExtra { d, comment: "", not_latest: None, target_crate_features: None })
         }).collect();
@@ -207,11 +201,9 @@ impl<'a> FeaturesPage<'a> {
 
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
-            if let Some((dep, _)) = dep_meta.best(false) {
-                if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(dep.dep, dep_key, index) {
-                    dep_meta.target_crate_features = Some(target_crate_features);
-                    dep_meta.not_latest = not_latest;
-                }
+            if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(dep_meta.d.dep, dep_key, index) {
+                dep_meta.target_crate_features = Some(target_crate_features);
+                dep_meta.not_latest = not_latest;
             }
         });
 
@@ -230,7 +222,7 @@ impl<'a> FeaturesPage<'a> {
             all_deps,
             features_enabled_by_default,
             all_features_are_boring,
-            removed_underscore_features,
+            removed_hidden_features,
             dep_comment_once: Default::default(),
         })
     }
@@ -417,20 +409,20 @@ impl<'a> FeaturesPage<'a> {
     }
 
     fn dep_for_key(&'a self, dep_key: &'a str, prefer_optional: bool) -> Option<DepSummary<'a>> {
-        let d = self.all_deps.get(dep_key)?;
-        let (m, dep_kind) = d.best(prefer_optional)?;
-        let package = m.dep.package().unwrap_or(dep_key);
-        let origin = if let Some(repo) = m.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, package)) {
+        let dep_extra = self.all_deps.get(dep_key)?;
+        let (detail, dep_kind) = dep_extra.best(prefer_optional)?;
+        let origin = if let Some(repo) = dep_extra.d.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, dep_extra.d.crate_name)) {
             repo
         } else {
-            Origin::from_crates_io_name(package)
+            Origin::from_crates_io_name(dep_extra.d.crate_name)
         };
         Some(DepSummary {
             origin,
-            m, dep_kind,
-            comment: d.comment,
-            target_crate_features: d.target_crate_features.as_ref(),
-            not_latest: d.not_latest.clone(),
+            detail, dep_kind,
+            d: &dep_extra.d,
+            comment: dep_extra.comment,
+            target_crate_features: dep_extra.target_crate_features.as_ref(),
+            not_latest: dep_extra.not_latest.clone(),
         })
     }
 
@@ -550,13 +542,13 @@ impl<'a> FeaturesPage<'a> {
                 s.comment = "";
             }
             let show_comment = !s.comment.is_empty() &&
-                self.dep_comment_once.borrow_mut().insert((s.m.dep.package().unwrap_or(dep_key), s.comment)) &&
+                self.dep_comment_once.borrow_mut().insert((s.d.crate_name, s.comment)) &&
                 unique_comments.insert(s.comment);
 
             // if it's an implicit feature from an optional dep, use optional dep's features
             let (extra_dep_features, default_features) = if !feature.explicit && action.dep_features.is_empty() {
-                let reqs = s.m.dep.req_features();
-                let has_default = s.m.dep.detail().map_or(true, |d| d.default_features) || reqs.iter().any(|r| r == "default");
+                let reqs = s.d.dep.req_features();
+                let has_default = s.d.dep.detail().map_or(true, |d| d.default_features) || reqs.iter().any(|r| r == "default");
                 (reqs, has_default)
             } else { (&[][..], action.dep_features.contains(&"default")) };
 

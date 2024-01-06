@@ -21,6 +21,7 @@ categories = { path = "../categories" }
 udedokei = { path = "../udedokei" }
 search_index = { path = "../search_index" }
 blocking = { path = "../blocking" }
+cargo_toml = { workspace = true }
 manifest = { path = "../manifest" }
 util = { path = "../util" }
 chrono = { workspace = true }
