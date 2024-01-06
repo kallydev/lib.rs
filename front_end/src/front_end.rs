@@ -12,6 +12,7 @@ mod cat_page;
 mod crate_page;
 mod crev;
 mod features;
+mod features_resolver;
 mod download_graph;
 mod global_stats;
 mod home_page;
