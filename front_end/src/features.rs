@@ -44,8 +44,8 @@ pub(crate) enum Order {
 }
 
 pub struct FeaturesPage<'a> {
-    pub(crate) features: Vec<Feat<'a>>,
-    pub(crate) only_dependencies: Vec<Feat<'a>>,
+    pub(crate) features: Vec<FeatExtra<'a>>,
+    pub(crate) only_dependencies: Vec<FeatExtra<'a>>,
     pub(crate) ver: &'a RichCrateVersion,
     renderer: &'a Renderer,
     kitchen_sink: &'a KitchenSink,
@@ -73,6 +73,28 @@ pub(crate) struct DepSummary<'a> {
     pub target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
+pub(crate) struct FeatExtra<'a> {
+    order: Order,
+    pub(crate) merged_keys: Vec<&'a str>,
+    pub(crate) comment: &'a str,
+    pub(crate) f: Feat<'a>,
+}
+
+impl<'a> FeatExtra<'a> {
+    fn set_comment(&mut self, comment: &'a str) {
+        if !self.comment.is_empty() {
+            return;
+        }
+        // skip trivial repetition
+        let trimmed_comment = comment.trim();
+        // TODO: check against target package name too
+        if trimmed_comment == self.f.key || self.f.enables_deps.contains_key(trimmed_comment) || self.f.enables_features.contains(trimmed_comment) {
+            return;
+        }
+        self.comment = comment;
+    }
+}
+
 impl<'a> FeaturesPage<'a> {
     pub(crate) fn render_comment(&self, s: &str) -> templates::Html<String> {
         let mut tmp = None;
@@ -94,9 +116,18 @@ impl<'a> FeaturesPage<'a> {
         let is_profiling_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::profiling");
 
         let fr = FeaturesResolver::new(krate.manifest(), items_enabled_by_features);
-        let mut all_features = fr.all_features;
+        let mut all_features: HashMap<_, _> = fr.all_features.into_iter().map(|(k, f)| {
+            let order = if f.explicit {
+                if k == "default" { Order::Default } else { Order::OtherExplicit }
+            } else {
+                // referenced implicit features are probably just deps in the pre-"dep:" scheme
+                if !f.enabled_by.is_empty() { Order::OtherImplicitLast } else { Order::OtherDependency }
+            };
+            (k, FeatExtra { order, merged_keys: Vec::new(), comment: "", f })
+        }).collect();
         let mut all_deps = fr.all_deps;
         let removed_underscore_features = fr.removed_underscore_features;
+
 
         let mut preface = String::new();
         let mut deps_preface = String::new();
@@ -104,10 +135,9 @@ impl<'a> FeaturesPage<'a> {
             Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut all_features, &mut all_deps)
         }
 
-
         let default_feature = all_features.get("default");
-        let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.enables_features.iter().chain(f.enables_deps.keys()).copied()).collect();
-        let default_feature_is_empty = default_feature.map_or(true, |f| f.enables_deps.is_empty() && f.enables_features.is_empty() && !f.referenced());
+        let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.f.enables_features.iter().chain(f.f.enables_deps.keys()).copied()).collect();
+        let default_feature_is_empty = default_feature.map_or(true, |f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.referenced());
         let default_feature_has_comment = default_feature.map_or(false, |f| !f.comment.is_empty());
         // just don't bother showing it if it's a dud
         if default_feature_is_empty && !default_feature_has_comment {
@@ -115,17 +145,17 @@ impl<'a> FeaturesPage<'a> {
         }
 
 
-        let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.explicit);
+        let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.f.explicit);
         Self::sort(&mut features_resolved, is_test_related_crate, is_profiling_related_crate);
         Self::sort(&mut only_dependencies, is_test_related_crate, is_profiling_related_crate);
 
-        let has_long_keys = features_resolved.iter().any(|f| f.key.len() > 30 || f.merged_keys.iter().any(|f| f.len() > 25));
+        let has_long_keys = features_resolved.iter().any(|f| f.f.key.len() > 30 || f.merged_keys.iter().any(|f| f.len() > 25));
         if features_resolved.len() >= 5 {
             Self::merge(&mut features_resolved, items_enabled_by_features, has_long_keys);
         }
 
         let all_features_are_boring = only_dependencies.is_empty() && items_enabled_by_features.is_empty() &&
-            features_resolved.iter().all(|f| f.comment.is_empty() && f.required_by.is_empty())
+            features_resolved.iter().all(|f| f.comment.is_empty() && f.f.required_by.is_empty())
             && all_deps.values().all(|d| d.comment.is_empty());
 
         let index = kitchen_sink.index()?;
@@ -188,23 +218,24 @@ impl<'a> FeaturesPage<'a> {
         Some((if !is_latest { Some(req) } else { None }, features))
     }
 
-    fn merge(features: &mut Vec<Feat<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
-        let mut last: Option<&mut Feat<'a>> = None;
+    fn merge(features: &mut Vec<FeatExtra<'a>>, items_enabled: &'a FeaturesEnableItems, has_long_keys: bool) {
+        let mut last: Option<&mut FeatExtra<'a>> = None;
         let mut merged_some = false;
-        for f in features.iter_mut() {
+        for feature_extra in features.iter_mut() {
+            let FeatExtra { comment, f, .. } = &mut *feature_extra;
             if f.key == "default" {
                 last = None;
                 continue;
             }
-            if let Some(last) = last.as_mut() {
-                if f.comment == last.comment &&
+            if let Some(FeatExtra { comment: last_comment, f: last, merged_keys: last_merged_keys, .. }) = last.as_mut() {
+                if comment == last_comment &&
                 f.explicit && last.explicit &&
                 f.enables_deps == last.enables_deps &&
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
                 f.required_by == last.required_by &&
                 items_enabled.get(f.key) == items_enabled.get(last.key) {
-                    let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last.merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
+                    let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last_merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
                     if has_long_keys {
                         key_text_len = key_text_len * 2 / 3;
                     }
@@ -212,7 +243,7 @@ impl<'a> FeaturesPage<'a> {
                     let features_len = last.enables_features.iter().map(|k| k.len().min(30) as u32).sum::<u32>() * 3 / 4;
                     // either fit all on one line, or if the line has to be long anyway, then cram it
                     if features_len < 80 && (key_text_len < 38 || key_text_len + labels_len + features_len < 50 || labels_len + features_len > 50) {
-                        last.merged_keys.push(last.key);
+                        last_merged_keys.push(last.key);
                         last.key = f.key;
                         f.key = "";
 
@@ -221,19 +252,19 @@ impl<'a> FeaturesPage<'a> {
                     }
                 }
             }
-            last = Some(f);
+            last = Some(feature_extra);
         }
         if merged_some {
-            features.retain(|f| !f.key.is_empty());
+            features.retain(|f| !f.f.key.is_empty());
         }
     }
 
     /// Sort only items between comments, because comments sometimes say "features below are xxx"
-    fn sort(features: &mut [Feat<'a>], is_test_related_crate: bool, is_profiling_related_crate: bool) {
-        let cmp = |a: &Feat, b: &Feat| a.order.cmp(&b.order)
-            .then_with(|| a.enabled_by.len().cmp(&b.enabled_by.len()))
-            .then_with(|| b.enables_features.len().cmp(&a.enables_features.len()))
-            .then_with(|| a.key.cmp(b.key));
+    fn sort(features: &mut [FeatExtra<'a>], is_test_related_crate: bool, is_profiling_related_crate: bool) {
+        let cmp = |a: &FeatExtra<'_>, b: &FeatExtra<'_>| a.order.cmp(&b.order)
+            .then_with(|| a.f.enabled_by.len().cmp(&b.f.enabled_by.len()))
+            .then_with(|| b.f.enables_features.len().cmp(&a.f.enables_features.len()))
+            .then_with(|| a.f.key.cmp(b.f.key));
         // sort first by best-known order
         features.sort_unstable_by(cmp);
 
@@ -241,15 +272,15 @@ impl<'a> FeaturesPage<'a> {
         let mut changed = false;
         let num_features = features.len()/2;
         // rev because last max wins
-        if let Some(biggest) = features.iter_mut().rev().max_by_key(|f| f.enables_features.len()) {
-            if biggest.order >= Order::OtherExplicit && biggest.enables_features.len() > 5.max(num_features/2) {
+        if let Some(biggest) = features.iter_mut().rev().max_by_key(|f| f.f.enables_features.len()) {
+            if biggest.order >= Order::OtherExplicit && biggest.f.enables_features.len() > 5.max(num_features/2) {
                 biggest.order = Order::Full;
                 changed = true;
             }
         }
 
         features.iter_mut().filter(|f| f.comment.is_empty()).for_each(|f| {
-            if let Some(o) = Self::order_for_feature_name(f.key, is_test_related_crate, is_profiling_related_crate) {
+            if let Some(o) = Self::order_for_feature_name(f.f.key, is_test_related_crate, is_profiling_related_crate) {
                 if f.order != o {
                     changed = true;
                     f.order = o;
@@ -278,7 +309,7 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, Feat<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
+    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, FeatExtra<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
         // Apply manual order and comments to [features] section
         for (i, det) in details.features.iter().enumerate() {
             if !det.key.is_empty() {
@@ -318,16 +349,17 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn items_enabled_by_feature(&self, feature: &Feat) -> Option<Vec<&str>> {
+    pub(crate) fn items_enabled_by_feature(&self, feature: &Feat, comment: &str) -> Option<Vec<&str>> {
         let items = self.items_enabled_by_features.get(feature.key)?.as_slice();
         let items: Vec<_> = items.iter()
             .map(|item| item.as_str())
-            .filter(|&item| !feature.comment.contains(&*item)).collect();
+            .filter(|&item| !comment.contains(&*item)).collect();
 
         (!items.is_empty()).then_some(items)
     }
 
-    pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &Feat<'a>) -> Option<DepSummary<'a>> {
+    pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &FeatExtra<'a>) -> Option<DepSummary<'a>> {
+        let f = &f.f;
         if f.explicit { return None; } // unless it only has [dep:foo]?
         debug_assert!(f.enables_features.is_empty());
         debug_assert!(f.enables_deps.keys().eq([&f.key]));
@@ -444,7 +476,7 @@ impl<'a> ActionsCombined<'a> {
 
 impl<'a> FeaturesPage<'a> {
     /// Merge adjacent actions to reduce repetition
-    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feat) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
+    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feat, fcomment: &str) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
         if feature.enables_deps.is_empty() {
             return None;
         }
@@ -458,7 +490,7 @@ impl<'a> FeaturesPage<'a> {
                 continue;
             };
 
-            if !s.comment.is_empty() && (s.comment == feature.comment || s.comment == dep_key) {
+            if !s.comment.is_empty() && (s.comment == fcomment || s.comment == dep_key) {
                 s.comment = "";
             }
             let show_comment = !s.comment.is_empty() &&
@@ -529,7 +561,7 @@ impl<'a> FeaturesPage<'a> {
                 let has_any_features_set = only.all_features().next().is_some();
                 intro_text = if has_any_features_set { "With" } else { "" };
 
-                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature).is_none() {
+                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature, fcomment).is_none() {
                     return None; // default values, no deps no comments, nothing to show
                 }
                 only.hide_deps = true;

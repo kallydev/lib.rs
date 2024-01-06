@@ -1,3 +1,4 @@
+@use crate::features::FeatExtra;
 @use crate::features::FeaturesPageBorrow;
 @use crate::iter::*;
 @use crate::limit_text_len_mid;
@@ -37,7 +38,7 @@
       @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() || !preface.is_empty() {
         <h2>@title</h2>
         @if are_deps_only {
-          @if t.iter().any(|d| !d.explicit && !d.enabled_by_default()) {
+          @if t.iter().any(|d| !d.f.explicit && !d.f.enabled_by_default()) {
             <p>In crates that don't use <a href="https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies">the <code>dep:</code> syntax</a>, optional dependencies automatically become Cargo features.</p>
           }
         } else {
@@ -46,7 +47,7 @@
           }
 
           <pre lang=toml><code><tt class="m-tag m-tag-tbl">[<tt class="ent-tbl ent-tbl-toml">dependencies</tt>]</tt>
-<tt class="ent-n ent-n-tag">@c.ver.short_name()</tt> = @{ <tt class="ent-n ent-n-tag">version</tt> = <tt class="str-q str-q-dbl">"@c.ver.version()"</tt>@if !c.features_enabled_by_default.is_empty() {, <tt class="ent-n ent-n-tag">default-features</tt> = <tt class="str-q str-q-dbl">false</tt>}, <tt class="ent-n ent-n-tag">features</tt> = <tt class="m-arr m-arr-toml">[@for (last, f) in c.features.iter().chain(&c.only_dependencies).filter(|f| f.explicit || f.non_default_enabled_by().next().is_none()).map(|f| f.key).filter(|&k| k != "default" && !k.starts_with('_')).identify_last() {<tt class="str-q str-q-dbl">"<a href="#feature-@f">@f</a>"</tt>@if !last {, }}]</tt> @}</tt></tt></code></pre>
+<tt class="ent-n ent-n-tag">@c.ver.short_name()</tt> = @{ <tt class="ent-n ent-n-tag">version</tt> = <tt class="str-q str-q-dbl">"@c.ver.version()"</tt>@if !c.features_enabled_by_default.is_empty() {, <tt class="ent-n ent-n-tag">default-features</tt> = <tt class="str-q str-q-dbl">false</tt>}, <tt class="ent-n ent-n-tag">features</tt> = <tt class="m-arr m-arr-toml">[@for (last, f) in c.features.iter().chain(&c.only_dependencies).filter(|f| f.f.explicit || f.f.non_default_enabled_by().next().is_none()).map(|f| f.f.key).filter(|&k| k != "default" && !k.starts_with('_')).identify_last() {<tt class="str-q str-q-dbl">"<a href="#feature-@f">@f</a>"</tt>@if !last {, }}]</tt> @}</tt></tt></code></pre>
 
         }
         @if !preface.is_empty() {
@@ -54,9 +55,9 @@
         }
 
         <dl@if c.has_long_keys { class="long"}>
-          @for (f, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
+          @for (FeatExtra{f, comment, merged_keys, ..}, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
             <dt id="feature-@f.key">
-                @for m in f.merged_keys.iter() { <b id="feature-@m">@m</b> }
+                @for m in merged_keys.iter() { <b id="feature-@m">@m</b> }
                 @if let Some(f_dep) = &f_dep {
                   <a class="package" href="/crates/@f_dep.package"><b@if f.key.len()>20 { class="long"}>@f.key</b></a>
                 } else { <b@if f.key.len()>20 { class="long"}>@f.key</b> }
@@ -91,7 +92,7 @@
                 }
               </dt>
               <dd>
-                @if !f.comment.is_empty() { <blockquote>@c.render_comment(f.comment)</blockquote> } else if f.key == "default" && !c.default_feature_is_empty {
+                @if !comment.is_empty() { <blockquote>@c.render_comment(comment)</blockquote> } else if f.key == "default" && !c.default_feature_is_empty {
                   <p>@if f.enables_deps.is_empty() && f.enables_features.len()==1 {
                     The <code>@for s in &f.enables_features {@s}</code> feature is set <a href="https://doc.rust-lang.org/cargo/reference/features.html#the-default-feature">by default</a>
                   } else {
@@ -99,7 +100,7 @@
                   }
                   whenever <code>@c.ver.short_name()</code> is added without <code><nobr>default-features = false</nobr></code> somewhere in the dependency tree.</p>
                 }
-                @if let Some((text, actions)) = c.enables_deps_merged(f) {
+                @if let Some((text, actions)) = c.enables_deps_merged(f, comment) {
                   <p>@text
                     @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {@if action.show_comment { and } else {,}}
                       @for (list_sep1, ((dep_feature, alt_feature), package)) in action.all_features().comma_list(false) {@list_sep1
@@ -120,7 +121,7 @@
                               }}}}
                   </p>
                 }
-                @if let Some(items) = c.items_enabled_by_feature(f) {
+                @if let Some(items) = c.items_enabled_by_feature(f, comment) {
                   <p>Affects @for (last, i) in items.iter().take(20).identify_last() {
                     <code>@i</code>@if !last {,} else {…}
                   }

@@ -1,5 +1,4 @@
 use ahash::HashMap;
-use crate::features::Order;
 use kitchen_sink::DependencyKind;
 use rich_crate::Dependency;
 use rich_crate::Manifest;
@@ -27,9 +26,7 @@ pub struct DepAction<'a> {
 
 #[derive(Debug)]
 pub struct Feat<'a> {
-    pub(crate) order: Order,
     pub(crate) key: &'a str,
-    pub(crate) merged_keys: Vec<&'a str>,
 
     pub(crate) enables_deps: BTreeMap<&'a str, DepAction<'a>>,
     pub(crate) enables_features: BTreeSet<&'a str>,
@@ -38,7 +35,7 @@ pub struct Feat<'a> {
     /// required-features = []
     pub(crate) required_by: Vec<&'a str>,
 
-    pub(crate) comment: &'a str,
+    /// if false, it's from a dependency definition
     pub(crate) explicit: bool,
 }
 
@@ -53,19 +50,6 @@ impl<'a> Feat<'a> {
 
     pub(crate) fn referenced(&self) -> bool {
         !self.enabled_by.is_empty()
-    }
-
-    pub(crate) fn set_comment(&mut self, comment: &'a str) {
-        if !self.comment.is_empty() {
-            return;
-        }
-        // skip trivial repetition
-        let trimmed_comment = comment.trim();
-        // TODO: check against target package name too
-        if trimmed_comment == self.key || self.enables_deps.contains_key(trimmed_comment) || self.enables_features.contains(trimmed_comment) {
-            return;
-        }
-        self.comment = comment;
     }
 }
 
@@ -157,9 +141,7 @@ impl<'a> FeaturesResolver<'a> {
 
             if is_optional && referenced != Some(true) {
                 all_features.entry(key).or_insert_with(|| Feat {
-                    order: Order::OtherDependency,
                     key,
-                    merged_keys: vec![],
                     enables_features: BTreeSet::default(),
                     enables_deps: BTreeMap::from_iter([(key, DepAction {
                         is_dep_only: false,
@@ -167,7 +149,6 @@ impl<'a> FeaturesResolver<'a> {
                         dep_features: vec![],
                     })]),
                     enabled_by: BTreeSet::new(), // will do later
-                    comment: "",
                     required_by: vec![],
                     explicit: false,
                 });
@@ -211,21 +192,13 @@ impl<'a> FeaturesResolver<'a> {
 
                 (feature_key, Feat {
                     key: feature_key,
-                    merged_keys: vec![],
                     enables_features,
                     required_by: vec![],
                     enables_deps,
-                    order: if feature_key == "default" { Order::Default } else { Order::OtherExplicit },
                     explicit: true,
-                    comment: "", // fixed later
                     enabled_by: BTreeSet::new(), // fixed later
                 })
             }).collect();
-
-        // TODO: fetch crates that it enables, and read their comments
-        // TODO: handle "full" and "all" like std? "test-util"
-
-        // sort build dev deps last?
 
         let mut referenced_as_dep = HashMap::default();
         // features and deps mentioned in [features]
@@ -273,10 +246,6 @@ impl<'a> FeaturesResolver<'a> {
         all_enabled_by.into_iter().for_each(|(key, enabled_by)| {
             if let Some(f) = all_features.get_mut(key) {
                 f.enabled_by = enabled_by;
-                // referenced implicit features are probably just deps in the pre-"dep:" scheme
-                if !f.explicit && f.order == Order::OtherDependency && !f.enabled_by.is_empty() {
-                    f.order = Order::OtherImplicitLast;
-                }
             }
         });
 
