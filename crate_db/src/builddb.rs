@@ -505,7 +505,7 @@ impl BuildDb {
             }
 
             for (origin, origin_str, ver, rustc_version, new_compat, reason) in to_insert {
-                info!("https://lib.rs/compat/{}#{} R.{}={:?} ({})", origin.short_crate_name(), ver, rustc_version, new_compat, reason);
+                info!("https://lib.rs/compat/{}#{} R.{}={:?} ({})", origin.package_name_icase(), ver, rustc_version, new_compat, reason);
                 let result_str = new_compat.as_char().to_string();
                 insert.execute([origin_str.as_str(), &ver, &rustc_version, &result_str, reason])?;
             }

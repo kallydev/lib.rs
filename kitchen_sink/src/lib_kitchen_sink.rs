@@ -1238,7 +1238,7 @@ impl KitchenSink {
                 })?;
 
 
-            let mut meta = tarball::read_repo(&checkout, found.tree, origin.short_crate_name(), &stop)?;
+            let mut meta = tarball::read_repo(&checkout, found.tree, origin.package_name_icase(), &stop)?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
 
@@ -1637,7 +1637,7 @@ impl KitchenSink {
     }
 
     fn canonical_http_of_crate_at_version_cache_key(origin: &Origin, crate_version: &str) -> String {
-        format!("{}-{crate_version}", origin.short_crate_name())
+        format!("{}-{crate_version}", origin.package_name_icase())
     }
 
     pub fn canonical_http_of_crate_at_version_cached(&self, origin: &Origin, crate_version: &str) -> Option<String> {
@@ -1649,7 +1649,7 @@ impl KitchenSink {
             return Ok(s);
         }
 
-        let ver = self.crate_files_summary_from_crates_io_tarball(origin.short_crate_name(), crate_version).await?;
+        let ver = self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version).await?;
         let sha = ver.vcs_info_git_sha1;
         if let Some(sha) = sha {
             let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
@@ -1663,7 +1663,7 @@ impl KitchenSink {
                 return Ok(url);
             }
         }
-        let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.short_crate_name()), version = urlencoding::Encoded(crate_version));
+        let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.package_name_icase()), version = urlencoding::Encoded(crate_version));
         if let Some(sha) = sha {
             use std::fmt::Write;
             let _ = write!(&mut url, "#{}", hex::encode(sha));
@@ -2317,7 +2317,7 @@ impl KitchenSink {
 
         let dedup: HashSet<_> = repo_crates.iter().chain(Some(krate.origin())).collect();
         let valid_ns_prefixes: HashSet<_> = dedup.iter()
-            .map(|o| crate_name_namespace_prefix(o.short_crate_name()))
+            .map(|o| crate_name_namespace_prefix(o.package_name_icase()))
             .collect();
 
         let mut candidates = Vec::with_capacity(32);
@@ -2333,7 +2333,7 @@ impl KitchenSink {
                 .filter(|c| c.deleted_at.is_none())
                 .filter(|c| !dedup.contains(&c.origin))
                 .filter(|c| {
-                    let name = c.origin.short_crate_name();
+                    let name = c.origin.package_name_icase();
                     let suffix = name.rsplit(|c:char| c == '_' || c == '-').next().unwrap();
 
                     suffix != "internal" && suffix != "internals" &&
@@ -2342,7 +2342,7 @@ impl KitchenSink {
                 .filter(|c| dedup2.insert(c.origin.clone()))
                 .map(|c| {
                     // move shorter (root) crate names to the beginning
-                    let hyphens = (1 + c.origin.short_crate_name().bytes().filter(|&b| b == b'_' || b == b'-').count()) as f32;
+                    let hyphens = (1 + c.origin.package_name_icase().bytes().filter(|&b| b == b'_' || b == b'-').count()) as f32;
                     (c.origin, c.crate_ranking / hyphens, c.crate_ranking)
                 })
                 .take(30));
@@ -2737,7 +2737,7 @@ impl KitchenSink {
 
         let mut hidden = false;
         let mut spam = false;
-        if let Some(overrides) = self.category_and_spam_overrides.get(origin.short_crate_name()) {
+        if let Some(overrides) = self.category_and_spam_overrides.get(origin.package_name_icase()) {
             category_slugs = overrides.iter().filter_map(|k| {
                 if k == "hidden" {
                     hidden = true;
@@ -3307,7 +3307,7 @@ impl KitchenSink {
                     let dep_compat = if let Some(cached) = self.crate_rustc_compat_get_cached(&dep_origin) {
                         cached
                     } else {
-                        debug!("recursing to get compat of {}", dep_origin.short_crate_name());
+                        debug!("recursing to get compat of {}", dep_origin.package_name_icase());
                         let dep_rich_crate = self.rich_crate_async(&dep_origin).await.ok()?;
                         self.rustc_compatibility_inner(&dep_rich_crate, in_progress, min_relevant_rustc).await.ok()??
                     };
@@ -3353,8 +3353,8 @@ impl KitchenSink {
                             .min(best_compat); // sparse data with only few failures may be too pessimistic, because other versions may be compatible
                         if c.newest_bad().unwrap_or(0) < dep_newest_bad {
                             if dep_newest_bad >= 25 {
-                                debug!("{} {} MSRV went from {} to {} because of https://lib.rs/compat/{} {} = {}", all.name(), crate_ver, c.newest_bad().unwrap_or(0), dep_newest_bad, dep_origin.short_crate_name(), req, dep_found_ver);
-                                let reason = format!("{} {req}={dep_found_ver} has MSRV {dep_newest_bad}", dep_origin.short_crate_name());
+                                debug!("{} {} MSRV went from {} to {} because of https://lib.rs/compat/{} {} = {}", all.name(), crate_ver, c.newest_bad().unwrap_or(0), dep_newest_bad, dep_origin.package_name_icase(), req, dep_found_ver);
+                                let reason = format!("{} {req}={dep_found_ver} has MSRV {dep_newest_bad}", dep_origin.package_name_icase());
                                 c.add_compat(dep_newest_bad, Compat::BrokenDeps, Some(reason.clone()));
 
                                 // setting this will make builder skip this version.
@@ -3373,7 +3373,7 @@ impl KitchenSink {
                             }
                         } else if dependency_affects_msrv && best_compat >= 45 {
                             // keep track of this only if it's not reflected in `BrokenDeps` (i.e. happens sometimes, not always)
-                            c.requires_dependency_version(dep_origin.short_crate_name(), dep_found_ver.clone(), best_compat);
+                            c.requires_dependency_version(dep_origin.package_name_icase(), dep_found_ver.clone(), best_compat);
                         }
                     }
                 }

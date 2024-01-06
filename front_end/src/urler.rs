@@ -162,7 +162,7 @@ impl Urler {
         if self.own_crate.as_ref() != Some(o) {
             self.crate_abs_path_by_origin(o)
         } else {
-            self.crates_io_crate_by_lowercase_name(o.short_crate_name())
+            self.crates_io_crate_by_lowercase_name(o.package_name_icase())
         }
     }
 

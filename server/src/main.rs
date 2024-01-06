@@ -802,7 +802,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
             let k = match crates.rich_crate_version_async(&o).await {
                 Ok(k) => k,
                 Err(_) => {
-                    let o = Origin::from_crates_io_name(&invert_hyphens(o.short_crate_name()));
+                    let o = Origin::from_crates_io_name(&invert_hyphens(o.package_name_icase()));
                     crates.rich_crate_version_async(&o).await?
                 },
             };

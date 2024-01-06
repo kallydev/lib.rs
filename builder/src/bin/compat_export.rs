@@ -53,7 +53,7 @@ async fn main() {
         }
         let origin = Origin::from_crates_io_name(lowercased_name);
         if let Err(e) = crate_compat(crates, &origin).await {
-            eprintln!("•• {}: {e}", origin.short_crate_name());
+            eprintln!("•• {}: {e}", origin.package_name_icase());
         }
     }).await;
 }
@@ -112,7 +112,7 @@ async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CR
         // if the crate is super compatible, don't bother listing its ancient versions
         if max_rustc > 20 {
             let mut out = String::with_capacity(100);
-            out.push_str(origin.short_crate_name());
+            out.push_str(origin.package_name_icase());
             for (rustc_minor_ver, crate_ver) in by_rustc {
                 write!(&mut out, " 1.{rustc_minor_ver}<={}.{}.{}",
                     crate_ver.major, // don't print prerelease and +garbage

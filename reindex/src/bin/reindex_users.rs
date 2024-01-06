@@ -54,7 +54,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             let _f = concurrency.acquire().await?;
             if stopped() { bail!("stop"); }
 
-            print!("{}… ", o.short_crate_name());
+            print!("{}… ", o.package_name_icase());
             let c = match crates.rich_crate_version_async(&o).await {
                 Ok(c) => c,
                 Err(e) => {

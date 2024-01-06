@@ -179,7 +179,7 @@ impl CrateDb {
         let mut insert_keyword = self.gather_crate_keywords(&c).await?;
 
         let mut out = String::with_capacity(200);
-        let _ = write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.short_crate_name() } else { &origin });
+        let _ = write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.package_name_icase() } else { &origin });
 
         c.category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
@@ -264,13 +264,13 @@ impl CrateDb {
 
         let package = c.manifest.package.as_ref().expect("package");
         let normalized_source_keywords: Vec<_> = package.keywords().iter()
-            .filter(|&k| !k.is_empty() && k != c.origin.short_crate_name())
+            .filter(|&k| !k.is_empty() && k != c.origin.package_name_icase())
             .map(|k| normalize_keyword(k)).collect();
         let keywords = if normalized_source_keywords.len() < 2 {
             // let other write transactions finish
             tokio::task::yield_now().await;
             let weighed_keywords = self.with_read("kwidf", |tx| Self::keywords_by_tf_idf_tx(tx, c.origin)).await?;
-            Self::sorted_keywords(weighed_keywords, c.origin.short_crate_name(), &self.tag_synonyms)
+            Self::sorted_keywords(weighed_keywords, c.origin.package_name_icase(), &self.tag_synonyms)
         } else {
             normalized_source_keywords
         };
@@ -687,7 +687,7 @@ impl CrateDb {
                     }
                 }
                 for old_github_id in current_owners.into_keys() {
-                    to_delete.push((old_github_id, crate_id, origin.short_crate_name()));
+                    to_delete.push((old_github_id, crate_id, origin.package_name_icase()));
                 }
             }
             if !to_delete.is_empty() {
@@ -1230,7 +1230,7 @@ impl CrateDb {
 
         let max = readme_keywords.iter()
             // keyword == crate name is always most popular, and kills other ones
-            .filter(|k| k.1 != c.origin.short_crate_name())
+            .filter(|k| k.1 != c.origin.package_name_icase())
             .max_by(|a,b| a.0.total_cmp(&b.0)).map_or(0., |&(k, _)| k).max(0.00001);
         readme_keywords.retain_mut(|(k, _)| {
             *k = (*k / max).min(1.);
@@ -1240,7 +1240,7 @@ impl CrateDb {
         let num_kw = 5 + readme_keywords.len()/2;
         pick_top_n_unstable_by(&mut readme_keywords, num_kw, |a,b| b.0.total_cmp(&a.0));
 
-        eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.short_crate_name());
+        eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.package_name_icase());
         readme_keywords
     }
 }

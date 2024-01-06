@@ -480,8 +480,8 @@
       @if let Some(crates) = c.related_crates() {
           <nav class=seealso aria-label="See also">
             See also:
-            @for (last, cra) in crates.iter().identify_last() {
-              <a href="@url.crate_by_origin(cra)">@cra.short_crate_name()</a>@if !last {,}
+            @for (last, origin) in crates.iter().identify_last() {
+              <a href="@url.crate_by_origin(origin)">@origin.package_name_icase()</a>@if !last {,}
             }
           </nav>
       }

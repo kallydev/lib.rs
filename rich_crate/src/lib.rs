@@ -107,7 +107,7 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn short_crate_name(&self) -> &str {
+    #[must_use] pub fn package_name_icase(&self) -> &str {
         match self {
             Origin::CratesIo(s) => s,
             Origin::GitHub(r) |
@@ -153,7 +153,7 @@ fn roundtrip() {
     let o1 = Origin::from_crates_io_name("hello");
     let o2 = Origin::from_str(o1.to_str());
     assert_eq!(o1, o2);
-    assert_eq!("hello", o2.short_crate_name());
+    assert_eq!("hello", o2.package_name_icase());
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn roundtrip_gh() {
     let o2 = Origin::from_str(o1.to_str());
     assert_eq!(o1, o2);
     assert_ne!(o1, o3);
-    assert_eq!("baz", o2.short_crate_name());
+    assert_eq!("baz", o2.package_name_icase());
 }
 
 fn is_alnum(q: &str) -> bool {

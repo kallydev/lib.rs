@@ -21,16 +21,16 @@
     @for origin in origins {
     @for w in warnings { @if w.severity > 0 {
       <entry>
-        <title>@origin.short_crate_name(): @w.title</title>
+        <title>@origin.package_name_icase(): @w.title</title>
         <author>
-          <name>lib.rs→@origin.short_crate_name()</name>
+          <name>lib.rs→@origin.package_name_icase()</name>
           <uri>@url.to_absolute(url.crate_abs_path_by_origin(origin))</uri>
         </author>
 
         @if let Some((label, rel_url)) = &w.url {
           <link rel="related" title="@label" href="@url.to_absolute(&**rel_url)"/>
         }
-        <link rel="alternate" title="Dashboard" href="@url.to_absolute(url.crate_maintainer_dashboard_by_github_login(p.login()))#crate-@origin.short_crate_name()"/>
+        <link rel="alternate" title="Dashboard" href="@url.to_absolute(url.crate_maintainer_dashboard_by_github_login(p.login()))#crate-@origin.package_name_icase()"/>
         <category term="l@w.severity" scheme="https://lib.rs#dash" />
 
         <id>@p.atom_id_for(origin, w)</id>
