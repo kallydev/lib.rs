@@ -289,20 +289,22 @@ impl Vs {
 }
 
 
+#[allow(unused)]
 #[derive(Debug)]
 pub(crate) struct CatByTime {
     pub columns: Vec<SmolStr>,
     pub rows: Vec<(SmolStr, SmolStr, Vec<CatByTimeItem>)>,
 }
 
+#[allow(unused)]
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct CatByTimeItem {
     pub num: u32,
     pub pos: u32,
 }
 
+#[allow(unused)]
 fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
-
     let now = Utc::now();
     let current_year = now.year();
     // 2015 was wild and noisy
