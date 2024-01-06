@@ -402,9 +402,9 @@
               <h4>No runtime deps</h4>
               @if dev.is_empty() && build.is_empty() && normal.is_empty() && !c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <h4><a href="@url.features(c.ver)">Features</a></h4>
+                  <h4><a href="@url.features(c.ver.origin(), None)">Features</a></h4>
                   <ul>
-                    @for f in f.iter() {<li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@f</a></li>}
+                    @for f in f.iter() {<li><a href="@url.features(c.ver.origin(), Some(f))" class="feature">@f</a></li>}
                   </ul>
                 }
               }
@@ -442,13 +442,13 @@
             </ul>
               @if !dev.is_empty() || !build.is_empty() || !normal.is_empty() || c.ver.has_buildrs() {
                 @if let Some(f) = c.non_dep_features() {
-                  <h4 class="other-features"><a href="@url.features(c.ver)">Other feature@if f.len() != 1 {s}</a></h4>
+                  <h4 class="other-features"><a href="@url.features(c.ver.origin(), None)">Other feature@if f.len() != 1 {s}</a></h4>
                   <ul class="features @if f.len() > 4 {long}">
                     @for f in f.iter().take(20) {
-                      <li><a href="@url.features_of_package(c.ver.short_name(), f)" class="feature">@limit_text_len_mid(f, 20)</a></li>
+                      <li><a href="@url.features(c.ver.origin(), Some(f))" class="feature">@limit_text_len_mid(f, 20)</a></li>
                     }
                     @if f.len() > 20 {
-                       <li><a href="@url.features(c.ver)">and more</a>…</li>
+                       <li><a href="@url.features(c.ver.origin(), None)">and more</a>…</li>
                     }
                   </ul>
                 }

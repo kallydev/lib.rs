@@ -69,18 +69,19 @@ impl Urler {
     }
 
     /// Summary of all crate's features
-    pub fn features(&self, krate: &RichCrateVersion) -> String {
-        match krate.origin() {
+    pub fn features(&self, origin: &Origin, feature_name: Option<&str>) -> String {
+        let mut url = match origin {
             Origin::CratesIo(lowercase_name) => {
                 format!("/crates/{}/features", Encoded::str(lowercase_name))
             }
             Origin::GitHub(r) => format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
             Origin::GitLab(r) => format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
+        };
+        if let Some(f) = feature_name {
+            use std::fmt::Write;
+            let _ = write!(&mut url, "#feature-{}", Encoded::str(f));
         }
-    }
-
-    pub fn features_of_package(&self, krate: &str, feature: &str) -> String {
-        format!("/crates/{}/features#feature-{}", Encoded::str(krate), Encoded::str(feature))
+        url
     }
 
     pub fn install(&self, origin: &Origin) -> String {

@@ -16,10 +16,10 @@
       }
       @if d.dep.optional() {
         @for (f, enabled) in &d.only_for_features {
-          <a href="@url.features_of_package(c.ver.short_name(), f)" class="feature" title="optional feature">@f@if !*enabled {?}</a>
+          <a href="@url.features(c.ver.origin(), Some(f))" class="feature" title="optional feature">@f@if !*enabled {?}</a>
         }
         @if d.only_for_features.is_empty() {
-          <a href="@url.features_of_package(c.ver.short_name(), &d.user_alias)" class="feature" title="optional feature">
+          <a href="@url.features(c.ver.origin(), Some(&d.user_alias))" class="feature" title="optional feature">
             optional
           </a>
         }
@@ -32,6 +32,6 @@
         }
       }
       @if !d.dep.is_crates_io() {<span class="label label-git">git</span>&nbsp;}<a
-      href="@url.dependency(d)">@d.package</a>@if let Some(updclass)=Some(c.up_to_date_class(d)) {@if updclass != "common" {&nbsp;<span class="version @updclass">@c.pretty_print_req(d.dep.req())</span>}}@for f in d.dep.req_features() {<a href="@url.features_of_package(&d.package, f)" class="with-feature"><wbr>+<span>@limit_text_len_mid(f, 16)</span></a>}
+      href="@url.dependency(d)">@d.package</a>@if let Some(updclass)=Some(c.up_to_date_class(d)) {@if updclass != "common" {&nbsp;<span class="version @updclass">@c.pretty_print_req(d.dep.req())</span>}}@for f in d.dep.req_features() {<a href="@url.features(&d.origin(), Some(f))" class="with-feature"><wbr>+<span>@limit_text_len_mid(f, 16)</span></a>}
     </li>
 }

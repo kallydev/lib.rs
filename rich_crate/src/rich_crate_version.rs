@@ -562,6 +562,14 @@ pub struct RichDep {
 }
 
 impl RichDep {
+    pub fn origin(&self) -> Origin {
+        if let Some(repo) = self.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, &self.package)) {
+            repo
+        } else {
+            Origin::from_crates_io_name(&self.package)
+        }
+    }
+
     pub fn for_features(&self) -> impl Iterator<Item = (&str, bool)> + '_ {
         self.only_for_features.iter().map(|(k, v)| (&**k, *v))
     }

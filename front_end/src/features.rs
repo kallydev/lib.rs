@@ -1,5 +1,6 @@
 use ahash::HashMap;
 use ahash::HashSet;
+use rich_crate::Repo;
 use crate::base_urls_fallback;
 use crate::features_resolver::{DepMeta, DepMetaKind, Feat, FeaturesResolver};
 use crate::make_link_fixer;
@@ -60,11 +61,12 @@ pub struct FeaturesPage<'a> {
     pub(crate) removed_underscore_features: bool,
     pub(crate) preface: String,
     pub(crate) deps_preface: String,
+    /// Key is package name
     dep_comment_once: RefCell<HashSet<(&'a str, &'a str)>>,
 }
 
 pub(crate) struct DepSummary<'a> {
-    pub package: &'a str,
+    pub origin: Origin,
     pub m: &'a DepMeta<'a>,
     pub dep_kind: DependencyKind,
     pub comment: &'a str,
@@ -191,6 +193,9 @@ impl<'a> FeaturesPage<'a> {
     /// get actual features from the index (used later to remove irrelevant defaults)
     /// first arg is version if it wasn't latest
     fn target_crate_features_for_dependency(dep: &Dependency, name: &str, index: &Index) -> Option<(Option<VersionReq>, HashMap<SmolStr, Vec<SmolStr>>)> {
+        if !dep.is_crates_io() {
+            return None;
+        }
         let dep_name_lc = dep.package().unwrap_or(name).as_ascii_lowercase();
         let crates_io_crates = index.crates_io_crates().ok()?;
         let krate = crates_io_crates.get(&dep_name_lc)?;
@@ -369,8 +374,14 @@ impl<'a> FeaturesPage<'a> {
     fn dep_for_key(&'a self, dep_key: &'a str, prefer_optional: bool) -> Option<DepSummary<'a>> {
         let d = self.all_deps.get(dep_key)?;
         let (m, dep_kind) = d.best(prefer_optional)?;
+        let package = m.dep.package().unwrap_or(dep_key);
+        let origin = if let Some(repo) = m.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, package)) {
+            repo
+        } else {
+            Origin::from_crates_io_name(package)
+        };
         Some(DepSummary {
-            package: m.dep.package().unwrap_or(dep_key),
+            origin,
             m, dep_kind,
             comment: d.comment,
             target_crate_features: d.target_crate_features.as_ref(),
@@ -457,7 +468,7 @@ impl<'a> ActionsCombined<'a> {
     }
 
     // features, second feature if related, + package
-    pub fn all_features(&self) -> impl Iterator<Item = ((&str, Option<&str>), &str)> {
+    pub fn all_features(&self) -> impl Iterator<Item = ((&str, Option<&str>), &Origin)> {
         let feature_names = self.dep_features.iter().copied()
             .chain(self.extra_dep_features.iter().map(|s| s.as_str()))
             .filter(|&f| f != "default")
@@ -466,7 +477,7 @@ impl<'a> ActionsCombined<'a> {
         let mut n = 0;
         let deps = self.deps.as_slice();
         let example_deps = std::iter::from_fn(move || {
-            let some_dep = deps.get(n % deps.len()).map(|(_, _, s)| s.package);
+            let some_dep = deps.get(n % deps.len()).map(|(_, _, s)| &s.origin);
             n += 1;
             some_dep
         });
@@ -494,7 +505,7 @@ impl<'a> FeaturesPage<'a> {
                 s.comment = "";
             }
             let show_comment = !s.comment.is_empty() &&
-                self.dep_comment_once.borrow_mut().insert((s.package, s.comment)) &&
+                self.dep_comment_once.borrow_mut().insert((s.m.dep.package().unwrap_or(dep_key), s.comment)) &&
                 unique_comments.insert(s.comment);
 
             // if it's an implicit feature from an optional dep, use optional dep's features
@@ -555,7 +566,7 @@ impl<'a> FeaturesPage<'a> {
             let all_boring = only.deps.iter().all(move |(key, is_conditional, s)| {
                 s.not_latest.is_none() &&
                 !is_conditional && s.dep_kind == DependencyKind::Normal &&
-                *key == feature.key && s.package == feature.key
+                *key == feature.key && s.origin.package_name_icase().eq_ignore_ascii_case(feature.key)
             });
             if all_boring {
                 let has_any_features_set = only.all_features().next().is_some();

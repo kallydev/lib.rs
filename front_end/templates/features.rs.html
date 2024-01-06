@@ -59,7 +59,7 @@
             <dt id="feature-@f.key">
                 @for m in merged_keys.iter() { <b id="feature-@m">@m</b> }
                 @if let Some(f_dep) = &f_dep {
-                  <a class="package" href="/crates/@f_dep.package"><b@if f.key.len()>20 { class="long"}>@f.key</b></a>
+                  <a class="package" href="@url.crate_by_origin(&f_dep.origin)"><b@if f.key.len()>20 { class="long"}>@f.key</b></a>
                 } else { <b@if f.key.len()>20 { class="long"}>@f.key</b> }
                 @if f.enabled_by_default() && f.key != "default" {
                   <span class="feature label-default" title="use default-features = false">default</span>
@@ -103,9 +103,9 @@
                 @if let Some((text, actions)) = c.enables_deps_merged(f, comment) {
                   <p>@text
                     @for (list_sep0, action) in actions.iter().comma_list(true) {@if list_sep0 != "" {@if action.show_comment { and } else {,}}
-                      @for (list_sep1, ((dep_feature, alt_feature), package)) in action.all_features().comma_list(false) {@list_sep1
-                        <a class="feat-link" href="@url.features_of_package(package, dep_feature)">@limit_text_len_mid(dep_feature, 35)</a>@if let Some(alt_feature) = alt_feature {
-                          (<a class="feat-link" href="@url.features_of_package(package, alt_feature)">@limit_text_len_mid(alt_feature, 35)</a>)} else if dep_feature == "default" { features}}
+                      @for (list_sep1, ((dep_feature, alt_feature), origin)) in action.all_features().comma_list(false) {@list_sep1
+                        <a class="feat-link" href="@url.features(origin, Some(dep_feature))">@limit_text_len_mid(dep_feature, 35)</a>@if let Some(alt_feature) = alt_feature {
+                          (<a class="feat-link" href="@url.features(origin, Some(alt_feature))">@limit_text_len_mid(alt_feature, 35)</a>)} else if dep_feature == "default" { features}}
 
                         @if !action.hide_deps {
                           @if action.all_features().next().is_some() { of }
@@ -113,11 +113,11 @@
                             @if conditional { <span class="feature label-optional" title="only if already set">optional</span> }
 
                             @if let Some(default_feature) = action.an_example_feature().filter(|_| list_sep != "") {
-                              <a href="@url.features_of_package(dep.package, default_feature)" @if dep.package != dep_key { title="alias @dep_key" }>}
+                              <a href="@url.features(&dep.origin, Some(default_feature))" @if !dep.origin.package_name_icase().eq_ignore_ascii_case(dep_key) { title="alias @dep_key" }>}
                             else {
-                              <a href="/crates/@dep.package" @if dep.package != dep_key { title="alias @dep_key" }>}@dep.package@if let Some(not_latest) = &dep.not_latest {
+                              <a href="@url.crate_by_origin(&dep.origin)" @if !dep.origin.package_name_icase().eq_ignore_ascii_case(dep_key) { title="alias @dep_key" }>}@dep.origin.package_name_icase()@if let Some(not_latest) = &dep.not_latest {
                               <strong class="outdated">@not_latest</strong>}</a>@if action.show_comment && !dep.comment.is_empty() {
-                                </p><blockquote>@if actions.len()>1 {<small>@dep.package:</small> }@c.render_comment(dep.comment)</blockquote><p>
+                                </p><blockquote>@if actions.len()>1 {<small>@dep.origin.package_name_icase():</small> }@c.render_comment(dep.comment)</blockquote><p>
                               }}}}
                   </p>
                 }
