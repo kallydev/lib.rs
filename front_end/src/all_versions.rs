@@ -29,6 +29,7 @@ pub struct AllVersions<'a> {
     pub(crate) has_authors: bool,
     pub(crate) has_feat_changes: bool,
     pub(crate) has_deps_changes: bool,
+    pub(crate) most_recent_features: HashSet<&'a str>,
 }
 
 #[derive(Debug)]
@@ -39,7 +40,7 @@ pub(crate) struct VerRow<'a> {
     pub version: SemVer,
     pub release_date: DateTime<Utc>,
     // pub git_rev: Option<String>,
-    pub deps_added: Vec<&'a str>,
+    pub deps_added: Vec<(&'a str, Origin)>,
     pub deps_removed: Vec<&'a str>,
     pub deps_upgraded: Vec<(&'a str, SmolStr)>,
     pub feat_added: Vec<&'a str>,
@@ -158,11 +159,6 @@ impl<'a> AllVersions<'a> {
             };
 
             // let git_rev = None;
-            let mut feat_added = Vec::new();
-            let mut feat_removed = Vec::new();
-            let mut deps_added = Vec::new();
-            let mut deps_removed = Vec::new();
-            let mut deps_upgraded = Vec::new();
 
             let is_semver_major_change = match &prev_semver {
                 Some(prev) => semver_major_differs(prev, &version),
@@ -183,11 +179,11 @@ impl<'a> AllVersions<'a> {
                     version,
                     release_date,
                     is_semver_major_change,
-                    deps_added,
-                    deps_removed,
-                    deps_upgraded,
-                    feat_added,
-                    feat_removed,
+                    deps_added: Vec::new(),
+                    deps_removed: Vec::new(),
+                    deps_upgraded: Vec::new(),
+                    feat_added: Vec::new(),
+                    feat_removed: Vec::new(),
                     dl,
                     yanked_by,
                     published_by,
@@ -196,6 +192,12 @@ impl<'a> AllVersions<'a> {
                     version_url_label: "",
                 }
             }
+
+            let mut feat_added = Vec::new();
+            let mut feat_removed = Vec::new();
+            let mut deps_removed = Vec::new();
+            let mut deps_upgraded = Vec::new();
+            let mut deps_added = Vec::new();
 
             if let Some(mut prev) = mem::take(&mut prev_required_deps) {
                 for (new_k, new_v) in &required_deps {
@@ -225,6 +227,7 @@ impl<'a> AllVersions<'a> {
             let features: HashSet<&str> = version_meta.features().keys().map(|s| s.as_str())
                 .filter(|&k| !k.starts_with('_') && k != "default")
                 .collect();
+
             if let Some(prev) = &prev_features {
                 feat_added.extend(features.difference(prev));
                 feat_removed.extend(prev.difference(&features));
@@ -256,7 +259,7 @@ impl<'a> AllVersions<'a> {
                 release_date,
                 is_semver_major_change,
                 deps_removed,
-                deps_added,
+                deps_added: deps_added.into_iter().map(|d| (d, Origin::from_crates_io_name(d))).collect(),
                 deps_upgraded,
                 feat_added,
                 feat_removed,
@@ -268,6 +271,9 @@ impl<'a> AllVersions<'a> {
                 version_url_label,
             }
         }).collect();
+
+        // they were scanned from oldest, so last one is most recent
+        let most_recent_features = prev_features.unwrap_or_default();
 
         // Add license changes. Take from datadump to avoid tarballs?
         // Add owner changes. Already have data based on dates.
@@ -294,6 +300,7 @@ impl<'a> AllVersions<'a> {
             has_feat_changes: version_history.iter().any(|v| !v.feat_added.is_empty() || !v.feat_removed.is_empty()),
             has_deps_changes: version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty()),
             changelog_url,
+            most_recent_features,
             version_history,
             capitalized_name,
             origin,

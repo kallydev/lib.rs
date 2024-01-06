@@ -81,8 +81,8 @@
           <td class="deps">
             @if !v.deps_added.is_empty() || !v.deps_upgraded.is_empty() || !v.deps_removed.is_empty() {
               <ul>
-                @for dep in &v.deps_added {
-                  <li class="add"><ins>@dep</ins></li>
+                @for (dep, origin) in &v.deps_added {
+                  <li class="add"><ins><a href="@url.crate_by_origin(origin)">@dep</a></ins></li>
                 }
                 @for (dep,ver) in &v.deps_upgraded {
                   <li class="up">@dep <ins>@ver</ins></li>
@@ -99,7 +99,7 @@
             @if !v.feat_added.is_empty() || !v.feat_removed.is_empty() {
               <ul>
                 @for f in &v.feat_added {
-                  <li class="add"><ins>@f</ins></li>
+                  <li class="add"><ins>@if c.most_recent_features.contains(f) {<a href="@url.features(&c.origin, Some(f))">@f</a>} else {@f}</ins></li>
                 }
                 @for f in &v.feat_removed {
                   <li class="rm"><del>@f</del></li>
