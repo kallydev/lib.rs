@@ -40,19 +40,19 @@ RUN rustup set profile minimal
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    35,
-    40,
-    45,
-    50,
-    55,
-    56,
-    58,
-    60,
-    62,
-    66,
-    68,
-    69,
-    73,
+    35+1,
+    40+1,
+    45+1,
+    50+1,
+    55+1,
+    56+1,
+    58+1,
+    60+1,
+    62+1,
+    66+1,
+    68+1,
+    69+1,
+    73+1,
 ];
 
 use crate_db::builddb::*;
