@@ -38,7 +38,7 @@
       @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() || !preface.is_empty() {
         <h2>@title</h2>
         @if are_deps_only {
-          @if t.iter().any(|d| !d.f.explicit && !d.f.enabled_by_default()) {
+          @if t.iter().any(|d| !d.f.explicit && !d.f.is_enabled_by_default()) {
             <p>In crates that don't use <a href="https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies">the <code>dep:</code> syntax</a>, optional dependencies automatically become Cargo features.</p>
           }
         } else {
@@ -61,7 +61,7 @@
                 @if let Some(f_dep) = &f_dep {
                   <a class="package" href="@url.crate_by_origin(&f_dep.origin)"><b@if f.key.len()>20 { class="long"}>@f.key</b></a>
                 } else { <b@if f.key.len()>20 { class="long"}>@f.key</b> }
-                @if f.enabled_by_default() && f.key != "default" {
+                @if f.is_enabled_by_default() && f.key != "default" {
                   <span class="feature label-default" title="use default-features = false">default</span>
                 }
                 @if let Some(f_dep) = &f_dep {
@@ -73,7 +73,7 @@
                   <span title="@e enables @f.key" class="feature label-default"><a class="feat-link" href="#feature-@e">@limit_text_len_mid(e, 35)</a>@if !enabled {?}</span>
                 }
 
-                @if !f.explicit && !f.referenced() {
+                @if !f.explicit && !f.is_referenced() {
                   <span class="feature label-optional">implicit feature</span>
                 }
 
@@ -127,8 +127,8 @@
                   }
                   </p>
                 }
-                @if !f.required_by.is_empty() {
-                  <p>Required by @if f.required_by.len()==1 {the} @for (sep, name) in f.required_by.iter().comma_list(false) {@sep @name} @if f.required_by.len()==1 {binary} else {binaries}</p>
+                @if !f.required_by_bins.is_empty() {
+                  <p>Required by @if f.required_by_bins.len()==1 {the} @for (sep, name) in f.required_by_bins.iter().comma_list(false) {@sep @name} @if f.required_by_bins.len()==1 {binary} else {binaries}</p>
                 }
               </dd>
           }

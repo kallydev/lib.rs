@@ -2,7 +2,7 @@ use ahash::HashMap;
 use ahash::HashSet;
 use rich_crate::Repo;
 use crate::base_urls_fallback;
-use crate::features_resolver::{DepMeta, DepMetaKind, Feat, FeaturesResolver};
+use crate::features_resolver::{DepMeta, DepMetaKind, Feature, FeaturesResolver};
 use crate::make_link_fixer;
 use crate::Page;
 use crate::render_maybe_markdown_paragraph;
@@ -53,7 +53,7 @@ pub struct FeaturesPage<'a> {
     pub(crate) default_feature_is_empty: bool,
 
     pub(crate) items_enabled_by_features: &'a FeaturesEnableItems,
-    all_deps: HashMap<&'a str, DepMetaKind<'a>>,
+    all_deps: HashMap<&'a str, DepMetaKindExtra<'a>>,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
     pub(crate) has_long_keys: bool,
@@ -72,14 +72,52 @@ pub(crate) struct DepSummary<'a> {
     pub comment: &'a str,
     /// If req matches old ver
     pub not_latest: Option<VersionReq>,
-    pub target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
+    target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
+}
+
+#[derive(Default)]
+struct DepMetaKindExtra<'a> {
+    d: DepMetaKind<'a>,
+    comment: &'a str,
+    /// req matches old dep
+    not_latest: Option<VersionReq>,
+    target_crate_features: Option<HashMap<SmolStr, Vec<SmolStr>>>,
+}
+
+impl<'a> DepMetaKindExtra<'a> {
+    pub(crate) fn best(&self, prefer_optional: bool) -> Option<(&DepMeta<'a>, DependencyKind)> {
+        [
+            (&self.d.normal, DependencyKind::Normal),
+            (&self.d.build, DependencyKind::Build),
+            (&self.d.dev, DependencyKind::Dev),
+        ].into_iter()
+        .filter_map(|(d, k)| Some((d.as_ref()?, k)))
+        .find(move |(d, _)| !prefer_optional || d.is_optional)
+    }
+
+    pub(crate) fn set_comment(&mut self, key: &str, comment: &'a str) {
+        if !self.comment.is_empty() {
+            return;
+        }
+        let trimmed_comment = comment.trim();
+        if trimmed_comment == key {
+            return;
+        }
+        // skip trivial repetition
+        if let Some((d, _)) = self.best(false) {
+            if d.dep.package().map_or(false, move |p| p == trimmed_comment) {
+                return;
+            }
+        }
+        self.comment = comment;
+    }
 }
 
 pub(crate) struct FeatExtra<'a> {
     order: Order,
     pub(crate) merged_keys: Vec<&'a str>,
     pub(crate) comment: &'a str,
-    pub(crate) f: Feat<'a>,
+    pub(crate) f: Feature<'a>,
 }
 
 impl<'a> FeatExtra<'a> {
@@ -117,19 +155,27 @@ impl<'a> FeaturesPage<'a> {
         let is_test_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::testing");
         let is_profiling_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::profiling");
 
-        let fr = FeaturesResolver::new(krate.manifest(), items_enabled_by_features);
-        let mut all_features: HashMap<_, _> = fr.all_features.into_iter().map(|(k, f)| {
+        let FeaturesResolver { all_features, all_deps, removed_underscore_features } = FeaturesResolver::new(krate.manifest(), &|k| {
+            items_enabled_by_features.contains_key(k)
+        });
+        let mut all_deps = all_deps.into_iter().map(|(k, d)| {
+            (k, DepMetaKindExtra { d, comment: "", not_latest: None, target_crate_features: None })
+        }).collect();
+        let mut all_features: HashMap<_, _> = all_features.into_iter().map(|(k, mut f)| {
             let order = if f.explicit {
                 if k == "default" { Order::Default } else { Order::OtherExplicit }
             } else {
                 // referenced implicit features are probably just deps in the pre-"dep:" scheme
                 if !f.enabled_by.is_empty() { Order::OtherImplicitLast } else { Order::OtherDependency }
             };
+
+            // reduce name repetition for binary names
+            if f.required_by_bins.len() == 1 && f.required_by_bins[0] == krate.short_name() {
+                f.required_by_bins[0] = ""; // front-end template supports this
+            }
+
             (k, FeatExtra { order, merged_keys: Vec::new(), comment: "", f })
         }).collect();
-        let mut all_deps = fr.all_deps;
-        let removed_underscore_features = fr.removed_underscore_features;
-
 
         let mut preface = String::new();
         let mut deps_preface = String::new();
@@ -139,13 +185,12 @@ impl<'a> FeaturesPage<'a> {
 
         let default_feature = all_features.get("default");
         let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.f.enables_features.iter().chain(f.f.enables_deps.keys()).copied()).collect();
-        let default_feature_is_empty = default_feature.map_or(true, |f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.referenced());
+        let default_feature_is_empty = default_feature.map_or(true, |f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.is_referenced());
         let default_feature_has_comment = default_feature.map_or(false, |f| !f.comment.is_empty());
         // just don't bother showing it if it's a dud
         if default_feature_is_empty && !default_feature_has_comment {
             all_features.remove("default");
         }
-
 
         let (mut features_resolved, mut only_dependencies): (Vec<_>, _) = all_features.into_values().partition(|f| f.f.explicit);
         Self::sort(&mut features_resolved, is_test_related_crate, is_profiling_related_crate);
@@ -157,7 +202,7 @@ impl<'a> FeaturesPage<'a> {
         }
 
         let all_features_are_boring = only_dependencies.is_empty() && items_enabled_by_features.is_empty() &&
-            features_resolved.iter().all(|f| f.comment.is_empty() && f.f.required_by.is_empty())
+            features_resolved.iter().all(|f| f.comment.is_empty() && f.f.required_by_bins.is_empty())
             && all_deps.values().all(|d| d.comment.is_empty());
 
         let index = kitchen_sink.index()?;
@@ -238,7 +283,7 @@ impl<'a> FeaturesPage<'a> {
                 f.enables_deps == last.enables_deps &&
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
-                f.required_by == last.required_by &&
+                f.required_by_bins == last.required_by_bins &&
                 items_enabled.get(f.key) == items_enabled.get(last.key) {
                     let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last_merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
                     if has_long_keys {
@@ -314,7 +359,7 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, FeatExtra<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>) {
+    fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, FeatExtra<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKindExtra<'a>>) {
         // Apply manual order and comments to [features] section
         for (i, det) in details.features.iter().enumerate() {
             if !det.key.is_empty() {
@@ -354,7 +399,7 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn items_enabled_by_feature(&self, feature: &Feat, comment: &str) -> Option<Vec<&str>> {
+    pub(crate) fn items_enabled_by_feature(&self, feature: &Feature, comment: &str) -> Option<Vec<&str>> {
         let items = self.items_enabled_by_features.get(feature.key)?.as_slice();
         let items: Vec<_> = items.iter()
             .map(|item| item.as_str())
@@ -487,7 +532,7 @@ impl<'a> ActionsCombined<'a> {
 
 impl<'a> FeaturesPage<'a> {
     /// Merge adjacent actions to reduce repetition
-    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feat, fcomment: &str) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
+    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feature, fcomment: &str) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
         if feature.enables_deps.is_empty() {
             return None;
         }

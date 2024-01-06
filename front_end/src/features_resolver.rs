@@ -2,53 +2,57 @@ use ahash::HashMap;
 use kitchen_sink::DependencyKind;
 use rich_crate::Dependency;
 use rich_crate::Manifest;
-use semver::VersionReq;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::hash_map::Entry;
-use util::SmolStr;
 
 pub(crate) struct FeaturesResolver<'a> {
-    pub all_features: HashMap<&'a str, Feat<'a>>,
+    pub all_features: HashMap<&'a str, Feature<'a>>,
     pub all_deps: HashMap<&'a str, DepMetaKind<'a>>,
     pub removed_underscore_features: bool,
 }
 
+/// How an enabled feature affects the dependency
 #[derive(Debug, PartialEq)]
 pub struct DepAction<'a> {
-    /// has ?
+    /// Uses `?` syntax, so it doesn't enable the depenency
     pub is_conditional: bool,
-    /// has dep: or ?
+    /// Uses `dep:` or `?` syntax, so it doesn't imply a feature name
     pub is_dep_only: bool,
-    /// text after slash (combined from multiple instances)
+    /// Features of the dependency to enable (text after slash, possibly combined from multiple instances)
     pub dep_features: Vec<&'a str>,
 }
 
 #[derive(Debug)]
-pub struct Feat<'a> {
+pub struct Feature<'a> {
+    /// Name of the feature
     pub(crate) key: &'a str,
-
+    /// Deps by their manifest key (the key isn't always the same as the crate name)
     pub(crate) enables_deps: BTreeMap<&'a str, DepAction<'a>>,
+    /// Enables these explicitly named features
     pub(crate) enables_features: BTreeSet<&'a str>,
+    /// Keys of other features that enable this feature (this is shallow, not recursive)
     pub(crate) enabled_by: BTreeSet<&'a str>,
 
-    /// required-features = []
-    pub(crate) required_by: Vec<&'a str>,
+    /// Names of binaries that have `required-features = [this feature]`
+    pub(crate) required_by_bins: Vec<&'a str>,
 
-    /// if false, it's from a dependency definition
+    /// If true, it's from `[features]`. If false, it's from `[dependencies]`.
     pub(crate) explicit: bool,
 }
 
-impl<'a> Feat<'a> {
+impl<'a> Feature<'a> {
+    /// `enabled_by` except `"default"`
     pub(crate) fn non_default_enabled_by(&self) -> impl Iterator<Item = &str> {
         self.enabled_by.iter().copied().filter(|&e| e != "default")
     }
 
-    pub(crate) fn enabled_by_default(&self) -> bool {
+    pub(crate) fn is_enabled_by_default(&self) -> bool {
         self.enabled_by.contains("default")
     }
 
-    pub(crate) fn referenced(&self) -> bool {
+    /// Is any feature using this one?
+    pub(crate) fn is_referenced(&self) -> bool {
         !self.enabled_by.is_empty()
     }
 }
@@ -64,52 +68,20 @@ pub struct DepMetaKind<'a> {
     pub normal: Option<DepMeta<'a>>,
     pub build: Option<DepMeta<'a>>,
     pub dev: Option<DepMeta<'a>>,
-    pub comment: &'a str,
-    /// req matches old dep
-    pub not_latest: Option<VersionReq>,
-    pub target_crate_features: Option<HashMap<SmolStr, Vec<SmolStr>>>,
 }
 
 impl<'a> DepMetaKind<'a> {
-    fn entry(&mut self, kind: DependencyKind) -> &mut Option<DepMeta<'a>> {
+    fn get_mut(&mut self, kind: DependencyKind) -> &mut Option<DepMeta<'a>> {
         match kind {
             DependencyKind::Normal => &mut self.normal,
             DependencyKind::Dev => &mut self.dev,
             DependencyKind::Build => &mut self.build,
         }
     }
-
-    pub(crate) fn best(&self, prefer_optional: bool) -> Option<(&DepMeta<'a>, DependencyKind)> {
-        [
-            (&self.normal, DependencyKind::Normal),
-            (&self.build, DependencyKind::Build),
-            (&self.dev, DependencyKind::Dev),
-        ].into_iter()
-        .filter_map(|(d, k)| Some((d.as_ref()?, k)))
-        .find(move |(d, _)| !prefer_optional || d.is_optional)
-    }
-
-    pub(crate) fn set_comment(&mut self, key: &str, comment: &'a str) {
-        if !self.comment.is_empty() {
-            return;
-        }
-        let trimmed_comment = comment.trim();
-        if trimmed_comment == key {
-            return;
-        }
-        // skip trivial repetition
-        if let Some((d, _)) = self.best(false) {
-            if d.dep.package().map_or(false, move |p| p == trimmed_comment) {
-                return;
-            }
-        }
-        self.comment = comment;
-    }
 }
 
 impl<'a> FeaturesResolver<'a> {
-
-    fn add_implied_optional_deps(all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>, deps: &'a BTreeMap<String, Dependency>, all_features: &mut HashMap<&'a str, Feat<'a>>, referenced_as_dep: &mut HashMap<&'a str, bool>, dep_kind: DependencyKind, only_for_target: Option<&'a str>) {
+    fn add_implied_optional_deps(all_deps: &mut HashMap<&'a str, DepMetaKind<'a>>, deps: &'a BTreeMap<String, Dependency>, all_features: &mut HashMap<&'a str, Feature<'a>>, referenced_as_dep: &mut HashMap<&'a str, bool>, dep_kind: DependencyKind, only_for_target: Option<&'a str>) {
         for (key, dep) in deps.iter().take(1000) {
             let key = key.as_str();
 
@@ -124,7 +96,7 @@ impl<'a> FeaturesResolver<'a> {
                 continue;
             }
 
-            let out = entry.or_insert_with(DepMetaKind::default).entry(dep_kind).get_or_insert_with(|| DepMeta {
+            let out = entry.or_insert_with(DepMetaKind::default).get_mut(dep_kind).get_or_insert_with(|| DepMeta {
                 dep,
                 is_optional,
                 // if creating, this is the first time seeing the dep, so it is target-specific, since general deps were processed earlier
@@ -140,7 +112,7 @@ impl<'a> FeaturesResolver<'a> {
             }
 
             if is_optional && referenced != Some(true) {
-                all_features.entry(key).or_insert_with(|| Feat {
+                all_features.entry(key).or_insert_with(|| Feature {
                     key,
                     enables_features: BTreeSet::default(),
                     enables_deps: BTreeMap::from_iter([(key, DepAction {
@@ -149,14 +121,14 @@ impl<'a> FeaturesResolver<'a> {
                         dep_features: vec![],
                     })]),
                     enabled_by: BTreeSet::new(), // will do later
-                    required_by: vec![],
+                    required_by_bins: vec![],
                     explicit: false,
                 });
             }
         }
     }
 
-    pub(crate) fn new(krate: &'a Manifest, items_enabled_by_features: &HashMap<SmolStr, Vec<String>>) -> Self {
+    pub(crate) fn new(krate: &'a Manifest, always_keep: &dyn Fn(&str) -> bool) -> Self {
         let has_explicit_default = krate.features.contains_key("default");
 
         // explicit features never overlap with deps, unless using "dep:" syntax
@@ -190,17 +162,34 @@ impl<'a> FeaturesResolver<'a> {
                     }
                 });
 
-                (feature_key, Feat {
+                (feature_key, Feature {
                     key: feature_key,
                     enables_features,
-                    required_by: vec![],
+                    required_by_bins: vec![],
                     enables_deps,
                     explicit: true,
                     enabled_by: BTreeSet::new(), // fixed later
                 })
             }).collect();
 
+        let all_deps = Self::add_deps(krate, &mut all_features);
+
+        Self::set_required_by_bins(krate, &mut all_features);
+
+        Self::set_enabled_by(&mut all_features);
+
+        let removed_underscore_features = Self::remove_underscore_features(&mut all_features, always_keep);
+
+        Self {
+            all_features,
+            all_deps,
+            removed_underscore_features,
+        }
+    }
+
+    fn add_deps(krate: &'a Manifest, all_features: &mut HashMap<&'a str, Feature<'a>>) -> HashMap<&'a str, DepMetaKind<'a>> {
         let mut referenced_as_dep = HashMap::default();
+
         // features and deps mentioned in [features]
         all_features.values().for_each(|f| {
             f.enables_deps.iter().for_each(|(&dep_key, a)| {
@@ -213,32 +202,36 @@ impl<'a> FeaturesResolver<'a> {
 
         // First one wins, so order is important
         let mut all_deps = HashMap::default();
-        Self::add_implied_optional_deps(&mut all_deps, &krate.dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Normal, None);
-        Self::add_implied_optional_deps(&mut all_deps, &krate.build_dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Build, None);
-        Self::add_implied_optional_deps(&mut all_deps, &krate.dev_dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Dev, None);
+        Self::add_implied_optional_deps(&mut all_deps, &krate.dependencies, all_features, &mut referenced_as_dep, DependencyKind::Normal, None);
+        Self::add_implied_optional_deps(&mut all_deps, &krate.build_dependencies, all_features, &mut referenced_as_dep, DependencyKind::Build, None);
         for (target_cfg, target_deps) in &krate.target  {
-            Self::add_implied_optional_deps(&mut all_deps, &target_deps.dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Normal, Some(target_cfg));
-            Self::add_implied_optional_deps(&mut all_deps, &target_deps.build_dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Build, Some(target_cfg));
-            Self::add_implied_optional_deps(&mut all_deps, &target_deps.dev_dependencies, &mut all_features, &mut referenced_as_dep, DependencyKind::Dev, Some(target_cfg));
+            Self::add_implied_optional_deps(&mut all_deps, &target_deps.dependencies, all_features, &mut referenced_as_dep, DependencyKind::Normal, Some(target_cfg));
+            Self::add_implied_optional_deps(&mut all_deps, &target_deps.build_dependencies, all_features, &mut referenced_as_dep, DependencyKind::Build, Some(target_cfg));
         }
-        drop(referenced_as_dep);
+        Self::add_implied_optional_deps(&mut all_deps, &krate.dev_dependencies, all_features, &mut referenced_as_dep, DependencyKind::Dev, None);
+        for (target_cfg, target_deps) in &krate.target  {
+            Self::add_implied_optional_deps(&mut all_deps, &target_deps.dev_dependencies, all_features, &mut referenced_as_dep, DependencyKind::Dev, Some(target_cfg));
+        }
+        all_deps
+    }
 
+    fn set_required_by_bins(krate: &'a Manifest, all_features: &mut HashMap<&'a str, Feature<'a>>) {
         krate.bin.iter().for_each(|bin| {
             for f in &bin.required_features {
                 if let Some(f) = all_features.get_mut(f.as_str()) {
-                    f.required_by.push(bin.name.as_deref().unwrap_or_else(|| {
-                        if krate.bin.len() == 1 { "" } else { krate.package().name() }
-                    }));
+                    f.required_by_bins.push(bin.name.as_deref().unwrap_or_else(|| krate.package().name()));
                 }
             }
         });
+    }
 
+    fn set_enabled_by(all_features: &mut HashMap<&'a str, Feature<'a>>) {
         // Set enabled_by
         let mut all_enabled_by = HashMap::default();
-        all_features.iter().for_each(|(feature_key, f)| {
+        all_features.iter().for_each(|(&feature_key, f)| {
             f.enables_features.iter().copied()
                 .for_each(|action_key| {
-                    all_enabled_by.entry(action_key).or_insert_with(BTreeSet::new).insert(*feature_key);
+                    all_enabled_by.entry(action_key).or_insert_with(BTreeSet::new).insert(feature_key);
                 });
         });
 
@@ -248,18 +241,25 @@ impl<'a> FeaturesResolver<'a> {
                 f.enabled_by = enabled_by;
             }
         });
+    }
 
+    fn remove_underscore_features(all_features: &mut HashMap<&str, Feature<'_>>, always_keep: &dyn Fn(&str) -> bool) -> bool {
         // find __features
         let mut janky_features = HashMap::default();
-        all_features.retain(|&k, f| if k.starts_with('_') &&
-            f.enables_deps.is_empty() && // can't be bothered to merge actions properly
-            !items_enabled_by_features.contains_key(k) && // that is useful info
-            !f.enables_features.iter().any(|k| k.starts_with('_')) // recursive bad features are too annoying to remove
-            {
+        all_features.retain(|&k, f| {
+            let remove = k.starts_with('_') &&
+                f.enables_deps.is_empty() && // can't be bothered to merge actions properly
+                !always_keep(k) && // that is useful info
+                !f.enables_features.iter().any(|k| k.starts_with('_')); // recursive bad features are too annoying to remove
+            if remove {
                 janky_features.insert(k, (std::mem::take(&mut f.enables_features), std::mem::take(&mut f.enabled_by))); false
-            } else { true });
+            } else {
+                true
+            }
+        });
 
         let removed_underscore_features = !janky_features.is_empty();
+
         // remove __features
         janky_features.into_iter().for_each(|(bad_feature, (bad_enables_features, bad_enabled_by))| {
             bad_enabled_by.iter().for_each(|&affected| {
@@ -276,11 +276,7 @@ impl<'a> FeaturesResolver<'a> {
                 }
             });
         });
-
-        Self {
-            all_features,
-            all_deps,
-            removed_underscore_features,
-        }
+        removed_underscore_features
     }
 }
+
