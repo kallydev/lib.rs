@@ -13,7 +13,7 @@ path = "src/lib_ranking.rs"
 rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
 chrono = { workspace = true }
-cargo_toml = "0.17"
+cargo_toml = { workspace = true }
 render_readme = { path = "../render_readme" }
 semver = "1.0.14"
 itertools = "0.12.0"
