@@ -11,8 +11,7 @@ mod author_page;
 mod cat_page;
 mod crate_page;
 mod crev;
-mod features;
-mod features_resolver;
+mod features_page;
 mod download_graph;
 mod global_stats;
 mod home_page;
@@ -237,7 +236,7 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
 pub fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::features::FeaturesPage::new(renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
+    let c = crate::features_page::FeaturesPage::new(renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;
     Ok(())
 }
