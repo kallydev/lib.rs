@@ -14,6 +14,7 @@ use kitchen_sink::DependencyKind;
 use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
+use kitchen_sink::{Target, Cfg};
 use log::error;
 use manifest::is_no_std_feature;
 use render_readme::LinksContext;
@@ -85,14 +86,14 @@ struct DepMetaKindExtra<'a> {
 }
 
 impl<'a> DepMetaKindExtra<'a> {
-    pub(crate) fn best(&self, prefer_optional: bool) -> Option<(&FeatureDependencyDetail<'a>, DependencyKind)> {
+    pub(crate) fn find_best(&self, prefer_optional: bool) -> Option<(&FeatureDependencyDetail<'a>, DependencyKind)> {
         [
-            (&self.d.normal, DependencyKind::Normal),
-            (&self.d.build, DependencyKind::Build),
-            (&self.d.dev, DependencyKind::Dev),
+            (self.d.normal.as_ref(), DependencyKind::Normal),
+            (self.d.build.as_ref(), DependencyKind::Build),
+            (self.d.dev.as_ref(), DependencyKind::Dev),
         ].into_iter()
-        .filter_map(|(d, k)| Some((d.as_ref()?, k)))
-        .find(move |(d, _)| !prefer_optional || d.is_optional)
+        .filter_map(|(d, k)| Some((d?, k)))
+        .find(|(d, _)| !prefer_optional || d.is_optional)
     }
 
     pub(crate) fn set_comment(&mut self, key: &str, comment: &'a str) {
@@ -160,7 +161,7 @@ impl<'a> FeaturesPage<'a> {
                 if k == "default" { Order::Default } else { Order::OtherExplicit }
             } else {
                 // referenced implicit features are probably just deps in the pre-"dep:" scheme
-                if !f.enabled_by.is_empty() { Order::OtherImplicitLast } else { Order::OtherDependency }
+                if f.is_referenced() { Order::OtherImplicitLast } else { Order::OtherDependency }
             };
 
             // reduce name repetition for binary names
@@ -201,7 +202,7 @@ impl<'a> FeaturesPage<'a> {
 
         let index = kitchen_sink.index()?;
         all_deps.iter_mut().for_each(move |(&dep_key, dep_meta)| {
-            if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(dep_meta.d.dep, dep_key, index) {
+            if let Some((not_latest, target_crate_features)) = Self::target_crate_features_for_dependency(dep_meta.d.dep(), dep_key, index) {
                 dep_meta.target_crate_features = Some(target_crate_features);
                 dep_meta.not_latest = not_latest;
             }
@@ -224,6 +225,12 @@ impl<'a> FeaturesPage<'a> {
             all_features_are_boring,
             removed_hidden_features,
             dep_comment_once: Default::default(),
+        })
+    }
+
+    pub(crate) fn parse_target(&self, target: &str) -> Target<SmolStr> {
+        Target::<SmolStr>::parse_generic(target).unwrap_or_else(|_| {
+            Target::Cfg(Cfg::Is(target.into()))
         })
     }
 
@@ -356,25 +363,29 @@ impl<'a> FeaturesPage<'a> {
         for (i, det) in details.features.iter().enumerate() {
             if !det.key.is_empty() {
                 if let Some(f) = all_features.get_mut(&*det.key) {
+                    // comments must be displayed in order, because they contain phrases like "features below are…"
                     f.order = Order::Manual(i as _);
                     f.set_comment(&det.comment);
                 }
             } else {
+                // empty key is a hack to mean preface
                 *preface = det.comment.clone();
             }
         }
 
+        // Empty key is a hack to mean preface
         if let Some(det) = details.normal.iter().find(|d| d.key.is_empty()) {
             *deps_preface = det.comment.clone();
         }
 
         // Apply manual order and comments to [dependencies] sections
         let deps_comments = [
-            details.normal.as_slice(),
-            details.build.as_slice(),
-            details.dev.as_slice(),
+            details.normal.as_slice().iter().zip(std::iter::repeat(DependencyKind::Normal)),
+            details.build.as_slice().iter().zip(std::iter::repeat(DependencyKind::Build)),
+            details.dev.as_slice().iter().zip(std::iter::repeat(DependencyKind::Dev)),
         ];
-        for (i, src) in deps_comments.into_iter().flatten().enumerate() {
+        for (i, (src, kind)) in deps_comments.into_iter().flatten().enumerate() {
+            // deps_preface is already handled, and intentionally skips build/dev because UI doesn't group by build/dev
             if src.key.is_empty() { continue; }
 
             if !src.comment.is_empty() {
@@ -410,8 +421,8 @@ impl<'a> FeaturesPage<'a> {
 
     fn dep_for_key(&'a self, dep_key: &'a str, prefer_optional: bool) -> Option<DepSummary<'a>> {
         let dep_extra = self.all_deps.get(dep_key)?;
-        let (detail, dep_kind) = dep_extra.best(prefer_optional)?;
-        let origin = if let Some(repo) = dep_extra.d.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, dep_extra.d.crate_name)) {
+        let (detail, dep_kind) = dep_extra.find_best(prefer_optional)?;
+        let origin = if let Some(repo) = dep_extra.d.dep().git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, dep_extra.d.crate_name)) {
             repo
         } else {
             Origin::from_crates_io_name(dep_extra.d.crate_name)
@@ -547,8 +558,9 @@ impl<'a> FeaturesPage<'a> {
 
             // if it's an implicit feature from an optional dep, use optional dep's features
             let (extra_dep_features, default_features) = if !feature.explicit && action.dep_features.is_empty() {
-                let reqs = s.d.dep.req_features();
-                let has_default = s.d.dep.detail().map_or(true, |d| d.default_features) || reqs.iter().any(|r| r == "default");
+                let dep = s.d.dep();
+                let reqs = dep.req_features();
+                let has_default = dep.detail().map_or(true, |d| d.default_features) || reqs.iter().any(|r| r == "default");
                 (reqs, has_default)
             } else { (&[][..], action.dep_features.contains(&"default")) };
 

@@ -53,10 +53,24 @@ pub(crate) struct VerRow<'a> {
     pub version_url_label: &'static str,
 }
 
+/// Don't display everything for weird crates
+const MAX_CHANGES: usize = 128;
+const MAX_DEPS: usize = 1024;
+const MAX_VERSIONS: usize = 2048;
+
 impl<'a> AllVersions<'a> {
-    pub(crate) async fn new(all: &'a RichCrate, krate: &'a RichCrateVersion, all_versions: &'a [CratesIndexVersion], kitchen_sink: &KitchenSink, urler: &Urler) -> Result<AllVersions<'a>, KitchenSinkErr> {
+    pub(crate) async fn new(all: &'a RichCrate, krate: &'a RichCrateVersion, mut all_versions: &'a [CratesIndexVersion], kitchen_sink: &KitchenSink, urler: &Urler) -> Result<AllVersions<'a>, KitchenSinkErr> {
         let origin = all.origin().clone();
         let is_yanked = all.is_yanked();
+
+        // Truncate to avoid excessively large crates. Newest are at the end.
+        let mut ver_dates = all.versions();
+        if ver_dates.len() > MAX_VERSIONS {
+            ver_dates = &ver_dates[ver_dates.len()-MAX_VERSIONS..];
+        }
+        if all_versions.len() > MAX_VERSIONS {
+            all_versions = &all_versions[all_versions.len()-MAX_VERSIONS..];
+        }
 
         let (changelog_url, downloads, all_owners, release_meta) = futures::join!(
             kitchen_sink.changelog_url(krate),
@@ -83,8 +97,6 @@ impl<'a> AllVersions<'a> {
             .collect();
         let downloads = downloads.map_err(|e| log::error!("d/l: {}", e)).unwrap_or_default();
         let capitalized_name = krate.capitalized_name().to_string();
-
-        let ver_dates = all.versions();
         let ver_dates: HashMap<_, _> = ver_dates.iter().map(|v| (v.num.as_str(), v)).collect();
 
         let mut combined_meta: Vec<_> = {
@@ -96,9 +108,9 @@ impl<'a> AllVersions<'a> {
             let audit = release_meta.remove(num)?;
             let release_date = ver_dates.get(num)?.created_at;
 
-            let mut required_deps = HashMap::with_capacity(version_meta.dependencies().len());
+            let mut required_deps = HashMap::with_capacity(version_meta.dependencies().len().min(MAX_DEPS));
 
-            for req in version_meta.dependencies() {
+            for req in version_meta.dependencies().iter().take(MAX_DEPS) {
                 if req.kind() == kitchen_sink::DependencyKind::Dev {
                     continue;
                 }
@@ -205,26 +217,30 @@ impl<'a> AllVersions<'a> {
                         Some(prev_v) => {
                             // both versions have the same crate
                             for (k, new) in new_v {
-                                if prev_v.get(k).is_none() {
+                                if prev_v.get(k).is_none() && deps_upgraded.len() < MAX_CHANGES {
                                     deps_upgraded.push((new_k.into_inner(), new.to_string().into()))
                                 }
                             }
                         },
-                        None => {
+                        None => if deps_added.len() < MAX_CHANGES {
                             deps_added.push(new_k.into_inner());
                         }
                     }
                 }
-                deps_removed.extend(prev.into_keys()
-                    .filter(|k| required_deps.get(k).is_none())
-                    .map(|k| k.into_inner()));
+                if deps_removed.len() < MAX_CHANGES {
+                    deps_removed.extend(prev.into_keys()
+                        .filter(|k| required_deps.get(k).is_none())
+                        .take(MAX_CHANGES)
+                        .map(|k| k.into_inner()));
+                }
             }
             prev_required_deps = Some(required_deps);
             deps_added.sort_unstable();
             deps_upgraded.sort_unstable();
             deps_removed.sort_unstable();
 
-            let deps_for_features: Vec<_> = version_meta.dependencies().iter().map(|d| {
+            // Must store in a Vec for lifetime of &dep
+            let deps_for_features: Vec<_> = version_meta.dependencies().iter().take(MAX_DEPS).map(|d| {
                 if !d.is_optional() && d.has_default_features() && d.package().is_none() {
                     cargo_toml::Dependency::Simple(d.requirement().into())
                 } else {
@@ -238,7 +254,7 @@ impl<'a> AllVersions<'a> {
                 }
             }).collect();
 
-            let ft = cargo_toml::features::Resolver::new().parse_custom(version_meta.features(), version_meta.dependencies().iter().zip(&deps_for_features).map(|(d, dep)| {
+            let deps_to_parse = version_meta.dependencies().iter().zip(&deps_for_features).map(|(d, dep)| {
                 cargo_toml::features::ParseDependency {
                     key: d.name(),
                     target: d.target(),
@@ -249,7 +265,8 @@ impl<'a> AllVersions<'a> {
                     },
                     dep,
                 }
-            }));
+            });
+            let ft = cargo_toml::features::Resolver::new().parse_custom(version_meta.features(), deps_to_parse);
 
             // all things that won't cause cargo to refuse the feature name, including implicit features
             let features_max_set: HashSet<&str> = ft.features.values()
@@ -260,13 +277,13 @@ impl<'a> AllVersions<'a> {
             let features_min_set: HashSet<&str> = ft.features.values()
                 // not-explicit means a dep. Deps referenced from features are often internal detail,
                 // and are not meant to be public.
-                .filter(|f| f.key != "default" && (f.explicit || !f.is_referenced()))
+                .filter(|f| f.key != "default" && f.is_user_facing())
                 .map(|f| f.key)
                 .collect();
 
             if let Some((prev_min, prev_max)) = &prev_features {
-                feat_added.extend(features_min_set.difference(prev_max));
-                feat_removed.extend(prev_min.difference(&features_max_set));
+                feat_added.extend(features_min_set.difference(prev_max).take(MAX_CHANGES));
+                feat_removed.extend(prev_min.difference(&features_max_set).take(MAX_CHANGES));
             }
 
             prev_features = Some((features_min_set, features_max_set));
