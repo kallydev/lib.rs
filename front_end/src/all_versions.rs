@@ -138,7 +138,7 @@ impl<'a> AllVersions<'a> {
         let compat = crate::is_send(kitchen_sink.rustc_compatibility(all)).await?;
 
         let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
-        let mut prev_features = None::<HashSet<_>>;
+        let mut prev_features = None::<(HashSet<_>, _)>;
         let mut prev_semver = None::<SemVer>;
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
             let advisory = advisories.iter()
@@ -224,15 +224,52 @@ impl<'a> AllVersions<'a> {
             deps_upgraded.sort_unstable();
             deps_removed.sort_unstable();
 
-            let features: HashSet<&str> = version_meta.features().keys().map(|s| s.as_str())
-                .filter(|&k| !k.starts_with('_') && k != "default")
+            let deps_for_features: Vec<_> = version_meta.dependencies().iter().map(|d| {
+                if !d.is_optional() && d.has_default_features() && d.package().is_none() {
+                    cargo_toml::Dependency::Simple(d.requirement().into())
+                } else {
+                    let mut dep = cargo_toml::DependencyDetail::default();
+                    dep.version = Some(d.requirement().into());
+                    dep.features = d.features().into();
+                    dep.default_features = d.has_default_features();
+                    dep.optional = d.is_optional();
+                    dep.package = d.package().map(String::from);
+                    cargo_toml::Dependency::Detailed(Box::new(dep))
+                }
+            }).collect();
+
+            let ft = cargo_toml::features::Resolver::new().parse_custom(version_meta.features(), version_meta.dependencies().iter().zip(&deps_for_features).map(|(d, dep)| {
+                cargo_toml::features::ParseDependency {
+                    key: d.name(),
+                    target: d.target(),
+                    kind: match d.kind() {
+                        kitchen_sink::DependencyKind::Normal => cargo_toml::features::Kind::Normal,
+                        kitchen_sink::DependencyKind::Dev => cargo_toml::features::Kind::Dev,
+                        kitchen_sink::DependencyKind::Build => cargo_toml::features::Kind::Build,
+                    },
+                    dep,
+                }
+            }));
+
+            // all things that won't cause cargo to refuse the feature name, including implicit features
+            let features_max_set: HashSet<&str> = ft.features.values()
+                .map(|f| f.key)
                 .collect();
 
-            if let Some(prev) = &prev_features {
-                feat_added.extend(features.difference(prev));
-                feat_removed.extend(prev.difference(&features));
+            // features that are intended to be public
+            let features_min_set: HashSet<&str> = ft.features.values()
+                // not-explicit means a dep. Deps referenced from features are often internal detail,
+                // and are not meant to be public.
+                .filter(|f| f.key != "default" && (f.explicit || !f.is_referenced()))
+                .map(|f| f.key)
+                .collect();
+
+            if let Some((prev_min, prev_max)) = &prev_features {
+                feat_added.extend(features_min_set.difference(prev_max));
+                feat_removed.extend(prev_min.difference(&features_max_set));
             }
-            prev_features = Some(features);
+
+            prev_features = Some((features_min_set, features_max_set));
             feat_added.sort_unstable();
             feat_removed.sort_unstable();
 
@@ -273,7 +310,7 @@ impl<'a> AllVersions<'a> {
         }).collect();
 
         // they were scanned from oldest, so last one is most recent
-        let most_recent_features = prev_features.unwrap_or_default();
+        let most_recent_features = prev_features.map(|(_, max_set)| max_set).unwrap_or_default();
 
         // Add license changes. Take from datadump to avoid tarballs?
         // Add owner changes. Already have data based on dates.
