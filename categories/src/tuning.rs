@@ -1950,7 +1950,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         }
     }
 
-    for (cond, actions) in KEYWORD_CATEGORIES.iter() {
+    for (cond, actions) in KEYWORD_CATEGORIES {
         let matched_times = match cond {
             Cond::All(reqs) => {
                 assert!(reqs.len() < 5);
@@ -2195,7 +2195,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     }
 
     let max_score = candidates.values().copied()
-        .max_by(|a, b| a.total_cmp(b))
+        .max_by(f64::total_cmp)
         .unwrap_or(0.);
 
     // if guessing categories, pick more than one only if they're close to a tie
@@ -2224,7 +2224,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     sort_top_n_unstable_by(&mut res, 5, |a, b| b.0.total_cmp(&a.0));
 
     // don't want cryptocurrencies to spill to other places
-    let max_num_categories = if res.get(0).map_or(false, |(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
+    let max_num_categories = if res.first().map_or(false, |(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
         else if had_explicit_categories {3} else {2};
     res.truncate(max_num_categories);
     res

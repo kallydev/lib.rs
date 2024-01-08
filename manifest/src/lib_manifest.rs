@@ -69,9 +69,7 @@ impl DetailedFeatures {
         if let Some(Item::Table(f)) = doc.get("dev-dependencies") {
             Self::read_deps_features_from(f, &mut dev);
         }
-        Ok(Self {
-            features, normal, dev, build,
-        })
+        Ok(Self { features, normal, build, dev })
     }
 
     fn get_preface(f: &Table, out: &mut Vec<Detail>, is_dep: bool) {
@@ -163,20 +161,20 @@ impl DetailedFeatures {
     }
 
     // 1 feature means no useful sort order info
-    pub fn is_empty(&self) -> bool {
+    #[must_use] pub fn is_empty(&self) -> bool {
         self.features.len() <= 1 && self.features.iter()
             .chain(&self.normal).chain(&self.build).chain(&self.dev)
             .all(|d| d.comment.is_empty())
     }
 }
 
-pub fn is_no_std_keyword(c: &str) -> bool {
+#[must_use] pub fn is_no_std_keyword(c: &str) -> bool {
     let Some(no_no) = c.strip_prefix("no").or_else(|| c.strip_prefix("use"))
         .and_then(|c| c.strip_prefix(['-', '_'])) else { return false };
     matches!(no_no.strip_prefix("lib").unwrap_or(c), "std" | "alloc")
 }
 
-pub fn is_no_std_feature(c: &str) -> bool {
+#[must_use] pub fn is_no_std_feature(c: &str) -> bool {
     c == "std" || c == "alloc" || is_no_std_keyword(c)
 }
 

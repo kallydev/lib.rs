@@ -275,7 +275,7 @@ impl Repo {
 /// `https://github.com/user/repo/blob/main/assets/img.png`
 /// to
 /// `https://raw.githubusercontent.com/user/repo/main/assets/img.png`
-pub fn github_blob_url_to_raw_url(url: &str) -> Option<String> {
+#[must_use] pub fn github_blob_url_to_raw_url(url: &str) -> Option<String> {
     let gh = url.strip_prefix("https://github.com/")?;
     let after_user = gh.splitn(3, '/').nth(2)?;
     let user_repo = gh.get(..gh.len() - after_user.len())?;

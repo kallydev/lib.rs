@@ -57,10 +57,10 @@ fn set(key: String) -> impl Drop {
     });
 
     let a = Arc::new(Instant::now());
-    let v = map.entry(key).or_insert_with(VecDeque::new);
+    let v = map.entry(key).or_default();
 
     // quick partial cleanup while we're locked
-    while v.get(0).map_or(false, |old| Weak::strong_count(old) == 0) {
+    while v.front().map_or(false, |old| Weak::strong_count(old) == 0) {
         v.pop_front();
     }
     v.push_back(Arc::downgrade(&a));

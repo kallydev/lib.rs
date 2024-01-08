@@ -131,7 +131,7 @@ fn iter_blobs_in_tree<E, F>(repo: &Repository, tree: &Tree<'_>, mut cb: F) -> Re
 fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut String, cb: &mut F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
-    for i in tree.iter() {
+    for i in tree {
         let Some(name) = i.name() else { continue };
         match i.kind() {
             Some(ObjectType::Tree) => {
@@ -262,7 +262,7 @@ impl GitFS<'_, '_> {
             let mut parts = dir_path.splitn(2, '/');
             let subdir_name = parts.next().unwrap();
             let rest = parts.next();
-            for item in curr_dir.iter() {
+            for item in curr_dir {
                 if item.name() == Some(subdir_name) {
                     if let Ok(tree) = self.repo.find_tree(item.id()) {
                         return self.file_names_in_tree(&tree, rest);
@@ -272,7 +272,7 @@ impl GitFS<'_, '_> {
             Ok(HashSet::new()) // dir not found
         } else {
             let mut res = HashSet::new();
-            for item in curr_dir.iter() {
+            for item in curr_dir {
                 if let Some(n) = item.name() {
                     res.insert(n.into());
                 }
@@ -314,7 +314,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
                             tree: inner_tree.id(),
                             commit: commit_id,
                             manifest: toml
-                        })
+                        });
                     }
                 },
                 Err(err) => {
@@ -381,7 +381,7 @@ fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, co
     // Find oldest occurence of each version, assuming it's a release date
     let time_epoch = commit.time().seconds();
     #[allow(deprecated)]
-    let ver_time = package_versions.entry(pkg.name).or_insert_with(HashMap::new)
+    let ver_time = package_versions.entry(pkg.name).or_default()
         .entry(pkg.version.unwrap()).or_insert(time_epoch);
     *ver_time = (*ver_time).min(time_epoch);
 }

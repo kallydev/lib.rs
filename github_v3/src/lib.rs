@@ -96,7 +96,7 @@ impl Builder {
     }
 
     /// Add a user-supplied argument to the request path, e.g. `.path("users").arg(username)`,
-    /// or after a call to query(), starts adding fragments to the query string with no delimiters.
+    /// or after a call to `query()`, starts adding fragments to the query string with no delimiters.
     ///
     /// The arg is URL-escaped, so it's safe to use any user-supplied data.
     #[must_use] pub fn arg(mut self, arg: &str) -> Self {
@@ -353,6 +353,6 @@ mod test {
         let example = "\"<https://api.github.com/organizations/fakeid/repos?page=1>; rel=\"prev\", <https://api.github.com/organizations/fakeid/repos?page=3>; rel=\"next\", <https://api.github.com/organizations/fakeid/repos?page=38>; rel=\"last\", <https://api.github.com/organizations/fakeid/repos?page=1>; rel=\"first\"";
 
         let expected = Some(String::from("https://api.github.com/organizations/fakeid/repos?page=3"));
-        assert_eq!(parse_next_link(example), expected)
+        assert_eq!(parse_next_link(example), expected);
     }
 }

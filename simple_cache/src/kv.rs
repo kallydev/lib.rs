@@ -377,7 +377,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             Ok(res) => {
                 let res = on_miss(res);
                 if let Some(ref res) = res {
-                    self.cache.set(key, res)?
+                    self.cache.set(key, res)?;
                 }
                 Ok(res)
             },

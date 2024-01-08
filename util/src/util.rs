@@ -79,7 +79,7 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
 }
 
 #[inline(always)]
-pub fn smol_fmt_write(args: Arguments) -> SmolStr {
+#[must_use] pub fn smol_fmt_write(args: Arguments) -> SmolStr {
     use std::fmt::Write;
     let mut s = SmolStr::new();
     let _ = s.write_fmt(args);

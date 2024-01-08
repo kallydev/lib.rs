@@ -74,7 +74,7 @@ impl ModuleScraper<'_, '_> {
                     let cfg_expr = v.tokens.to_string();
                     match Cfg::<&str>::parse_inner_expr(&cfg_expr) {
                         Ok(cfg) => {
-                            capture_features(cfg, &mut features, &mut is_test)
+                            capture_features(cfg, &mut features, &mut is_test);
                         },
                         Err(e) => {
                             warn!("invalid cfg({cfg_expr}) in {}: {e}", self.inner.file_stem);
@@ -231,7 +231,7 @@ impl ModuleScrape {
 }
 
 
-pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
+#[must_use] pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
     let mut features_enable_by_feature = HashMap::new();
     let mut num_prefixes_by_feature = HashMap::new();
 
