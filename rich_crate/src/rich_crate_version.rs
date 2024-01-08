@@ -472,6 +472,7 @@ impl ManifestExt for Manifest {
 
         fn new_dep(dep_key: &str, dep: &Dependency, target: Option<Target<SmolStr>>) -> RichDep {
             RichDep {
+                display_as_optional: false,
                 enabled_by_default: false,
                 target_specific: target.is_some(),
                 package: dep.package().unwrap_or(dep_key).into(),
@@ -512,6 +513,8 @@ impl ManifestExt for Manifest {
             add_targets(&mut dev, &plat.dev_dependencies, target_str);
         }
 
+        let mut feature_use_count = HashMap::default();
+
         for (dep_key, rdep) in [&mut normal, &mut build, &mut dev].into_iter().flatten().take(MAX_DEPS) {
             let dep_key = dep_key.as_str();
 
@@ -523,9 +526,6 @@ impl ManifestExt for Manifest {
             rdep.target_specific = is_target_specific;
 
             let is_dep_enabled_by_default = !is_target_specific && (!rdep.dep.optional() || by_default.iter().any(|(_, a)| !a.is_conditional));
-            if is_dep_enabled_by_default {
-                rdep.only_for_features.remove("default");
-            }
 
             if is_dep_enabled_by_default {
                 rdep.enabled_by_default = true;
@@ -553,12 +553,24 @@ impl ManifestExt for Manifest {
                         }
                     }
                 }
+            }
 
-                // don't make front-end display "[serde] serde". It will fall back to "[optional] serde".
-                // renamed features ([dep-1] dep) need to stay
-                if rdep.only_for_features.len() == 1 && rdep.user_alias == rdep.package {
-                    rdep.only_for_features.remove(&rdep.user_alias);
-                    rdep.only_for_features.remove("default");
+            // it is visibly enabled by default by other default feature, so hide extra "default" text
+            if rdep.only_for_features.iter().filter(|(k, _)| *k != "default").any(|(_, &on)| on) {
+                rdep.only_for_features.remove("default");
+            }
+
+            for f in rdep.only_for_features.keys() {
+                *feature_use_count.entry(f.clone()).or_insert(0u32) += 1;
+            }
+        }
+
+        // if there's only one serde using serde feature, make it "[optional] serde", not "[serde] serde"
+        for (_, rdep) in [&mut normal, &mut build, &mut dev].into_iter().flatten().take(MAX_DEPS) {
+            if rdep.dep.optional() && rdep.only_for_features.len() == 1 && rdep.user_alias == rdep.package {
+                let (f, &on) = rdep.only_for_features.iter().next().unwrap();
+                if *f == rdep.package && on == rdep.enabled_by_default && feature_use_count.get(f.as_str()).copied().unwrap_or(0) == 1 {
+                    rdep.display_as_optional = true;
                 }
             }
         }
@@ -655,6 +667,8 @@ impl ManifestExt for Manifest {
 pub struct RichDep {
     pub enabled_by_default: bool,
     pub target_specific: bool,
+    /// Don't show only_for_features
+    pub display_as_optional: bool,
     pub package: SmolStr,
     pub user_alias: SmolStr,
     pub dep: Dependency,
