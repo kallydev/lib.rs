@@ -18,6 +18,7 @@ use kitchen_sink::Warning;
 use semver::Op;
 use semver::Version as SemVer;
 use std::collections::BTreeSet;
+use util::SmolStr;
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
@@ -127,23 +128,24 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         }
     }
 
-    let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
-    let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
-    let verified_breaking = newest_bad.min(oldest_ok.saturating_sub(1));
-    let estimated_real_msrv = compat.values().rev().find_map(|c| c.newest_bad()).map(|bad| bad+1).unwrap_or(0);
-
-    // if it's not compatible with the old compiler, there's no point using an old-compiler edition
-    if (verified_breaking >= 55 && k.edition() < Edition::E2021) || (verified_breaking >= 30 && k.edition() < Edition::E2018) {
-        warnings.insert(Warning::EditionMSRV(k.edition(), estimated_real_msrv));
-    }
-
     // rust-version should be set for msrv > 1.56
     // but not if it's the deps that cause the breakage - then it's up to the deps to declare correctly
     let explicit_msrv = k.explicit_msrv()
         .and_then(|v| v.strip_prefix("1."))
         .and_then(|v| v.parse().ok());
+
+    let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
+    let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
+    let verified_breaking = newest_bad.min(oldest_ok.saturating_sub(1));
+    let estimated_real_msrv = compat.values().rev().find_map(|c| c.newest_bad()).map(|bad| bad+1).unwrap_or(0)
+        .max(explicit_msrv.unwrap_or(0));
+
+    // if it's not compatible with the old compiler, there's no point using an old-compiler edition
+    if (verified_breaking >= 55 && k.edition() < Edition::E2021) || (verified_breaking >= 30 && k.edition() < Edition::E2018) {
+        warnings.insert(Warning::EditionMSRV(k.edition(), estimated_real_msrv));
+    }
     if let Some(explicit_msrv) = explicit_msrv {
-        if explicit_msrv < verified_breaking {
+        if explicit_msrv < verified_breaking && estimated_real_msrv != explicit_msrv {
             let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0);
             if msrv_no_deps >= 56 {
                 warnings.insert(Warning::BadMSRV(estimated_real_msrv, explicit_msrv)); // for UI consistency display MSRV with deps
@@ -164,7 +166,24 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if warnings.is_empty() {
         warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
     }
+
+    // 1.60 is the first to support dep:
+    if estimated_real_msrv >= 60 {
+        warn_unused_features(k, &mut warnings);
+    }
+
     Ok(warnings)
+}
+
+fn warn_unused_features(k: &RichCrateVersion, warnings: &mut HashSet<Warning>) {
+    let ft = cargo_toml::features::Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|_| true).parse(k.manifest());
+    let sus_features = ft.features.iter()
+        .filter(|&(_, f)| !f.explicit && !f.key.starts_with('_') && f.non_default_enabled_by().next().is_some())
+        .map(|(&k, _)| SmolStr::from(k))
+        .collect::<Vec<_>>();
+    if !sus_features.is_empty() {
+        warnings.insert(Warning::ImplicitFeatures(sus_features));
+    }
 }
 
 fn find_most_recent_release<'a>(versions: &'a [(SemVer, &CrateVersion)], pre: bool) -> Option<(&'a SemVer, DateTime<Utc>)> {

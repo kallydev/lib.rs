@@ -37,8 +37,11 @@
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
         <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
       } else {
-      @for (t, title, are_deps_only, preface) in [(&c.features, "Cargo Features", false, &c.preface), (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface)] { @if !t.is_empty() || !preface.is_empty() {
-        <h2>@title</h2>
+      @for (t, title, are_deps_only, preface, html_id) in [
+          (&c.features, "Cargo Features", false, &c.preface, None),
+          (&c.only_dependencies, "Features from optional dependencies", true, &c.deps_preface, Some("features-dep-implied")),
+        ] { @if !t.is_empty() || !preface.is_empty() {
+        <h2 @if let Some(id) = html_id {id="@id"}>@title</h2>
         @if are_deps_only {
           @if t.iter().any(|d| !d.f.explicit && d.f.is_referenced()) {
             <p>In crates that don't use <a href="https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies">the <code>dep:</code> syntax</a>, optional dependencies automatically become Cargo features.</p>
