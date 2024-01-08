@@ -49,6 +49,7 @@ use std::hash::Hash;
 use std::time::Instant;
 use udedokei::LanguageExt;
 use udedokei::{Language, Lines, Stats};
+use util::SmolStr;
 
 pub(crate) struct CrateLicense {
     pub origin: Origin,
@@ -537,22 +538,18 @@ impl<'a> CratePage<'a> {
         date.format("%b %e, %Y").to_string()
     }
 
-    pub(crate) fn non_dep_features(&self) -> Option<Vec<String>> {
-        let f = self.ver.features();
-        let tmp: Vec<_> = f.iter().filter_map(|(k,v)| {
-            if k.starts_with('_') {
-                return None; // hidden feature
-            }
-            let non_dep = k != "default" && v.iter().all(|feature| f.get(feature).is_some());
-            if non_dep {
-                Some(k.clone())
-            } else {
-                None
-            }
-        }).collect();
+    pub(crate) fn non_dep_features(&self) -> Option<Vec<SmolStr>> {
+        let deps_features: HashSet<_> = self.direct_dependencies.0.iter().chain(&self.direct_dependencies.1).chain(&self.direct_dependencies.2)
+            .flat_map(|dep| dep.only_for_features.keys().map(|k| k.as_str()).chain(Some(dep.user_alias.as_str())))
+            .collect();
 
-        if !tmp.is_empty() {
-            Some(tmp)
+        let features: Vec<_> = self.ver.features().keys()
+            .filter(|&k| !k.starts_with('_') && k != "default" && !deps_features.contains(k.as_str()))
+            .map(SmolStr::from)
+            .collect();
+
+        if !features.is_empty() {
+            Some(features)
         } else {
             None
         }
