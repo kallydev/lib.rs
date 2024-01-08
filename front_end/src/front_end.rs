@@ -515,6 +515,20 @@ pub(crate) fn limit_text_len_mid(text: &str, len_max: u32) -> Cow<'_, str> {
     cut_text(text, len_max)
 }
 
+pub(crate) fn short_target_label(text: &str) -> Cow<'_, str> {
+    Cow::Borrowed(match text {
+        "macos" => "mac",
+        "windows" => "win",
+        "aarch64" => "arm64",
+        "little" => "le",
+        "big" => "be",
+        "target_thread_local" => "tls",
+        "target_has_atomic" => "atomic",
+        "debug_assertions" => "debug",
+        _ => return limit_text_len(text.trim_end_matches("-unknown"), 10, 20),
+    })
+}
+
 #[inline]
 #[must_use]
 pub(crate) fn limit_text_len(text: &str, len_min: usize, len_max: usize) -> Cow<'_, str> {
