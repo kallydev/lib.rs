@@ -285,7 +285,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::DeprecatedDependency(name, req) => {
                     let origin = Origin::from_crates_io_name(&name);
-                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider replacing it with a different crate.".into(),
+                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider changing the dependency.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::ObsoleteDependency(name, why) => {

@@ -178,7 +178,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 fn warn_unused_features(k: &RichCrateVersion, warnings: &mut HashSet<Warning>) {
     let ft = cargo_toml::features::Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|_| true).parse(k.manifest());
     let sus_features = ft.features.iter()
-        .filter(|&(_, f)| !f.explicit && !f.key.starts_with('_') && f.non_default_enabled_by().next().is_some())
+        .filter(|&(_, f)| !f.explicit && !f.key.starts_with('_') && f.is_referenced() && !f.enabled_by.contains("default"))
         .map(|(&k, _)| SmolStr::from(k))
         .collect::<Vec<_>>();
     if !sus_features.is_empty() {
@@ -245,10 +245,6 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse() {
             let package = richdep.package.as_str();
-            if is_deprecated_requirement(package, &req) {
-                warnings.insert(Warning::DeprecatedDependency(package.into(), richdep.dep.req().into()));
-                continue;
-            }
             match package {
                 "matches" if msrv >= 42 => {
                     warnings.insert(Warning::ObsoleteDependency(package.into(), "matches! macro in the standard library".into()));
@@ -278,11 +274,16 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                     warnings.insert(Warning::UnpopularDependency(package.into(), richdep.dep.req().into()));
                     continue;
                 }
-                if pop.matches_latest {
+                if !pop.matches_latest {
+                    let outdated_percent = ((1. - pop.pop) * 100.).round() as u8;
+                    warnings.insert(Warning::OutdatedDependency(richdep.package.as_str().into(), richdep.dep.req().into(), outdated_percent));
                     continue;
                 }
-                let outdated_percent = ((1. - pop.pop) * 100.).round() as u8;
-                warnings.insert(Warning::OutdatedDependency(richdep.package.as_str().into(), richdep.dep.req().into(), outdated_percent));
+            }
+            // this may be version-specific, but the wording on the maintainer dashboard doesn't make it clear
+            if is_deprecated_requirement(package, &req) {
+                warnings.insert(Warning::DeprecatedDependency(package.into(), richdep.dep.req().into()));
+                continue;
             }
         }
     }
