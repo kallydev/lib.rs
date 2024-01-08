@@ -1379,6 +1379,7 @@ impl<'a> KeywordInsert<'a> {
     }
 }
 
+#[allow(deprecated)]
 fn parse_invited_at(date_str: &str) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(date_str).map(|d| d.with_timezone(&Utc))
         .or_else(move |_| Utc.datetime_from_str(date_str, "%Y-%m-%d %H:%M:%S"))
