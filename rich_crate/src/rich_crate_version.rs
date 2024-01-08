@@ -3,8 +3,7 @@ pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, 
 pub use manifest::Detail;
 pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
-
-use ahash::HashSet;
+use ahash::HashMap;
 use cargo_toml::{Manifest, Package, OptionalFile};
 use crate::Author;
 use crate::Markup;
@@ -16,7 +15,9 @@ use manifest::{is_no_std_feature, is_no_std_keyword};
 use repo_url::Repo;
 use serde::{Serialize, Deserialize};
 use std::borrow::Cow;
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::path::Path;
 use udedokei::synscrape::FeaturesEnableItems;
 use udedokei::synscrape::TextFromSourceCode;
@@ -38,6 +39,9 @@ pub struct RichCrateRepoInfo<'a> {
     pub exact_url: Option<String>,
     pub project_url: String,
 }
+
+/// Anti-DoS
+const MAX_DEPS: usize = 1024;
 
 /// Data for a specific version of a crate.
 ///
@@ -445,120 +449,221 @@ impl ManifestExt for Manifest {
 
     /// run dev build
     fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
-        fn to_dep(dep_key: &str, dep: &Dependency) -> RichDep {
+        let ft = cargo_toml::features::Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|_| false).parse(self);
+
+        let (all_default_features, all_default_deps) = ft.features.get("default").map(|f| f.enables_recursive(&ft.features)).unwrap_or_default();
+
+        let mut all_deps_enabled_by_features_shallow = HashMap::default();
+        ft.features.values().for_each(|feature| {
+            feature.enables_deps.iter().for_each(|(&dep_key, action)| {
+                // implied optional deps are features for themselves, but that is usually unintened and looks repetitive
+                let key = if feature.enabled_by.is_empty() || (feature.explicit && !feature.key.starts_with('_')) {
+                    feature.key
+                } else {
+                    // try to find a default-enabled feature first, since that may look more relevant
+                    feature.enabled_by.iter().copied().find(|&f| !f.starts_with('_') && all_default_features.contains_key(f))
+                        .unwrap_or_else(|| feature.enabled_by.iter().copied().next().unwrap())
+                };
+                all_deps_enabled_by_features_shallow.entry(dep_key)
+                    .or_insert_with(Vec::new)
+                    .push((key, action));
+            });
+        });
+
+        fn new_dep(dep_key: &str, dep: &Dependency, target: Option<Target<SmolStr>>) -> RichDep {
             RichDep {
+                enabled_by_default: false,
+                target_specific: target.is_some(),
                 package: dep.package().unwrap_or(dep_key).into(),
                 user_alias: dep_key.into(),
                 dep: dep.clone(),
-                only_for_features: BTreeMap::new(),
-                only_for_targets: Vec::new(),
-                with_features: Vec::new(),
+                only_for_features: Default::default(),
+                only_for_targets: target.into_iter().collect(),
+                with_features: Default::default(),
             }
         }
-        let mut normal: BTreeMap<SmolStr, RichDep> = self.dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
-        let mut build: BTreeMap<SmolStr, RichDep> = self.build_dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
-        let mut dev: BTreeMap<SmolStr, RichDep> = self.dev_dependencies.iter().map(|(k, v)| (k.into(), to_dep(k, v))).collect();
+
+        let mut normal: BTreeMap<SmolStr, RichDep> = self.dependencies.iter().take(MAX_DEPS).map(|(k, v)| (k.into(), new_dep(k, v, None))).collect();
+        let mut build: BTreeMap<SmolStr, RichDep> = self.build_dependencies.iter().take(MAX_DEPS).map(|(k, v)| (k.into(), new_dep(k, v, None))).collect();
+        let mut dev: BTreeMap<SmolStr, RichDep> = self.dev_dependencies.iter().take(MAX_DEPS).map(|(k, v)| (k.into(), new_dep(k, v, None))).collect();
 
         fn add_targets(dest: &mut BTreeMap<SmolStr, RichDep>, src: &DepsSet, target: &str) {
+            if dest.len() > MAX_DEPS { return; }
+
             let target = Target::<SmolStr>::parse_generic(target).unwrap_or_else(|_| {
-                Target::Cfg(Cfg::Equal("target".into(), target.into()))
+                Target::Cfg(Cfg::Is(target.into()))
             });
 
-            for (dep_key, dep) in src {
-                use std::collections::btree_map::Entry::*;
-                match dest.entry(dep_key.as_str().into()) {
-                    Vacant(e) => {
-                        let mut d = to_dep(dep_key, dep);
-                        d.only_for_targets = vec![target.clone()];
-                        e.insert(d);
-                    },
-                    Occupied(mut e) => {
-                        let d = e.get_mut();
-                        // otherwise don't add platform info to existing cross-platform deps
-                        if !d.only_for_targets.is_empty() {
-                            d.only_for_targets.push(target.clone());
-                        }
-                    },
-                }
+            for (dep_key, dep) in src.iter().take(MAX_DEPS) {
+                dest.entry(dep_key.as_str().into())
+                .and_modify(|d| {
+                    // otherwise don't add platform info to existing cross-platform deps
+                    if !d.only_for_targets.is_empty() {
+                        d.only_for_targets.push(target.clone());
+                    }
+                })
+                .or_insert_with(|| new_dep(dep_key, dep, Some(target.clone())));
             }
         }
-        for (target_str, plat) in &self.target {
+
+        for (target_str, plat) in self.target.iter().take(MAX_DEPS) {
             add_targets(&mut normal, &plat.dependencies, target_str);
             add_targets(&mut build, &plat.build_dependencies, target_str);
             add_targets(&mut dev, &plat.dev_dependencies, target_str);
         }
 
-        // Don't display deps twice if they're required anyway
-        for (dep_key, _) in normal.iter().filter(|(_, d)| !d.dep.optional()) {
-            dev.remove(dep_key.as_str());
-            build.remove(dep_key.as_str());
-        }
-        for (dep_key, _) in build.iter().filter(|(_, d)| !d.dep.optional()) {
-            dev.remove(dep_key.as_str());
-        }
+        for (dep_key, rdep) in [&mut normal, &mut build, &mut dev].into_iter().flatten().take(MAX_DEPS) {
+            let dep_key = dep_key.as_str();
 
-        fn parse_action(action: &str) -> (&str, Option<&str>) {
-            let mut depstr = action.splitn(2, '/');
-            let mut dep_key = depstr.next().unwrap_or_default();
-            let with_feature = depstr.next();
-            dep_key = dep_key.strip_prefix("dep:").unwrap_or(dep_key);
-            dep_key = dep_key.strip_suffix('?').unwrap_or(dep_key);
-            (dep_key, with_feature)
-        }
+            let by_default = all_default_deps.get(dep_key).map(|v| v.as_slice()).unwrap_or_default();
+            let is_target_specific = rdep.only_for_targets.iter().any(|t| match t {
+                Target::Cfg(Cfg::Not(_)) => false, // not(wasm) or not(windows) is still default for everything else
+                _ => true,
+            });
+            rdep.target_specific = is_target_specific;
 
-        let default_features = self.features.get("default")
-            .map(|d| d.iter().map(|s| parse_action(s).0).collect::<HashSet<_>>())
-            .unwrap_or_default();
+            let is_dep_enabled_by_default = !is_target_specific && (!rdep.dep.optional() || by_default.iter().any(|(_, a)| !a.is_conditional));
+            if is_dep_enabled_by_default {
+                rdep.only_for_features.remove("default");
+            }
 
-        for (for_feature, actions) in self.features.iter().filter(|&(n, _)| n != "default") {
-            let for_feature = for_feature.as_str();
-            for action in actions {
-                let (dep_key, with_feature) = parse_action(action);
-                if let Some(dep) = normal.get_mut(dep_key).or_else(|| build.get_mut(dep_key)) {
-                    let default_enabled = default_features.get(for_feature).is_some();
-                    if default_enabled {
-                        if let Some(with_feature) = with_feature {
-                            if !dep.dep.req_features().iter().any(|f| f == with_feature)
-                                && !dep.with_features.iter().any(|f| &**f == with_feature)
-                            {
-                                dep.with_features.push(with_feature.into())
-                            }
+            if is_dep_enabled_by_default {
+                rdep.enabled_by_default = true;
+            }
+
+            // Display dep features that are always enabled + dep features from default-enabled features,
+            // so this is the whole set that users expect to get by default
+            rdep.with_features.extend(rdep.dep.req_features().iter().map(|s| s.as_str())
+                .chain(by_default.iter().flat_map(|(_, a)| a.dep_features.iter().copied()))
+                .map(SmolStr::from));
+
+            if rdep.dep.optional() {
+                if let Some(only_for) = all_deps_enabled_by_features_shallow.get(dep_key) {
+                    for &(feature_key, action) in only_for {
+                        // is_conditional conflates things a bit, because UI will show the feature is not enabled, but it's the dep that is maybe-not enabled
+                        let is_feature_enabled_by_default = ((!action.is_conditional && !action.is_dep_only) || is_dep_enabled_by_default) &&
+                            all_default_features.contains_key(feature_key);
+                        rdep.only_for_features.entry(feature_key.into())
+                            .and_modify(|old| *old |= is_feature_enabled_by_default)
+                            .or_insert(is_feature_enabled_by_default);
+
+                        // if it's an optional and disabled dep, then show all dep features that will be used if it's enabled
+                        if !is_dep_enabled_by_default {
+                            rdep.with_features.extend(action.dep_features.iter().copied().map(SmolStr::from));
                         }
                     }
-                    *dep.only_for_features.entry(for_feature.into()).or_insert(false) |= default_enabled;
+                }
+
+                // don't make front-end display "[serde] serde". It will fall back to "[optional] serde".
+                // renamed features ([dep-1] dep) need to stay
+                if rdep.only_for_features.len() == 1 && rdep.user_alias == rdep.package {
+                    rdep.only_for_features.remove(&rdep.user_alias);
+                    rdep.only_for_features.remove("default");
                 }
             }
         }
-        fn convsort(dep: BTreeMap<SmolStr, RichDep>) -> Vec<RichDep> {
-            let mut dep: Vec<_> = dep.into_values().map(|mut dep| {
-                    if dep.only_for_features.is_empty() && dep.user_alias != dep.package {
-                        dep.only_for_features.insert(dep.user_alias.clone(), false);
+
+        // Don't display deps twice if they're required anyway
+        for (dep_key, normal_dep) in normal.iter_mut() {
+            if normal_dep.enabled_by_default {
+                if let Some(mut build) = build.remove(dep_key.as_str()) {
+                    // merge the data a bit
+                    if build.only_for_targets.is_empty() {
+                        normal_dep.with_features.append(&mut build.with_features);
                     }
-                    dep
-                })
-                .collect();
-            dep.sort_unstable_by(|a,b| {
-                a.dep.optional().cmp(&b.dep.optional())
-                .then(a.only_for_targets.is_empty().cmp(&b.only_for_targets.is_empty()))
-                .then(a.only_for_features.cmp(&b.only_for_features))
-                .then(a.package.cmp(&b.package))
+                }
+            }
+            // dev deps are completely unimportant, and omit for any excuse
+            dev.remove(dep_key.as_str());
+        }
+        for (dep_key, _) in build.iter() {
+            dev.remove(dep_key.as_str());
+        }
+
+        fn convsort(deps: BTreeMap<SmolStr, RichDep>) -> Vec<RichDep> {
+            fn flatten_target(t: &Target<SmolStr>) -> &[Cfg<SmolStr>] {
+                match t {
+                    Target::Cfg(Cfg::All(t) | Cfg::Any(t)) => t.as_slice(),
+                    Target::Cfg(Cfg::Not(t)) => std::slice::from_ref(&**t),
+                    Target::Cfg(t) => std::slice::from_ref(t),
+                    _ => &[],
+                }
+            }
+            fn stringy_cfg(t: &Cfg<SmolStr>) -> &str {
+                match t {
+                    Cfg::Any(c) | Cfg::All(c) => c.get(0).map(stringy_cfg).unwrap_or(""),
+                    Cfg::Not(c) => stringy_cfg(c),
+                    Cfg::Equal(_, c) | Cfg::Is(c) => c,
+                }
+            }
+
+            let num_enabled = deps.values().filter(|d| d.enabled_by_default).count();
+            let use_enabled_by_default = deps.len() > 8 && num_enabled > deps.len() / 3 && num_enabled < deps.len() * 7 / 8;
+
+            let mut deps: Vec<_> = deps.into_values().collect();
+            let mut group_counts = HashMap::<_, (_, _, _)>::default();
+            if deps.len() > 4 {
+                deps.iter().for_each(|dep| {
+                    let show_first = use_enabled_by_default && dep.enabled_by_default && (dep.only_for_features.len() + dep.only_for_targets.len()) < 5;
+                    let w = if dep.only_for_features.len() > 2 { 3_u32 } else { 4 };
+                    dep.only_for_features.keys().map(move |f| (w, f.as_str()))
+                        .chain(dep.only_for_targets.iter().take(if dep.target_specific { 5 } else { 0 }).flat_map(flatten_target).map(stringy_cfg).map(|s| (2, s)))
+                        .take(8).for_each(|(w, k)| {
+                            group_counts.entry(SmolStr::from(k))
+                                .and_modify(|e| {
+                                    e.0 += w;
+                                    if dep.package < e.1 { e.1 = dep.package.clone(); }
+                                    if show_first { e.2 = true; }
+                                })
+                                .or_insert_with(|| (w, dep.package.clone(), show_first));
+                        });
+                });
+                group_counts.retain(|_, (c, _, _)| {
+                    // too-big groups are not that useful, because items within groups don't get secondary grouping
+                    let limit = 30.min(2*deps.len() as u32);
+                    if *c > limit {
+                        *c -= (*c - limit)/2;
+                    }
+                    *c > 4
+                });
+            }
+
+            deps.sort_by_cached_key(|dep| {
+                let group_by = dep.only_for_features.keys().map(|f| f.as_str())
+                    .chain(dep.only_for_targets.iter().take(if dep.target_specific { 5 } else { 0 }).flat_map(flatten_target).map(stringy_cfg))
+                    .filter_map(|k| group_counts.get_key_value(k))
+                    // biggest group, but prefer keys sorted earlier, becaue that's the leftmost feature label in the list
+                    .max_by_key(|&(k, &(c, _, _))| (c, Reverse(k.as_str())))
+                    // put group where it's first package is
+                    .map(|(key, (c, package, b))| (!*b, package.clone(), Reverse(*c), key.as_str()))
+                    // prefer enabled_by_default first
+                    .unwrap_or_else(|| {
+                        let show_first = use_enabled_by_default && dep.enabled_by_default && (dep.only_for_features.len() + dep.only_for_targets.len()) < 5;
+                        (!show_first, dep.package.clone(), Reverse(!0), "")
+                    });
+                (
+                    group_by,
+                    dep.user_alias.clone(),
+                )
             });
-            dep
+            deps
         }
         (convsort(normal), convsort(dev), convsort(build))
     }
 }
 
 pub struct RichDep {
+    pub enabled_by_default: bool,
+    pub target_specific: bool,
     pub package: SmolStr,
     pub user_alias: SmolStr,
     pub dep: Dependency,
     /// it's optional, used only for a platform
     pub only_for_targets: Vec<Target<SmolStr>>,
-    /// it's optional, used only if parent crate's feature is enabled
+    /// it's optional, used only if parent crate's feature is enabled. The boolean says whether the feature itself is enabled by default.
     pub only_for_features: BTreeMap<SmolStr, bool>,
     /// When used, these features of this dependency are enabled
-    pub with_features: Vec<SmolStr>,
+    pub with_features: BTreeSet<SmolStr>,
 }
 
 impl RichDep {

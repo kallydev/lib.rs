@@ -25,6 +25,7 @@ use rich_crate::RichCrateVersion;
 use semver::Version as SemVer;
 use semver::VersionReq;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 use udedokei::synscrape::FeaturesEnableItems;
 use util::CowAscii;
@@ -108,8 +109,10 @@ impl<'a> DepMetaKindExtra<'a> {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct FeatExtra<'a> {
     order: Order,
+    pub(crate) dep_kind: DependencyKind,
     pub(crate) merged_keys: Vec<&'a str>,
     pub(crate) comment: &'a str,
     pub(crate) f: Feature<'a>,
@@ -153,11 +156,26 @@ impl<'a> FeaturesPage<'a> {
         let Features { features: all_features, dependencies: all_deps, removed_hidden_features } = Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|k| {
             items_enabled_by_features.contains_key(k)
         }).parse(krate.manifest());
-        let mut all_deps = all_deps.into_iter().map(|(k, d)| {
+        let mut all_deps: HashMap<_, _> = all_deps.into_iter().map(|(k, d)| {
             (k, DepMetaKindExtra { d, comment: "", not_latest: None, target_crate_features: None })
         }).collect();
         let mut all_features: HashMap<_, _> = all_features.into_iter().map(|(k, mut f)| {
-            let order = if f.explicit {
+            let dep_kind = f.enables_deps.iter()
+                .filter(|&(_, a)| !a.is_conditional)
+                .filter_map(|(&dep_key, _)| all_deps.get(dep_key))
+                .filter_map(|d| d.find_best(true))
+                .filter_map(|(d, k)| if d.is_optional { Some(k) } else { None })
+                .reduce(|a, b| {
+                    use DependencyKind::*;
+                    if a == Normal || b == Normal { Normal }
+                    else if a == Build || b == Build { Build }
+                    else { a }
+                })
+                .unwrap_or(DependencyKind::Normal);
+
+            let order = if dep_kind == DependencyKind::Dev {
+                Order::OtherJunk
+            } else if f.explicit {
                 if k == "default" { Order::Default } else { Order::OtherExplicit }
             } else {
                 // referenced implicit features are probably just deps in the pre-"dep:" scheme
@@ -169,7 +187,7 @@ impl<'a> FeaturesPage<'a> {
                 f.required_by_bins[0] = ""; // front-end template supports this
             }
 
-            (k, FeatExtra { order, merged_keys: Vec::new(), comment: "", f })
+            (k, FeatExtra { dep_kind, order, merged_keys: Vec::new(), comment: "", f })
         }).collect();
 
         let mut preface = String::new();
@@ -379,23 +397,18 @@ impl<'a> FeaturesPage<'a> {
         }
 
         // Apply manual order and comments to [dependencies] sections
-        let deps_comments = [
-            details.normal.as_slice().iter().zip(std::iter::repeat(DependencyKind::Normal)),
-            details.build.as_slice().iter().zip(std::iter::repeat(DependencyKind::Build)),
-            details.dev.as_slice().iter().zip(std::iter::repeat(DependencyKind::Dev)),
-        ];
-        for (i, (src, kind)) in deps_comments.into_iter().flatten().enumerate() {
+        for (i, src) in [&details.normal, &details.build, &details.dev].into_iter().flatten().enumerate() {
             // deps_preface is already handled, and intentionally skips build/dev because UI doesn't group by build/dev
             if src.key.is_empty() { continue; }
 
             if !src.comment.is_empty() {
                 if let Some(dep) = all_deps.get_mut(&*src.key) {
-                    // TODO: don't use dev dep comment, unless only dep one is optional?
                     dep.set_comment(&src.key, &src.comment);
                 }
             }
             if let Some(f) = all_features.get_mut(&*src.key) {
                 if matches!(f.order, Order::OtherDependency | Order::OtherImplicitLast) {
+                    // dev-only fetures are useless
                     f.order = Order::Dependency(i as _);
                 }
             }
@@ -496,7 +509,7 @@ impl<'a> FeaturesPage<'a> {
 pub(crate) struct ActionsCombined<'a> {
     /// key, conditional, dep
     pub deps: Vec<(&'a str, bool, DepSummary<'a>)>,
-    pub dep_features: &'a [&'a str],
+    pub dep_features: &'a BTreeSet<&'a str>,
     pub extra_dep_features: &'a [String],
     pub default_features: bool,
     pub default_is: Option<&'a str>,
@@ -567,7 +580,7 @@ impl<'a> FeaturesPage<'a> {
             if let Some(dc) = out.last_mut() {
                 // don't merge if they have comments, so that comment can be printed on its own line
                 if !show_comment && !dc.show_comment &&
-                    dc.dep_features == action.dep_features &&
+                    dc.dep_features == &action.dep_features &&
                     dc.extra_dep_features == extra_dep_features &&
                     dc.default_features == default_features
                 {

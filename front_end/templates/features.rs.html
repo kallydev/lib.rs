@@ -57,7 +57,7 @@
         }
 
         <dl@if c.has_long_keys { class="long"}>
-          @for (FeatExtra{f, comment, merged_keys, ..}, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
+          @for (FeatExtra{f, comment, merged_keys, dep_kind, ..}, f_dep) in t.iter().map(|f| (f, c.if_is_dep(f))) {
             <dt id="feature-@f.key">
                 @for m in merged_keys.iter() { <b id="feature-@m">@m</b> }
                 @if let Some(f_dep) = &f_dep {
@@ -83,10 +83,8 @@
                   <span class="feature label-optional">implicit feature</span>
                 }
 
-                @if let Some(f_dep) = &f_dep {
-                  @if f_dep.dep_kind == DependencyKind::Build { <span class="label label-build" title="build-time dep">build</span> }
-                  @if f_dep.dep_kind == DependencyKind::Dev { <span class="label label-dev" title="only in dev">dev</span> }
-                }
+                @if *dep_kind == DependencyKind::Build { <span class="label label-build" title="build-time dep">build</span> }
+                @if *dep_kind == DependencyKind::Dev { <span class="label label-dev" title="only in dev">dev</span> }
 
                 @if !f.enables_features.is_empty() {
                   <span class="eq">=</span>
