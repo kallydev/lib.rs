@@ -67,6 +67,7 @@ pub struct FeaturesPage<'a> {
     dep_comment_once: RefCell<HashSet<(&'a str, &'a str)>>,
 }
 
+#[derive(Debug)]
 pub(crate) struct DepSummary<'a> {
     pub origin: Origin,
     pub d: &'a FeatureDependency<'a>,
@@ -75,26 +76,35 @@ pub(crate) struct DepSummary<'a> {
     pub comment: &'a str,
     /// If req matches old ver
     pub not_latest: Option<VersionReq>,
+    /// this is info from the dependency, not from the features
     target_crate_features: Option<&'a HashMap<SmolStr, Vec<SmolStr>>>,
+    is_dep_only: bool,
 }
 
+#[derive(Debug)]
 struct DepMetaKindExtra<'a> {
     d: FeatureDependency<'a>,
     comment: &'a str,
     /// req matches old dep
     not_latest: Option<VersionReq>,
+    /// this is info from the dependency, not from the features
     target_crate_features: Option<HashMap<SmolStr, Vec<SmolStr>>>,
+    /// Seen action with dep:? for it? so its features are explicit and not visible in feature-deps
+    is_dep_only: bool,
 }
 
 impl<'a> DepMetaKindExtra<'a> {
     pub(crate) fn find_best(&self, prefer_optional: bool) -> Option<(&FeatureDependencyDetail<'a>, DependencyKind)> {
         [
-            (self.d.normal.as_ref(), DependencyKind::Normal),
-            (self.d.build.as_ref(), DependencyKind::Build),
-            (self.d.dev.as_ref(), DependencyKind::Dev),
+            (self.d.normal.as_ref(), DependencyKind::Normal, prefer_optional),
+            (self.d.build.as_ref(), DependencyKind::Build, prefer_optional),
+            (self.d.normal.as_ref(), DependencyKind::Normal, true),
+            (self.d.build.as_ref(), DependencyKind::Build, true),
+            (self.d.dev.as_ref(), DependencyKind::Dev, true), // avoid dev, since it's very irrelevant
         ].into_iter()
-        .filter_map(|(d, k)| Some((d?, k)))
-        .find(|(d, _)| !prefer_optional || d.is_optional)
+        .filter_map(|(d, k, opt)| Some((d?, k, opt)))
+        .find(|(d, _, preferred)| !preferred || d.is_optional)
+        .map(|(d, k, _)| (d, k))
     }
 
     pub(crate) fn set_comment(&mut self, key: &str, comment: &'a str) {
@@ -153,13 +163,19 @@ impl<'a> FeaturesPage<'a> {
         let is_test_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::testing");
         let is_profiling_related_crate = krate.category_slugs().iter().any(|s| s == "development-tools::profiling");
 
-        let Features { features: all_features, dependencies: all_deps, removed_hidden_features } = Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|k| {
+        let Features { features: all_features, dependencies: all_deps, removed_hidden_features , .. } = Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|k| {
             items_enabled_by_features.contains_key(k)
         }).parse(krate.manifest());
         let mut all_deps: HashMap<_, _> = all_deps.into_iter().map(|(k, d)| {
-            (k, DepMetaKindExtra { d, comment: "", not_latest: None, target_crate_features: None })
+            (k, DepMetaKindExtra { d, comment: "", not_latest: None, target_crate_features: None, is_dep_only: false })
         }).collect();
         let mut all_features: HashMap<_, _> = all_features.into_iter().map(|(k, mut f)| {
+            f.enables_deps.iter().filter(|&(_, a)| a.is_dep_only).for_each(|(&dep_key, _)| {
+                if let Some(d) = all_deps.get_mut(dep_key) {
+                    d.is_dep_only = true;
+                }
+            });
+
             let dep_kind = f.enables_deps.iter()
                 .filter(|&(_, a)| !a.is_conditional)
                 .filter_map(|(&dep_key, _)| all_deps.get(dep_key))
@@ -226,7 +242,6 @@ impl<'a> FeaturesPage<'a> {
             }
         });
 
-
         Ok(Self {
             preface, deps_preface,
             has_long_keys,
@@ -289,17 +304,18 @@ impl<'a> FeaturesPage<'a> {
         let mut last: Option<&mut FeatExtra<'a>> = None;
         let mut merged_some = false;
         for feature_extra in features.iter_mut() {
-            let FeatExtra { comment, f, .. } = &mut *feature_extra;
+            let FeatExtra { comment, f, dep_kind, .. } = &mut *feature_extra;
             if f.key == "default" {
                 last = None;
                 continue;
             }
-            if let Some(FeatExtra { comment: last_comment, f: last, merged_keys: last_merged_keys, .. }) = last.as_mut() {
+            if let Some(FeatExtra { comment: last_comment, f: last, merged_keys: last_merged_keys, dep_kind: last_dep_kind, .. }) = last.as_mut() {
                 if comment == last_comment &&
                 f.explicit && last.explicit &&
                 f.enables_deps == last.enables_deps &&
                 f.enables_features == last.enables_features &&
                 f.enabled_by == last.enabled_by &&
+                dep_kind == last_dep_kind &&
                 f.required_by_bins == last.required_by_bins &&
                 items_enabled.get(f.key) == items_enabled.get(last.key) {
                     let mut key_text_len = f.key.len() as u32 + last.key.len() as u32 + last_merged_keys.iter().map(|k| k.len() as u32 + 3).sum::<u32>();
@@ -447,6 +463,7 @@ impl<'a> FeaturesPage<'a> {
             comment: dep_extra.comment,
             target_crate_features: dep_extra.target_crate_features.as_ref(),
             not_latest: dep_extra.not_latest.clone(),
+            is_dep_only: dep_extra.is_dep_only,
         })
     }
 
@@ -506,6 +523,7 @@ impl<'a> FeaturesPage<'a> {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct ActionsCombined<'a> {
     /// key, conditional, dep
     pub deps: Vec<(&'a str, bool, DepSummary<'a>)>,
@@ -625,18 +643,20 @@ impl<'a> FeaturesPage<'a> {
         let mut intro_text = "Enables";
 
         if let [only] = out.as_mut_slice() {
-            let all_boring = only.deps.iter().all(move |(key, is_conditional, s)| {
+            let all_deps_boring = only.deps.iter().all(move |(key, is_conditional, s)| {
                 s.not_latest.is_none() &&
-                !is_conditional && s.dep_kind == DependencyKind::Normal &&
+                (!feature.explicit || !s.is_dep_only) && // otherwise there's no link to the crate from the simplified feature
+                !is_conditional &&
                 *key == feature.key && s.origin.package_name_icase().eq_ignore_ascii_case(feature.key)
             });
-            if all_boring {
+            // hiding the extra deps line also hides the link to the dep being enabled if it's an explicit feature (with dep: syntax) :/
+            if all_deps_boring {
                 let has_any_features_set = only.all_features().next().is_some();
-                intro_text = if has_any_features_set { "With" } else { "" };
-
                 if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature, fcomment).is_none() {
                     return None; // default values, no deps no comments, nothing to show
                 }
+
+                intro_text = if has_any_features_set { "With" } else { "" };
                 only.hide_deps = true;
             }
         } else {
