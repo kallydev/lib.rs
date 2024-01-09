@@ -103,7 +103,7 @@
         @if !authors.is_empty() { by }
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(l) = c.author_link(url, a) {
-            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner@if a.not_a_person {/team/bot}: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor"}
+            <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner@if a.not_a_person {/team/bot}: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor: @a.github_login().unwrap_or_default()"}
               property="author" typeof="@if a.not_a_person {Organization} else {Person}">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
               }<span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
@@ -445,7 +445,7 @@
                   <h4 class="other-features"><a href="@url.features(c.ver.origin(), None)">Other feature@if f.len() != 1 {s}</a></h4>
                   <ul class="features @if f.len() > 4 {long}">
                     @for f in f.iter().take(20) {
-                      <li><a href="@url.features(c.ver.origin(), Some(f))" class="feature">@limit_text_len_mid(f, 20)</a></li>
+                      <li><a href="@url.features(c.ver.origin(), Some(f))" class="feature">@limit_text_len_mid(f, 50)</a></li>
                     }
                     @if f.len() > 20 {
                        <li><a href="@url.features(c.ver.origin(), None)">and more</a>…</li>

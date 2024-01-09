@@ -567,7 +567,7 @@ impl<'a> CratePage<'a> {
         if richdep.dep.req() == "*" || !richdep.dep.is_crates_io() {
             return "common";
         }
-        let key = format!("{}={}", richdep.package, richdep.dep.req());
+        let key = format!("{}={}", richdep.user_alias, richdep.dep.req());
         self.up_to_date_class_cache.get(&key).copied().unwrap_or("obsolete")
     }
 
@@ -576,7 +576,7 @@ impl<'a> CratePage<'a> {
             if richdep.dep.req() == "*" || !richdep.dep.is_crates_io() {
                 continue;
             }
-            let key = format!("{}={}", richdep.package, richdep.dep.req());
+            let key = format!("{}={}", richdep.user_alias, richdep.dep.req());
             if let Ok(req) = richdep.dep.req().parse() {
                 let origin = Origin::from_crates_io_name(&richdep.package);
                 if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, stats).await {
@@ -584,12 +584,31 @@ impl<'a> CratePage<'a> {
                         x if x >= 0.75 && !pop.lost_popularity && !pop.deprecated => "common", // hide the version completely
                         _ if pop.matches_latest && !pop.lost_popularity && !pop.deprecated => "verynew", // display version in black
                         x if x >= 0.33 => "outdated", // orange
+                        _ if pop.deprecated => "outdated deprecated", // red
                         _ => "obsolete", // red
                     };
                     self.up_to_date_class_cache.insert(key, res);
                 }
             }
         }
+    }
+
+    // tooltip in deps sidebar
+    pub(crate) fn dep_title_attr(&self, richdep: &RichDep) -> String {
+        use std::fmt::Write;
+
+        let mut out = String::new();
+        if richdep.package != richdep.user_alias {
+            let _ = write!(&mut out, "renamed {}, ", richdep.user_alias);
+        }
+        let label = match self.up_to_date_class(richdep) {
+            "common" => richdep.dep.req(),
+            "outdated deprecated" => "deprecated",
+            "verynew" => "new",
+            other => other,
+        };
+        out.push_str(label);
+        out
     }
 
     /// The rule is - last displayed digit may change (except 0.x)
