@@ -1,6 +1,6 @@
 [package]
 name = "crates-server"
-version = "1.57.3"
+version = "1.58.0"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 description = "Crates.rs web server"
