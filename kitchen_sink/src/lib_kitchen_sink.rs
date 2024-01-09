@@ -3550,11 +3550,18 @@ impl KitchenSink {
     /// Crates are spilt into foo and foo-core. The core is usually uninteresting/duplicate.
     #[inline(never)]
     pub fn is_internal_crate(&self, k: &RichCrateVersion) -> bool {
+        if k.version().ends_with("+internal") {
+            return true;
+        }
+
         let desc = k.description().unwrap_or_default();
         if desc.starts_with("Internal crate")
+            || desc.starts_with("Internal dependency ")
             || desc.starts_with("An internal crate")
             || desc.starts_with("You should not use this crate")
             || desc.starts_with("This crate should not be used directly")
+            || desc.starts_with("Internal testing crate")
+            || desc.starts_with("Internal helper library for")
             || desc.starts_with("Implementation detail for ")
             || desc.contains("Not intended for direct use")
             || desc.contains("Please don't use this crate directly")
@@ -3566,6 +3573,12 @@ impl KitchenSink {
         if let Some((parent_name, "private" | "internals" | "internal" | "impl" | "helpers")) = name.rsplit_once(|c: char| c == '-' || c == '_') {
             if Origin::try_from_crates_io_name(parent_name).map_or(false, |name| self.crate_exists(&name)) {
                 // TODO: check if owners overlap?
+                return true;
+            }
+        }
+
+        if let Some(readme_text) = k.readme().map(|r| r.raw_text().trim_start()) {
+            if readme_text.starts_with("This is an internal crate ") {
                 return true;
             }
         }

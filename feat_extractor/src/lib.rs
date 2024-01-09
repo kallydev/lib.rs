@@ -328,6 +328,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
             desc.contains("this crate is abandoned") ||
             desc.contains("this crate has been abandoned") ||
             desc.starts_with("do not use") ||
+            desc.starts_with("temp crate do not use") ||
             desc.contains("this is a dummy package") ||
             desc.starts_with("an empty crate") ||
             desc.starts_with("discontinued") ||
