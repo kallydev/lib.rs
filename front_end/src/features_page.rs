@@ -54,7 +54,6 @@ pub struct FeaturesPage<'a> {
     kitchen_sink: &'a KitchenSink,
     pub(crate) default_feature_is_empty: bool,
 
-    pub(crate) items_enabled_by_features: &'a FeaturesEnableItems,
     all_deps: HashMap<&'a str, DepMetaKindExtra<'a>>,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
     pub(crate) cargo_toml_url: Option<String>,
@@ -65,6 +64,7 @@ pub struct FeaturesPage<'a> {
     pub(crate) deps_preface: String,
     /// Key is package name
     dep_comment_once: RefCell<HashSet<(&'a str, &'a str)>>,
+    pub(crate) has_items_enabled_by_features: bool,
 }
 
 #[derive(Debug)]
@@ -126,6 +126,8 @@ pub(crate) struct FeatExtra<'a> {
     pub(crate) merged_keys: Vec<&'a str>,
     pub(crate) comment: &'a str,
     pub(crate) f: Feature<'a>,
+    pub(crate) items_enabled_by_feature: Vec<&'a str>,
+    // pub(crate) enables_deps_merged: Option<(&'static str, Vec<ActionsCombined<'a>>)>,
 }
 
 impl<'a> FeatExtra<'a> {
@@ -203,7 +205,11 @@ impl<'a> FeaturesPage<'a> {
                 f.required_by_bins[0] = ""; // front-end template supports this
             }
 
-            (k, FeatExtra { dep_kind, order, merged_keys: Vec::new(), comment: "", f })
+            (k, FeatExtra {
+                f, dep_kind, order,
+                merged_keys: Vec::new(), comment: "",
+                items_enabled_by_feature: Vec::new(),
+            })
         }).collect();
 
         let mut preface = String::new();
@@ -211,6 +217,7 @@ impl<'a> FeaturesPage<'a> {
         if let Some(d) = krate.detailed_features() {
             Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut all_features, &mut all_deps)
         }
+        let has_items_enabled_by_features = Self::add_items_enabled_by_feature(&mut all_features, items_enabled_by_features);
 
         let default_feature = all_features.get("default");
         let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.f.enables_features.iter().chain(f.f.enables_deps.keys()).copied()).collect();
@@ -252,12 +259,12 @@ impl<'a> FeaturesPage<'a> {
             cargo_toml_url: krate.cargo_toml_url(),
             ver: krate,
             renderer,
-            items_enabled_by_features,
             all_deps,
             features_enabled_by_default,
             all_features_are_boring,
             removed_hidden_features,
             dep_comment_once: Default::default(),
+            has_items_enabled_by_features,
         })
     }
 
@@ -431,13 +438,20 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn items_enabled_by_feature(&self, feature: &Feature, comment: &str) -> Option<Vec<&str>> {
-        let items = self.items_enabled_by_features.get(feature.key)?.as_slice();
-        let items: Vec<_> = items.iter()
-            .map(|item| item.as_str())
-            .filter(|&item| !comment.contains(&*item)).collect();
-
-        (!items.is_empty()).then_some(items)
+    fn add_items_enabled_by_feature(all_features: &mut HashMap<&'a str, FeatExtra<'a>>, items_enabled_by_features: &'a FeaturesEnableItems) -> bool {
+        let mut added = false;
+        for feature in all_features.values_mut() {
+            if let Some(items) = items_enabled_by_features.get(feature.f.key) {
+                let items: Vec<_> = items.iter()
+                    .map(|item| item.as_str())
+                    .filter(|&item| !feature.comment.contains(&*item)).collect();
+                if !items.is_empty() {
+                    added = true;
+                }
+                feature.items_enabled_by_feature = items;
+            }
+        }
+        added
     }
 
     pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &FeatExtra<'a>) -> Option<DepSummary<'a>> {
@@ -566,7 +580,7 @@ impl<'a> ActionsCombined<'a> {
 
 impl<'a> FeaturesPage<'a> {
     /// Merge adjacent actions to reduce repetition
-    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feature, fcomment: &str) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
+    pub(crate) fn enables_deps_merged(&'a self, feature: &'a Feature, fcomment: &str, items_enabled_by_feature: &[&str]) -> Option<(&'static str, Vec<ActionsCombined<'a>>)> {
         if feature.enables_deps.is_empty() {
             return None;
         }
@@ -652,7 +666,7 @@ impl<'a> FeaturesPage<'a> {
             // hiding the extra deps line also hides the link to the dep being enabled if it's an explicit feature (with dep: syntax) :/
             if all_deps_boring {
                 let has_any_features_set = only.all_features().next().is_some();
-                if !has_any_features_set && !only.show_comment && self.items_enabled_by_feature(feature, fcomment).is_none() {
+                if !has_any_features_set && !only.show_comment && items_enabled_by_feature.is_empty() {
                     return None; // default values, no deps no comments, nothing to show
                 }
 
