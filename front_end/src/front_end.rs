@@ -233,10 +233,21 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
 }
 
 /// See `deps.rs.html`
-pub fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::features_page::FeaturesPage::new(renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
+
+    let mut stuff = crate::features_page::FeaturesPageCollector::new(ver, kitchen_sink.index()?)?;
+    let more_crates = stuff.needs_additional_crates();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let more_crates = join_all(more_crates.into_iter().map(|origin| async {
+        timeout_at(deadline.into(), kitchen_sink.rich_crate_version_stale_is_ok(origin)).await.ok().and_then(|res| res.ok())
+    })).await;
+    let more_crates = more_crates.iter().filter_map(|res| res.as_deref())
+        .map(|k| (k.origin(), k)).collect();
+    stuff.add_additional_crates(more_crates);
+
+    let c = crate::features_page::FeaturesPage::new(stuff, renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;
     Ok(())
 }

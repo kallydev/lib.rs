@@ -1576,7 +1576,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
 
         let last_modified = Some(all.most_recent_release()); drop(all);
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_features_page(&mut page, &state.markup, &ver, &crates)?;
+        front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
