@@ -16,8 +16,8 @@
       }
       @if d.dep.optional() {
         @if d.display_as_optional || d.only_for_features.is_empty() {
-          <a href="@url.features(c.ver.origin(), Some(&d.user_alias))" class="feature" title="@if d.enabled_by_default {default} else {optional} feature">
-            optional
+          <a href="@url.features(c.ver.origin(), Some(&d.user_alias))" class="feature" title="@if d.enabled_by_default {@d.user_alias enabled by default} else {@d.user_alias is  optional} feature">
+            @if d.enabled_by_default {default} else {optional}
           </a>
         } else {
           @for (f, enabled) in &d.only_for_features {
