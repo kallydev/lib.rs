@@ -4796,7 +4796,7 @@ impl KitchenSink {
         let _ = self.rustsec.try_write_for(Duration::from_secs(10)).map(|mut r| *r = None);
         self.crev.cleanup();
         // kv save is streamed, so doesn't increase memory use, so it's safe to run all saves in parallel
-        rayon::scope(|s| {
+        rayon::in_place_scope(|s| {
             s.spawn(move |_| {
                 self.gh.cleanup();
             });
