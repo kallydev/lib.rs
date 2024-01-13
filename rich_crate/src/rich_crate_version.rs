@@ -534,7 +534,7 @@ impl ManifestExt for Manifest {
             // Display dep features that are always enabled + dep features from default-enabled features,
             // so this is the whole set that users expect to get by default
             rdep.with_features.extend(rdep.dep.req_features().iter().map(|s| s.as_str())
-                .chain(by_default.iter().flat_map(|(_, a)| a.dep_features.iter().copied()))
+                .chain(by_default.iter().flat_map(|(_, a)| a.dep_features.iter().map(|s| &**s)))
                 .map(SmolStr::from));
 
             if rdep.dep.optional() {
@@ -549,7 +549,7 @@ impl ManifestExt for Manifest {
 
                         // if it's an optional and disabled dep, then show all dep features that will be used if it's enabled
                         if !is_dep_enabled_by_default {
-                            rdep.with_features.extend(action.dep_features.iter().copied().map(SmolStr::from));
+                            rdep.with_features.extend(action.dep_features.iter().map(|s| SmolStr::from(&**s)));
                         }
                     }
                 }

@@ -239,34 +239,8 @@ impl<'a> AllVersions<'a> {
             deps_upgraded.sort_unstable();
             deps_removed.sort_unstable();
 
-            // Must store in a Vec for lifetime of &dep
-            let deps_for_features: Vec<_> = version_meta.dependencies().iter().take(MAX_DEPS).map(|d| {
-                if !d.is_optional() && d.has_default_features() && d.package().is_none() {
-                    cargo_toml::Dependency::Simple(d.requirement().into())
-                } else {
-                    let mut dep = cargo_toml::DependencyDetail::default();
-                    dep.version = Some(d.requirement().into());
-                    dep.features = d.features().into();
-                    dep.default_features = d.has_default_features();
-                    dep.optional = d.is_optional();
-                    dep.package = d.package().map(String::from);
-                    cargo_toml::Dependency::Detailed(Box::new(dep))
-                }
-            }).collect();
-
-            let deps_to_parse = version_meta.dependencies().iter().zip(&deps_for_features).map(|(d, dep)| {
-                cargo_toml::features::ParseDependency {
-                    key: d.name(),
-                    target: d.target(),
-                    kind: match d.kind() {
-                        kitchen_sink::DependencyKind::Normal => cargo_toml::features::Kind::Normal,
-                        kitchen_sink::DependencyKind::Dev => cargo_toml::features::Kind::Dev,
-                        kitchen_sink::DependencyKind::Build => cargo_toml::features::Kind::Build,
-                    },
-                    dep,
-                }
-            });
-            let ft = cargo_toml::features::Resolver::new().parse_custom(version_meta.features(), deps_to_parse);
+            let deps = crate::features_page::ManifestDepParser::new(version_meta);
+            let ft = deps.parse();
 
             // all things that won't cause cargo to refuse the feature name, including implicit features
             let features_max_set: HashSet<&str> = ft.features.values()

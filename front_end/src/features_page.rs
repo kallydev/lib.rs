@@ -1,4 +1,5 @@
 
+use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashSet;
 use cargo_toml::features::Kind;
@@ -16,6 +17,7 @@ use crate::Urler;
 use kitchen_sink::Index;
 use kitchen_sink::KitchenSink;
 use kitchen_sink::KitchenSinkErr;
+use kitchen_sink::CratesIndexVersion;
 use kitchen_sink::{Target, Cfg};
 use log::error;
 use manifest::is_no_std_feature;
@@ -91,6 +93,7 @@ pub(crate) struct DepMetaKindExtra<'a> {
     target_crate_default_features: Vec<SmolStr>,
     /// Seen action with dep:? for it? so its features are explicit and not visible in feature-deps
     is_dep_only: bool,
+    hidden_features: HashMap<SmolStr, BTreeSet<SmolStr>>,
 }
 
 impl<'a> DepMetaKindExtra<'a> {
@@ -158,7 +161,7 @@ impl<'a> FeaturesPageCollector<'a> {
 
             let has_no_default_features = normal_dep.dep.detail().map_or(false, |d| !d.default_features);
 
-            let (not_latest, target_crate_default_features) = Self::target_crate_features_for_dependency(&origin, req, index).unwrap_or_default();
+            let (not_latest, target_crate_default_features, hidden_features) = Self::target_crate_features_for_dependency(&origin, req, index).unwrap_or_default();
 
             // Used later to remove redundant dep-features
             let mut unconditional_features = HashSet::default();
@@ -182,7 +185,7 @@ impl<'a> FeaturesPageCollector<'a> {
             }
 
             if !conditional_features.is_empty() {
-                for f in &unconditional_features {
+                for &f in &unconditional_features {
                     conditional_features.remove(f);
                 }
             }
@@ -207,6 +210,7 @@ impl<'a> FeaturesPageCollector<'a> {
             }).collect();
 
             (k, DepMetaKindExtra {
+                hidden_features,
                 only_for_targets,
                 crate_name: d.crate_name,
                 conditional_features,
@@ -231,6 +235,20 @@ impl<'a> FeaturesPageCollector<'a> {
             let dep_kind = f.enables_deps.iter_mut()
                 .filter_map(|(&dep_key, a)| Some((a, all_deps.get(dep_key)?)))
                 .map(|(a, d)| {
+
+                    let mut features_to_remap = Vec::new();
+                    a.dep_features.retain(|f| {
+                        if let Some(replace) = d.hidden_features.get(&**f) {
+                            features_to_remap.push(replace);
+                            false
+                        } else {
+                            true
+                        }
+                    });
+                    for replace in features_to_remap {
+                        a.dep_features.extend(replace.iter().map(|c| Cow::Owned(c.to_string())));
+                    }
+
                     // BTW, clean redundant features from actions
                     if !a.dep_features.is_empty() {
                         let default_feature_enabled = d.unconditional_features.contains("default") || a.dep_features.contains("default");
@@ -240,7 +258,7 @@ impl<'a> FeaturesPageCollector<'a> {
                             }
                         }
 
-                        for k in &d.unconditional_features {
+                        for &k in &d.unconditional_features {
                             a.dep_features.remove(k);
                         }
                     }
@@ -306,7 +324,7 @@ impl<'a> FeaturesPageCollector<'a> {
 
     /// get actual features from the index (used later to remove irrelevant defaults)
     /// first arg is version if it wasn't latest
-    fn target_crate_features_for_dependency(origin: &Origin, req: &str, index: &Index) -> Option<(Option<VersionReq>, Vec<SmolStr>)> {
+    fn target_crate_features_for_dependency(origin: &Origin, req: &str, index: &Index) -> Option<(Option<VersionReq>, Vec<SmolStr>, HashMap<SmolStr, BTreeSet<SmolStr>>)> {
         let Origin::CratesIo(dep_name_lc) = origin else {
             return None;
         };
@@ -332,13 +350,21 @@ impl<'a> FeaturesPageCollector<'a> {
             })
             .max_by(|a,b| a.0.cmp(&b.0))?;
         let is_latest = latest_stable.map_or(false, |l| l == matched_ver) || latest_unstable.map_or(false, |l| l == matched_ver);
-        // TODO: this is shallow and incomplete, it'd be nicer to fully resolve these
-        let default_features = ver.features().iter()
-            .find(|&(k, _)| k == "default").map(|(_, v)| {
-                // it's too weird when default feature contains itself
-                v.iter().filter(|&f| f != "default" && !f.starts_with("dep:")).map(SmolStr::from).collect()
-            }).unwrap_or_default();
-        Some((if !is_latest { Some(req) } else { None }, default_features))
+
+        let dep_parser = ManifestDepParser::new(ver);
+        let ft = dep_parser.parse();
+
+        let all_default_features = if let Some(default_feature) = ft.features.get("default") {
+            let (features, _) = default_feature.enables_recursive(&ft.features);
+            features.into_keys().map(SmolStr::from).collect()
+        } else {
+            vec![]
+        };
+
+        let hidden_features = ft.hidden_features.into_iter()
+            .map(|(k, v)| (SmolStr::from(k), v.into_iter().map(SmolStr::from).collect())).collect::<HashMap<_, _>>();
+
+        Some((if !is_latest { Some(req) } else { None }, all_default_features, hidden_features))
     }
 
     fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, FeatExtra<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKindExtra<'a>>) {
@@ -402,7 +428,7 @@ impl<'a> FeaturesPageCollector<'a> {
             .filter(|f| f.comment.is_empty() && !f.f.enables_deps.is_empty())
             .flat_map(|f| f.f.enables_deps.iter().filter(|&(_, a)| {
                 // good dep-features will get crate description
-                (!f.f.explicit && f.f.is_user_facing()) || (!a.dep_features.is_empty() && a.dep_features.iter().any(|&k| k != "default"))
+                (!f.f.explicit && f.f.is_user_facing()) || (!a.dep_features.is_empty() && a.dep_features.iter().any(|k| *k != "default"))
             }))
             .filter_map(|(&dep_key, _)| self.all_deps.get(dep_key))
             .filter(|d| d.comment.is_empty())
@@ -661,7 +687,7 @@ pub(crate) struct ACDep<'a> {
 pub(crate) struct ActionsCombined<'a> {
     /// key, conditional, dep, comment
     pub deps: Vec<ACDep<'a>>,
-    pub dep_features: &'a BTreeSet<&'a str>,
+    pub dep_features: &'a BTreeSet<Cow<'a, str>>,
     pub default_features: bool,
     pub default_dep_features_sample: Option<&'a [SmolStr]>,
     pub hide_deps: bool,
@@ -670,11 +696,12 @@ pub(crate) struct ActionsCombined<'a> {
 }
 
 impl<'a> ActionsCombined<'a> {
-    pub fn dep_comment(&self) -> Option<(&str, bool)> {
+    pub fn dep_comment(&self) -> Option<(&str, Option<&str>)> {
         if self.show_comment {
             self.deps.iter()
-                .find(|&ac| !ac.comment.is_empty())
-                .map(|ac| (ac.comment, ac.comment_from_crate || self.deps.len() > 1))
+                .filter(|&ac| !ac.comment.is_empty())
+                .min_by_key(|&ac| ac.comment_from_crate)
+                .map(|ac| (ac.comment, if ac.comment_from_crate || self.deps.len() > 1 {Some(ac.dep.crate_name)} else {None}))
         } else {
             None
         }
@@ -683,13 +710,13 @@ impl<'a> ActionsCombined<'a> {
     pub fn an_example_feature(&self) -> Option<&'a str> {
         if self.default_features { Some("default") }
         else {
-            self.dep_features.first().copied()
+            self.dep_features.first().map(|s| &**s)
         }
     }
 
     // features, second feature if related, + package
     pub fn all_features(&self) -> impl Iterator<Item = ((&str, Option<&[SmolStr]>), &Origin)> {
-        let feature_names = self.dep_features.iter().copied()
+        let feature_names = self.dep_features.iter().map(|s| &**s)
             .filter(|&f| f != "default")
             .map(|f| (f, None))
             .chain(if self.default_features { Some(("default", self.default_dep_features_sample)) } else { None });
@@ -745,14 +772,13 @@ impl<'a> FeaturesPage<'a> {
                 comment_from_crate,
             };
 
-            if let Some(dc) = out.last_mut() {
-                // don't merge if they have comments, so that comment can be printed on its own line
-                if !show_comment && !dc.show_comment &&
-                    dc.dep_features == &action.dep_features &&
-                    dc.default_features == default_features
+            if let Some(last) = out.last_mut() {
+                if last.dep_features == &action.dep_features &&
+                    last.default_features == default_features
                 {
-                    if action.is_conditional { dc.any_conditional = true; }
-                    dc.deps.push(acdep);
+                    if show_comment { last.show_comment = true; }
+                    if action.is_conditional { last.any_conditional = true; }
+                    last.deps.push(acdep);
                     continue;
                 }
             }
@@ -768,7 +794,6 @@ impl<'a> FeaturesPage<'a> {
             });
         }
 
-        // check if defaults are redundant (don't warn about default-features=true if the target has no defaults)
         out.iter_mut().for_each(|dc| {
             if dc.default_features {
                 dc.default_dep_features_sample = dc.deps.iter()
@@ -803,22 +828,67 @@ impl<'a> FeaturesPage<'a> {
             out.iter_mut().for_each(|dc| {
                 // stable sort. already sorted by key. put optional and build last
                 dc.deps.sort_by(|a,b| {
+                    // comment at the end
                     a.is_conditional.cmp(&b.is_conditional)
-                        .then_with(move || (a.dep.normal_dep_kind != Kind::Normal).cmp(&(b.dep.normal_dep_kind != Kind::Normal)))
+                    .then_with(move || (a.dep.normal_dep_kind != Kind::Normal).cmp(&(b.dep.normal_dep_kind != Kind::Normal)))
                 });
             });
             out.sort_by(|a,b| {
                 // with comments last to avoid breaking the flow
                 a.show_comment.cmp(&b.show_comment)
-                    // conditional last
-                    .then_with(move || a.any_conditional.cmp(&b.any_conditional))
                     // if features are first, it's unclear how they apply to no-features crates
                     .then_with(move || (!a.dep_features.is_empty()).cmp(&(!b.dep_features.is_empty())))
+                    // conditional last
+                    .then_with(move || a.any_conditional.cmp(&b.any_conditional))
                     // longer last, because they're unreadable
                     .then_with(move || a.deps.len().cmp(&b.deps.len()))
             })
         }
 
         Some((intro_text, out))
+    }
+}
+
+
+pub(crate) struct ManifestDepParser<'manifest> {
+    version_meta: &'manifest CratesIndexVersion,
+    deps_for_features: Vec<cargo_toml::Dependency>,
+}
+
+impl<'manifest> ManifestDepParser<'manifest> {
+    pub fn new(version_meta: &'manifest CratesIndexVersion) -> Self {
+        Self {
+            version_meta,
+            // Must store in a Vec for lifetime of &dep
+            deps_for_features: version_meta.dependencies().iter().take(2000).map(|d| {
+                if !d.is_optional() && d.has_default_features() && d.package().is_none() {
+                    cargo_toml::Dependency::Simple(d.requirement().into())
+                } else {
+                    let mut dep = cargo_toml::DependencyDetail::default();
+                    dep.version = Some(d.requirement().into());
+                    dep.features = d.features().into();
+                    dep.default_features = d.has_default_features();
+                    dep.optional = d.is_optional();
+                    dep.package = d.package().map(String::from);
+                    cargo_toml::Dependency::Detailed(Box::new(dep))
+                }
+            }).collect()
+        }
+    }
+
+    pub fn parse(&self) -> cargo_toml::features::Features<'manifest, '_> {
+        let deps_to_parse = self.version_meta.dependencies().iter().zip(&self.deps_for_features).map(|(d, dep)| {
+            cargo_toml::features::ParseDependency {
+                key: d.name(),
+                target: d.target(),
+                kind: match d.kind() {
+                    kitchen_sink::DependencyKind::Normal => cargo_toml::features::Kind::Normal,
+                    kitchen_sink::DependencyKind::Dev => cargo_toml::features::Kind::Dev,
+                    kitchen_sink::DependencyKind::Build => cargo_toml::features::Kind::Build,
+                },
+                dep,
+            }
+        });
+        cargo_toml::features::Resolver::new().parse_custom(self.version_meta.features(), deps_to_parse)
     }
 }

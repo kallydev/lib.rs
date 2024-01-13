@@ -126,9 +126,9 @@
                               <a href="@url.features(&ac.dep.origin, Some(default_feature))" @if !ac.dep.origin.package_name_icase().eq_ignore_ascii_case(ac.key) { title="alias @ac.key" }>}
                             else {
                               <a href="@url.crate_by_origin(&ac.dep.origin)" @if !ac.dep.origin.package_name_icase().eq_ignore_ascii_case(ac.key) { title="alias @ac.key" }>}@ac.dep.origin.package_name_icase()@if let Some(not_latest) = &ac.dep.not_latest {
-                              <strong class="outdated">@not_latest</strong>}</a>@if let Some((dep_comment, show_crate_name)) = action.dep_comment() {
-                                </p><blockquote>@if show_crate_name {<small>@ac.dep.origin.package_name_icase():</small> }@c.render_comment(dep_comment)</blockquote><p>
-                              }}}}
+                              <strong class="outdated">@not_latest</strong>}</a>}@if let Some((dep_comment, show_crate_name)) = action.dep_comment() {
+                                </p><blockquote>@if let Some(cn) = show_crate_name {<small>@cn:</small> }@c.render_comment(dep_comment)</blockquote><p>
+                              }}}
                   </p>
                 }
                 @if !f.items_enabled_by_feature.is_empty() {
