@@ -34,7 +34,7 @@
   <main id=deps-features>
     <div class="inner-col">
       @if c.features.is_empty() && c.only_dependencies.is_empty() {
-        <p class=empty>@c.ver.capitalized_name() has no Cargo features.</p>
+        <p class=empty>@c.ver.capitalized_name() has no @if c.collected.removed_hidden_features {user-facing} Cargo features.</p>
       } else {
       @for (t, title, are_deps_only, preface, html_id) in [
           (&c.features, "Cargo Features", false, &c.collected.preface, None),
@@ -144,8 +144,8 @@
           }
           </dl>
         }
-        @if !are_deps_only && c.all_features_are_boring && !t.is_empty() {
-          <p>@c.ver.capitalized_name() has @t.len() feature@if t.len()!=1 {s} without comment@if t.len()!=1 {s}.</p>
+        @if !are_deps_only && c.all_features_are_boring > 0 {
+          <p>@c.ver.capitalized_name() has @c.all_features_are_boring feature@if c.all_features_are_boring!=1 {s} without comment@if c.all_features_are_boring!=1 {s}.</p>
         }
       } }
     </div>
@@ -154,7 +154,7 @@
   <footer>
     <div class="inner-col">
         <p>The data is based on the crate's @if let Some(url) = &c.cargo_toml_url {<a rel="nofollow" href="@url">Cargo.toml</a>} else {Cargo.toml},
-          including TOML comments@if c.all_features_are_boring { (if present)}. @if c.collected.has_items_enabled_by_features {
+          including TOML comments@if c.all_features_are_boring > 0 { (if present)}. @if c.collected.has_items_enabled_by_features {
           Affected code identifiers are only an approximation and a sample.
         }
         @if c.collected.removed_hidden_features { Features starting with underscore were inlined and hidden. }

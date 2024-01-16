@@ -71,7 +71,8 @@ pub struct FeaturesPage<'a> {
     dep_comment_once: RefCell<HashSet<(&'a str, &'a str)>>,
 
     pub(crate) cargo_toml_url: Option<String>,
-    pub(crate) all_features_are_boring: bool,
+    // >0 features count
+    pub(crate) all_features_are_boring: usize,
     pub(crate) has_long_keys: bool,
 }
 
@@ -152,7 +153,7 @@ impl<'a> FeaturesPageCollector<'a> {
 
             let (normal_dep_kind, normal_dep) = details.clone().next().expect("one must be set");
             let req = normal_dep.dep.req();
-            let optional_dep_kind = details.clone().find(|&(kind, d)| d.is_optional || kind == Kind::Dev).map(|(k, _)| k);
+            let optional_dep_kind = details.clone().find(|&(_, d)| d.is_optional).map(|(k, _)| k);
             let origin = if let Some(repo) = normal_dep.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, d.crate_name)) {
                 repo
             } else {
@@ -447,7 +448,7 @@ impl<'a> FeaturesPageCollector<'a> {
                     let Some(krate) = more_crates.get(&s.origin) else { continue };
                     let extra_comment = krate.detailed_features()
                         .and_then(|f| {
-                            f.features.iter().chain(&f.normal)
+                            f.features.iter() // comments from other crate's deps are too disconnected
                                 .filter(|f| !f.comment.is_empty() && f.comment != feature.f.key && f.key != "default")
                                 .filter(|&f| {
                                     // comment for a feature when setting multiple features makes it weird
@@ -509,6 +510,8 @@ impl<'a> FeaturesPage<'a> {
             && collected.all_deps.values().all(|d| d.comment.is_empty());
 
         Ok(Self {
+            // merged deps make counting later hard
+            all_features_are_boring: if all_features_are_boring { features_resolved.len() } else { 0 },
             features: features_resolved,
             only_dependencies,
             collected,
@@ -518,7 +521,6 @@ impl<'a> FeaturesPage<'a> {
             cargo_toml_url: krate.cargo_toml_url(),
             ver: krate,
             renderer,
-            all_features_are_boring,
         })
     }
 
@@ -748,6 +750,7 @@ impl<'a> FeaturesPage<'a> {
                 continue;
             };
 
+
             // use comment from the other crate as last resort
             let (comment_from_crate, the_comment) = if s.comment.is_empty() && fe.comment.is_empty() {
                 (true, fe.comment_for_dep.filter(|&(k, _)| k == s.crate_name).map(|(_, c)| c).unwrap_or_default())
@@ -769,11 +772,13 @@ impl<'a> FeaturesPage<'a> {
                 is_conditional: action.is_conditional,
                 dep: s,
                 comment: if show_comment { the_comment } else { "" },
-                comment_from_crate,
+                comment_from_crate: comment_from_crate && show_comment,
             };
 
             if let Some(last) = out.last_mut() {
                 if last.dep_features == &action.dep_features &&
+                    // don't make crate-specific comment group-wide, causes wrong attribution
+                    (!last.show_comment || !show_comment || (show_comment && comment_from_crate)) &&
                     last.default_features == default_features
                 {
                     if show_comment { last.show_comment = true; }
