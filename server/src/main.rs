@@ -706,7 +706,7 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box
     let state = state.clone();
 
     Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
-        let results = state.index.search(&query, 7, false).unwrap_or_default();
+        let results = state.index.search(&query, 7, true).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
         Ok(page)
