@@ -309,15 +309,28 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             }
         }
 
-    let extra_keywords = source_code_texts.map(|t| {
+    let mut extra_keywords = source_code_texts.map(|t| {
         Itertools::intersperse(t.doc.iter().map(|(_, s)| s.as_str())
             .chain(t.idents.iter().map(|(_, s)| s.as_str())), " ")
         .collect::<String>()
     });
 
+    let crate_name = k.short_name();
+    if crate_name.as_bytes().iter().any(|&c| c == b'_' || c == b'-') {
+        let extra_keywords = extra_keywords.get_or_insert_with(String::new);
+        if !extra_keywords.is_empty() {
+            extra_keywords.push(' ');
+        }
+        // Make serde-json searchable by serdejson
+        extra_keywords.extend(crate_name.chars().filter(|&c| c != '_' && c != '-'));
+        extra_keywords.push(' ');
+        // Make serde-json searchable by 'json serde'
+        extra_keywords.extend(crate_name.chars().map(|c| if c.is_ascii_alphabetic() {c} else {' '}));
+    }
+
     indexer.add(IndexerData {
         origin: k.origin(),
-        crate_name: k.short_name(),
+        crate_name,
         version,
         description: k.description().unwrap_or(""),
         keywords: &keywords,
