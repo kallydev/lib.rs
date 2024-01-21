@@ -1800,7 +1800,7 @@ impl KitchenSink {
                 let cachebust = &self.cachebust_string_for_repo(crate_repo).await?; // must use this, not version, because there are multiple crates per repo
                 let repo_fetch = self.gh.repo(repo, cachebust)
                     .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
-                match timeout("gh2", 21, repo_fetch).await? {
+                match timeout("gh2", 7, repo_fetch).await? {
                     Some(repo) => {
                         // take a note of the most up-to-date ID
                         if let Some(u) = &repo.owner {
