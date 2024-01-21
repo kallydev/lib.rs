@@ -145,42 +145,36 @@ impl<'a> FeaturesPageCollector<'a> {
         }).parse(krate.manifest());
         let mut all_deps: HashMap<_, _> = all_deps.into_iter().map(|(k, d)| {
 
-            let details = [
-                (Kind::Normal, d.normal.as_ref()),
-                (Kind::Build, d.build.as_ref()),
-                (Kind::Dev, d.dev.as_ref()),
-            ].into_iter().filter_map(|(kind, d)| Some((kind, d?)));
-
-            let (normal_dep_kind, normal_dep) = details.clone().next().expect("one must be set");
-            let req = normal_dep.dep.req();
-            let optional_dep_kind = details.clone().find(|&(_, d)| d.is_optional).map(|(k, _)| k);
-            let origin = if let Some(repo) = normal_dep.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, d.crate_name)) {
+            let (normal_dep_kind, normal_dep) = d.targets.iter().next().expect("one must be set");
+            let req = normal_dep.req();
+            let optional_dep_kind = d.targets.iter().find(|&(_, d)| d.optional()).map(|(k, _)| k.kind);
+            let origin = if let Some(repo) = normal_dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, d.crate_name)) {
                 repo
             } else {
                 Origin::from_crates_io_name(d.crate_name)
             };
 
-            let has_no_default_features = normal_dep.dep.detail().map_or(false, |d| !d.default_features);
+            let has_no_default_features = normal_dep.detail().map_or(false, |d| !d.default_features);
 
             let (not_latest, target_crate_default_features, hidden_features) = Self::target_crate_features_for_dependency(&origin, req, index).unwrap_or_default();
 
             // Used later to remove redundant dep-features
             let mut unconditional_features = HashSet::default();
             let mut conditional_features = HashSet::default();
-            for (kind, d) in details {
-                let always_applicable = !d.is_optional &&
-                    (normal_dep_kind == kind || kind != Kind::Dev) &&
-                    (normal_dep_kind == kind || d.only_for_targets.is_empty());
+            for (tk, d) in &d.targets {
+                let always_applicable = !d.optional() &&
+                    (normal_dep_kind == tk || tk.kind != Kind::Dev) &&
+                    (normal_dep_kind == tk || tk.target.is_none());
 
                 let set = if always_applicable {
                     &mut unconditional_features
-                } else if d.is_optional {
+                } else if d.optional() {
                     &mut conditional_features
                 } else {
                     continue;
                 };
-                set.extend(d.dep.req_features().iter().map(|k| k.as_str()));
-                if d.dep.detail().map_or(true, |det| det.default_features) {
+                set.extend(d.req_features().iter().map(|k| k.as_str()));
+                if d.detail().map_or(true, |det| det.default_features) {
                     set.insert("default");
                 }
             }
@@ -204,11 +198,16 @@ impl<'a> FeaturesPageCollector<'a> {
                 }
             }
 
-            let only_for_targets = normal_dep.only_for_targets.iter().map(|&target| {
-                Target::<SmolStr>::parse_generic(target).unwrap_or_else(|_| {
-                    Target::Cfg(Cfg::Is(target.into()))
-                })
-            }).collect();
+            let only_for_targets = if normal_dep_kind.target.is_some() {
+                d.targets.keys().filter_map(|k| k.target)
+                    .collect::<HashSet<_>>().into_iter() // dedup
+                    .map(|target| {
+                        Target::<SmolStr>::parse_generic(target).unwrap_or_else(|_| {
+                            Target::Cfg(Cfg::Is(target.into()))
+                        })
+                    })
+                    .collect()
+            } else { Vec::new() };
 
             (k, DepMetaKindExtra {
                 hidden_features,
@@ -216,7 +215,7 @@ impl<'a> FeaturesPageCollector<'a> {
                 crate_name: d.crate_name,
                 conditional_features,
                 unconditional_features,
-                normal_dep_kind,
+                normal_dep_kind: normal_dep_kind.kind,
                 optional_dep_kind,
                 origin,
                 comment: "", not_latest,
