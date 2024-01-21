@@ -592,6 +592,15 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     top_crates
 }
 
+fn contains_query(a: &str, b: &str) -> bool {
+    let a = a.trim_start_matches("cargo").trim_start_matches("rust").trim_end_matches("rs").trim_matches(|c| c == '-' || c == '_');
+    if a.is_empty() {
+        return false;
+    }
+    let (a, b) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+    a.contains(b)
+}
+
 fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, query_text: &str) {
     let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
     for doc in docs.iter_mut() {
@@ -604,7 +613,7 @@ fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, quer
                     if query_text.contains('_') || query_text.len() > 15 { 2.0 }
                     else if query_text.contains('-') { 1.5 } else { 1.2 }
             } else {
-                doc.relevance_score
+                doc.relevance_score * if contains_query(&doc.crate_name, query_text) { 1.1 } else { 1. }
             }
         } else {
             doc.crate_base_score
