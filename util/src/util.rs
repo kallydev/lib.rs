@@ -78,6 +78,19 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
     unsafe { String::from_utf8_unchecked(out) }.into()
 }
 
+/// Compare letters case-insensitively and ignore separator char differences
+pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    fn is_sep(x: u8) -> bool {
+        x == b'-' || x == b'_' || x == b' '
+    }
+    a.as_bytes().iter().copied().zip(b.as_bytes().iter().copied()).all(|(a, b)| {
+        a.to_ascii_lowercase() == b.to_ascii_lowercase() || (is_sep(a) && is_sep(b))
+    })
+}
+
 #[inline(always)]
 #[must_use] pub fn smol_fmt_write(args: Arguments) -> SmolStr {
     use std::fmt::Write;

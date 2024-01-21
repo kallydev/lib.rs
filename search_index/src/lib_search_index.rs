@@ -21,6 +21,7 @@ use tantivy::schema::*;
 use tantivy::SegmentReader;
 use tantivy::TantivyError;
 use tantivy::{Index, IndexWriter};
+use util::crate_name_fuzzy_eq;
 use util::CowAscii;
 use util::SmolStr;
 use log::{warn, error};
@@ -405,7 +406,7 @@ impl CrateSearchIndex {
             return Ok(());
         }
 
-        let has_exact_match = docs.iter().any(|doc| doc.crate_name.eq_ignore_ascii_case(query_text));
+        let has_exact_match = docs.iter().any(|doc| crate_name_fuzzy_eq(&doc.crate_name, query_text));
         if has_exact_match {
             return Ok(());
         }
@@ -596,8 +597,12 @@ fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, quer
     for doc in docs.iter_mut() {
         doc.score = if sort_by_query_relevance {
             // bonus for exact match
-            doc.crate_base_score * if doc.crate_name.eq_ignore_ascii_case(query_text) {
-                max_relevance * 1.10
+            doc.crate_base_score * if crate_name_fuzzy_eq(&doc.crate_name, query_text) {
+                max_relevance *
+                    // if the query is specific and contains _-,
+                    // it's more likely a crate name search than a keyword search
+                    if query_text.contains('_') || query_text.len() > 15 { 2.0 }
+                    else if query_text.contains('-') { 1.5 } else { 1.2 }
             } else {
                 doc.relevance_score
             }

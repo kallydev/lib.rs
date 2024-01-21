@@ -127,6 +127,7 @@ use triomphe::Arc;
 use util::SmolStr;
 use ahash::HashMapExt;
 use ahash::HashSetExt;
+use util::crate_name_fuzzy_eq;
 
 pub type ArcRichCrateVersion = Arc<RichCrateVersion>;
 
@@ -1680,7 +1681,7 @@ impl KitchenSink {
         let direct_dependencies = &manifest.dependencies;
         let has_cargo_bin = manifest.has_cargo_bin();
         let package = manifest.package.as_mut().expect("pkg");
-        let eq = |a: &str, b: &str| -> bool { a.eq_ignore_ascii_case(b) };
+        let eq = crate_name_fuzzy_eq;
 
         let keywords = package.keywords.as_ref().unwrap();
 
@@ -1688,7 +1689,7 @@ impl KitchenSink {
             if cat.as_bytes().iter().any(|c| c.is_ascii_uppercase()) {
                 cat.make_ascii_lowercase();
             }
-            if has_cargo_bin && (cat == "development-tools" || cat == "command-line-utilities") && keywords.iter().any(|k| k.eq_ignore_ascii_case("cargo-subcommand") || k.eq_ignore_ascii_case("subcommand")) {
+            if has_cargo_bin && (cat == "development-tools" || cat == "command-line-utilities") && keywords.iter().any(|k| eq(k, "cargo-subcommand") || eq(k, "subcommand")) {
                 *cat = "development-tools::cargo-plugins".into();
             }
             if cat == "localization" {
@@ -1712,7 +1713,7 @@ impl KitchenSink {
                 *cat = "game-development".to_string();
             }
             if cat == "games" && keywords.iter().any(|k| {
-                    k == "game-dev" || k == "game-development" || eq(k,"gamedev") || eq(k,"framework") || eq(k,"utilities") || eq(k,"parser") || eq(k,"api")
+                    eq(k, "game-dev") || eq(k, "game-development") || eq(k,"gamedev") || eq(k,"framework") || eq(k,"utilities") || eq(k,"parser") || eq(k,"api")
                 }) {
                 *cat = "game-development".into();
             }
@@ -1776,11 +1777,11 @@ impl KitchenSink {
                 *cat = "science::math".to_string();
             }
             if cat == "science" || cat == "algorithms" {
-                let is_nn = |k: &String| k == "neural-network" || eq(k,"machine-learning") || eq(k,"neuralnetworks") || eq(k,"neuralnetwork") || eq(k,"tensorflow") || eq(k,"deep-learning");
+                let is_nn = |k: &String| eq(k,"neural-network") || eq(k,"machine-learning") || eq(k,"neuralnetworks") || eq(k,"neuralnetwork") || eq(k,"tensorflow") || eq(k,"deep-learning");
                 let is_math = |k: &String| {
                     k == "math" || eq(k,"calculus") || eq(k,"algebra") || eq(k,"linear-algebra") || eq(k,"mathematics") || eq(k,"maths") || eq(k,"number-theory")
                 };
-                if keywords.iter().any(|k| k == "bioinformatics" || k == "biology" || k == "dna" || k == "rna-seq" || k == "fastq" || k == "fasta") {
+                if keywords.iter().any(|k| k == "bioinformatics" || k == "biology" || k == "dna" || eq(k, "rna-seq") || k == "fastq" || k == "fasta") {
                     *cat = "science::bio".into();
                 } else if keywords.iter().any(is_nn) {
                     *cat = "science::ml".into();
@@ -2013,7 +2014,7 @@ impl KitchenSink {
         }
 
         match (a, b) {
-            (Some(a), Some(b)) if trim(a).eq_ignore_ascii_case(trim(b)) => true,
+            (Some(a), Some(b)) if crate_name_fuzzy_eq(trim(a), trim(b)) => true,
             _ => false,
         }
     }
@@ -2917,7 +2918,7 @@ impl KitchenSink {
         let lcname = name.as_ascii_lowercase(); let lcname = &*lcname;
         let shouty = name.as_ascii_uppercase(); let shouty = &*shouty;
         for s in source_sentences {
-            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && w.eq_ignore_ascii_case(lcname)) {
+            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && crate_name_fuzzy_eq(w, lcname)) {
                 let mut points = 2;
                 if lcname.len() > 2 {
                     if s[1..] != lcname[1..] {
@@ -3465,9 +3466,9 @@ impl KitchenSink {
 
         let mut commonalities = 0;
 
-        let a_repo_owner = a.repository().and_then(|r| r.github_host()).map(|gh| &gh.owner);
+        let a_repo_owner = a.repository().and_then(|r| r.github_host()).map(|gh| &*gh.owner);
         let have_same_repo_owner = {
-            let b_repo_owner = b.repository().and_then(|r| r.github_host()).map(|gh| &gh.owner);
+            let b_repo_owner = b.repository().and_then(|r| r.github_host()).map(|gh| &*gh.owner);
             match (a_repo_owner, b_repo_owner) {
                 (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => true,
                 _ => false
@@ -3837,7 +3838,7 @@ impl KitchenSink {
                         info.url = owner.url.as_deref().map(|u| u.into());
                     }
                     let gh = e.github.get_or_insert(user);
-                    if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
+                    if gh.name.as_ref().map_or(false, |name| *name == gh.login) {
                         gh.name = None;
                     }
                     if gh.name.is_none() && owner.name().is_some() {
@@ -3908,7 +3909,7 @@ impl KitchenSink {
         let (mut authors, team_authors) = Box::pin(blocking::awatch("alc", self.all_contributors(krate))).await?;
 
         for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
-            if gh.name.as_ref().map_or(false, |name| name.eq_ignore_ascii_case(&gh.login)) {
+            if gh.name.as_ref().map_or(false, |name| *name == gh.login) {
                 gh.name = None;
             }
             if gh.name.is_none() && Instant::now() < deadline {
@@ -4855,6 +4856,7 @@ fn not_a_personal_login(login: &str) -> bool {
     login.ends_with("-buildbot") ||
     login.ends_with("wasmcloud-automation") ||
     login.ends_with("-release-bot") ||
+    login.ends_with("-cratesio-bot") ||
     login.ends_with("-publish-bot") // could it always be -bot?
 }
 
