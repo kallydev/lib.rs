@@ -629,38 +629,48 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
         }
     });
 
-    let name = path.trim_matches('/').to_owned();
+    let mut potential_name = path.trim_matches('/').to_owned();
+    if potential_name.len() < 3 {
+        let qs = req.query_string().trim_start_matches(|c: char| !c.is_ascii_alphanumeric()).split('&').next().unwrap();
+        if !qs.is_empty() {
+            potential_name.push('-');
+            potential_name.push_str(qs);
+        }
+    }
+    let fallback_query = query_from_path(&potential_name);
+
     let crates = state.crates.load();
 
     let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 10, async move {
-        let mut crate_maybe = None;
-        for name in name.split(['/', ':', '?', '.']).filter(|n| !n.is_empty()) {
-            if let Some(o) = Origin::try_from_crates_io_name(name) {
-                crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
-                if crate_maybe.is_some() {
-                    break;
+        let fragments = potential_name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
+            .map(|n| n.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|n| !n.is_empty() && (n.len() > 1 || potential_name.len() < 5));
+        for candidate_name in fragments.take(5) {
+            let Some(o) = Origin::try_from_crates_io_name(candidate_name) else { continue };
+
+            let mut crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
+            // also lowercases
+            let inverted_hyphens = invert_hyphens(&candidate_name);
+            if crate_maybe.is_none() {
+                if let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
+                    crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
                 }
             }
-        }
-        let inverted_hyphens = invert_hyphens(&name);
-        if crate_maybe.is_none() {
-            if let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
-                crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
+
+            if let Some(k) = crate_maybe {
+                // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
+                let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
+                return Ok((Some((k, is_good)), None, None))
             }
-        }
-        if let Some(k) = crate_maybe {
-            // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
-            let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
-            return Ok((Some((k, is_good)), None, None))
-        }
 
-        if crates.is_it_a_keyword(&inverted_hyphens).await {
-            return Ok((None, Some(inverted_hyphens), None))
-        }
+            if crates.is_it_a_keyword(&inverted_hyphens).await {
+                return Ok((None, Some(inverted_hyphens), None))
+            }
 
-        if let Ok(author) = crates.author_by_login(&name).await {
-            if let Ok(rows) = crates.all_crates_of_author(&author).await {
-                return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty())))
+            if let Ok(author) = crates.author_by_login(&candidate_name).await {
+                if let Ok(rows) = crates.all_crates_of_author(&author).await {
+                    return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty())))
+                }
             }
         }
         Ok((None, None, None))
@@ -679,7 +689,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
             HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
         } else {
-            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(k.name())))).finish()
+            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish()
         })
     }
     if let Some(keyword) = found_keyword {
@@ -693,17 +703,20 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 }
 
 fn invert_hyphens(name: &str) -> String {
-    name.chars().map(|c| if c == '-' {'_'} else if c == '_' {'-'} else {c.to_ascii_lowercase()}).collect()
+    name.chars().map(|c| if c == '-' {'_'} else if c == '_' {'-'} else { c.to_ascii_lowercase() }).collect()
+}
+
+fn query_from_path(path: &str) -> String {
+    let decoded = decode(path).ok();
+    let rawtext = decoded.as_deref().unwrap_or(path);
+
+    rawtext.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).take(10).collect::<Vec<_>>().join(" OR ")
 }
 
 fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<HttpResponse, ServerError>>>> {
     let item_name = item_name.to_owned();
-    let decoded = decode(path).ok();
-    let rawtext = decoded.as_deref().unwrap_or(path);
-
-    let query = rawtext.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).take(100).collect::<String>();
-    let query = query.trim().to_owned();
     let state = state.clone();
+    let query = query_from_path(path);
 
     Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
         let results = state.index.search(&query, 7, true).unwrap_or_default();
