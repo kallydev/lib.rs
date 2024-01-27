@@ -6,6 +6,7 @@ use categories::Synonyms;
 use itertools::Itertools;
 use levenshtein_automata::Distance;
 use levenshtein_automata::LevenshteinAutomatonBuilder;
+use log::debug;
 use rich_crate::Origin;
 use util::pick_top_n_unstable_by;
 use util::smol_fmt;
@@ -565,22 +566,74 @@ struct DividingKeywordSet<'a> {
 }
 
 fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Vec<CrateFound>, limit: usize) -> Vec<CrateFound> {
-    if docs.len() < 10 || dividing_keywords.is_empty() {
+    if docs.len() < 7 {
         docs.truncate(limit);
         return docs;
     }
-    let mut interesting_crate_indices = dividing_keywords.iter().take(6).filter_map(|dk| {
-        docs.iter().position(|k| k.keywords_normalized().any(|k| k == dk))
-    }).collect::<Vec<_>>();
-    // but keep top 3 results as they are
+
+    let mut interesting_crate_indices = Vec::new();
+
+    // Boost best-ranking and most-popular crates, because sometimes they lack keywords and their relevance is meh
+    let better_half = (docs.len() / 3).min(50);
+    if better_half > 5 {
+        let take = (limit / 70).max(1).min(3);
+        let better_half = &docs[..better_half];
+        let max_downloads_in_top = better_half.iter().map(|c| c.monthly_downloads).max().unwrap_or(0);
+        let max_ranking_in_top = better_half.iter().map(|c| c.crate_base_score).max_by_key(|s| (s * 4096.) as u32).unwrap_or(0.);
+        // always include crates well-known enough that users expect to see them,
+        // unless their score is so low they're deprecated/obsolete.
+        let high_downloads = (max_downloads_in_top * 9/10).max(100_000);
+        let high_rank_score = (max_ranking_in_top * 0.97).max(0.55);
+        interesting_crate_indices.extend(better_half.iter().enumerate().skip(3)
+            .filter(|(_, c)| {
+                // TODO: instead of downloads this should be rev deps, due to regex-syntax or internal winapi crates
+                let min_rank = if c.monthly_downloads >= 1_000_000 { 0.35 } else { 0.5 };
+                c.crate_base_score >= min_rank && c.monthly_downloads >= high_downloads
+            })
+            .map(|(i, c)| {
+                debug!("boosting {} by downloads (>{high_downloads})", c.crate_name);
+                i
+            }).take(take));
+        let got_so_far = interesting_crate_indices.len();
+        interesting_crate_indices.extend(better_half.iter().enumerate().skip(3)
+            .filter(|(_, c)| c.crate_base_score >= high_rank_score)
+            .map(|(i, c)| {
+                debug!("boosting {} by rank (>{high_rank_score})", c.crate_name);
+                i
+            }).take(take.saturating_sub(got_so_far).max(1)));
+    }
+
+    // don't crowd-out crates boosted for ranking/popularity
+    let kw_boosts_remaining = 3 + 3usize.saturating_sub(interesting_crate_indices.len());
+    interesting_crate_indices.extend(dividing_keywords.iter().take(kw_boosts_remaining).filter_map(|dk| {
+        docs.iter().take(100).position(|k| k.crate_base_score > 0.4 && k.keywords_normalized().any(|k| k == dk))
+    }));
+
+    let mut top_crates = Vec::with_capacity(docs.len());
+
+    // keep top 3 results anyway
     interesting_crate_indices.extend(0..3);
     interesting_crate_indices.sort_unstable();
     interesting_crate_indices.dedup();
-    let mut top_crates = Vec::with_capacity(docs.len());
     for idx in interesting_crate_indices.into_iter().rev() {
         top_crates.push(docs.remove(idx));
     }
-    top_crates.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+    // already established that the standard relevance score wasn't best for these crates
+    // so use an alternative one, biased for popularity and quality
+    // pick top 3 results for popularity, but then sort more by relevance
+    util::sort_top_n_unstable_by(&mut top_crates, 3, |a, b| {
+        let a_score = (1. + a.score) * a.crate_base_score * (a.monthly_downloads.max(1_000) as f32).sqrt();
+        let b_score = (1. + b.score) * b.crate_base_score * (b.monthly_downloads.max(1_000) as f32).sqrt();
+        b_score.total_cmp(&a_score)
+    });
+    let mixed_score = |a: &CrateFound, b: &CrateFound| {
+        let a_score = (0.25 + a.score) * (0.1 + a.crate_base_score) * (a.monthly_downloads.max(1_000) as f32).log2();
+        let b_score = (0.25 + b.score) * (0.1 + b.crate_base_score) * (b.monthly_downloads.max(1_000) as f32).log2();
+        b_score.total_cmp(&a_score)
+    };
+    // sometimes 1st most popular result is pretty bad, and is just an irrelevant popularity outlier
+    top_crates[..3].sort_unstable_by(mixed_score);
+    top_crates[3..].sort_unstable_by(mixed_score);
 
     docs.truncate(limit.saturating_sub(top_crates.len()));
     // search picked a few more results to cut out chaff using crate_score
