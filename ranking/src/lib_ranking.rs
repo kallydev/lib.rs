@@ -650,7 +650,7 @@ code
         own_crate_name: None,
         link_own_crate_to_crates_io: false,
         link_fixer: None,
-    }, deadline);
+    }, false, deadline);
     let mut p = Default::default();
     fill_props(&dom, &mut p, false);
     assert_eq!(p.images, 1);

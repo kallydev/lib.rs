@@ -401,7 +401,7 @@ impl Reindexer {
                     own_crate_name: Some(k.short_name()),
                     link_own_crate_to_crates_io: false,
                     link_fixer: None,
-                }, image_deadline)
+                }, false, image_deadline)
             }).as_ref(),
             owners: &owners,
             authors: k.authors(),

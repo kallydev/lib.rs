@@ -64,7 +64,7 @@ impl<'a> InstallPage<'a> {
             nofollow: Links::Ugc,
             link_own_crate_to_crates_io: true,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        }, self.deadline);
+        }, false, self.deadline);
         if !warnings.is_empty() {
             warn!("{} readme: {warnings:?}", self.ver.short_name());
         }

@@ -414,7 +414,7 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
         base_url: Some(("https://lib.rs", "https://lib.rs")), nofollow: Links::Trusted,
         own_crate_name: None, link_own_crate_to_crates_io: false,
         link_fixer: None,
-    }, Instant::now() + Duration::from_secs(4));
+    }, false, Instant::now() + Duration::from_secs(4));
     if !warnings.is_empty() {
         error!("static: {warnings:?}");
     }
@@ -644,7 +644,7 @@ pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Op
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
 pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s, true) {
-        markup.page(&Markup::Markdown(markdown.into_owned()), links_context, Instant::now() + Duration::from_secs(4)).0
+        markup.page(&Markup::Markdown(markdown.into_owned()), links_context, false, Instant::now() + Duration::from_secs(4)).0
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);

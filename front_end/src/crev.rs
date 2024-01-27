@@ -389,7 +389,7 @@ impl<'a> ReviewsPage<'a> {
             link_own_crate_to_crates_io: false,
             nofollow: Links::Ugc,
             link_fixer: None,
-        }, self.deadline);
+        }, false, self.deadline);
         if !warnings.is_empty() {
             eprintln!("{} creview: {warnings:?}", self.ver.short_name());
         }

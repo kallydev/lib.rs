@@ -395,7 +395,7 @@ impl<'a> CratePage<'a> {
                 own_crate_name,
                 link_own_crate_to_crates_io: true,
                 link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-            }, self.deadline);
+            }, true, self.deadline);
             if !warnings.is_empty() {
                 warn!("{} lib: {:?}", k.short_name(), warnings);
             }
@@ -425,7 +425,7 @@ impl<'a> CratePage<'a> {
             own_crate_name,
             link_own_crate_to_crates_io: true,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-        }, self.deadline);
+        }, false, self.deadline);
         if !warnings.is_empty() {
             warn!("{} readme: {:?}", k.short_name(), warnings);
         }
