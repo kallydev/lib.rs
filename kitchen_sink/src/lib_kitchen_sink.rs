@@ -270,6 +270,8 @@ pub enum KitchenSinkErr {
     RustSec(#[from] #[source] Arc<creviews::security::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
+    #[error("Spawn blocking err: {}", _0)]
+    SpawnBlockingFailure(#[from] #[source] Arc<tokio::task::JoinError>),
     #[error("OOM")]
     OOM,
     #[error("Internal error: {}", _0)]
@@ -978,7 +980,7 @@ impl KitchenSink {
         let checkout = self.checkout_repo(repo.clone(), false).await?;
 
         let (_g, stop) = Stop::new();
-        blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
+        timeout("c", 200, blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
             let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
@@ -995,7 +997,7 @@ impl KitchenSink {
                 }
             }
             Err(KitchenSinkErr::CrateNotFound(origin)).context("missing releases, even tags")?
-        })).await?
+        }).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await?
     }
 
     fn downloads_per_month_cached(&self, origin: &Origin, mut now: NaiveDate) -> KResult<Option<usize>> {
@@ -2946,8 +2948,10 @@ impl KitchenSink {
     pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
-        let (has, _) = blocking::awatch(format!("checkout {repo:?}"),
-            spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop))).await??;
+        let (has, _) = timeout("git-manifes", 200, blocking::awatch(format!("checkout {repo:?}"),
+            spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop))
+                .map_err(|e| KitchenSinkErr::from(Arc::new(e)))))
+                .await??;
         Ok(has)
     }
 
@@ -2978,7 +2982,7 @@ impl KitchenSink {
         }
 
         let (_g, stop) = Stop::new();
-        let (checkout, manif) = blocking::awatch(url.clone(), spawn_blocking(move || {
+        let (checkout, manif) = timeout("git-manif", 200, blocking::awatch(url.clone(), spawn_blocking(move || {
             let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop)
                 .with_context(|| format!("find manifests in {url}"))?;
             for warn in warnings {
@@ -2990,7 +2994,7 @@ impl KitchenSink {
                 let commit = found.commit;
                 manifest.package.map(move |p| (inner_path, p.name, commit.to_string()))
             })))
-        })).await??;
+        }).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await??;
         self.crate_db.index_repo_crates(repo, manif).await.context("index rev repo")?;
 
         if let Repo::GitHub(ref repo) = repo {
@@ -3011,7 +3015,7 @@ impl KitchenSink {
         running()?;
 
         let (_g, stop) = Stop::new();
-        let changes = blocking::awatch(&check_cache_key, spawn_blocking({let repo = repo.clone(); move || {
+        let changes = timeout("dep-changes", 200, blocking::awatch(&check_cache_key, spawn_blocking({let repo = repo.clone(); move || {
             let mut changes = Vec::new();
             let url = repo.canonical_git_url();
             crate_git_checkout::find_dependency_changes(&checkout, |added, removed, age| {
@@ -3058,7 +3062,7 @@ impl KitchenSink {
                     }
                 }
             }, &stop).map(|_| changes)
-        }})).await??;
+        }}).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await??;
         self.crate_db.index_repo_changes(repo, &changes).await?;
         self.repo_checkout_cache.set(check_cache_key, ())?;
         Ok(())
