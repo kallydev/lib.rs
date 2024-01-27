@@ -2871,10 +2871,6 @@ impl KitchenSink {
             let w = *w as f32 / 24.;
             readme_sections.push((w.min(0.4) + (w/16.), text));
         }
-        let other_text = feat_extractor::additional_keywords_for_crate(&manifest.package().name, self.main_data_dir())?;
-        if !other_text.is_empty() {
-            readme_sections.push((0.15, &other_text));
-        }
         Ok(feat_extractor::extract_and_normalize_text_phrases(manifest, github_description, &readme_sections))
     }
 
@@ -4622,7 +4618,7 @@ impl KitchenSink {
     /// true if it's useful as a keyword page
     #[inline]
     pub async fn is_it_a_keyword(&self, k: &str) -> bool {
-        self.crate_db.crates_with_keyword(k).await.map(|n| n >= 5).unwrap_or(false)
+        self.crate_db.crates_with_keyword(k).await.map(|n| n >= 6).unwrap_or(false)
     }
 
     /// True if there are multiple crates with that keyword. Populated first.

@@ -103,19 +103,21 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
             continue;
         }
         if matches!(section, "license" | "contact" | "todo" | "get help" | "code formatting" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
-            "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" |
+            "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" | "your contribution" |
              "version compatibility" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;
         }
-        let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "motivation" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section == own_name { 1.0 }
+        let relevance = if matches!(section, "info" | "how does it work" | "use case" | "tldr" | "motivation" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") || section.starts_with("about") || section.starts_with("what is ") || section == own_name { 1.0 }
         else if matches!(section, "feature flag" | "feature" | "" | "basic example") || section.starts_with("example") || section.starts_with("usage example") { 0.6 }
-        else if matches!(section, "usage" | "how to use" | "how to use it") { 0.5 }
+        else if matches!(section, "usage" | "how to use" | "how to use it") {
+            if text.contains("[dependencies") { 0.1 } else { 0.45 }
+        }
         else if matches!(section, "getting started" | "quickstart" | "documentation") || section.starts_with("compiling") { 0.3 }
         else if section.starts_with("install") || section.starts_with("contributing") || section.starts_with("license") || section_s.starts_with("rust version") ||
-            matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" |
+            matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" | "community" |
             "alternative" | "other project" | "related project" | "credit" | "participating" | "acknowledgement" | "changelog" | "benchmark" | "platform" | "rust version" | "getting help" |
             "release history" | "troubleshooting" | "testing" | "current state" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
-            "author" | "warning" | "versioning" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
+            "author" | "warning" | "versioning" | "regenerating sources" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
         else {
             out.push((if section_s.contains(own_name) {1.} else {0.1}, section_orig.as_str()));
             0.4
@@ -124,7 +126,10 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
         // render readme to DOM, extract nodes
         for par in text.split('\n') {
             let par_orig = par.trim_start_matches(|c: char| c.is_whitespace() || c == '#' || c == '=' || c == '*' || c == '-');
-            let par = par_orig.as_ascii_lowercase();
+            if par_orig.trim_start().is_empty() {
+                continue;
+            }
+            let par = par_orig.as_ascii_lowercase().replace('`', "");
             let par = &*par;
             if par == "cargo test" || par == "cargo build" || par.starts_with("cargo build ") {
                 continue;
@@ -134,12 +139,10 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
             }
             if par.starts_with("licensed under either of") || par.starts_with("license:") || par.starts_with("this code is licensed under")
             || par.starts_with("unless you explicitly state otherwise, any contribution") || par.contains("apache license 2.0")
-            || par.starts_with("add to cargo.toml") || par.starts_with("at your option") {
+            || par.starts_with("add to cargo.toml") || par.contains("to your cargo.toml") || par.starts_with("at your option") {
                 continue;
             }
-            if !par.trim_start().is_empty() {
-                out.push((relevance, par_orig));
-            }
+            out.push((relevance, par_orig));
         }
     }
     out
@@ -148,6 +151,9 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
 // returns an array of lowercase phrases
 #[must_use] pub fn extract_and_normalize_text_phrases(manifest: &Manifest, github_description: Option<&str>, readme_by_section: &[(f32, &str)]) -> Vec<(f32, String)> {
     let mut out = Vec::with_capacity(2 + readme_by_section.len());
+
+    let name_spaces = manifest.package().name.chars().map(|c| if !c.is_ascii_whitespace() {c} else {' '}).collect::<String>();
+    out.push((1.0f32, name_spaces.as_str()));
 
     if let Some(s) = manifest.package().description() {
         out.push((1.0f32, s));
@@ -170,11 +176,13 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     out.into_iter().map(|(v, line)| {
         let line = line.to_lowercase()
             .replace("http://", " ").replace("https://", " ")
-            .replace("rust programming language", "rust");
-        let mut tmp = line.trim_start_matches(|c:char| !c.is_alphanumeric());
+            .replace("rust programming language", "rust")
+            .replace('’', "'");
+        let mut tmp = &*line;
         // trim boilerplate "this is a crate for …"
-        while let Some((word, rest)) = tmp.split_once(' ') {
-            if STOPWORDS.contains(word) || matches!(word,  "i" | "tool" | "was" | "going" | "software" | "package" |  "lets" |  "integrates" | "facilitates" |
+        while let Some((word, rest)) = tmp.split_once(|c: char| c.is_ascii_whitespace() || c == '.' || c == ',' || c == '"' || c == ':') {
+            let word = word.trim_matches(|c: char| c.is_alphanumeric());
+            if word.is_empty() || STOPWORDS.contains(word) || matches!(word,  "i" | "tool" | "was" | "going" | "software" | "package" |  "lets" |  "integrates" | "facilitates" |
               "designed" | "let" | "provide" | "support" | "for" | "help" | "helps" | "methods" | "functions" | "convenient") {
                 tmp = rest;
             } else { break; }
