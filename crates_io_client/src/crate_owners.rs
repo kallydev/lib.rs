@@ -93,7 +93,7 @@ impl CrateOwner {
         Some(self.invited_at?.with_timezone(&Utc))
     }
 
-    pub fn github_id(&self) -> Option<u32> {
+    #[must_use] pub fn github_id(&self) -> Option<u32> {
         if let ok @ Some(_) = self.github_id {
             return ok;
         }

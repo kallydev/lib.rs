@@ -1972,7 +1972,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|k| keywords.contains(k)).collect::<Vec<_>>().join(","), Cond::NotAny(r) => r.join("~") });
 
         let match_relevance = (matched_times as f64).sqrt();
-        for &(slug, mul, add) in actions.iter() {
+        for &(slug, mul, add) in *actions {
             debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);
             debug_assert!(mul >= 1.0 || add < 0.0000001, "{}", slug);
             let entry = candidates.entry(slug.into());

@@ -115,7 +115,7 @@ pub(crate) struct Vs {
     pub values: Vec<(f32, u32)>,
 }
 
-pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
     let end = Utc::now().date_naive() - chrono::Duration::days(2);
 
@@ -126,7 +126,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         kitchen_sink.all_crate_compat(),
     )?;
 
-    let (total_owners_at_month, hs_owner_crates) = owner_stats(kitchen_sink, all_owners, start)?;
+    let (total_owners_at_month, hs_owner_crates) = owner_stats(kitchen_sink, &all_owners, start)?;
     let (rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent) = block_in_place("rstats", move || {
         recent_rustc_stats(start, end, recent_crates, compat_data)
     })?;
@@ -140,7 +140,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     fn sum2(s: &[(u64, u64)]) -> (u64, u64) {
         let mut a_sum = 0;
         let mut b_sum = 0;
-        for &(a, b) in s.iter() { a_sum += a; b_sum += b; }
+        for &(a, b) in s { a_sum += a; b_sum += b; }
         (a_sum, b_sum)
     }
     let max_daily_downloads_rate = this_year.iter().map(move |(d, e)| (d/5).max(e/2)).max().unwrap_or(0) as u32;
@@ -254,7 +254,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
 }
 
 fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> Option<Vs> {
-    let mut pairs = crates.into_iter().filter_map(|&c| {
+    let mut pairs = crates.iter().filter_map(|&c| {
         let v = deps_stats.crates_io_dependents_stats_of(&Origin::from_crates_io_name(c))?.runtime.def;
         Some((c, v))
     }).collect::<Vec<_>>();
@@ -351,7 +351,7 @@ fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
         });
         by_year.iter_mut().enumerate().for_each(|(i, (_, _, v))| {
             v[y].pos = (1+i) as u32;
-        })
+        });
     }
 
 
@@ -405,9 +405,8 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
         }
 
         // stats for latest crate version only
-        let latest_ver = match c.iter().rfind(|(v, _)| v.pre.is_empty()).or_else(|| c.iter().next_back()) {
-            Some((_, c)) => c,
-            None => continue,
+        let Some((_, latest_ver)) = c.iter().rfind(|(v, _)| v.pre.is_empty()).or_else(|| c.iter().next_back()) else {
+            continue;
         };
         // we assume crates don't get more compatible, unless proven otherwise
         let latest_ver_bad = match c.iter().rfind(|(v, c)| v.pre.is_empty() && c.newest_bad_likely().is_some()) {
@@ -652,7 +651,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
     Ok(items_flattened)
 }
 
-fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
+fn postprocess_treebox_items(items: &mut [TreeBox]) {
     let colors = [
         [0xff, 0xf1, 0xe6],
         [0xe2, 0xec, 0xe9],
@@ -708,12 +707,12 @@ fn postprocess_treebox_items(items: &mut Vec<TreeBox>) {
     }
 }
 
-fn owner_stats(kitchen_sink: &KitchenSink, all_owners: Vec<CrateOwnerStat>, start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
+fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     assert!(all_owners.len() > 1000);
     let mut owner_crates_with_ids = HashMap::new();
     let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
     let mut sum = 0;
-    for o in &all_owners {
+    for o in all_owners {
         // account creation history
         let (y,m,_d) = o.created_at;
         if y < 2015 || (y == 2015 && m < 5) {

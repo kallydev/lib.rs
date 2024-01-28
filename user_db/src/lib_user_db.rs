@@ -219,7 +219,7 @@ impl UserDb {
             let args: &[&dyn ToSql] = &[
                 &user.id,
                 &login_lowercase,
-                &user.name.as_deref().map(|n| n.trim()).filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
+                &user.name.as_deref().map(str::trim).filter(|n| !n.eq_ignore_ascii_case(login_lowercase)),
                 &user.avatar_url.as_deref().filter(|n| !n.is_empty()),
                 &user.gravatar_id.as_deref().filter(|n| !n.is_empty()),
                 &user.html_url,
@@ -247,7 +247,7 @@ impl UserDb {
             if let Some(e) = email {
                 let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
                     github_id, email, name) VALUES (?1, ?2, ?3)")?;
-                let name = name.map(|n| n.trim()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&user.login));
+                let name = name.map(str::trim).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&user.login));
                 let email = e.as_ascii_lowercase();
                 let email = &*email;
                 let args: &[&dyn ToSql] = &[&user.id, &email, &name];

@@ -298,7 +298,7 @@ impl<'a> FeaturesPageCollector<'a> {
         let mut preface = String::new();
         let mut deps_preface = String::new();
         if let Some(d) = krate.detailed_features() {
-            Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut features, &mut all_deps)
+            Self::add_sort_order_and_comments(&mut preface, &mut deps_preface, d, &mut features, &mut all_deps);
         }
         let has_items_enabled_by_features = Self::add_items_enabled_by_feature(&mut features, items_enabled_by_features);
 
@@ -329,7 +329,7 @@ impl<'a> FeaturesPageCollector<'a> {
             return None;
         };
         let crates_io_crates = index.crates_io_crates().ok()?;
-        let krate = crates_io_crates.get(&dep_name_lc)?;
+        let krate = crates_io_crates.get(dep_name_lc)?;
 
         let mut latest_stable = None;
         let mut latest_unstable = None;
@@ -413,7 +413,7 @@ impl<'a> FeaturesPageCollector<'a> {
             if let Some(feature) = all_features.get_mut(f_key.as_str()) {
                 let items: Vec<_> = items.iter()
                     .map(|item| item.as_str())
-                    .filter(|&item| !feature.comment.contains(&*item)).collect();
+                    .filter(|&item| !feature.comment.contains(item)).collect();
                 if !items.is_empty() {
                     added = true;
                 }
@@ -440,7 +440,7 @@ impl<'a> FeaturesPageCollector<'a> {
         let mut unique_comments = HashSet::default();
         for feature in self.features.values_mut() {
             if feature.comment.is_empty() && !feature.f.enables_deps.is_empty() {
-                for (action, s) in feature.f.enables_deps.iter().flat_map(|(k, action)| Some((action, self.all_deps.get(k)?))) {
+                for (action, s) in feature.f.enables_deps.iter().filter_map(|(k, action)| Some((action, self.all_deps.get(k)?))) {
                     if !s.comment.is_empty() && s.comment != feature.f.key {
                         break;
                     }
@@ -742,7 +742,7 @@ impl<'a> FeaturesPage<'a> {
 
         let mut unique_comments = HashSet::default();
         let mut out = Vec::<ActionsCombined>::with_capacity(feature.enables_deps.len());
-        for (&dep_key, action) in feature.enables_deps.iter() {
+        for (&dep_key, action) in &feature.enables_deps {
 
             let Some(s) = self.collected.all_deps.get(dep_key) else {
                 error!("all deps should have been collected for {dep_key} of {}", self.ver.short_name());
@@ -805,7 +805,7 @@ impl<'a> FeaturesPage<'a> {
                     .reduce(|a, b| {
                         if a == b { a } else { &[] } // all defaults must equal
                     })
-                    .filter(|d| d.len() > 0 && d.len() < 3); // don't want long list
+                    .filter(|d| !d.is_empty() && d.len() < 3); // don't want long list
             }
         });
 
@@ -846,7 +846,7 @@ impl<'a> FeaturesPage<'a> {
                     .then_with(move || a.any_conditional.cmp(&b.any_conditional))
                     // longer last, because they're unreadable
                     .then_with(move || a.deps.len().cmp(&b.deps.len()))
-            })
+            });
         }
 
         Some((intro_text, out))

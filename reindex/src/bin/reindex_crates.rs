@@ -46,7 +46,7 @@ struct Reindexer {
     deblist: DebcargoList,
 }
 
-/// (ver, downloads_per_month, source_code_texts, score)
+/// `(ver, downloads_per_month, source_code_texts, score)`
 type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
 
 fn main() -> ExitCode {
@@ -530,7 +530,7 @@ impl Reindexer {
         };
 
         debug!("score {base_score:?} {temp_score:?} {overall:?}");
-        let score = ranking::combined_score(base_score, temp_score, &overall);
+        let score = ranking::combined_score(&base_score, &temp_score, &overall);
 
         Ok((downloads_per_month as usize, score))
     }

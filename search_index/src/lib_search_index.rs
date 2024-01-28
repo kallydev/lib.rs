@@ -280,8 +280,8 @@ impl CrateSearchIndex {
                 assign_doc_score(&mut docs2, sort_by_query_relevance, query_text);
 
                 // -"keyword" makes scoring different? needs rescale
-                let old_max_score = docs.iter().map(|d| d.score).max_by(|a, b| a.total_cmp(b)).unwrap_or(1.);
-                let new_max_score = docs2.iter().map(|d| d.score).max_by(|a, b| a.total_cmp(b)).unwrap_or(1.);
+                let old_max_score = docs.iter().map(|d| d.score).max_by(f32::total_cmp).unwrap_or(1.);
+                let new_max_score = docs2.iter().map(|d| d.score).max_by(f32::total_cmp).unwrap_or(1.);
                 for d in &mut docs2 {
                     d.score = d.score / new_max_score * old_max_score;
                 }
@@ -318,12 +318,7 @@ impl CrateSearchIndex {
         let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
         if normalized_query != query_text && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
 
-        Ok(SearchResults {
-            crates,
-            dym,
-            keywords,
-            nothing_found_without_dym,
-        })
+        Ok(SearchResults { crates, dym, nothing_found_without_dym, keywords })
     }
 
     fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
@@ -348,7 +343,7 @@ impl CrateSearchIndex {
             let mut tmp = self.fetch_docs(searcher, &q, 5)?;
             self.normalize_keywords(&mut tmp);
             // d.score is not set at this point
-            tmp.iter_mut().for_each(|d| { d.relevance_score *= 0.75; }); // reduce relevance, since they're fuzzy
+            for d in &mut tmp { d.relevance_score *= 0.75; } // reduce relevance, since they're fuzzy
             added += Self::add_extra_docs(docs, tmp);
         }
 
@@ -655,7 +650,7 @@ fn contains_query(a: &str, b: &str) -> bool {
 }
 
 fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, query_text: &str) {
-    let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
+    let max_relevance = docs.iter().map(|v| v.relevance_score).max_by(f32::total_cmp).unwrap_or(0.);
     for doc in docs.iter_mut() {
         doc.score = if sort_by_query_relevance {
             // bonus for exact match

@@ -419,7 +419,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let trust_from_owners = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
         if o.github_id.is_none() || o.contributor_only { None } else { Some(t) }
     });
-    let best_owner_reputation = trust_from_owners.max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
+    let best_owner_reputation = trust_from_owners.max_by(f64::total_cmp).unwrap_or(0.);
     score.frac("Best owner reputation", reputation_importance, best_owner_reputation.min(200.) / 200.);
     // your worst owner is your weakest link.
     let trust_except_orgs = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
@@ -427,7 +427,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         // t is exactly 0 only if we're missing data
         if o.github_id.is_none() || o.kind == OwnerKind::Team || o.not_a_person || o.contributor_only || t == 0. { None } else { Some(t) }
     });
-    score.frac("Worst owner reputation", reputation_importance/2, trust_except_orgs.min_by(|a,b| a.total_cmp(b)).unwrap_or(best_owner_reputation).min(200.) / 200.);
+    score.frac("Worst owner reputation", reputation_importance/2, trust_except_orgs.min_by(f64::total_cmp).unwrap_or(best_owner_reputation).min(200.) / 200.);
 
     // Don't expect apps to have rev deps (omitting these entirely proprtionally increases importance of other factors)
     let rev_deps_sqrt = (external_usage * f64::from(cr.number_of_direct_reverse_deps)).sqrt();
@@ -488,7 +488,7 @@ pub struct OverallScoreInputs {
     pub traction_stats: Option<TractionStats>,
 }
 
-#[must_use] pub fn combined_score(base_score: Score, temp_score: Score, f: &OverallScoreInputs) -> f64 {
+#[must_use] pub fn combined_score(base_score: &Score, temp_score: &Score, f: &OverallScoreInputs) -> f64 {
     let base_score = base_score.total(); debug_assert!(base_score >= 0. && base_score <= 1.);
     let temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
     let excels = base_score.max(temp_score);

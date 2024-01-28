@@ -182,18 +182,18 @@ impl DepVisitor {
         if self.node_visited.insert((depinf, Arc::as_ptr(depset))) {
             depset.iter().for_each(move |(name, dep)| {
                 cb(self, *name, dep);
-            })
+            });
         }
     }
 
     #[inline]
     pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
-        self.recurse_inner(dep, AddDepsAs { direct: true, ..depinf }, cb)
+        self.recurse_inner(dep, AddDepsAs { direct: true, ..depinf }, cb);
     }
 
     #[inline]
     pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
-        self.recurse_inner(dep, AddDepsAs { direct: false, ..depinf }, cb)
+        self.recurse_inner(dep, AddDepsAs { direct: false, ..depinf }, cb);
     }
 
     #[inline]
@@ -384,7 +384,7 @@ fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut FxHashMap<
             })
             .or_insert_with(move || (depinf, dep.semver.clone()));
         vis.recurse(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
-    })
+    });
 }
 
 #[derive(Debug, Clone, Default)]

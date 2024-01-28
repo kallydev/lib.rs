@@ -422,7 +422,7 @@ impl CrateDb {
         debug!("{:?} picked categories {categories:?} (thr={threshold} had={had_explicit_categories})", c.origin);
 
         let max_weight = categories.iter().map(|&(w, _)| w)
-            .max_by(|a, b| a.total_cmp(b))
+            .max_by(f64::total_cmp)
             .unwrap_or(0.1)
             .max(0.1); // prevents div/0, ensures odd choices stay low
 
@@ -1280,7 +1280,7 @@ impl<'a> KeywordInsert<'a> {
             return;
         }
         if let Some(w2) = self.code_keywords.get(word.as_str()).copied() {
-            weight *= 1.5 * w2 as f64;
+            weight *= 1.5 * f64::from(w2);
         } else if STOPWORDS.contains(word.as_str()) {
             weight *= 0.1;
         }
@@ -1297,7 +1297,7 @@ impl<'a> KeywordInsert<'a> {
         // match "keyword" of "feature:keyword"
         let suffix = word.rsplit_once(':').map_or(word.as_str(), |(_, l)| l);
         if let Some(w2) = self.code_keywords.get(suffix).copied() {
-            weight *= 1.3 * w2 as f64;
+            weight *= 1.3 * f64::from(w2);
         }
         let k = self.keywords.entry(word).or_insert((weight, visible));
         if k.0 < weight {k.0 = weight}
@@ -1349,7 +1349,7 @@ impl<'a> KeywordInsert<'a> {
         for (cond, stopwords) in COND_STOPWORDS.iter() {
             if self.keywords.get(*cond).is_some() {
                 match stopwords {
-                    Some(stopwords) => for stop in stopwords.iter() {
+                    Some(stopwords) => for stop in *stopwords {
                         if let Some(k) = self.keywords.get_mut(*stop) {
                             k.0 /= 3.0;
                         }

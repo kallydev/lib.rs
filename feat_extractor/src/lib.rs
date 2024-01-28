@@ -87,7 +87,7 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     let install_boilerplate2 = format!("cargo add {own_name}");
     let install_boilerplate3 = format!("{own_name} = ");
     let mut seen_text = HashSet::default();
-    for (section_orig, text) in readme_by_section.iter() {
+    for (section_orig, text) in readme_by_section {
         if !seen_text.insert(text) {
             continue;
         }
@@ -594,7 +594,7 @@ pub fn additional_keywords_for_crate(crate_name: &str, data_dir: &Path) -> io::R
                 } else {
                     None
                 }
-            }))
+            }));
         }
     }
     Ok(out.join("\n"))

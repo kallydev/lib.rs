@@ -270,7 +270,7 @@ fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &
     if incidents.is_empty() {
         return;
     }
-    for (crate_id, name) in crates.iter() {
+    for (crate_id, name) in crates {
         let versions = versions.get(crate_id).expect(name);
         for &Incident { start, end, headroom, lookaround, .. } in incidents.iter().filter(|i| i.names.is_empty() || i.names.contains(name.as_str())) {
             let min_date = start - chrono::Duration::days(lookaround.into());

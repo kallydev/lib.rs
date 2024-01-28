@@ -62,7 +62,7 @@ static MACOS_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
 ].into_iter().collect());
 
 
-pub fn is_compat_relevant_target(t: &str) -> bool {
+#[must_use] pub fn is_compat_relevant_target(t: &str) -> bool {
     let Ok(t) = Target::parse_ref(t) else { return false };
     [&LINUX_PROPS, &WINDOWS_PROPS, &MACOS_PROPS].into_iter().any(move |props| {
         t.eval(move |k, v| {
@@ -400,7 +400,7 @@ impl BuildDb {
 
     fn append_compat(by_ver: &mut CompatByCrateVersion, c: CompatibilityInfo) {
         by_ver.entry(c.crate_version)
-            .or_insert_with(CompatRanges::default)
+            .or_default()
             .add_compat(c.rustc_version, c.compat, c.reason);
     }
 

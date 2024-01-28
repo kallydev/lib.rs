@@ -199,7 +199,7 @@ pub struct GitHubRepo {
 }
 
 impl GitHubRepo {
-    pub fn html_url(&self) -> Option<String> {
+    #[must_use] pub fn html_url(&self) -> Option<String> {
         if self.html_url.is_some() {
             return self.html_url.clone();
         }
@@ -207,7 +207,7 @@ impl GitHubRepo {
         Some(format!("https://github.com/{}/{}", owner.login, self.name))
     }
 
-    pub fn github_page_url(&self) -> Option<String> {
+    #[must_use] pub fn github_page_url(&self) -> Option<String> {
         if self.has_pages {
             let owner = self.owner.as_ref()?;
             Some(format!("https://{}.github.io/{}/", owner.login, self.name))

@@ -180,7 +180,7 @@ impl RichCrateVersion {
         })
     }
 
-    pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
+    #[must_use] pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
             // URLs with sha1 are ugly, so use them only if we know the sha1 is valid.
@@ -197,7 +197,7 @@ impl RichCrateVersion {
         })
     }
 
-    pub fn repository_http_url_at_sha1(&self, sha1: &[u8; 20]) -> Option<String> {
+    #[must_use] pub fn repository_http_url_at_sha1(&self, sha1: &[u8; 20]) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
             repo.canonical_http_url_sha1(relpath, Some(*sha1))
@@ -576,7 +576,7 @@ impl ManifestExt for Manifest {
         }
 
         // Don't display deps twice if they're required anyway
-        for (dep_key, normal_dep) in normal.iter_mut() {
+        for (dep_key, normal_dep) in &mut normal {
             if normal_dep.enabled_by_default {
                 if let Some(mut build) = build.remove(dep_key.as_str()) {
                     // merge the data a bit
@@ -588,7 +588,7 @@ impl ManifestExt for Manifest {
             // dev deps are completely unimportant, and omit for any excuse
             dev.remove(dep_key.as_str());
         }
-        for (dep_key, _) in build.iter() {
+        for (dep_key, _) in &build {
             dev.remove(dep_key.as_str());
         }
 
@@ -681,7 +681,7 @@ pub struct RichDep {
 }
 
 impl RichDep {
-    pub fn origin(&self) -> Origin {
+    #[must_use] pub fn origin(&self) -> Origin {
         if let Some(repo) = self.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, &self.package)) {
             repo
         } else {
@@ -766,7 +766,7 @@ pub struct CrateVersionSourceData {
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
-pub fn extract_doc_comments(code: &str) -> String {
+#[must_use] pub fn extract_doc_comments(code: &str) -> String {
     let mut out = String::with_capacity(code.len() / 2);
     let mut is_in_block_mode = false;
     for l in code.lines() {

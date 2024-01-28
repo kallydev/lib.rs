@@ -72,7 +72,7 @@ pub struct HomeCategory {
     dl: usize,
 }
 
-/// Computes data used on the home page on https://lib.rs/
+/// Computes data used on the home page on <https://lib.rs/>
 pub struct HomePage<'a> {
     crates: &'a KitchenSink,
 }
@@ -156,7 +156,7 @@ impl<'a> HomePage<'a> {
             }
 
             let mut c = Vec::new();
-            for (_, cat) in root.iter() {
+            for cat in root.values() {
                 if matches!(cat.slug.as_str(), "std" | "uncategorized" | "cryptography::cryptocurrencies") {
                     continue;
                 }
@@ -175,7 +175,7 @@ impl<'a> HomePage<'a> {
                     top: Vec::with_capacity(8),
                     sub,
                     cat,
-                })
+                });
             }
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
@@ -214,7 +214,7 @@ impl<'a> HomePage<'a> {
                             if c.is_hidden() || c.is_spam() {
                                 continue;
                             }
-                            cat.top.push(c)
+                            cat.top.push(c);
                         },
                         Err(e) => error!("catstream: {e} (in {})", cat.cat.slug),
                     }

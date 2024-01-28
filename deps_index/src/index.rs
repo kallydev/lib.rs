@@ -5,6 +5,7 @@ use old_semver::SemVerError;
 use rayon::prelude::*;
 pub use crates_index::DependencyKind;
 pub use crates_index::Version;
+
 use util::PushInCapacity;
 use crate::deps_stats::DepsStats;
 use crate::DepsErr;
@@ -188,27 +189,27 @@ impl CratesIoIndexLookup {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    #[must_use] pub fn len(&self) -> usize {
         self.crates_by_lc.len()
     }
 
     #[inline]
-    pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> {
+    #[must_use] pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> {
         self.crates_by_lc.keys().map(|k| k.as_str())
     }
 
     #[inline]
-    pub fn values(&self) -> impl ExactSizeIterator<Item = &Crate> {
+    #[must_use] pub fn values(&self) -> impl ExactSizeIterator<Item = &Crate> {
         self.crates_by_lc.values()
     }
 
     #[inline]
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Crate)> {
+    #[must_use] pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Crate)> {
         self.crates_by_lc.iter().map(|(k, c)| (k.as_str(), c))
     }
 
     #[inline]
-    pub fn get(&self, lowercase_name: &str) -> Option<&Crate> {
+    #[must_use] pub fn get(&self, lowercase_name: &str) -> Option<&Crate> {
         debug_assert_eq!(lowercase_name, lowercase_name.as_ascii_lowercase());
         self.crates_by_lc.get(lowercase_name)
     }
@@ -220,7 +221,7 @@ impl CratesIoIndexLookup {
     }
 
     /// Does not need fallback to unstable
-    pub fn highest_version_by_lowercase_name(&self, lc_name: &str, prefer_stable: bool) -> Option<&Version> {
+    #[must_use] pub fn highest_version_by_lowercase_name(&self, lc_name: &str, prefer_stable: bool) -> Option<&Version> {
         let krate = self.get(lc_name)?;
 
         Some(Self::find_highest_crates_io_version(krate, prefer_stable))
@@ -342,19 +343,18 @@ impl Index {
             let r = self.indexed_crates_lazy.try_read_for(Duration::from_secs(15)).expect("r-deadlock in crates_io_crates");
             if !r.is_empty() {
                 return Ok(r);
-            } else {
-                drop(r);
-                let mut w = blocking::watch("cl2", || {
-                    self.indexed_crates_lazy.try_write_for(Duration::from_secs(30))
-                }).expect("w-deadlock in crates_io_crates");
-                if w.is_empty() {
-                    let new_index = blocking::watch("idxs2", || Self::scan_crates_index(&self.crates_index_path, false))
-                        .map_err(|e| { error!("scan_crates_index failure! {e}"); e })?;
-                    assert!(!new_index.is_empty());
-                    *w = new_index;
-                }
-                drop(w);
             }
+            drop(r);
+            let mut w = blocking::watch("cl2", || {
+                self.indexed_crates_lazy.try_write_for(Duration::from_secs(30))
+            }).expect("w-deadlock in crates_io_crates");
+            if w.is_empty() {
+                let new_index = blocking::watch("idxs2", || Self::scan_crates_index(&self.crates_index_path, false))
+                    .map_err(|e| { error!("scan_crates_index failure! {e}"); e })?;
+                assert!(!new_index.is_empty());
+                *w = new_index;
+            }
+            drop(w);
         }
         panic!("CratesIoIndexLookup lock is broken");
     }
@@ -398,7 +398,7 @@ impl Index {
         Ok(hasher.finish())
     }
 
-    /// It temporarily borrows non_default_feature_keys and returns it back
+    /// It temporarily borrows `non_default_feature_keys` and returns it back
     pub(crate) fn deps_of_crate_version(&self, indexed_crates: &CratesIoIndexLookup, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
         let semver = latest.version().try_into()
                 .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
@@ -525,7 +525,7 @@ impl Index {
             // may end up requesting it.
             let mut by_feature_set = match cache_lock_on_the_dep {
                 Some(already_locked) => already_locked,
-                None => self.deps_set_cache.entry(key_id_part).or_insert_with(Default::default),
+                None => self.deps_set_cache.entry(key_id_part).or_default(),
             };
             by_feature_set.entry(wants.clone()).or_insert_with(|| DepSetResult {
                 has_any_relevant_direct_build_deps,
@@ -565,7 +565,7 @@ impl Index {
                         crates_default_features.iter().for_each(|f| {
                             let k = f.split('/').next().unwrap_or_default();
                             all_features.remove(k);
-                        })
+                        });
                     }
                 }
             }

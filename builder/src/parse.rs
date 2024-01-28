@@ -654,7 +654,7 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (76, "ptr_from_ref"),
 (76, "result_option_inspect"),
 (76, "std_hash_exports"),
-(76, "type_name_of_val")
+(76, "type_name_of_val"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

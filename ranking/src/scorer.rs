@@ -62,7 +62,7 @@ impl Score {
 
 impl<'a> ScoreAdj<'a> {
     pub fn mul(&mut self, by: f64) {
-        self.adj(|n| n * by)
+        self.adj(|n| n * by);
     }
 
     pub fn adj(&mut self, adj_with: impl FnOnce(f64) -> f64) {

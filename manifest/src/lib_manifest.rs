@@ -99,7 +99,7 @@ impl DetailedFeatures {
 
     #[inline(never)]
     fn decor_to_comment(decor: Option<&toml_edit::RawString>, is_prefix: bool, is_dep: bool, comment: &mut String) {
-        let mut decor = decor.and_then(|s| s.as_str()).map(|s| s.trim()).unwrap_or_default();
+        let mut decor = decor.and_then(|s| s.as_str()).map(str::trim).unwrap_or_default();
         if decor.is_empty() {
             return;
         }
@@ -265,11 +265,11 @@ fn detailedfeatures_test() {
         },
         Detail {
             key: "third".into(),
-            comment: "".into(),
+            comment: String::new(),
         },
         Detail {
             key: "fourth".into(),
-            comment: "".into(),
+            comment: String::new(),
         },
     ],
     normal: vec![

@@ -276,7 +276,7 @@ impl<'a> CratePageRevDeps<'a> {
             i.num_str = self.format_number(i.num);
             i.num_width = 4. + 7. * i.num_str.len() as f32; // approx visual width of the number
 
-            i.dl.perc = (i.dl.num as f64 / dl_max * 100.0) as f32;
+            i.dl.perc = (f64::from(i.dl.num) / dl_max * 100.0) as f32;
             i.dl.str = self.downloads(i.dl.num);
             i.dl.num_width = 4. + 7. * (i.dl.str.0.len() + i.dl.str.1.len()) as f32; // approx visual width of the number
         }
@@ -357,7 +357,7 @@ impl<'a> CratePageRevDeps<'a> {
 
     /// List of versions is sometimes way too long
     fn group_less_used_versions(ver: &mut Vec<DlRow>, dl_max: u32, rev_max: u32) {
-        let dl_limit = dl_max.min(200).max(dl_max / 4) as u64;
+        let dl_limit = u64::from(dl_max.min(200).max(dl_max / 4));
         let rev_limit = rev_max.min(5).max(rev_max / 4);
 
         let mut count_of_patch = HashMap::new();
@@ -390,7 +390,7 @@ impl<'a> CratePageRevDeps<'a> {
         ver.iter_mut().enumerate().for_each(|(pos, r)| {
             let key = version_group(&r.ver);
             let nums = by_rough_version.entry(key).or_insert((0, 0, 0, pos as u16, r.ver.pre.as_str().as_bytes()));
-            nums.0 += r.dl.num as u64;
+            nums.0 += u64::from(r.dl.num);
             nums.1 += r.num;
             nums.2 += 1u16;
             let common_prefix = nums.4.iter().zip(r.ver.pre.as_str().as_bytes()).take_while(|(a,b)| a == b).count();
@@ -406,7 +406,7 @@ impl<'a> CratePageRevDeps<'a> {
             .collect::<Vec<_>>();
         by_rough_version.sort_unstable_by_key(|&((major, is_pre, granularity, _), (dl, rev, cnt, _, _))| Reverse(
             // false is better, smaller is better
-            (cnt > 10, !is_pre, granularity, cnt < 3, (dl / cnt as u64), rev, major == 0, Reverse(cnt))
+            (cnt > 10, !is_pre, granularity, cnt < 3, (dl / u64::from(cnt)), rev, major == 0, Reverse(cnt))
         ));
 
         let reduce_down_to = 10.max(ver.len()/4);

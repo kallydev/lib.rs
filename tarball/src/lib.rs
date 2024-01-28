@@ -42,7 +42,7 @@ fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, gzip::De
     let mut archive = Archive::new(gzip::Decoder::new(archive)?);
     let entries = archive.entries()?;
     for entry in entries {
-        cb(entry?)?
+        cb(entry?)?;
     }
     Ok(())
 }
@@ -358,7 +358,7 @@ impl Collector {
 
         let readme = self.markup.map(|(rel_path, markup)| Readme {
             markup,
-            rel_path: if self.readme_from_workspace { "".into() } else { rel_path }, // We don't know workspace path
+            rel_path: if self.readme_from_workspace { String::new() } else { rel_path }, // We don't know workspace path
             found_relevant: true,
             git_sha1: self.vcs_info_git_sha1,
         });

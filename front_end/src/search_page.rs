@@ -149,9 +149,8 @@ impl SearchPage<'_> {
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
     #[must_use] pub(crate) fn version_class(&self, ver: &str) -> &str {
-        let v = match semver::Version::parse(ver) {
-            Ok(v) => v,
-            _ => return "unstable",
+        let Ok(v) = semver::Version::parse(ver) else {
+            return "unstable";
         };
         match (v.major, v.minor, v.patch, !v.pre.is_empty()) {
             (1..=15, _, _, false) => "stable",

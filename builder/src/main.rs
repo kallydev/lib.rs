@@ -199,7 +199,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 candidates.drain(..candidates.len()/2);
             }
 
-            if let Err(e) = run_and_analyze_versions(&db, &docker_root, versions) {
+            if let Err(e) = run_and_analyze_versions(&db, &docker_root, &versions) {
                 eprintln!("•• {e}");
             }
         }
@@ -382,13 +382,13 @@ struct CrateToRun {
     is_app: bool,
 }
 
-fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: Vec<CrateToRun>) -> Result<(), Box<dyn std::error::Error>> {
+fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateToRun]) -> Result<(), Box<dyn std::error::Error>> {
     if versions.is_empty() {
         return Ok(());
     }
 
     // reuse tarballs cached by our crates-io client
-    for c in &versions {
+    for c in versions {
         let dest = Path::new(TEMP_JUNK_DIR).join("registry/cache/github.com-1ecc6299db9ec823").join(format!("{}-{}.crate", c.crate_name, c.version));
         if !dest.exists() {
             let src = Path::new("/var/lib/crates-server/tarballs").join(format!("{}/{}.crate", c.crate_name, c.version));

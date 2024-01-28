@@ -19,9 +19,9 @@ struct ImageOptimImageMeta {
     height: u32,
 }
 
-/// Filter through https://imageoptim.com/api
+/// Filter through <https://imageoptim.com/api>
 pub struct ImageOptimAPIFilter {
-    /// Get one from https://imageoptim.com/api/register
+    /// Get one from <https://imageoptim.com/api/register>
     img_prefix: String,
     meta_prefix: String,
     cache: Arc<TempCacheJson<ImageOptimImageMeta>>,
@@ -67,11 +67,11 @@ impl ImageFilter for ImageOptimAPIFilter {
         };
 
         let container_max_height = container_max_width * 4 / 3;
-        let ratio = (wanted_width.unwrap_or(container_max_width).min(container_max_width) as f64 / width as f64)
-            .min(wanted_height.unwrap_or(container_max_height).min(container_max_height) as f64 / height as f64)
+        let ratio = (f64::from(wanted_width.unwrap_or(container_max_width).min(container_max_width)) / f64::from(width))
+            .min(f64::from(wanted_height.unwrap_or(container_max_height).min(container_max_height)) / f64::from(height))
             .min(1.);
-        let width = ((width as f64 * ratio).round() as u32).max(1);
-        let height = ((height as f64 * ratio).round() as u32).max(1);
+        let width = ((f64::from(width) * ratio).round() as u32).max(1);
+        let height = ((f64::from(height) * ratio).round() as u32).max(1);
         if ratio > 0.75 || no_proxying {
             FilteredImage {
                 src: if no_proxying { url } else { format!("{}full/{url}", self.img_prefix).into() },
@@ -94,7 +94,7 @@ impl ImageOptimAPIFilter {
     #[tracing::instrument(level = "debug", skip(self, deadline))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
-        let c = blocking::block_in_place(&image_url, || { self.cache.get(image_url) });
+        let c = blocking::block_in_place(image_url, || { self.cache.get(image_url) });
         if let Ok(Some(ImageOptimImageMeta { width, height })) = c {
             return Some((width, height));
         }

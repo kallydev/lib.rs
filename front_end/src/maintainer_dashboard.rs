@@ -187,7 +187,7 @@ impl<'a> MaintainerDashboard<'a> {
                 dest.3 = dest.3.max(*rank);
                 match &mut dest.2 {
                     None => {
-                        dest.2 = Some(std::mem::take(w))
+                        dest.2 = Some(std::mem::take(w));
                     },
                     Some(old) => {
                         if old.extended_desc.is_none() && w.extended_desc.is_some() {

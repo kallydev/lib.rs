@@ -670,7 +670,7 @@ impl KitchenSink {
                     max = val.max(max);
                     sum += max;
                 } else {
-                    sum += val
+                    sum += val;
                 }
                 n += 1;
             }
@@ -1476,7 +1476,7 @@ impl KitchenSink {
             if let Some(repo) = maybe_repo.as_ref() {
                 if let Repo::GitHub(gh) = repo.host() {
                     trace!("get gh topics");
-                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?
+                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?;
                 }
             }
         }
@@ -1597,7 +1597,7 @@ impl KitchenSink {
             readme = None;
         }
 
-        let crate_compressed_size = files.compressed_size.min(u32::MAX as _) as u32;
+        let crate_compressed_size = files.compressed_size.min(u64::from(u32::MAX)) as u32;
         let src = CrateVersionSourceData {
             capitalized_name,
             language_stats: files.language_stats,
@@ -1705,11 +1705,10 @@ impl KitchenSink {
                 extra_keywords.push("localization".into());
             }
             if cat == "parsers" && (direct_dependencies.keys().any(|k| k == "nom" || k == "peresil" || k == "combine" || k == "prost") ||
-                    keywords.iter().any(|k| match k.as_ascii_lowercase().as_ref() {
+                    keywords.iter().any(|k| matches!(k.as_ascii_lowercase().as_ref(),
                         "asn1" | "tls" | "idl" | "crawler" | "xml" | "nom" | "json" | "logs" | "elf" | "uri" | "html" | "protocol" | "semver" | "ecma" |
-                        "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" | "markdown" | "tsv" | "llvm" | "bioinformatics" => true,
-                        _ => false,
-                    })) {
+                        "chess" | "vcard" | "exe" | "fasta" | "fastq" | "tree-sitter" | "markdown" | "tsv" | "llvm" | "bioinformatics"
+                    ))) {
                 *cat = "parser-implementations".into();
             }
             if (cat == "cryptography" || cat == "database" || cat == "finance" || cat == "rust-patterns" || cat == "development-tools") && keywords.iter().any(|k| eq(k, "bitcoin") || eq(k, "cryptocurrency") || eq(k, "solana") || eq(k, "ethereum") || eq(k, "exonum") || eq(k, "blockchain")) {
@@ -2095,7 +2094,7 @@ impl KitchenSink {
         let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
         locked.clear();
         locked.shrink_to(0);
-        })
+        });
     }
 
     #[tracing::instrument(level="debug",skip_all)]
@@ -2552,7 +2551,7 @@ impl KitchenSink {
             // - make older releases count less, as they're probably abandoned
             let crate_importance_weight = (0.1 + contrib_fraction) / (crate_age + 365.)
                 // output of this is used in crate ranking, so it could get circular, so dampen that too
-                * ( 1. + crate_ranking as f64 )
+                * ( 1. + f64::from(crate_ranking) )
                 // but kick known-bad crates hard (deprecated, yanked, spam, etc. get very low scores)
                 * if crate_ranking > 0.25 { 1. } else { 0.2 }
                 // with big downloads comes big responsibility
@@ -2637,7 +2636,7 @@ impl KitchenSink {
                     continue;
                 }
             };
-            for (day, dls, overwrite) in date_dls.iter() {
+            for (day, dls, overwrite) in date_dls {
                 let curr_year = day.year() as u16;
                 let curr_year_data = match year_data.entry(curr_year) {
                     Vacant(e) => {
@@ -2701,7 +2700,7 @@ impl KitchenSink {
 
         timeout("before-index", 2, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
 
-        let (source_data, mut manifest, mut warnings, cache_key) = self.fetch_rich_crate_version_data(origin).await?;
+        let (source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await?;
 
         let _ = block_in_place(format!("msrv {origin:?}"), || self.index_msrv_from_manifest(origin, &manifest))
             .map_err(|e| error!("msrv {}", e));
@@ -2872,7 +2871,7 @@ impl KitchenSink {
             let preferred_size = (num_source_code_keywords/4).max(25).min(150);
             let chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
             keywords_from_source_code = text_from_source_code.idents.chunks(chunk_size).map(|chunk| {
-                let avg = (chunk.iter().map(|&(w, _)| w as f64).sum::<f64>() / chunk.len() as f64) as f32;
+                let avg = (chunk.iter().map(|&(w, _)| f64::from(w)).sum::<f64>() / chunk.len() as f64) as f32;
                 let mut chunk_as_text = String::with_capacity(chunk.len()*8);
                 chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
                 (avg, chunk_as_text)
@@ -2909,7 +2908,7 @@ impl KitchenSink {
                     let _ = self.crate_db.delete_crate(origin).await;
                     return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
                 }
-                let res = blocking::awatch(&format!("reindexing-repo-{:?}", origin), self.rich_crate_version_from_repo(origin)).await?;
+                let res = blocking::awatch(&format!("reindexing-repo-{origin:?}"), self.rich_crate_version_from_repo(origin)).await?;
                 (res, 0)
             },
         };
@@ -3047,7 +3046,7 @@ impl KitchenSink {
                                         continue;
                                     }
                                     // Not really a replacement, but a recommendation if A then B
-                                    changes.push(RepoChange::Replaced { crate_name: dep1.into(), replacement: dep2.into(), weight })
+                                    changes.push(RepoChange::Replaced { crate_name: dep1.into(), replacement: dep2.into(), weight });
                                 }
                             }
                         }
@@ -3064,7 +3063,7 @@ impl KitchenSink {
                             // Removals don't decay with age (if we see great comebacks, maybe it should be split by semver-major).
                             let weight = 8.0 / (7.0 + added.len() as f64);
                             for replacement in &added {
-                                changes.push(RepoChange::Replaced { crate_name: crate_name.as_str().into(), replacement: replacement.into(), weight })
+                                changes.push(RepoChange::Replaced { crate_name: crate_name.as_str().into(), replacement: replacement.into(), weight });
                             }
                             changes.push(RepoChange::Removed { crate_name: crate_name.into(), weight });
                         } else {
@@ -3143,7 +3142,7 @@ impl KitchenSink {
                     continue;
                 },
             };
-            let c = c.entry(semver).or_insert_with(Default::default);
+            let c = c.entry(semver).or_default();
 
             let created = ver.created_at;
             if let Some(expected_rust) = Self::rustc_release_from_date(&created) {
@@ -3932,7 +3931,7 @@ impl KitchenSink {
             if gh.name.is_none() && Instant::now() < deadline {
                 let res = Box::pin(timeout("ghu", 5, self.user_by_github_login(&gh.login))).await;
                 if let Ok(Some(new_gh)) = res {
-                    *gh = new_gh
+                    *gh = new_gh;
                 }
             }
         }
@@ -4648,7 +4647,7 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn keywords_populated<'a>(&self, krate: &'a RichCrateVersion) -> Vec<(&'a str, bool)> {
         let category_slugs: HashSet<_> = krate.category_slugs().iter()
-            .flat_map(|s| s.rsplit("::").next()).collect();
+            .filter_map(|s| s.rsplit("::").next()).collect();
 
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
             // displaying keywords that are same as categories is redundant
@@ -4708,7 +4707,7 @@ impl KitchenSink {
         // take up to 20 most recent releases
         let versions: Vec<_> = all.versions().iter().filter_map(|release| {
             let ver = SemVer::parse(&release.num).ok()?;
-            let age = now.signed_duration_since(&release.created_at).num_hours();
+            let age = now.signed_duration_since(release.created_at).num_hours();
             Some((ver, age))
         }).take(20).collect();
         let Some(last) = versions.last() else { return 0. };

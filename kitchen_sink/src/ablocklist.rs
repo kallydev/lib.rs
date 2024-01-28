@@ -23,17 +23,17 @@ pub enum ABlockAction<'a> {
 
 impl<'a> ABlockAction<'a> {
     #[inline]
-    pub fn is_ban(&self) -> bool {
+    #[must_use] pub fn is_ban(&self) -> bool {
         matches!(self, ABlockAction::Ban { .. })
     }
 
     #[inline]
-    pub fn is_block(&self) -> bool {
+    #[must_use] pub fn is_block(&self) -> bool {
         matches!(self, ABlockAction::Block(..))
     }
 
     #[inline]
-    pub fn is_redirect(&self) -> bool {
+    #[must_use] pub fn is_redirect(&self) -> bool {
         matches!(self, ABlockAction::Redirect)
     }
 }

@@ -1,4 +1,4 @@
-//! This crate generates HTML templates for https://lib.rs
+//! This crate generates HTML templates for <https://lib.rs>
 //!
 //! Most template require their own type of struct that does
 //! some lightweight conversion from data model/APIs,
@@ -122,7 +122,7 @@ impl Page {
 /// See `cat_page.rs.html`
 pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
-    let page = awatch(format!("cat {}", cat.slug), cat_page::CatPage::new(cat, crates, renderer, rend)).await.context("Category page data loading")?;
+    let page = awatch(format!("cat {}", cat.slug), Box::pin(cat_page::CatPage::new(cat, crates, renderer, rend))).await.context("Category page data loading")?;
     templates::cat_page_html(out, &page, &urler)?;
     Ok(())
 }
@@ -195,7 +195,7 @@ pub async fn render_crate_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCra
     running()?;
 
     let urler = Urler::new(Some(ver.origin().clone()));
-    let c = awatch(format!("crpage {}", ver.short_name()), CratePage::new(all, ver, kitchen_sink, similar, renderer, rend)).await.context("Can't load data for crate page")?;
+    let c = awatch(format!("crpage {}", ver.short_name()), Box::pin(CratePage::new(all, ver, kitchen_sink, similar, renderer, rend))).await.context("Can't load data for crate page")?;
     templates::crate_page_html(out, &urler, &c).context("crate page io")?;
     Ok(c.date_created())
 }
@@ -654,7 +654,7 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
             let _ = line.to_html(&mut buf);
             // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
             if line.len() < 50 ||
-                line.trim_start().bytes().nth(0).map_or(false, |b| !b.is_ascii_alphabetic()) ||
+                line.trim_start().as_bytes().get(0).copied().map_or(false, |b| !b.is_ascii_alphabetic()) ||
                 line.trim_end().bytes().last().map_or(false, |b| !b.is_ascii_alphabetic()) {
                 buf.extend(b"<br>");
             } else {

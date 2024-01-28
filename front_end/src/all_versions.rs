@@ -218,7 +218,7 @@ impl<'a> AllVersions<'a> {
                             // both versions have the same crate
                             for (k, new) in new_v {
                                 if prev_v.get(k).is_none() && deps_upgraded.len() < MAX_CHANGES {
-                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into()))
+                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into()));
                                 }
                             }
                         },

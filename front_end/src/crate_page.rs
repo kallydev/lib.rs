@@ -1078,7 +1078,7 @@ impl<'a> CratePage<'a> {
                     main_crate_size.1 += uncompr_weighed;
 
                     for (&lang, val) in &crate_stats.langs {
-                        let e = main_lang_stats.langs.entry(lang).or_insert_with(Lines::default);
+                        let e = main_lang_stats.langs.entry(lang).or_default();
                         e.code += (val.code as f32 * weight) as u32;
                         e.comments += (val.comments as f32 * weight) as u32;
                     }
