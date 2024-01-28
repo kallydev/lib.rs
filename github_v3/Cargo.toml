@@ -30,3 +30,6 @@ gzip = ["reqwest/gzip"]
 
 [badges]
 maintenance = { status = "passively-maintained" }
+
+[lints]
+workspace = true

@@ -5,6 +5,7 @@
 //! because the template engine Ructe doesn't support
 //! complex expressions in the templates.
 #![allow(clippy::match_overlapping_arm)]
+#![allow(clippy::used_underscore_binding)]
 
 mod all_versions;
 mod author_page;

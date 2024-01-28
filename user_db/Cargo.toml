@@ -20,3 +20,6 @@ rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
 ahash = "0.8.0"
 smartstring = "1"
+
+[lints]
+workspace = true

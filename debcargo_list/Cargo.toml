@@ -11,3 +11,6 @@ ahash = "0.8.0"
 quick-error = "2.0.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
 index-debcargo = "1"
+
+[lints]
+workspace = true

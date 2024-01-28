@@ -16,3 +16,6 @@ log = "0.4.17"
 
 [badges]
 maintenance = { status = "as-is" }
+
+[lints]
+workspace = true

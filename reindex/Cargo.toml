@@ -37,3 +37,6 @@ rich_crate = { path = "../rich_crate" }
 
 [dev-dependencies]
 ahash = "0.8.0"
+
+[lints]
+workspace = true

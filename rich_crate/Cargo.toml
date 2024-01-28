@@ -22,3 +22,6 @@ serde = { workspace = true }
 log = "0.4.17"
 ahash = "0.8.0"
 chrono = { workspace = true }
+
+[lints]
+workspace = true

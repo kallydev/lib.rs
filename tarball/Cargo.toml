@@ -22,3 +22,6 @@ manifest = { path = "../manifest" }
 
 [dev-dependencies]
 repo_url = { path = "../repo_url", version = "0.3.3" }
+
+[lints]
+workspace = true

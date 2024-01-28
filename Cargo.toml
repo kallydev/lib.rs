@@ -48,6 +48,43 @@ tracing = { version = "0.1.37", features = ["log-always"] }
 crates-index = { version = "2", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.19", features = ["features"] }
 
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -100 }
+manual_range_contains = "allow" # range contains looks awful
+needless_raw_string_hashes = "allow" # I want them consistent
+get_first = "allow" # 0 is clearer
+type_complexity = "allow" # I know
+map_unwrap_or = "allow" # breaks code due to type inference
+cast_possible_truncation = "allow" # that's why I cast
+cast_sign_loss = "allow" # that's why I cast
+cast_possible_wrap = "allow" # that's why I cast
+cast_precision_loss = "allow"
+missing_errors_doc = "allow" # struct Error documents it
+missing_panics_doc = "allow" # too much work
+ignored_unit_patterns = "allow" # don't care
+redundant_closure_for_method_calls = "allow" # often makes code longer
+if_not_else = "allow" # I put common case first
+items_after_statements = "allow" # it's fine…
+too_many_lines = "allow" # maybe later
+manual_assert = "allow" # Ifs are more readable
+default_trait_access = "allow" # I'd like it if it make code shorter
+module_name_repetitions = "allow" # these names need to be readable outside the module
+struct_field_names = "allow" # false positives
+match_same_arms = "allow" # order and consistency matters
+similar_names = "allow" # I can tell them apart
+unreadable_literal = "allow" # decimal separators for fractional part of floats is WTFBBQ
+wildcard_imports = "allow" # I'm not going to maintain long lists
+needless_for_each = "allow" # it may optimize better
+bool_to_int_with_if = "allow" # too codegolf
+unused_self = "allow" # that's my APIs
+unnecessary_wraps = "allow" # that's my APIs
+unused_async = "allow" # that's my APIs
+struct_excessive_bools = "allow" # false positives
+many_single_char_names = "allow" # I know what I'm doing
+zero_prefixed_literal = "allow" # I know it's not octal
+inline_always = "allow" # I know what I'm doing
+no_effect_underscore_binding = "allow" # cmon, they're already unused
+
 [profile.dev]
 opt-level = 1
 debug = false

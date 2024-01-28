@@ -87,6 +87,7 @@ fn out_of_disk_space() -> bool {
 }
 
 #[tokio::main]
+#[allow(clippy::await_holding_lock)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let crates = Arc::new(kitchen_sink::KitchenSink::new_default().await?);
 
@@ -210,7 +211,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
 
     let index = crates.index()?;
-    #[allow(clippy::await_holding_lock)]
     let crates_io_crates = index.crates_io_crates()?;
     let mut map_iter;
     let mut recent_iter;

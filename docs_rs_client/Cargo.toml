@@ -15,3 +15,6 @@ serde_derive = "1.0.104"
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
 tokio = { workspace = true }
 fetcher = { path = "../fetcher/" }
+
+[lints]
+workspace = true

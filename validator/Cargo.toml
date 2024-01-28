@@ -13,3 +13,6 @@ ahash = "0.8.0"
 itertools = "0.12.0"
 cargo_toml = { workspace = true }
 util = { path = "../util/" }
+
+[lints]
+workspace = true

@@ -21,3 +21,6 @@ maintenance = { status = "as-is" }
 
 [dev-dependencies]
 env_logger = { version = "0.10.0", default-features = false }
+
+[lints]
+workspace = true

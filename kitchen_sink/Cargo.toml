@@ -64,3 +64,6 @@ serde-big-array = "0.5.0"
 hex = "0.4.3"
 urlencoding = "2.1.2"
 tracing = { version = "0.1.37", features = ["async-await"] }
+
+[lints]
+workspace = true

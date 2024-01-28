@@ -19,3 +19,6 @@ urlencoding = "2.0.0"
 quick-error = "2"
 log = "0.4.17"
 tokio = { workspace = true }
+
+[lints]
+workspace = true

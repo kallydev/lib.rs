@@ -23,3 +23,6 @@ fetcher = { path = "../fetcher/" }
 util = { path = "../util/" }
 log = "0.4.17"
 ahash = "0.8.0"
+
+[lints]
+workspace = true

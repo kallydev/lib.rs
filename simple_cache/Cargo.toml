@@ -23,3 +23,6 @@ brotli = "3.3.0"
 tokio = { workspace = true }
 log = "0.4.14"
 tracing = "0.1.33"
+
+[lints]
+workspace = true

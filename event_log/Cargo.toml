@@ -14,3 +14,6 @@ thiserror = "1.0.26"
 tokio = { workspace = true }
 rmpv = { version = "1.0.0", features = ["with-serde"] }
 blocking = { path = "../blocking" }
+
+[lints]
+workspace = true
