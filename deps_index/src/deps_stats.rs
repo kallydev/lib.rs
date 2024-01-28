@@ -267,6 +267,7 @@ impl Index {
         Ok(collected)
     }
 
+    #[inline(never)]
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
         let crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();

@@ -171,6 +171,7 @@ impl SimpleCache {
         self.set(key, &serialized)
     }
 
+    #[inline(never)] // brotli bloats
     pub fn get_deserialized<B: serde::de::DeserializeOwned>(&self, key: (&str, &str)) -> Result<Option<B>, Error> {
         Ok(match self.get(key)? {
             None => None,

@@ -550,6 +550,7 @@ impl KitchenSink {
     }
 
     /// Don't make requests to crates.io
+    #[cold]
     pub fn cache_only(&mut self, no_net: bool) -> &mut Self {
         self.crates_io.cache_only(no_net);
         self
@@ -894,6 +895,7 @@ impl KitchenSink {
     }
 
     /// Wrapper object for metadata common for all versions of a crate
+    #[inline(never)]
     pub async fn rich_crate_async(&self, origin: &Origin) -> CResult<RichCrate> {
         running()?;
         match origin {
@@ -916,6 +918,7 @@ impl KitchenSink {
         }
     }
 
+    #[inline(never)]
     async fn rich_crate_gh(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
         let host = Repo::GitHub(repo.clone());
         let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
@@ -923,6 +926,7 @@ impl KitchenSink {
         Ok(RichCrate::new(origin.clone(), format!("github/{}/{package}", repo.owner).into(), versions))
     }
 
+    #[inline(never)]
     async fn rich_crate_gitlab(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
         let host = Repo::GitLab(repo.clone());
         let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
@@ -1623,6 +1627,7 @@ impl KitchenSink {
         }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
     }
 
+    #[cold]
     pub fn is_unmaintained_in_advisories(&self, origin: &Origin, advisories: &[Advisory], crev_reviews: &[Review], version: &SemVer) -> Result<bool, KitchenSinkErr> {
         let rustsec_flag = advisories.iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(version))
@@ -2021,6 +2026,7 @@ impl KitchenSink {
         }
     }
 
+    #[inline(never)]
     pub fn all_dependencies_flattened(&self, krate: &RichCrateVersion) -> Result<DepInfMap, KitchenSinkErr> {
         block_in_place(format!("fdeps of {}", krate.short_name()), || {
         let index = self.index()?;
@@ -2036,6 +2042,7 @@ impl KitchenSink {
         })
     }
 
+    #[inline(never)]
     pub fn all_crates_io_versions(&self, origin: &Origin) -> Result<Vec<CratesIndexVersion>, KitchenSinkErr> {
         match origin {
             Origin::CratesIo(name) => {
@@ -2057,6 +2064,8 @@ impl KitchenSink {
         self.crate_rustc_compat_cache.try_write_for(timeout).unwrap().remove(origin);
     }
 
+    #[inline(never)]
+    #[cold]
     pub fn force_crate_reindexing(&self, origin: &Origin) {
         if let Origin::CratesIo(crate_name) = origin {
             let _ = self.crates_io_owners_cache.delete(&**crate_name);
@@ -2080,6 +2089,7 @@ impl KitchenSink {
         });
     }
 
+    #[cold]
     fn clear_loaded_rich_crate_version_cache(&self) {
         blocking::watch("clearcache1", move || {
         let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
@@ -2652,6 +2662,7 @@ impl KitchenSink {
         Ok(())
     }
 
+    #[cold]
     pub fn update_deprecation_status(&self, origin: &Origin, reason: Option<&str>) {
         if let Some(reason) = reason {
             let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
@@ -2945,6 +2956,7 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level="debug",skip_all)]
+    #[cold]
     pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
@@ -3115,6 +3127,7 @@ impl KitchenSink {
         self.rustc_compatibility_inner_non_recursive(all, &db)
     }
 
+    #[inline(never)]
     fn rustc_compatibility_inner_non_recursive(&self, all: &RichCrate, db: &BuildDb) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let mut c = db.get_compat(all.origin())
             .map_err(|e| error!("bad compat: {}", e))
@@ -3223,6 +3236,7 @@ impl KitchenSink {
     }
 
     /// Relaxes heuristics to run more builds
+    #[cold]
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
         Ok(self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap())
@@ -3232,6 +3246,7 @@ impl KitchenSink {
         Ok(self.crate_db.category_first_published_timestamps().await?)
     }
 
+    #[cold]
     pub async fn all_crate_compat(&self) -> CResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
         spawn_blocking(move || {
@@ -3250,6 +3265,7 @@ impl KitchenSink {
             .cloned()
     }
 
+    #[inline(never)]
     fn rustc_compatibility_inner<'a>(&'a self, all: &'a RichCrate, in_progress: Arc<Mutex<HashSet<Origin>>>, min_relevant_rustc: u16) -> BoxFuture<'a, Result<Option<CompatByCrateVersion>, KitchenSinkErr>> { async move {
         if let Some(cached) = self.crate_rustc_compat_get_cached(all.origin()) {
             return Ok(Some(cached));
@@ -3679,6 +3695,7 @@ impl KitchenSink {
         }
     }
 
+    #[inline(never)]
     pub async fn has_verified_repository_link(&self, k: &RichCrateVersion) -> KResult<bool> {
         if !k.origin().is_crates_io() {
             return Ok(true); // if it's not from crates.io, then it's from a repo, so surely it exists there
@@ -4061,6 +4078,7 @@ impl KitchenSink {
         Ok(self.user_db.trust_for_owners(owners)?)
     }
 
+    #[cold]
     async fn fallback_fetch_owners_from_crates_io(&self, crate_name: &str) -> KResult<Vec<CrateOwner>> {
         let cachebust = format!("halfday{}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).expect("clock").as_secs() / (3600 * 12));
         let owners = timeout("owners-fallback", 5, self.crates_io.crate_owners(crate_name, &cachebust).map(|r| r.map_err(KitchenSinkErr::from))).await?.unwrap_or_default();
@@ -4683,6 +4701,7 @@ impl KitchenSink {
 
     // An update stays relevant for time proportional to time between previous updates
     // so frequently released crates aren't shown for long, rare big releases stick for longer.
+    #[inline(never)]
     async fn notable_recently_updated_big_update_score(&self, o: &Origin, now: DateTime<Utc>, deadline: Instant) -> f64 {
         let deadline = (Instant::now() + Duration::from_secs(2)).min(deadline);
         let Ok(Ok(all)) = tokio::time::timeout_at(deadline, self.rich_crate_async(o)).await else { return 0.25 };
@@ -4776,6 +4795,7 @@ impl KitchenSink {
 
     /// Prepare for drop: purge buffers, free memory
     #[tracing::instrument(level="debug",skip_all)]
+    #[cold]
     pub fn cleanup(&self) {
         debug!("starting cleanup");
         {
@@ -4871,6 +4891,7 @@ fn crate_name_namespace_prefix(crate_name: &str) -> &str {
 }
 
 impl Drop for KitchenSink {
+    #[cold]
     fn drop(&mut self) {
         if tokio::runtime::Handle::try_current().map_or(false, |h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
             self.cleanup();
@@ -4925,10 +4946,11 @@ pub struct Rustacean {
 
 impl Rustacean {
     /// URL, label
-    #[must_use] pub fn mastodon(&self) -> Option<(String, &str)> {
+    #[must_use]
+    #[inline(never)]
+    pub fn mastodon(&self) -> Option<(String, &str)> {
         let handle = self.mastodon.as_ref()?.trim();
         let (username, host) = handle.trim_start_matches('@').split_once('@')?;
-        
         
         Some((format!("https://{host}/@{username}"), handle))
     }
@@ -4963,7 +4985,9 @@ impl CrateAuthor {
         self.github.as_ref().map(|u| u.login.as_str())
     }
 
-    #[must_use] pub fn trusted_name(&self) -> &str {
+    #[must_use]
+    #[inline(never)]
+    pub fn trusted_name(&self) -> &str {
         let chosen_name = self.name();
         if self.trust.unwrap_or(0.) > 60. {
             return chosen_name;
@@ -4988,7 +5012,9 @@ impl CrateAuthor {
         chosen_name
     }
 
-    #[must_use] pub fn name(&self) -> &str {
+    #[must_use]
+    #[inline(never)]
+    pub fn name(&self) -> &str {
         if let Some(name) = self.github.as_ref().and_then(|g| g.name.as_deref()) {
             if !name.trim_start().is_empty() {
                 return name;

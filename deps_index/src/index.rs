@@ -281,6 +281,7 @@ pub struct Index {
 }
 
 impl Index {
+    #[inline]
     pub fn new(data_dir: &Path) -> Result<Self, DepsErr> {
         let crates_index_path = data_dir.join("index");
         Ok(Self {
@@ -333,6 +334,7 @@ impl Index {
     ///
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
+    #[inline(never)]
     pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<CratesIoIndexLookup>, DepsErr> {
         let mut retry = 3;
         while retry > 0 {
@@ -629,6 +631,7 @@ impl fmt::Debug for Dep {
 }
 
 impl From<SemVer> for MiniVer {
+    #[inline]
     fn from(s: SemVer) -> Self {
         Self::try_from(s.to_string().as_str()).unwrap_or_default()
     }
@@ -636,6 +639,7 @@ impl From<SemVer> for MiniVer {
 
 impl TryFrom<&str> for MiniVer {
     type Error = SemVerError;
+    #[inline]
     fn try_from(s: &str) -> Result<Self, Self::Error> {
         let s: old_semver::Version = s.parse()?;
         Ok(Self {
