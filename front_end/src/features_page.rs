@@ -487,7 +487,7 @@ impl<'a> FeaturesPage<'a> {
             nofollow: render_readme::Links::Ugc,
             link_own_crate_to_crates_io: false,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        });
+        }, true);
         res // borrow checker nonsense
     }
 

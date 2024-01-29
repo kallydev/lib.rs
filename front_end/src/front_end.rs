@@ -643,9 +643,9 @@ pub(crate) fn render_maybe_markdown_str(s: &str, markup: &Renderer, base_url: Op
 }
 
 /// Used to render comments from various weird sources that are markdown-ish or plaintext
-pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>) -> templates::Html<String> {
+pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_context: &LinksContext<'_>, rustdoc_extensions: bool) -> templates::Html<String> {
     templates::Html(if let Some(markdown) = sniff_markdown(s, true) {
-        markup.page(&Markup::Markdown(markdown.into_owned()), links_context, false, Instant::now() + Duration::from_secs(4)).0
+        markup.page(&Markup::Markdown(markdown.into_owned()), links_context, rustdoc_extensions, Instant::now() + Duration::from_secs(4)).0
     } else {
         use templates::ToHtml;
         let mut buf = Vec::with_capacity(s.len() + 32);
