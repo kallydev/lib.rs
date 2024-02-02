@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use ahash::HashMap;
 use ahash::HashSet;
 use cargo_toml::features::Kind;
+use cargo_toml::Manifest;
 use rich_crate::Repo;
 use crate::base_urls_fallback;
 use cargo_toml::features::{Feature, Features, Resolver};
@@ -137,12 +138,12 @@ impl<'a> FeatExtra<'a> {
 }
 
 impl<'a> FeaturesPageCollector<'a> {
-    pub(crate) fn new(krate: &'a RichCrateVersion, index: &'a Index) -> Result<Self, KitchenSinkErr> {
+    pub(crate) fn new(manifest: &'a Manifest, krate: &'a RichCrateVersion, index: &'a Index) -> Result<Self, KitchenSinkErr> {
         let items_enabled_by_features = krate.features_enable_items();
 
         let Features { features, dependencies: all_deps, removed_hidden_features , .. } = Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|k| {
             items_enabled_by_features.contains_key(k)
-        }).parse(krate.manifest());
+        }).parse(manifest);
         let mut all_deps: HashMap<_, _> = all_deps.into_iter().map(|(k, d)| {
 
             let (normal_dep_kind, normal_dep) = d.targets.iter().next().expect("one must be set");

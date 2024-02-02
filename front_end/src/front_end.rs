@@ -237,8 +237,8 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
 pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-
-    let mut stuff = crate::features_page::FeaturesPageCollector::new(ver, kitchen_sink.index()?)?;
+    let manifest = kitchen_sink.crate_manifest(ver.origin()).await?;
+    let mut stuff = crate::features_page::FeaturesPageCollector::new(&manifest, ver, kitchen_sink.index()?)?;
     let more_crates = stuff.needs_additional_crates();
     let deadline = Instant::now() + Duration::from_secs(2);
     let more_crates = join_all(more_crates.into_iter().map(|origin| async {

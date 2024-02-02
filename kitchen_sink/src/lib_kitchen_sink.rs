@@ -1146,6 +1146,11 @@ impl KitchenSink {
         })
     }
 
+    pub async fn crate_manifest(&self, origin: &Origin) -> KResult<Manifest> {
+        let data = self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?;
+        Ok(data.manifest)
+    }
+
     #[inline(never)]
     async fn rich_crate_version_async_opt(&self, origin: &Origin, allow_stale: bool, include_warnings: bool) -> CResult<(ArcRichCrateVersion, HashSet<Warning>)> {
         running()?;

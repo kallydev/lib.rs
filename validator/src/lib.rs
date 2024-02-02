@@ -1,4 +1,5 @@
 use ahash::HashSet;
+use cargo_toml::Manifest;
 use chrono::DateTime;
 use chrono::Utc;
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
@@ -169,14 +170,16 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     // 1.60 is the first to support dep:
     if estimated_real_msrv >= 60 {
-        warn_unused_features(k, &mut warnings);
+        if let Ok(manifest) = c.crate_manifest(k.origin()).await {
+            warn_unused_features(&manifest, &mut warnings);
+        }
     }
 
     Ok(warnings)
 }
 
-fn warn_unused_features(k: &RichCrateVersion, warnings: &mut HashSet<Warning>) {
-    let ft = cargo_toml::features::Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|_| true).parse(k.manifest());
+fn warn_unused_features(manifest: &Manifest, warnings: &mut HashSet<Warning>) {
+    let ft = cargo_toml::features::Resolver::<ahash::RandomState>::new_with_hasher_and_filter(&|_| true).parse(manifest);
     let sus_features = ft.features.iter()
         .filter(|&(_, f)| !f.explicit && !f.key.starts_with('_') && f.is_referenced() && !f.enabled_by.contains("default"))
         .map(|(&k, _)| SmolStr::from(k))
