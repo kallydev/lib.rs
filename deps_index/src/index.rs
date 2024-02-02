@@ -277,7 +277,7 @@ pub struct Index {
     git_index: GitIndex,
 
     pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
-    pub(crate) deps_set_cache: DashMap<DepName, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
+    pub(crate) deps_set_cache: DashMap<DepNameVersionSym, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
     deps_stats: std::sync::OnceLock<DepsStats>,
 }
 
@@ -399,7 +399,7 @@ impl Index {
     }
 
     /// It temporarily borrows `non_default_feature_keys` and returns it back
-    pub(crate) fn deps_of_crate_version(&self, indexed_crates: &CratesIoIndexLookup, key: DepName, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
+    pub(crate) fn deps_of_crate_version(&self, indexed_crates: &CratesIoIndexLookup, key: DepNameVersionSym, latest: &impl IVersion, non_default_feature_keys: &mut Option<Box<[SmolStr]>>, DepQuery { enable_all_targets: enable_all_features_and_targets, dev }: DepQuery) -> Result<Dep, DepsErr> {
         let semver = latest.version().try_into()
                 .map_err(|e| DepsErr::SemverParsingError(format!("{}@{}: {e}", latest.name(), latest.version())))?;
         let mut features = Features {
@@ -426,7 +426,7 @@ impl Index {
         })
     }
 
-    pub(crate) fn deps_of_ver(&self, indexed_crates: &CratesIoIndexLookup, key_id_part: DepName, ver: &impl IVersion, wants: &Features) -> Result<DepSetResult, DepsErr> {
+    pub(crate) fn deps_of_ver(&self, indexed_crates: &CratesIoIndexLookup, key_id_part: DepNameVersionSym, ver: &impl IVersion, wants: &Features) -> Result<DepSetResult, DepsErr> {
         // dev deps are not recursive, so there's zero chance of cache hit
         let cache_lock_on_the_dep = if wants.dev { None } else { self.deps_set_cache.get_mut(&key_id_part) };
         if let Some(feature_variants) = cache_lock_on_the_dep.as_deref() {
@@ -708,20 +708,20 @@ pub struct Features {
     pub non_default_feature_keys: Option<Box<[SmolStr]>>,
 }
 
-pub type DepName = (Sym, Sym);
-pub type DepSet = util::FxHashMap<DepName, Dep>;
-pub type ArcDepSet = Arc<DepSet>;
+pub type DepNameVersionSym = (Sym, Sym);
+pub type DepSetInterned = util::FxHashMap<DepNameVersionSym, Dep>;
+pub type ArcDepSetInterned = Arc<DepSetInterned>;
 
 #[derive(Clone)]
 pub(crate) struct DepSetResult {
     has_any_relevant_direct_build_deps: bool,
-    set: Arc<DepSet>,
+    set: Arc<DepSetInterned>,
 }
 
 pub struct Dep {
     pub semver: MiniVer,
-    pub runtime: ArcDepSet,
-    pub build: Option<ArcDepSet>,
+    pub runtime: ArcDepSetInterned,
+    pub build: Option<ArcDepSetInterned>,
 }
 
 #[derive(Debug, Copy, Clone)]

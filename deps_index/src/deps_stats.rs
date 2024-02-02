@@ -1,6 +1,6 @@
 use ahash::HashMap;
 use crate::CratesIoIndexLookup;
-use crate::index::{ArcDepSet, Dep, DepName, DepQuery, DepSet, ICrate, Index, MiniVer};
+use crate::index::{ArcDepSetInterned, Dep, DepNameVersionSym, DepQuery, DepSetInterned, ICrate, Index, MiniVer};
 use crate::Origin;
 use crate::{DepsErr, IVersion};
 use crates_index::Crate;
@@ -168,7 +168,7 @@ pub struct AddDepsAs {
 }
 
 pub struct DepVisitor {
-    node_visited: FxHashSet<(AddDepsAs, *const DepSet)>,
+    node_visited: FxHashSet<(AddDepsAs, *const DepSetInterned)>,
 }
 
 impl DepVisitor {
@@ -178,7 +178,7 @@ impl DepVisitor {
         }
     }
 
-    pub(crate) fn visit(&mut self, depset: &ArcDepSet, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, DepName, &Dep)) {
+    pub(crate) fn visit(&mut self, depset: &ArcDepSetInterned, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, DepNameVersionSym, &Dep)) {
         if self.node_visited.insert((depinf, Arc::as_ptr(depset))) {
             depset.iter().for_each(move |(name, dep)| {
                 cb(self, *name, dep);
@@ -187,17 +187,17 @@ impl DepVisitor {
     }
 
     #[inline]
-    pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
+    pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
         self.recurse_inner(dep, AddDepsAs { direct: true, ..depinf }, cb);
     }
 
     #[inline]
-    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
+    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
         self.recurse_inner(dep, AddDepsAs { direct: false, ..depinf }, cb);
     }
 
     #[inline]
-    fn recurse_inner(&mut self, dep: &Dep, depinf: AddDepsAs, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSet, AddDepsAs)) {
+    fn recurse_inner(&mut self, dep: &Dep, depinf: AddDepsAs, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
         cb(self, &dep.runtime, depinf);
         let ty = if depinf.ty == DepTy::Dev { DepTy::Dev } else { DepTy::Build };
         if let Some(build) = &dep.build {
@@ -354,7 +354,7 @@ fn flatten(dep: &Dep, depinf: AddDepsAs, collected: &mut FxHashMap<Sym, (AddDeps
     visitor.start(dep, depinf, |vis, dep, depinf| flatten_set(dep, depinf, collected, vis));
 }
 
-fn flatten_set(depset: &ArcDepSet, depinf: AddDepsAs, collected: &mut FxHashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
+fn flatten_set(depset: &ArcDepSetInterned, depinf: AddDepsAs, collected: &mut FxHashMap<Sym, (AddDepsAs, MiniVer)>, visitor: &mut DepVisitor) {
     visitor.visit(depset, depinf, |vis, (name_sym, _), dep| {
         collected.entry(name_sym)
             .and_modify(|(old, old_semver)| {
