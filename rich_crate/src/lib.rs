@@ -1,3 +1,5 @@
+use serde::Serialize;
+use serde::Deserialize;
 use util::CowAscii;
 pub use cargo_author::*;
 use std::fmt;
@@ -15,11 +17,29 @@ pub use repo_url::SimpleRepo;
 pub use repo_url::RepoPackage;
 
 /// URL-like identifier of location where crate has been published + normalized crate name
-#[derive(Clone, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[derive(Clone, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(into = "OriginStringified", try_from = "OriginStringified")]
 pub enum Origin {
     CratesIo(SmolStr),
     GitHub(Box<RepoPackage>),
     GitLab(Box<RepoPackage>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(transparent)]
+struct OriginStringified(String);
+
+impl TryFrom<OriginStringified> for Origin {
+    type Error = &'static str;
+    fn try_from(value: OriginStringified) -> Result<Self, Self::Error> {
+        Ok(Origin::from_str(&value.0))
+    }
+}
+
+impl Into<OriginStringified> for Origin {
+    fn into(self) -> OriginStringified {
+        OriginStringified(self.to_str())
+    }
 }
 
 impl fmt::Debug for Origin {

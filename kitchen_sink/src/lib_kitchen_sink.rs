@@ -168,21 +168,21 @@ pub enum Warning {
     BadMSRV(u16, u16),
     #[error("docs.rs did not build")]
     DocsRs,
-    #[error("Dependency {} is no longer needed: {}", _0, _1)]
-    ObsoleteDependency(Box<str>, Box<str>),
-    #[error("Dependency {} v{} is outdated ({}%)", _0, _1, _2)]
-    OutdatedDependency(Box<str>, Box<str>, u8),
-    #[error("Dependency {} v{} is not recommended", _0, _1)]
-    DeprecatedDependency(Box<str>, Box<str>),
-    #[error("Dependency {} v{} is not used any more", _0, _1)]
-    UnpopularDependency(Box<str>, Box<str>),
-    #[error("Dependency {} has bad requirement {}", _0, _1)]
-    BadRequirement(Box<str>, Box<str>),
-    #[error("Dependency {} has exact requirement {}", _0, _1)]
-    ExactRequirement(Box<str>, Box<str>),
+    #[error("Dependency {} is no longer needed: {}", _0.package_name_icase(), _1)]
+    ObsoleteDependency(Origin, Box<str>),
+    #[error("Dependency {} v{} is outdated ({}%)", _0.package_name_icase(), _1, _2)]
+    OutdatedDependency(Origin, Box<str>, u8),
+    #[error("Dependency {} v{} is not recommended", _0.package_name_icase(), _1)]
+    DeprecatedDependency(Origin, Box<str>),
+    #[error("Dependency {} v{} is not used any more", _0.package_name_icase(), _1)]
+    UnpopularDependency(Origin, Box<str>),
+    #[error("Dependency {} has bad requirement {}", _0.package_name_icase(), _1)]
+    BadRequirement(Origin, Box<str>),
+    #[error("Dependency {} has exact requirement {}", _0.package_name_icase(), _1)]
+    ExactRequirement(Origin, Box<str>),
     // bool = is breaking semver
-    #[error("Dependency {} has imprecise requirement {}", _0, _1)]
-    LaxRequirement(Box<str>, Box<str>, bool),
+    #[error("Dependency {} has imprecise requirement {}", _0.package_name_icase(), _1)]
+    LaxRequirement(Origin, Box<str>, bool),
     #[error("Version {} does not parse: {}", _0, _1)]
     BadSemVer(Box<str>, Box<str>),
     #[error("The crate is classified as a cryptocurrency-related")]

@@ -283,23 +283,23 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some("Docs.rs doesn't need to run or even link any code, so system dependencies can simply be skipped. You can also set cfg flags just for docs.rs and use them to hide problematic code.");
                     (if k.is_sys() {1} else {2}, "docs.rs build failed".into(), "docs.rs site failed to build the crate, so users will have trouble finding the documentation. Docs.rs supports multiple platforms and custom configurations, so you can make the build work even if normal crate usage has special requirements.".into(), Some(("Detecting docs.rs".into(), "https://docs.rs/about/builds".into())))
                 },
-                Warning::DeprecatedDependency(name, req) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::DeprecatedDependency(origin, req) => {
+                    let name = origin.package_name_icase();
                     (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider changing the dependency.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
-                Warning::ObsoleteDependency(name, why) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::ObsoleteDependency(origin, why) => {
+                    let name = origin.package_name_icase();
                     (3, format!("Dependency {name} is not needed").into(), why.into_string().into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
-                Warning::UnpopularDependency(name, req) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::UnpopularDependency(origin, req) => {
+                    let name = origin.package_name_icase();
                     (3, format!("Dependency {name} {req} has issues").into(), "It has been losing active users, which may be a sign it's deprecated or obsolete. Consider replacing it with a different crate.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
-                Warning::OutdatedDependency(name, req, severity) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::OutdatedDependency(origin, req, severity) => {
+                    let name = origin.package_name_icase();
                     let mut upgrade_version = Cow::Borrowed("the latest version");
                     if let Some(latest) = latest_version_matching_requirement(&req, deadline, kitchen_sink, &origin).await {
                         upgrade_version = Cow::Owned(latest.to_string());
@@ -328,19 +328,20 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (2, format!("Syntax error in version {ver}").into(),
                     format!("This is not a valid semver: {err}. Cargo enforces semver syntax now, so this version is unusable. Please yank it with cargo yank --vers {ver}").into(), None)
                 },
-                Warning::BadRequirement(name, req) => {
+                Warning::BadRequirement(origin, req) => {
+                    let name = origin.package_name_icase();
                     extended_desc = Some("Cargo used to be more forgiving about the semver syntax, so it's possible that an already-published crate doesn't satisfy the current rules.");
                     (3, format!("Incorrect dependency requirement {name} = {req}").into(),
                     "We could not parse it. Please check the semver syntax.".into(),
                     Some(("Cargo dependencies manual".into(), "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-cratesio".into())))
                 },
-                Warning::ExactRequirement(name, req) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::ExactRequirement(origin, req) => {
+                    let name = origin.package_name_icase();
                     (2, format!("Locked dependency version {name} {req}").into(), "This can easily cause a dependency resolution conflict. If you must work around a semver-breaking dependency that can't be yanked, use a range of versions or fork it.".into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
-                Warning::LaxRequirement(name, req, zero_semver_minor_versioning) => {
-                    let origin = Origin::from_crates_io_name(&name);
+                Warning::LaxRequirement(origin, req, zero_semver_minor_versioning) => {
+                    let name = origin.package_name_icase();
                     extended_desc = Some(if zero_semver_minor_versioning {
                         "This crate does not bump semver-minor when adding new features, so to be safe you get all the features/APIs/fixes that your crate depends on, require a more specific patch version."
                     } else {
