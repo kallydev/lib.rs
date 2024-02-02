@@ -45,7 +45,7 @@ util = { path = "../util" }
 arc-swap = "1.5.1"
 signal-hook = "0.3.14"
 locale = "0.2.2"
-cap = "0.1.1"
+cap = { version = "0.1.1", features = ["stats"] }
 futures = "0.3.24"
 actix-files = "0.6.2"
 qstring = "0.7.2"

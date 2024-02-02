@@ -176,6 +176,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         last_ok_response: AtomicU32::new(0),
     });
 
+    debug!("Startup mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
+
     let timestamp = Arc::new(AtomicU32::new(0));
     let enabled = Arc::new(AtomicBool::new(true));
 
@@ -242,7 +244,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     state.crates.load().prewarm();
                 })
             }).await.expect("prewarm");
-            info!("prewarmed initial data, starting async watchdog");
+            info!("prewarmed initial data, starting async watchdog\nPost-prewarm mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
+
             let mut latency_failures = 0;
             loop {
                 if !enabled.load(Ordering::SeqCst) {
@@ -278,7 +281,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
                 let should_do_full_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
-                    info!("HUP!");
+                    info!("HUP! peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
                     true
                 } else if last_full_reload.elapsed() > Duration::from_secs(3 * 3600) {
                     info!("Reloading state on a timer (3h)");
@@ -305,7 +308,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 let k = k.clone();
                                 blocking::closure("prewarm2", move || {
                                     k.prewarm();
-                                    info!("prewarmed");
+                                    info!("prewarmed; peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
                                 })
                             }).await;
                             if let Err(e) = preload_result {
