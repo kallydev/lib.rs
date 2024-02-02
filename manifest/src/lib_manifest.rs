@@ -169,9 +169,12 @@ impl DetailedFeatures {
 }
 
 #[must_use] pub fn is_no_std_keyword(c: &str) -> bool {
+    if c == "nostd" {
+        return true;
+    }
     let Some(no_no) = c.strip_prefix("no").or_else(|| c.strip_prefix("use"))
         .and_then(|c| c.strip_prefix(['-', '_'])) else { return false };
-    matches!(no_no.strip_prefix("lib").unwrap_or(c), "std" | "alloc")
+    matches!(no_no.strip_prefix("lib").unwrap_or(no_no), "std" | "alloc")
 }
 
 #[must_use] pub fn is_no_std_feature(c: &str) -> bool {
@@ -220,6 +223,13 @@ fn toml_regexes() {
     assert!(!LOOKS_LIKE_LIST.is_match(r#"{   "foo"]#"#));
     assert!(!LOOKS_LIKE_LIST.is_match(r#"foo""#));
     assert!(!LOOKS_LIKE_LIST.is_match(r#"foo" #xxx "#));
+}
+
+#[test]
+fn nostd_kw() {
+    assert!(is_no_std_keyword("no-std"));
+    assert!(is_no_std_keyword("no_std"));
+    assert!(is_no_std_keyword("nostd"));
 }
 
 #[test]
