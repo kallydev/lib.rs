@@ -10,6 +10,7 @@ use crate::Markup;
 use crate::Origin;
 use crate::Readme;
 use crate::SmolStr;
+use either::Either;
 use manifest::IdentifiedBinFile;
 use manifest::{is_no_std_feature, is_no_std_keyword};
 use repo_url::Repo;
@@ -18,6 +19,7 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::iter::FusedIterator;
 use std::path::Path;
 use udedokei::synscrape::FeaturesEnableItems;
 use udedokei::synscrape::TextFromSourceCode;
@@ -27,7 +29,6 @@ use util::{PushString, CowAscii};
 pub struct RichCrateVersion {
     origin: Origin,
     derived: Derived,
-    authors: Vec<Author>,
     repo: Option<Repo>,
 
     // Manifest content
@@ -55,10 +56,6 @@ impl RichCrateVersion {
         let s = Self {
             origin,
             repo: package.repository().and_then(|r| Repo::new(r).ok()),
-            authors: match package.authors() {
-                [one] => one.split(',').map(Author::new).collect(), // common mistake to use comma-separated string
-                rest => rest.iter().map(|a| Author::new(a)).collect(),
-            },
             derived,
             manifest,
         };
@@ -160,8 +157,11 @@ impl RichCrateVersion {
     }
 
     /// Only explicitly-specified authors
-    #[must_use] pub fn authors(&self) -> &[Author] {
-        &self.authors
+    #[must_use] pub fn authors(&self) -> impl Iterator<Item = Author> + FusedIterator + '_ {
+        match self.package().authors() {
+            [one] => Either::Left(one.split(',')), // common mistake to use comma-separated string
+            rest => Either::Right(rest.iter().map(|s| s.as_str())),
+        }.map(Author::new)
     }
 
     #[inline]

@@ -3778,9 +3778,9 @@ impl KitchenSink {
             _ => HashMap::new(),
         };
 
-        let mut authors = HashMap::with_capacity(krate.authors().len());
+        let mut authors = HashMap::default();
         let mut team_authors = Vec::new();
-        for (i, author) in krate.authors().iter().enumerate() {
+        for (i, author) in krate.authors().enumerate() {
             let mut ca = CrateAuthor {
                 nth_author: Some(i),
                 contribution: 0.,

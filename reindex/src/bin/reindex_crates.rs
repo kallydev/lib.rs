@@ -271,7 +271,8 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             repo = r.canonical_http_url("", None);
             variables.push(&repo);
         }
-        for name in k.authors().iter().filter_map(|a| a.name.as_deref()) {
+        let authors: Vec<_> = k.authors().filter_map(|a| a.name).collect();
+        for name in authors.iter() {
             variables.push(name);
         }
         variables.sort_unstable_by_key(|a| Reverse(a.len())); // longest first
@@ -391,6 +392,7 @@ impl Reindexer {
         let langs = k.language_stats();
         let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
         let total_code_lines = langs.langs.iter().filter(|(k, _)| k.is_code()).map(|(_, l)| l.code).sum::<u32>();
+        let authors: Vec<_> = k.authors().collect();
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
             versions: all.versions(),
             description: k.description().unwrap_or(""),
@@ -404,7 +406,7 @@ impl Reindexer {
                 }, false, image_deadline)
             }).as_ref(),
             owners: &owners,
-            authors: k.authors(),
+            authors: &authors,
             contributors: Some(contributors_count),
             edition: k.edition(),
             total_code_lines,

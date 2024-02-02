@@ -444,7 +444,10 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     if k.is_spam() {
         return Some("marked as spam");
     }
-    if k.authors().len() == 1 && k.authors()[0].name.as_deref() == Some("...") {
+    let mut authors = k.authors();
+    let first_author = authors.next();
+    let multiple_authors = authors.next().is_some();
+    if !multiple_authors && first_author.map_or(false, |a| a.name.as_deref() == Some("...")) {
         return Some("author"); // spam by mahkoh
     }
     if let Some(reason) = is_squatspam_partial(k.version(), k.description()) {

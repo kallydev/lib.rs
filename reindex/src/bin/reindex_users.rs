@@ -76,16 +76,16 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
 
             running()?;
 
-            let emails_to_index: Vec<_> = c.authors().iter().filter_map(|a| {
-                Some((a.email.as_deref()?, a.name.as_deref()))
-            }).filter(|&(email, _)| {
+            let emails_to_index: Vec<_> = c.authors().filter_map(|a| {
+                Some((a.email?, a.name))
+            }).filter(|(email, _)| {
                 seen.lock().unwrap().insert(SmolStr::from(email))
             }).collect();
             if !emails_to_index.is_empty() {
                 let Ok(all) = crates.rich_crate_async(&o).await else { return Ok(()); };
                 let data_source_date = all.most_recent_release().into();
                 for (email, name) in emails_to_index {
-                    if let Err(err) = crates.index_email(email, name, data_source_date).await {
+                    if let Err(err) = crates.index_email(&email, name.as_deref(), data_source_date).await {
                         eprint!("•• {email}");
                         dump_error(&err);
                     }
