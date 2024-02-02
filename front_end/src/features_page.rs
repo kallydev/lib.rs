@@ -517,7 +517,7 @@ impl<'a> FeaturesPage<'a> {
             dep_comment_once: Default::default(),
             has_long_keys,
             kitchen_sink,
-            cargo_toml_url: krate.cargo_toml_url(),
+            cargo_toml_url: krate.file_in_http_repo_url("Cargo.toml"),
             ver: krate,
             renderer,
         })

@@ -109,6 +109,7 @@ pub struct CratePage<'a> {
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
     deprecation_reason: Option<String>,
     deadline: Instant,
+    pub changelog_url: Option<String>,
 }
 
 /// Helper used to find most "interesting" versions
@@ -151,7 +152,7 @@ pub(crate) struct Contributors<'a> {
 impl<'a> CratePage<'a> {
     pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
-        let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs) = futures::join!(
+        let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs, changelog_url) = futures::join!(
             blocking::awatch("%1", kitchen_sink.is_crate_obsolete(all)),
             blocking::awatch("%2", kitchen_sink.top_category(ver, rend)),
             blocking::awatch("%3", Box::pin(kitchen_sink.parent_crate(ver))),
@@ -162,6 +163,7 @@ impl<'a> CratePage<'a> {
                 (related_crates, ns_crates, downloads_per_month_or_equivalent)
             }),
             blocking::awatch("%6", kitchen_sink.has_docs_rs(origin, ver.short_name(), ver.version())),
+            blocking::awatch("%7", kitchen_sink.changelog_url(ver)),
         );
 
         let deadline = Instant::now() + std::time::Duration::from_secs(30);
@@ -266,6 +268,7 @@ impl<'a> CratePage<'a> {
             deprecation_reason,
             suspicious_binary_files,
             deadline: Instant::now() + std::time::Duration::from_secs(4),
+            changelog_url,
         };
         blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(ver)?, stats).await.context("Dependency checks")?;

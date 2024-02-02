@@ -209,9 +209,13 @@
                 @for (i,gr) in c.top_versions.iter().enumerate() {
                   <tr><th content="@gr.ver.num" @if i == 0 {property="softwareVersion"}>
                     @if c.is_version_new(&gr.ver, i) {
+                      @if let Some(churl) = &c.changelog_url {
+                        <a href="@churl">
+                      }
                       <span class=new vocab="" property="">new</span>
                     }
                     @limit_text_len(gr.ver.num, 10, 25)
+                    @if c.changelog_url.is_some() && c.is_version_new(&gr.ver, i) { </a> }
                   </th><td @if i == 0 {property="datePublished"} class="date">
                     @if gr.ver.yanked {
                       <del>@CratePage::format(&gr.ver.created_at)</del>

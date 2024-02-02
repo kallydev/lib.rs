@@ -170,13 +170,13 @@ impl RichCrateVersion {
     }
 
     #[must_use]
-    pub fn cargo_toml_url(&self) -> Option<String> {
+    pub fn file_in_http_repo_url(&self, file_name: &str) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("").trim_end_matches('/');
-            let cargo_toml_path = format!("{relpath}{}Cargo.toml", if !relpath.is_empty() {"/"} else {""});
+            let file_rel_path = format!("{relpath}{}{file_name}", if !relpath.is_empty() {"/"} else {""});
 
             let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
-            repo.canonical_http_url_sha1(&cargo_toml_path, sha1)
+            repo.canonical_http_url_sha1(&file_rel_path, sha1)
         })
     }
 

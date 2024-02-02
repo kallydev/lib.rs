@@ -1217,11 +1217,27 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn changelog_url(&self, k: &RichCrateVersion) -> Option<String> {
         let repo = k.repository()?;
+        let mut fallback_changelog_url = None;
         if let Repo::GitHub(ref gh) = repo.host() {
             trace!("get gh changelog_url");
             let releases = self.gh.releases(gh, &self.cachebust_string_for_repo(repo).await.ok()?).await.ok()??;
             if releases.iter().any(|rel| rel.body.as_ref().map_or(false, |b| b.len() > 15)) {
                 return Some(format!("https://github.com/{}/{}/releases", gh.owner, gh.repo));
+            }
+
+            fallback_changelog_url = Some(format!("https://github.com/{}/{}/blob/HEAD/CHANGELOG.md", gh.owner, gh.repo));
+        }
+        // These check in crate's subdir, and changelog is usually at the root ;(
+        for file in ["CHANGELOG.md", "Changes.md", "CHANGES.md"] {
+            if let Some(url) = k.file_in_http_repo_url(file) {
+                if self.check_url_is_valid(&url, false).await {
+                    return Some(url);
+                }
+            }
+        }
+        if let Some(d) = fallback_changelog_url {
+            if self.check_url_is_valid(&d, true).await {
+                return Some(d);
             }
         }
         None
@@ -1503,7 +1519,7 @@ impl KitchenSink {
             Some(repo) => {
                 let path_in_repo = files.path_in_repo.as_deref().unwrap_or_default();
                 let url = repo.canonical_http_url_sha1(path_in_repo, files.vcs_info_git_sha1);
-                let result = self.check_url_is_valid(&url).await;
+                let result = self.check_url_is_valid(&url, false).await;
                 if !result {
                     vcs_info_git_sha1_is_broken = true;
                     warnings.insert(Warning::BrokenLink("repository exact revision".into(), url.into()));
@@ -1513,7 +1529,7 @@ impl KitchenSink {
                     } else {
                         repo.canonical_http_url_sha1(path_in_repo, None)
                     };
-                    if !self.check_url_is_valid(&fallback_url).await {
+                    if !self.check_url_is_valid(&fallback_url, false).await {
                         warnings.insert(Warning::BrokenLink("repository relative path".into(), fallback_url.into()));
                         files.path_in_repo = None;
                         github_default_branch = None;
@@ -1960,14 +1976,14 @@ impl KitchenSink {
         }
 
         if let Some(url) = package.homepage() {
-            if !self.check_url_is_valid(url).await {
+            if !self.check_url_is_valid(url, true).await {
                 warnings.insert(Warning::BrokenLink("homepage".into(), url.into()));
                 package.set_homepage(None);
             }
         }
 
         if let Some(url) = package.documentation() {
-            if !self.check_url_is_valid(url).await {
+            if !self.check_url_is_valid(url, true).await {
                 warnings.insert(Warning::BrokenLink("documentation".into(), url.into()));
                 package.set_documentation(None);
             }
@@ -1976,7 +1992,10 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    async fn check_url_is_valid(&self, url: &str) -> bool {
+    async fn check_url_is_valid(&self, url: &str, mut redirects: bool) -> bool {
+        if url.starts_with("https://gitlab.com/") {
+            redirects = false; // they redirect 404s to parent page
+        }
         let retries = 1 + if let Ok(Some((res, retries_so_far))) = self.url_check_cache.get(url) {
             if res || retries_so_far > 3 {
                 return res;
@@ -1986,7 +2005,13 @@ impl KitchenSink {
             0
         };
         let res = timeout("urlchk", 10, async {
-            let req = reqwest::Client::builder().build().unwrap();
+            let req = reqwest::Client::builder()
+                .redirect(if redirects {
+                    reqwest::redirect::Policy::limited(2)
+                } else {
+                    reqwest::redirect::Policy::none()
+                })
+                .build().unwrap();
             let res = match req.get(url).send().await {
                 Ok(res) => res.status().is_success(),
                 Err(e) => {
