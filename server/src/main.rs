@@ -710,7 +710,9 @@ fn query_from_path(path: &str) -> String {
     let decoded = decode(path).ok();
     let rawtext = decoded.as_deref().unwrap_or(path);
 
-    rawtext.split(|c: char| !c.is_alphanumeric()).filter(|p| !p.is_empty()).take(10).collect::<Vec<_>>().join(" OR ")
+    rawtext.split(|c: char| !c.is_alphanumeric())
+        .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib")
+        .take(10).collect::<Vec<_>>().join(" OR ")
 }
 
 fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<HttpResponse, ServerError>>>> {
