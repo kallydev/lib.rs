@@ -68,7 +68,7 @@
 
           @if stats.counters.build.all() > 0 {
             It's used at build time in <b>@p.format_number(stats.counters.build.all())</b> crate@if stats.counters.build.all() != 1 {s}@if stats.counters.build.all() > u32::from(stats.counters.direct.build) {
-              (@if stats.counters.build.opt > 0 {of which @p.format_number(stats.counters.build.opt) optionally, }@p.format_number(stats.counters.direct.build) directly)}.
+              (@if stats.counters.build.opt > 0 {of which @p.format_number(stats.counters.build.opt) optionally, }@if stats.counters.direct.build > 0 {@p.format_number(stats.counters.direct.build) directly})}.
           }
 
           @if stats.counters.dev > 0 {
