@@ -469,7 +469,7 @@ impl Index {
         let deps: &mut dyn Iterator<Item = _> = match deps {
             Fudge::CratesIo(dep) => {
                 iter1 = dep.iter()
-                .filter(|d| wants.enable_all_targets || d.target().is_none())
+                .filter(|d| wants.enable_all_targets || d.target().map_or(true, |t| is_ok_default_target_str(t)))
                 .filter(|d| match d.kind() {
                     DependencyKind::Normal => true,
                     DependencyKind::Build => {
@@ -490,7 +490,9 @@ impl Index {
                 iter2 = run.iter()
                 .chain(dev.iter().filter(|_| wants.dev))
                 .chain(build.iter().filter(|_| wants.build))
-                .filter(|r| wants.enable_all_targets || r.only_for_targets.is_empty())
+                .filter(|r| {
+                    wants.enable_all_targets || r.only_for_targets.is_empty() || r.only_for_targets.iter().any(|t| is_ok_default_target(t))
+                })
                 .map(|r| {
                     (&*r.user_alias, &*r.package, r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
                 });
@@ -498,11 +500,6 @@ impl Index {
             },
         };
         for (dep_key, crate_name, is_optional, requirement, with_default_features, dep_req_own_features) in deps {
-            // people forget to include winapi conditionally
-            if !wants.enable_all_targets && crate_name == "winapi" {
-                continue; // FIXME: allow common targets?
-            }
-
             let features_for_dep = feature_keys_to_enable.get_mut(dep_key);
             if is_optional && features_for_dep.is_none() {
                 continue;
@@ -614,11 +611,55 @@ impl Index {
         Ok(result)
     }
 
+    #[cold]
     pub fn clear_cache(&self) {
         let mut interner = self.inter.try_write_for(Duration::from_secs(30)).expect("interner deadlock");
         self.deps_set_cache.clear();
         self.deps_set_cache.shrink_to_fit();
         *interner = StringInterner::new();
+    }
+}
+
+/// True if for most users this target is enabled
+///
+/// This is biased against Windows, because
+/// Rust has weirdly high number of Linux users,
+/// and also often targets servers, which are mainly Linux too.
+#[inline]
+fn is_ok_default_target_str(target: &str) -> bool {
+    match parse_cfg::Target::<&str>::parse_generic(target) {
+        Ok(t) => is_ok_default_target(&t),
+        Err(_) => false,
+    }
+}
+
+#[inline]
+fn is_ok_default_target<S: AsRef<str>>(target: &parse_cfg::Target<S>) -> bool {
+    match target {
+        parse_cfg::Target::Triple { .. } => false,
+        parse_cfg::Target::Cfg(cfg) => is_ok_default_target_inner(cfg),
+    }
+}
+
+fn is_ok_default_target_inner<S: AsRef<str>>(cfg: &parse_cfg::Cfg<S>) -> bool {
+    use parse_cfg::*;
+    match cfg {
+        Cfg::Is(x) => x.as_ref() == "unix", // cfg(unix) gets a pass, rest no
+        Cfg::All(_) => false, // it's specific, so assume hard to meet
+        Cfg::Equal(k, v) => match (k.as_ref(), v.as_ref()) {
+            ("target_arch", "x86_64") |
+            ("target_endian", "little") |
+            ("target_pointer_width" | "target_has_atomic", "64") => true,
+            _ => false, // it's specific, so hard to meet
+        },
+        Cfg::Not(not_what) => match &**not_what {
+            Cfg::All(negated) => !negated.iter().all(is_ok_default_target_inner), // easy not to match all
+            Cfg::Any(_) => false,
+            Cfg::Is(x) => !matches!(x.as_ref(), "unix" | "std"), // not unix catches many platforms, otherwise fine?
+            Cfg::Equal(k, v) => k.as_ref() == "target_os" && v.as_ref() != "linux", // not-os allows all other OSes, but let's not allow exclusion of linux
+            Cfg::Not(_) => false, // WTF
+        },
+        Cfg::Any(v) => v.iter().any(is_ok_default_target_inner),
     }
 }
 

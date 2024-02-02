@@ -23,6 +23,7 @@ reqwest = "0.11.0"
 semver = { version = "1.0.4", features = ["serde"] }
 string-interner = "0.13.0"
 parking_lot = "0.12.0"
+parse_cfg = "4"
 ahash = "0.8.0"
 futures = "0.3.5"
 double-checked-cell-async = "2.0.2"
