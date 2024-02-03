@@ -383,11 +383,13 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (1, "Crate is 'reserved'".into(), format!("(identified by: {reason}). Please be respectful of crates.io and don't squat crate names.").into(), None)
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
+                    let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };
+                    let edition = manifest.package().edition();
                     if k.is_nightly() {
                         extended_desc = Some("Nightly crates tend to have a short lifespan. We're delisting them if they're not updated frequently.");
                     } else if is_stable && k.version_semver().map_or(true, |v| v.major == 0) {
                         extended_desc = Some("If the crate is truly stable, why not make a 1.0.0 release?");
-                    } else if k.edition() == Edition::E2015 {
+                    } else if edition == Edition::E2015 {
                         extended_desc = Some("It's an opportunity to update it to the current Rust edition.");
                     } else {
                         extended_desc = Some("Users pay attention to the latest release date. Even if the crate is perfectly fine as-is, users may not know that.");

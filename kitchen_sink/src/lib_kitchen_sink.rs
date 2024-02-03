@@ -71,7 +71,7 @@ pub use github_info::UserType;
 pub use github_info::SocialAccount;
 pub use rich_crate::DependerChangesMonthly;
 pub use rich_crate::TractionStats;
-pub use rich_crate::Edition;
+pub use cargo_toml::Edition;
 pub use rich_crate::Derived;
 pub use rich_crate::MaintenanceStatus;
 use rich_crate::ManifestExt;

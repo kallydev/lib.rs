@@ -1,3 +1,4 @@
+use cargo_toml::Edition;
 use rich_crate::{Manifest, ManifestExt};
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -355,6 +356,10 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn is_build_or_dev(&self) -> (bool, bool) {
         self.is_build_or_dev
+    }
+
+    pub(crate) fn edition(&self) -> Edition {
+        self.manifest.package().edition()
     }
 
     pub(crate) fn dependents_stats(&self) -> Option<DepsStatsResult> {

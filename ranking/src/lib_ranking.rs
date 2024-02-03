@@ -1,5 +1,6 @@
 #![allow(clippy::manual_range_contains)]
 
+use cargo_toml::Edition;
 use util::CowAscii;
 mod scorer;
 pub use self::scorer::*;
@@ -11,7 +12,6 @@ use rich_crate::Author;
 use rich_crate::CrateOwner;
 use rich_crate::OwnerKind;
 use rich_crate::CrateVersion;
-use rich_crate::Edition;
 use rich_crate::TractionStats;
 use semver::Version as SemVer;
 use itertools::Itertools;

@@ -10,7 +10,7 @@
 @use crate::CratePage;
 @use crate::Contributors;
 @use rich_crate::Origin;
-@use rich_crate::Edition;
+@use cargo_toml::Edition;
 @use rich_crate::MaintenanceStatus;
 @use std::ops::Div;
 @use udedokei::LanguageExt;
@@ -202,7 +202,7 @@
                   @if let Some(extra) = parts.1 {<span>@extra</span>}
                 </h3>
               }
-              @if c.ver.edition() == Edition::E2015 {
+              @if c.edition() == Edition::E2015 {
                 <p class="edition-2018">Uses old Rust 2015</p>
               }
               <table>

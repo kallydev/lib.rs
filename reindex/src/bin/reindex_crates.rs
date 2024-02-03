@@ -410,7 +410,7 @@ impl Reindexer {
             owners: &owners,
             authors: &authors,
             contributors: Some(contributors_count),
-            edition: k.edition(),
+            edition: manifest.package().edition(),
             total_code_lines,
             rust_code_lines,
             rust_comment_lines,

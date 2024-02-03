@@ -20,6 +20,7 @@ use semver::Op;
 use semver::Version as SemVer;
 use std::collections::BTreeSet;
 use util::SmolStr;
+use log::error;
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
@@ -78,6 +79,14 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         // stabilized unstable releases are not relevant
         .filter(|(_, unstable_date)| latest_stable.as_ref().map_or(true, |(_, stable_date)| unstable_date > stable_date));
 
+    let manifest = match c.crate_manifest(k.origin()).await {
+        Ok(m) => m,
+        Err(e) => {
+            error!("Can't parse manifest: {e} of {:?}", k.origin());
+            return Err(e.into());
+        },
+    };
+
     let now = Utc::now();
 
     fn maintenance_status_factor(m: MaintenanceStatus) -> u32 {
@@ -131,7 +140,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     // rust-version should be set for msrv > 1.56
     // but not if it's the deps that cause the breakage - then it's up to the deps to declare correctly
-    let explicit_msrv = k.explicit_msrv()
+    let explicit_msrv = manifest.package().rust_version()
         .and_then(|v| v.strip_prefix("1."))
         .and_then(|v| v.parse().ok());
 
@@ -142,8 +151,9 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         .max(explicit_msrv.unwrap_or(0));
 
     // if it's not compatible with the old compiler, there's no point using an old-compiler edition
-    if (verified_breaking >= 55 && k.edition() < Edition::E2021) || (verified_breaking >= 30 && k.edition() < Edition::E2018) {
-        warnings.insert(Warning::EditionMSRV(k.edition(), estimated_real_msrv));
+    let edition = manifest.package().edition();
+    if (verified_breaking >= 55 && edition < Edition::E2021) || (verified_breaking >= 30 && edition < Edition::E2018) {
+        warnings.insert(Warning::EditionMSRV(edition, estimated_real_msrv));
     }
     if let Some(explicit_msrv) = explicit_msrv {
         if explicit_msrv < verified_breaking && estimated_real_msrv != explicit_msrv {
@@ -157,22 +167,21 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if !k.is_app() && !c.has_docs_rs(k.origin(), k.short_name(), k.version()).await {
         warnings.insert(Warning::DocsRs);
     }
-    if let Ok(manifest) = c.crate_manifest(k.origin()).await {
-        let stats = c.index()?.deps_stats()?;
-        let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
-        warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
-        warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
-        warn_bad_requirements(k, &runtime, &mut warnings, c).await;
-        warn_bad_requirements(k, &build, &mut warnings, c).await;
-        // dev deps are very low priority, so don't warn about them unless there's nothing else to do
-        if warnings.is_empty() {
-            warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
-        }
 
-        // 1.60 is the first to support dep:
-        if estimated_real_msrv >= 60 {
-            warn_unused_features(&manifest, &mut warnings);
-        }
+    let stats = c.index()?.deps_stats()?;
+    let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
+    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
+    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
+    warn_bad_requirements(k, &runtime, &mut warnings, c).await;
+    warn_bad_requirements(k, &build, &mut warnings, c).await;
+    // dev deps are very low priority, so don't warn about them unless there's nothing else to do
+    if warnings.is_empty() {
+        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
+    }
+
+    // 1.60 is the first to support dep:
+    if estimated_real_msrv >= 60 {
+        warn_unused_features(&manifest, &mut warnings);
     }
     Ok(warnings)
 }

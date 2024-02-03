@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 pub use cargo_toml::Dependency;
-pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
+pub use cargo_toml::{DepsSet, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
 pub use manifest::Detail;
 pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
@@ -40,7 +40,6 @@ pub struct RichCrateVersion {
     package_homepage: Option<String>,
     package_version: String,
     package_authors: Vec<String>,
-    package_edition: Edition,
     package_documentation: Option<String>,
     package_links: Option<String>,
     package_keywords: Vec<String>,
@@ -50,7 +49,6 @@ pub struct RichCrateVersion {
     package_features: BTreeMap<String, Vec<String>>,
     package_readme: OptionalFile,
     package_build: Option<OptionalFile>,
-    package_rust_version: Option<String>,
     bin_names: Vec<Option<String>>,
     lib_name: Option<String>,
     has_examples: bool,
@@ -104,7 +102,6 @@ impl RichCrateVersion {
             package_description: package.description.map(|inh| inh.unwrap()),
             package_homepage: package.homepage.map(|inh| inh.unwrap()),
             package_authors: package.authors.unwrap(),
-            package_edition: package.edition.unwrap(),
             package_documentation: package.documentation.map(|inh| inh.unwrap()),
             package_keywords: package.keywords.unwrap(),
             package_categories: package.categories.unwrap().into_iter().map(|s| s.into()).collect(),
@@ -114,7 +111,6 @@ impl RichCrateVersion {
             package_build: package.build,
             package_links: package.links,
             package_features: manifest.features,
-            package_rust_version: package.rust_version.map(|inh| inh.unwrap()),
             maintenance: manifest.badges.maintenance.status,
         };
         if let Origin::GitHub { .. } = &s.origin {
@@ -130,10 +126,6 @@ impl RichCrateVersion {
 
     #[must_use] pub fn documentation(&self) -> Option<&str> {
         self.package_documentation.as_deref()
-    }
-
-    #[must_use] pub fn edition(&self) -> Edition {
-        self.package_edition
     }
 
     #[must_use] pub fn has_own_keywords(&self) -> bool {
@@ -409,10 +401,6 @@ impl RichCrateVersion {
 
     #[must_use] pub fn language_stats(&self) -> &udedokei::Stats {
         &self.derived.language_stats
-    }
-
-    #[must_use] pub fn explicit_msrv(&self) -> Option<&str> {
-        self.package_rust_version.as_deref()
     }
 
     /// compressed (whole tarball) and decompressed (extracted files only)
