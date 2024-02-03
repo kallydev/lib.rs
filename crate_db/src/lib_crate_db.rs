@@ -320,7 +320,7 @@ impl CrateDb {
             insert_keyword.add(k, w, false);
         }
 
-        if let Some(l) = manifest.links() {
+        if let Some(l) = package.links() {
             insert_keyword.add(l.trim_start_matches("lib"), 0.54, false);
         }
         if let Some(lib) = c.source_data.lib_file.as_ref() {

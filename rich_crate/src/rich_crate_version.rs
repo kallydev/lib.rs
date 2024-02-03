@@ -1,10 +1,11 @@
+use std::path::PathBuf;
 pub use cargo_toml::Dependency;
 pub use cargo_toml::{DepsSet, Edition, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
 pub use manifest::Detail;
 pub use manifest::DetailedFeatures;
 pub use parse_cfg::{Cfg, Target};
 use ahash::HashMap;
-use cargo_toml::{Manifest, Package, OptionalFile};
+use cargo_toml::{Manifest, OptionalFile};
 use crate::Author;
 use crate::Markup;
 use crate::Origin;
@@ -31,8 +32,33 @@ pub struct RichCrateVersion {
     derived: Derived,
     repo: Option<Repo>,
 
-    // Manifest content
-    manifest: Manifest,
+    is_proc_macro: bool,
+    has_bin: bool,
+
+    package_name: SmolStr,
+    package_description: Option<String>,
+    package_homepage: Option<String>,
+    package_version: String,
+    package_authors: Vec<String>,
+    package_edition: Edition,
+    package_documentation: Option<String>,
+    package_links: Option<String>,
+    package_keywords: Vec<String>,
+    package_categories: Vec<SmolStr>,
+    package_license: Option<String>,
+    package_license_file: Option<PathBuf>,
+    package_features: BTreeMap<String, Vec<String>>,
+    package_readme: OptionalFile,
+    package_build: Option<OptionalFile>,
+    package_rust_version: Option<String>,
+    bin_names: Vec<Option<String>>,
+    lib_name: Option<String>,
+    has_examples: bool,
+    has_lib_section: bool,
+    has_tests: bool,
+    has_badges: bool,
+    has_benches: bool,
+    maintenance: MaintenanceStatus,
 }
 
 pub struct RichCrateRepoInfo<'a> {
@@ -49,7 +75,9 @@ const MAX_DEPS: usize = 1024;
 /// Crates.rs uses this only for the latest version of a crate.
 impl RichCrateVersion {
     pub fn new(origin: Origin, manifest: Manifest, derived: Derived) -> Self {
-        let package = manifest.package();
+        let is_proc_macro = manifest.is_proc_macro();
+        let has_bin = manifest.has_bin();
+        let package = manifest.package.unwrap();
         if let Origin::GitHub { .. } = &origin {
             debug_assert!(package.repository().is_some());
         }
@@ -57,7 +85,37 @@ impl RichCrateVersion {
             origin,
             repo: package.repository().and_then(|r| Repo::new(r).ok()),
             derived,
-            manifest,
+
+            is_proc_macro,
+            has_bin,
+            bin_names: manifest.bin.into_iter().map(|bin| bin.name).collect(),
+            has_lib_section: manifest.lib.is_some(),
+            lib_name: manifest.lib.and_then(|l| l.name),
+            has_badges:         manifest.badges.appveyor.is_some() ||
+                manifest.badges.circle_ci.is_some() ||
+                manifest.badges.gitlab.is_some() ||
+                manifest.badges.codecov.is_some() ||
+                manifest.badges.coveralls.is_some(),
+            has_examples: !manifest.example.is_empty(),
+            has_tests: !manifest.test.is_empty(),
+            has_benches: !manifest.bench.is_empty(),
+            package_name: package.name.into(),
+            package_version: package.version.unwrap(),
+            package_description: package.description.map(|inh| inh.unwrap()),
+            package_homepage: package.homepage.map(|inh| inh.unwrap()),
+            package_authors: package.authors.unwrap(),
+            package_edition: package.edition.unwrap(),
+            package_documentation: package.documentation.map(|inh| inh.unwrap()),
+            package_keywords: package.keywords.unwrap(),
+            package_categories: package.categories.unwrap().into_iter().map(|s| s.into()).collect(),
+            package_license: package.license.map(|inh| inh.unwrap()),
+            package_license_file: package.license_file.map(|inh| inh.unwrap()),
+            package_readme: package.readme.unwrap(),
+            package_build: package.build,
+            package_links: package.links,
+            package_features: manifest.features,
+            package_rust_version: package.rust_version.map(|inh| inh.unwrap()),
+            maintenance: manifest.badges.maintenance.status,
         };
         if let Origin::GitHub { .. } = &s.origin {
             debug_assert!(s.repo.is_some());
@@ -65,33 +123,25 @@ impl RichCrateVersion {
         s
     }
 
-    fn package(&self) -> &Package {
-        self.manifest.package()
-    }
-
     #[inline]
     #[must_use] pub fn homepage(&self) -> Option<&str> {
-        self.package().homepage()
+        self.package_homepage.as_deref()
     }
 
     #[must_use] pub fn documentation(&self) -> Option<&str> {
-        self.package().documentation()
+        self.package_documentation.as_deref()
     }
 
     #[must_use] pub fn edition(&self) -> Edition {
-        self.package().edition()
+        self.package_edition
     }
 
     #[must_use] pub fn has_own_keywords(&self) -> bool {
-        !self.package().keywords().is_empty()
+        !self.package_keywords.is_empty()
     }
 
     #[must_use] pub fn has_own_categories(&self) -> bool {
-        !self.package().categories().is_empty()
-    }
-
-    #[must_use] pub fn manifest_raw_categories(&self) -> &[String] {
-        self.package().categories()
+        !self.package_categories.is_empty()
     }
 
     /// Finds preferred capitalization for the name
@@ -104,11 +154,11 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn license(&self) -> Option<&str> {
-        self.package().license()
+        self.package_license.as_deref()
     }
 
     #[must_use] pub fn license_name(&self) -> Option<&str> {
-        self.package().license().map(|s| match s {
+        self.package_license.as_deref().map(|s| match s {
             "" => "(unspecified)",
             "MIT OR Apache-2.0" | "MIT/Apache-2.0" | "MIT / Apache-2.0" => "MIT/Apache",
             "Apache-2.0/ISC/MIT" => "MIT/Apache/ISC",
@@ -119,7 +169,7 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn license_file(&self) -> Option<&Path> {
-        self.package().license_file()
+        self.package_license_file.as_deref()
     }
 
     /// Either original keywords or guessed ones
@@ -140,12 +190,12 @@ impl RichCrateVersion {
     /// Readable name
     #[inline]
     #[must_use] pub fn short_name(&self) -> &str {
-        &self.package().name
+        &self.package_name
     }
 
     /// Without trailing '.' to match website's style
     #[must_use] pub fn description(&self) -> Option<&str> {
-        let d = self.package().description()
+        let d = self.package_description.as_deref()
             .filter(|&d| d != "description")? // win crates
             .trim();
 
@@ -158,7 +208,7 @@ impl RichCrateVersion {
 
     /// Only explicitly-specified authors
     #[must_use] pub fn authors(&self) -> impl Iterator<Item = Author> + FusedIterator + '_ {
-        match self.package().authors() {
+        match self.package_authors.as_slice() {
             [one] => Either::Left(one.split(',')), // common mistake to use comma-separated string
             rest => Either::Right(rest.iter().map(|s| s.as_str())),
         }.map(Author::new)
@@ -218,7 +268,7 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn readme_raw_path(&self) -> Option<&Path> {
-        self.package().readme().as_path()
+        self.package_readme.as_path()
     }
 
     /// Contents of the `src/lib.rs` from the crate, if available
@@ -243,7 +293,7 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn has_buildrs(&self) -> bool {
-        self.derived.has_buildrs || matches!(self.package().build, Some(OptionalFile::Path(_) | OptionalFile::Flag(true)))
+        self.derived.has_buildrs || matches!(self.package_build, Some(OptionalFile::Path(_) | OptionalFile::Flag(true)))
     }
 
     #[must_use] pub fn has_code_of_conduct(&self) -> bool {
@@ -251,36 +301,32 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn has_examples(&self) -> bool {
-        !self.manifest.example.is_empty()
+        self.has_examples
     }
 
     #[must_use] pub fn has_tests(&self) -> bool {
-        !self.manifest.test.is_empty()
+        self.has_tests
     }
 
     #[must_use] pub fn has_benches(&self) -> bool {
-        !self.manifest.bench.is_empty()
+        self.has_benches
     }
 
     #[must_use] pub fn has_badges(&self) -> bool {
-        self.manifest.badges.appveyor.is_some() ||
-            self.manifest.badges.circle_ci.is_some() ||
-            self.manifest.badges.gitlab.is_some() ||
-            self.manifest.badges.codecov.is_some() ||
-            self.manifest.badges.coveralls.is_some()
+        self.has_badges
     }
 
     #[must_use] pub fn maintenance(&self) -> MaintenanceStatus {
-        self.manifest.badges.maintenance.status
+        self.maintenance
     }
 
     #[must_use] pub fn links(&self) -> Option<&str> {
-        self.manifest.links()
+        self.package_links.as_deref()
     }
 
     #[inline]
     #[must_use] pub fn version(&self) -> &str {
-        self.package().version()
+        &self.package_version
     }
 
     pub fn version_semver(&self) -> Result<semver::Version, semver::Error> {
@@ -310,38 +356,36 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn lib_name(&self) -> Cow<str> {
-        self.manifest.lib.as_ref()
-            .and_then(|l| l.name.as_deref().map(Cow::Borrowed))
+        self.lib_name.as_deref()
+            .map(|l| Cow::Borrowed(l))
             .unwrap_or_else(move || {
                 self.short_name().as_ascii_normalized(|ch| if ch == b'-' { b'_'} else { ch })
             })
     }
 
     #[must_use] pub fn has_lib(&self) -> bool {
-        !self.is_proc_macro() && (self.derived.lib_file.is_some() || self.manifest.lib.is_some())
+        !self.is_proc_macro && (self.derived.lib_file.is_some() || self.has_lib_section)
     }
 
     #[must_use] pub fn has_bin(&self) -> bool {
-        self.manifest.has_bin()
+        !self.bin_names.is_empty()
     }
 
-    #[must_use] pub fn bin_names(&self) -> Vec<&str> {
-        self.manifest.bin.iter().map(|bin| {
-            bin.name.as_deref().unwrap_or_else(|| self.short_name())
-        }).collect()
+    #[must_use] pub fn bin_names(&self) -> &[Option<String>] {
+        &self.bin_names
     }
 
     // has cargo-prefixed bin
     #[must_use] pub fn has_cargo_bin(&self) -> bool {
-        self.manifest.has_cargo_bin()
+        self.bin_names.iter().filter_map(|n| n.as_deref()).any(|name| name.starts_with("cargo-"))
     }
 
     #[must_use] pub fn is_proc_macro(&self) -> bool {
-        self.manifest.is_proc_macro()
+        self.is_proc_macro
     }
 
     #[must_use] pub fn is_app(&self) -> bool {
-        self.has_bin() && !self.is_proc_macro() && !self.has_lib()
+        self.has_bin && !self.is_proc_macro && !self.has_lib()
     }
 
     /// Does it use nightly-only features
@@ -350,42 +394,17 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn is_no_std(&self) -> bool {
-        self.package().categories().iter().any(|c| c == "no-std" || c == "no-std::no-alloc") ||
-            self.package().keywords().iter().any(|c| is_no_std_keyword(c)) ||
+        self.package_categories.iter().any(|c| c == "no-std" || c == "no-std::no-alloc") ||
+            self.package_keywords.iter().any(|c| is_no_std_keyword(c)) ||
             self.features().keys().any(|k| is_no_std_feature(k))
     }
 
     #[must_use] pub fn is_sys(&self) -> bool {
-        self.manifest.is_sys(self.has_buildrs())
-    }
-
-    #[must_use] pub fn has_runtime_deps(&self) -> bool {
-        !self.manifest.dependencies.is_empty() || self.manifest.target.values().any(|target| !target.dependencies.is_empty())
+        check_is_sys(!self.bin_names.is_empty(), self.is_proc_macro(), self.has_buildrs(), self.package_links.is_some(), &self.package_name, &self.package_categories)
     }
 
     #[must_use] pub fn features(&self) -> &BTreeMap<String, Vec<String>> {
-        &self.manifest.features
-    }
-
-    /// Runtime, dev, build
-    #[must_use] pub fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
-        self.manifest.direct_dependencies()
-    }
-
-    #[must_use] pub fn direct_dependencies_targets(&self) -> &TargetDepsSet {
-        &self.manifest.target
-    }
-
-    #[must_use] pub fn direct_dependencies_normal(&self) -> &BTreeMap<String, Dependency> {
-        &self.manifest.dependencies
-    }
-
-    #[must_use] pub fn direct_dependencies_dev(&self) -> &BTreeMap<String, Dependency> {
-        &self.manifest.dev_dependencies
-    }
-
-    #[must_use] pub fn direct_dependencies_build(&self) -> &BTreeMap<String, Dependency> {
-        &self.manifest.build_dependencies
+        &self.package_features
     }
 
     #[must_use] pub fn language_stats(&self) -> &udedokei::Stats {
@@ -393,7 +412,7 @@ impl RichCrateVersion {
     }
 
     #[must_use] pub fn explicit_msrv(&self) -> Option<&str> {
-        self.package().rust_version()
+        self.package_rust_version.as_deref()
     }
 
     /// compressed (whole tarball) and decompressed (extracted files only)
@@ -409,8 +428,8 @@ pub trait ManifestExt {
     fn has_cargo_bin(&self) -> bool;
     fn is_proc_macro(&self) -> bool;
     fn is_sys(&self, has_buildrs: bool) -> bool;
-    fn links(&self) -> Option<&str>;
 }
+
 impl ManifestExt for Manifest {
     fn is_proc_macro(&self) -> bool {
         self.lib.as_ref().map_or(false, |lib| lib.proc_macro)
@@ -425,22 +444,9 @@ impl ManifestExt for Manifest {
         self.bin.iter().any(|b| b.name.as_ref().map_or(false, |n| n.starts_with("cargo-")))
     }
 
-    fn links(&self) -> Option<&str> {
-        self.package().links()
-    }
-
     fn is_sys(&self, has_buildrs: bool) -> bool {
-        let name = &self.package().name;
-        !self.has_bin() &&
-            has_buildrs &&
-            !self.is_proc_macro() &&
-            (self.links().is_some() ||
-                (
-                    name.ends_with("-sys") ||
-                        name.ends_with("_sys") ||
-                        self.package().categories().iter().any(|c| c == "external-ffi-bindings")
-                    // _dll suffix is a false positive
-                ))
+        let p = self.package();
+        check_is_sys(self.has_bin(), self.is_proc_macro(), has_buildrs, p.links.is_some(), &p.name, p.categories.get().map(|v| v.as_slice()).unwrap_or_default())
     }
 
     /// run dev build
@@ -658,6 +664,19 @@ impl ManifestExt for Manifest {
         }
         (convsort(normal), convsort(dev), convsort(build))
     }
+}
+
+fn check_is_sys(has_bin: bool, is_proc_macro: bool, has_buildrs: bool, has_links: bool, name: &str, categories: &[impl AsRef<str>]) -> bool {
+    !has_bin &&
+        has_buildrs &&
+        !is_proc_macro &&
+        (has_links ||
+            (
+                name.ends_with("-sys") ||
+                    name.ends_with("_sys") ||
+                    categories.iter().any(|c| c.as_ref() == "external-ffi-bindings")
+                // _dll suffix is a false positive
+            ))
 }
 
 pub struct RichDep {

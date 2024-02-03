@@ -1,3 +1,4 @@
+use rich_crate::ManifestExt;
 use ahash::HashSet;
 use cargo_toml::Manifest;
 use chrono::DateTime;
@@ -156,24 +157,23 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if !k.is_app() && !c.has_docs_rs(k.origin(), k.short_name(), k.version()).await {
         warnings.insert(Warning::DocsRs);
     }
-    let stats = c.index()?.deps_stats()?;
-    let (runtime, dev, build) = k.direct_dependencies();
-    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
-    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
-    warn_bad_requirements(k, &runtime, &mut warnings, c).await;
-    warn_bad_requirements(k, &build, &mut warnings, c).await;
-    // dev deps are very low priority, so don't warn about them unless there's nothing else to do
-    if warnings.is_empty() {
-        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
-    }
+    if let Ok(manifest) = c.crate_manifest(k.origin()).await {
+        let stats = c.index()?.deps_stats()?;
+        let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
+        warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
+        warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
+        warn_bad_requirements(k, &runtime, &mut warnings, c).await;
+        warn_bad_requirements(k, &build, &mut warnings, c).await;
+        // dev deps are very low priority, so don't warn about them unless there's nothing else to do
+        if warnings.is_empty() {
+            warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
+        }
 
-    // 1.60 is the first to support dep:
-    if estimated_real_msrv >= 60 {
-        if let Ok(manifest) = c.crate_manifest(k.origin()).await {
+        // 1.60 is the first to support dep:
+        if estimated_real_msrv >= 60 {
             warn_unused_features(&manifest, &mut warnings);
         }
     }
-
     Ok(warnings)
 }
 

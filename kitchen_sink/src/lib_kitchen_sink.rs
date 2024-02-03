@@ -2516,6 +2516,7 @@ impl KitchenSink {
         for &CrateOwnerRow { ref origin, latest_release, crate_ranking, .. } in crates {
             // swallow errors, because active owners may still own some old broken crates
             let Ok(k) = self.rich_crate_version_stale_is_ok(origin).await else { continue; };
+            let Ok(manifest) = self.crate_manifest(origin).await else { continue; };
 
             if k.is_yanked() || k.is_hidden() || k.is_spam() || k.maintenance() == MaintenanceStatus::Deprecated {
                 continue;
@@ -2583,7 +2584,7 @@ impl KitchenSink {
                 *all_coauthors_weights.entry(github_id).or_insert(0.) += coauthors_weight * crate_importance_weight;
             }
 
-            let (normal, build, dev) = k.direct_dependencies();
+            let (normal, build, dev) = manifest.direct_dependencies();
             let deps = normal.into_iter().map(|n| (n, 1.))
                 .chain(build.into_iter().map(|b| (b, 1.)))
                 .chain(dev.into_iter().map(|d| (d, 0.1))); // dev deps aren't used by users

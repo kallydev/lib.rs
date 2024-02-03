@@ -1,3 +1,4 @@
+use rich_crate::{Manifest, ManifestExt};
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -110,6 +111,7 @@ pub struct CratePage<'a> {
     deprecation_reason: Option<String>,
     deadline: Instant,
     pub changelog_url: Option<String>,
+    manifest: Manifest,
 }
 
 /// Helper used to find most "interesting" versions
@@ -169,7 +171,7 @@ impl<'a> CratePage<'a> {
         let deadline = Instant::now() + std::time::Duration::from_secs(30);
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
-        let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link) = futures::try_join!(
+        let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link, manifest) = futures::try_join!(
             blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
             blocking::awatch("%C", kitchen_sink.top_keyword(all)),
             blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
@@ -179,6 +181,7 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
             blocking::awatch("%9", kitchen_sink.vets_for_crate(origin)),
             blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver).map_err(From::from)),
+            blocking::awatch("%M", kitchen_sink.crate_manifest(ver.origin()).map_err(From::from)),
         )?;
         let (all_owners_match, blocklist_actions) = blocking::awatch("%F", kitchen_sink.crate_blocklist_actions(all)).await;
 
@@ -235,7 +238,7 @@ impl<'a> CratePage<'a> {
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::new(),
-            direct_dependencies: ver.direct_dependencies(),
+            direct_dependencies: manifest.direct_dependencies(),
             downloads_per_month_cached,
             github_stargazers_and_watchers,
             security_advisory_url,
@@ -269,9 +272,11 @@ impl<'a> CratePage<'a> {
             suspicious_binary_files,
             deadline: Instant::now() + std::time::Duration::from_secs(4),
             changelog_url,
+            manifest,
         };
         blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(&manifest)?, stats).await.context("Dependency checks")?;
+        let all_deps_flat = kitchen_sink.all_dependencies_flattened(&page.manifest)?;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(all_deps_flat, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 
@@ -642,7 +647,9 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn has_runtime_deps(&self) -> bool {
-        self.ver.links().is_some() || self.ver.has_runtime_deps()
+        self.manifest.package().links().is_some() ||
+            !self.manifest.dependencies.is_empty() ||
+            self.manifest.target.values().any(|target| !target.dependencies.is_empty())
     }
 
     fn group_versions<K, I>(keep_first_n: usize, all: I) -> Vec<VersionGroup<'a>>
