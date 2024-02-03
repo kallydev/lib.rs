@@ -25,6 +25,7 @@ mod search_page;
 mod urler;
 
 use log::warn;
+use futures::TryFutureExt;
 use futures::future::join_all;
 use std::sync::Arc;
 use blocking::block_in_place;
@@ -273,8 +274,8 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k).map_err(anyhow::Error::new)).await? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k).map_err(anyhow::Error::new)).await? };
             tmp1.push(async move { futures::try_join!(f1, f2) });
             if tmp1.len() >= 45 {
                 break;
@@ -298,8 +299,8 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp2 = Vec::with_capacity(top.len().min(45));
     for (k, _) in &top {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await? };
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k).map_err(anyhow::Error::new)).await? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k).map_err(anyhow::Error::new)).await? };
             tmp2.push(async move { futures::try_join!(f1, f2) });
             if tmp2.len() >= 45 {
                 break;

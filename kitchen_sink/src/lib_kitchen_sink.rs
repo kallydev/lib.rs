@@ -280,6 +280,18 @@ pub enum KitchenSinkErr {
     OOM,
     #[error("Internal error: {}", _0)]
     Internal(std::sync::Arc<dyn std::error::Error + Send + Sync>),
+    #[error("Panic: {}", _0)]
+    Panic(String),
+}
+
+fn panic_to_str(s: Box<dyn std::any::Any + Send>) -> String {
+    if let Some(s) = s.downcast_ref::<&str>() {
+        s.to_string()
+    } else if let Ok(s) = s.downcast::<String>() {
+        *s
+    } else {
+        "unknown panic".into()
+    }
 }
 
 impl From<crates_io_client::Error> for KitchenSinkErr {
@@ -1120,18 +1132,18 @@ impl KitchenSink {
     /// There's no support for getting anything else than the latest version.
     #[tracing::instrument(level="info", skip(self))]
     #[inline(never)]
-    pub fn rich_crate_version_async<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = CResult<ArcRichCrateVersion>> + Send + 'a {
+    pub fn rich_crate_version_async<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
         watch("rcv-1", self.rich_crate_version_async_opt(origin, false, false)).map(|res| res.map(|(k,_)| k))
     }
 
-    pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = CResult<HashSet<Warning>>> + Send + 'a {
+    pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<HashSet<Warning>>> + Send + 'a {
         watch("rcv-1a", self.rich_crate_version_async_opt(origin, false, true)).map(|res| res.map(|(_, w)| w))
     }
 
     /// Same as rich_crate_version_async, but it won't try to refresh the data. Just fails if there's no cached data.
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = CResult<ArcRichCrateVersion>> + Send + 'a {
+    pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
         watch("r-stale", self.rich_crate_version_async_opt(origin, true, false)).map(|res| res.map(|(k,_)| k))
     }
 
@@ -1162,7 +1174,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    async fn rich_crate_version_async_opt(&self, origin: &Origin, allow_stale: bool, include_warnings: bool) -> CResult<(ArcRichCrateVersion, HashSet<Warning>)> {
+    async fn rich_crate_version_async_opt(&self, origin: &Origin, allow_stale: bool, include_warnings: bool) -> KResult<(ArcRichCrateVersion, HashSet<Warning>)> {
         running()?;
 
         if !include_warnings {
@@ -1181,14 +1193,17 @@ impl KitchenSink {
                     return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
                 }
                 if allow_stale {
-                    self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str()))?;
+                    let _ = self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| {
+                        error!("posting event: {e}; {origin:?} needs reindexing");
+                    });
                     return Err(KitchenSinkErr::CacheExpired.into());
                 } else {
                     debug!("Getting/indexing {:?}", origin);
-                    let _th = timeout("autoindex-wait", 29, self.auto_indexing_throttle.acquire().map(|e| e.map_err(CError::from))).await?;
+                    let _th = timeout("autoindex-wait", 29, self.auto_indexing_throttle.acquire().map_err(|e| {
+                        KitchenSinkErr::TimedOut(format!("can't get a lock for reindexing {e}").into(), 29)
+                    })).await?;
                     timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
-                        .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
-                        .with_context(|| format!("reindexing {origin:?}"))?;
+                        .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })?;
                 }
                 self.rich_crate_version_data_derived(origin, false)?.expect("crate must be in cache after indexing")
             },
@@ -1260,12 +1275,13 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    async fn crate_files_summary_from_repo(&self, origin: Origin) -> CResult<CrateFilesSummary> {
+    async fn crate_files_summary_from_repo(&self, origin: Origin) -> KResult<CrateFilesSummary> {
         let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed("not a git crate".into()))?;
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
         blocking::awatch(format!("repo-scan {repo:?} {origin:?}"), spawn_blocking(move || {
-            let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)?
+            let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("Can't find crate {origin:?} in repo {repo:?}: {e}")))?
                 .ok_or_else(|| {
                     let (has, err) = crate_git_checkout::find_manifests(&checkout, &stop).unwrap_or_default();
                     for e in err {
@@ -1278,7 +1294,8 @@ impl KitchenSink {
                 })?;
 
 
-            let mut meta = tarball::read_repo(&checkout, found.tree, origin.package_name_icase(), &stop)?;
+            let mut meta = tarball::read_repo(&checkout, found.tree, origin.package_name_icase(), &stop)
+                .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{origin:?} {:?}", found.tree), e.into()))?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
 
@@ -1286,12 +1303,12 @@ impl KitchenSink {
             package.set_repository(Some(repo.canonical_git_url()));
 
             meta.path_in_repo = Some(found.inner_path);
-            Ok::<_, CError>(meta)
-        })).await?
+            KResult::Ok(meta)
+        })).await.map_err(Arc::new)?
     }
 
     #[inline(never)]
-    async fn rich_crate_version_from_repo(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_from_repo(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         tokio::task::yield_now().await;
         let _f = self.throttle.acquire().await;
         running()?;
@@ -1326,7 +1343,7 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
-    async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         debug!("Building whole crate {name}");
 
         let _f = timeout("data-throttle", 28, self.throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await;
@@ -1384,7 +1401,9 @@ impl KitchenSink {
         if package.repository().is_none() {
             let owners = self.crate_owners(&origin, CrateOwners::Strict).await?;
             for login in owners.iter().filter_map(|o| o.github_login()) {
-                if let Some(repo) = self.crate_db.github_repos_with_crate(login, name).await?.get(0) {
+                let res = self.crate_db.github_repos_with_crate(login, name).await
+                    .map_err(Arc::new)?;
+                if let Some(repo) = res.get(0) {
                     let url = repo.canonical_git_url();
                     info!("found repo {url} for crate {name}");
                     package.set_repository(Some(url));
@@ -1416,7 +1435,7 @@ impl KitchenSink {
 
         if files.path_in_repo.is_none() {
             if let Some(r) = maybe_repo.as_ref() {
-                files.path_in_repo = self.crate_db.path_in_repo(r, name).await?;
+                files.path_in_repo = self.crate_db.path_in_repo(r, name).await.map_err(Arc::new)?;
             }
         }
 
@@ -1425,7 +1444,7 @@ impl KitchenSink {
 
     ///// Fixing and faking the data
     #[inline(never)]
-    async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> CResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         running()?;
 
 
@@ -1463,7 +1482,10 @@ impl KitchenSink {
                         // ownership of repos can be transferred, so redirect does not imply new login
                         if let Some(new_repo_url) = new_repo_url {
                             // Fetch latest one via canonical URL, not the old redirect
-                            if let Some(latest) = Box::pin(self.github_repo(&Repo::new(&new_repo_url)?)).await? {
+                            let gh_repo = Repo::new(&new_repo_url).map_err(|e| {
+                                KitchenSinkErr::MangledCrateMetadata(format!("invalid repo URL {new_repo_url}: {e}"))
+                            })?;
+                            if let Some(latest) = Box::pin(self.github_repo(&gh_repo)).await? {
                                 ghrepo = latest;
                             }
                             package.set_repository(Some(new_repo_url));
@@ -1507,7 +1529,8 @@ impl KitchenSink {
             if let Some(repo) = maybe_repo.as_ref() {
                 if let Repo::GitHub(gh) = repo.host() {
                     trace!("get gh topics");
-                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await.context("fetch topics")?).await?;
+                    github_topics = self.gh.topics(gh, &self.cachebust_string_for_repo(repo).await?).await
+                        .map_err(|e| KitchenSinkErr::GitHubReleases(e.into()))?;
                 }
             }
         }
@@ -1655,7 +1678,7 @@ impl KitchenSink {
         };
         Ok((src, files.manifest, warnings))
 
-        }).map_err(|e| anyhow::anyhow!("panic: {e:?}"))?
+        }).map_err(|e| KitchenSinkErr::Panic(panic_to_str(e)))?
     }
 
     #[cold]
@@ -2717,7 +2740,7 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> CResult<()> {
+    pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> KResult<()> {
         running()?;
         info!("Indexing {:?}", origin);
 
@@ -2728,7 +2751,7 @@ impl KitchenSink {
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
 
-        timeout("before-index", 2, self.crate_db.before_index_latest(origin).map_err(anyhow::Error::from)).await?;
+        timeout("before-index", 2, self.crate_db.before_index_latest(origin).map_err(Arc::new).map_err(KitchenSinkErr::from)).await?;
 
         let (source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await?;
 
@@ -2826,7 +2849,7 @@ impl KitchenSink {
             extracted_auto_keywords: &extracted_auto_keywords,
             ranked_phrases: &ranked_phrases,
         });
-        let d = timeout("db-index", 16, db_index.map_err(anyhow::Error::from)).await?;
+        let d = timeout("db-index", 16, db_index.map_err(Arc::new).map_err(KitchenSinkErr::from)).await?;
 
         for w in &warnings {
             debug!("{}: {}", package.name, w);
@@ -2869,7 +2892,9 @@ impl KitchenSink {
         }
 
         if !maintenance_only_reindexing {
-            self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str()))?;
+            let _ = self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str())).map_err(|e| {
+                error!("can't post event: {e} for {origin:?}");
+            });
         }
         Ok(())
     }
@@ -2892,7 +2917,7 @@ impl KitchenSink {
         Ok(self.extra_derived_storage.get_deserialized((&format!("{origin_str}-bins"), crate_version))?.unwrap_or_default())
     }
 
-    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> std::io::Result<Vec<(f32, String)>> {
+    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> KResult<Vec<(f32, String)>> {
         let keywords_from_source_code;
         let mut readme_sections = feat_extractor::filter_sections_by_relevance(manifest, readme_by_section);
 
@@ -2917,20 +2942,20 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level="debug",skip(self))]
-    async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> CResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
+    async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
         let ((source_data, manifest, warnings), cache_key) = match origin {
             Origin::CratesIo(ref name) => {
                 let (name, version, is_yanked, cache_key) = {
                     let index = self.index()?;
                     let crates = index.crates_io_crates()?;
                     let cache_key = index.cache_key_for_crates_io_index_state(name)?;
-                    let ver = crates.highest_version_by_lowercase_name(name, false).context("rich_crate_version2")?;
+                    let ver = crates.highest_version_by_lowercase_name(name, false).ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone()))?;
                     let name = ver.name().to_string();
                     let version = ver.version().to_string();
                     let is_yanked = ver.is_yanked();
                     (name, version, is_yanked, cache_key)
                 };
-                let res = watch("reindexing-cio-data", self.rich_crate_version_data_from_crates_io(&name, &version, is_yanked)).await.context("rich_crate_version_data_from_crates_io")?;
+                let res = watch("reindexing-cio-data", self.rich_crate_version_data_from_crates_io(&name, &version, is_yanked)).await?;
                 (res, cache_key)
             },
             Origin::GitHub { .. } | Origin::GitLab { .. } => {
@@ -4589,7 +4614,7 @@ impl KitchenSink {
                 },
                 Ok(Err(e)) => {
                     warn!("Skipping dedup {:?} because {}", o, e);
-                    for e in e.chain() {
+                    for e in anyhow::Error::new(e).chain() {
                         warn!(" • because {}", e);
                     }
                     return None;

@@ -1,4 +1,5 @@
 use cargo_toml::Edition;
+use kitchen_sink::KitchenSinkErr;
 use rich_crate::{Manifest, ManifestExt};
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -1132,7 +1133,7 @@ impl<'a> CratePage<'a> {
         }, main_lang_stats, viral_license))
     }
 
-    async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> CResult<ArcRichCrateVersion> {
+    async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> Result<ArcRichCrateVersion, KitchenSinkErr> {
         // FIXME: caching doesn't hold multiple versions, so fetchnig of precise old versions is super expensive
         self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name)).await
 

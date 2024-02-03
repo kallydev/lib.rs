@@ -205,7 +205,7 @@ impl<'a> HomePage<'a> {
                     top.into_iter()
                     .filter(|c| seen.insert(c.clone()))
                     .map(|c| async move {
-                        timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c)).await?
+                        timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c).map_err(anyhow::Error::new)).await?
                     })).await;
 
                 for c in top_resolved {
