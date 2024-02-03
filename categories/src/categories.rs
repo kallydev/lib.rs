@@ -213,6 +213,35 @@ impl Category {
 }
 
 
+pub fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
+    matches!(slug,
+    "aerospace::drones" |
+    "aerospace::protocols" |
+    "aerospace::simulation" |
+    "aerospace::space-protocols" |
+    "aerospace::unmanned-aerial-vehicles" |
+    "aerospace" |
+    "api-bindings" |
+    "computer-vision" |
+    "external-ffi-bindings" |
+    "game-engines" |
+    "graphics" |
+    "no-std::no-alloc" |
+    "localization" |
+    "mathematics" |
+    "multimedia::encoding" |
+    "os::freebsd-apis" |
+    "os::linux-apis" |
+    "virtualization" |
+    "science::neuroscience")
+}
+
+
+pub fn lib_rs_category_to_crates_io_category(librs_slug: &str) -> &str {
+    if librs_slug == "science::math" { "mathematics" } else { librs_slug }
+}
+
+
 #[test]
 fn cat() {
     assert!(CATEGORIES.from_slug("database").1);
