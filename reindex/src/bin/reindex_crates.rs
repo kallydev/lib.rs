@@ -350,7 +350,7 @@ impl Reindexer {
         let image_deadline = Instant::now() + Duration::from_secs(2);
         let stats = crates.index()?.deps_stats()?;
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest, changelog) = futures::join!(
             run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
@@ -359,8 +359,11 @@ impl Reindexer {
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
             crates.crate_manifest(origin),
+            crates.changelog_url(k),
         );
         let manifest = manifest?;
+        let has_changelog = changelog.is_some();
+        let package = manifest.package();
         let has_verified_repository_link = has_verified_repository_link?;
         let crev_reviews = crates.reviews_for_crate(origin);
         let ablocklist_banned = do_block && blocklist_actions.iter().any(|b| b.is_ban());
@@ -372,7 +375,7 @@ impl Reindexer {
         let has_vet_trust = vet_reviews.iter().any(|r| r.is_wildcard_trust());
         let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
         let advisories = crates.advisories_for_crate(origin)?;
-        let semver: SemVer = k.version().parse()?;
+        let semver: SemVer = k.version_semver()?;
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver)?;
         let has_crev_reviews = !crev_reviews.is_empty();
 
@@ -395,6 +398,11 @@ impl Reindexer {
         let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
         let total_code_lines = langs.langs.iter().filter(|(k, _)| k.is_code()).map(|(_, l)| l.code).sum::<u32>();
         let authors: Vec<_> = k.authors().collect();
+        let has_badges = manifest.badges.appveyor.is_some() ||
+                manifest.badges.circle_ci.is_some() ||
+                manifest.badges.gitlab.is_some() ||
+                manifest.badges.codecov.is_some() ||
+                manifest.badges.coveralls.is_some();
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
             versions: all.versions(),
             description: k.description().unwrap_or(""),
@@ -410,28 +418,27 @@ impl Reindexer {
             owners: &owners,
             authors: &authors,
             contributors: Some(contributors_count),
-            edition: manifest.package().edition(),
+            edition: package.edition(),
             total_code_lines,
             rust_code_lines,
             rust_comment_lines,
             is_app: k.is_app(),
             has_build_rs: k.has_buildrs(),
-            has_links: k.links().is_some(),
+            has_links: package.links().is_some(),
             has_documentation_link: k.documentation().is_some(),
             has_homepage_link: k.homepage().is_some(),
             has_repository_link: k.repository().is_some(),
             has_verified_repository_link,
-            has_keywords: k.has_own_keywords(),
-            has_own_categories: k.has_own_categories(),
-            has_features: !k.features().is_empty(),
-            has_examples: k.has_examples(),
+            has_keywords: !package.keywords().is_empty(),
+            has_own_categories: !package.categories().is_empty(),
+            has_features: !manifest.features.is_empty(),
+            has_examples: !manifest.example.is_empty(),
             has_code_of_conduct: k.has_code_of_conduct(),
-            has_benches: k.has_benches(),
-            has_tests: k.has_tests(),
-            // has_lockfile: k.has_lockfile(),
-            // has_changelog: k.has_changelog(),
-            license: k.license().unwrap_or(""),
-            has_badges: k.has_badges(),
+            has_benches: !manifest.bench.is_empty(),
+            has_tests: has_badges || !manifest.test.is_empty(),
+            has_changelog,
+            license: package.license().unwrap_or(""),
+            has_badges,
             maintenance: k.maintenance(),
             is_nightly: k.is_nightly(),
         });

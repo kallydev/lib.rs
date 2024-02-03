@@ -418,7 +418,8 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                         Some(("Crate features".into(), urler.features(&origin, Some(feature)).into())))
                 },
                 Warning::LicenseSpdxSyntax => {
-                    (1, format!("License {} is not in SPDX syntax", k.license().unwrap_or("")).into(), "Use \"OR\" instead of \"/\".".into(), Some(("SPDX license list".into(), "https://spdx.org/licenses/".into())))
+                    let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };
+                    (1, format!("License {} is not in SPDX syntax", manifest.package().license().unwrap_or("")).into(), "Use \"OR\" instead of \"/\".".into(), Some(("SPDX license list".into(), "https://spdx.org/licenses/".into())))
                 }
             };
             warnings.push(StructuredWarning { title, desc, extended_desc, url, severity });

@@ -215,7 +215,7 @@ impl<'a> CratePageRevDeps<'a> {
         }).collect();
 
         // Ensure the (latest) version is always included
-        let own_ver_semver: SemVer = self.ver.version().parse().expect("semver2");
+        let own_ver_semver: SemVer = self.ver.version_semver().expect("semver2");
         if !ver.iter().any(|v| v.ver == own_ver_semver) {
             ver.push(DlRow {
                 ver: own_ver_semver,

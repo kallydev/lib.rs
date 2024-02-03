@@ -291,13 +291,13 @@
             </section>
             <section id="sloc">
               <section id="license">
-                @if let Some(lic) = c.ver.license_name() {
+                @if let Some(lic) = c.license_name() {
                   <b property="license">@limit_text_len(lic, 10, 40)</b>
                   @if lic.len() < 8 && c.viral_license.is_none() {
                     license
                   }
                 } else {
-                  @if let Some(filename) = c.ver.license_file() {
+                  @if let Some(filename) = c.license_file() {
                     <b title="@filename.display()">Custom license</b>
                   }
                 }
@@ -400,7 +400,7 @@
         </div>
         <section id="deps">
           @if let Some((normal, dev, build)) = c.direct_dependencies() {
-            @if c.has_runtime_deps() || c.ver.links().is_some() {
+            @if c.has_runtime_deps() || c.links().is_some() {
                 <h4>Dependencies</h4>
             } else {
               <h4>No runtime deps</h4>
@@ -433,7 +433,7 @@
             <nav aria-label="Dependencies">
             <ul @if normal.len() > 4 {class="long"}>
               @:deps_list_html(c, url, normal, None)
-              @if let Some(links) = c.ver.links() {
+              @if let Some(links) = c.links() {
                 <li><span class="label label-build">links</span> <code>@links</code></li>
               }
             </ul>

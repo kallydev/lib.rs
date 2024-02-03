@@ -42,7 +42,7 @@ pub struct CrateVersionInputs<'a> {
     pub has_benches: bool,
     pub has_tests: bool,
     // pub has_lockfile: bool,
-    // pub has_changelog: bool,
+    pub has_changelog: bool,
     pub license: &'a str,
     pub has_badges: bool,
     pub maintenance: MaintenanceStatus,
@@ -124,6 +124,7 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
     // docs are very important (TODO: this may be redundant with docs.rs)
     s.has("has_documentation_link", 30, cr.has_documentation_link);
     s.has("has_homepage_link", 20, cr.has_homepage_link);
+    s.has("has_changelog", 3, cr.has_changelog);
 
     // we care about being able to analyze
     s.has("has_repository_link", 10, cr.has_repository_link);

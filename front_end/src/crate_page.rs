@@ -48,6 +48,7 @@ use std::cmp::Ordering;
 use std::f64::consts::PI;
 use std::fmt::Display;
 use std::hash::Hash;
+use std::path::Path;
 use std::time::Instant;
 use udedokei::LanguageExt;
 use udedokei::{Language, Lines, Stats};
@@ -190,7 +191,7 @@ impl<'a> CratePage<'a> {
 
         let crev_reviews = blocking::block_in_place("%r", || kitchen_sink.reviews_for_crate(origin));
         let advisories = blocking::block_in_place("%R", || kitchen_sink.advisories_for_crate(origin))?;
-        let semver: SemVer = ver.version().parse()?;
+        let semver: SemVer = ver.version_semver()?;
         let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
         let advisory = advisories.into_iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
@@ -556,7 +557,7 @@ impl<'a> CratePage<'a> {
             .flat_map(|dep| dep.only_for_features.keys().map(|k| k.as_str()).chain(Some(dep.user_alias.as_str())))
             .collect();
 
-        let features: Vec<_> = self.ver.features().keys()
+        let features: Vec<_> = self.manifest.features.keys()
             .filter(|&k| !k.starts_with('_') && k != "default" && !deps_features.contains(k.as_str()))
             .map(SmolStr::from)
             .collect();
@@ -649,6 +650,18 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn is_version_new(&self, ver: &Version<'_>, nth: usize) -> bool {
         nth == 0 /*latest*/ && ver.created_at > Utc::now() - Duration::weeks(1)
+    }
+
+    pub(crate) fn license_file(&self) -> Option<&Path> {
+        self.manifest.package().license_file()
+    }
+
+    pub(crate) fn license_name(&self) -> Option<&str> {
+        self.manifest.license_name()
+    }
+
+    pub(crate) fn links(&self) -> Option<&str> {
+        self.manifest.package().links()
     }
 
     pub(crate) fn has_runtime_deps(&self) -> bool {
@@ -1029,6 +1042,7 @@ impl<'a> CratePage<'a> {
         let mut main_crate_size = self.ver.crate_size();
         let mut deps_size_typical = DepsSize::default();
         let mut deps_size_minimal = DepsSize::default();
+        let own_license = self.manifest.package().license();
 
         blocking::awatch("crate_size_and_viral_license", futures::stream::iter(deps.into_iter().filter(|(_, (depinf, _))| depinf.ty != DepTy::Dev)
             .map(move |(name, (depinf, semver))| async move {
@@ -1062,7 +1076,7 @@ impl<'a> CratePage<'a> {
                 if let Some(dep_license) = krate.license() {
                     // if the parent crate itself is copyleft
                     // then there's no need to raise alerts about copyleft dependencies.
-                    if viral_license.is_some() || compare_virality(dep_license, self.ver.license()) == Ordering::Greater {
+                    if viral_license.is_some() || compare_virality(dep_license, own_license) == Ordering::Greater {
                         let prev_license = viral_license.as_ref().map(|c| &*c.license);
                         let virality = compare_virality(dep_license, prev_license);
                         let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);

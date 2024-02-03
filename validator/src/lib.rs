@@ -62,9 +62,6 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         Some((v.num.parse::<SemVer>().ok()?, v))
     }).collect::<Vec<_>>();
 
-    if k.license().map_or(false, |l| l.contains('/')) {
-        warnings.insert(Warning::LicenseSpdxSyntax);
-    }
 
     // we check git repo in the background, so first release may not have it indexed yet
     // so only complain about crates with multiple releases
@@ -86,6 +83,11 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
             return Err(e.into());
         },
     };
+    let package = manifest.package();
+
+    if package.license().map_or(false, |l| l.contains('/')) {
+        warnings.insert(Warning::LicenseSpdxSyntax);
+    }
 
     let now = Utc::now();
 
@@ -128,11 +130,11 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         warnings.remove(&Warning::NoKeywords);
     }
 
-    if k.is_sys() && k.links().is_none() && k.short_name() != "libc" {
+    if k.is_sys() && package.links().is_none() && k.short_name() != "libc" {
         warnings.insert(Warning::SysNoLinks);
     }
 
-    if let Some(readme_raw_path) = k.readme_raw_path().and_then(|p| p.to_str()) {
+    if let Some(readme_raw_path) = package.readme().as_path().and_then(|p| p.to_str()) {
         if readme_raw_path.starts_with("..") || readme_raw_path.starts_with('/') {
             warnings.insert(Warning::EscapingReadmePath(readme_raw_path.into()));
         }
@@ -140,7 +142,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     // rust-version should be set for msrv > 1.56
     // but not if it's the deps that cause the breakage - then it's up to the deps to declare correctly
-    let explicit_msrv = manifest.package().rust_version()
+    let explicit_msrv = package.rust_version()
         .and_then(|v| v.strip_prefix("1."))
         .and_then(|v| v.parse().ok());
 
@@ -151,7 +153,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         .max(explicit_msrv.unwrap_or(0));
 
     // if it's not compatible with the old compiler, there's no point using an old-compiler edition
-    let edition = manifest.package().edition();
+    let edition = package.edition();
     if (verified_breaking >= 55 && edition < Edition::E2021) || (verified_breaking >= 30 && edition < Edition::E2018) {
         warnings.insert(Warning::EditionMSRV(edition, estimated_real_msrv));
     }

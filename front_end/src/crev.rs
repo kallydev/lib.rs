@@ -116,7 +116,7 @@ impl<'a> LegendAccumulator<'a> {
 
 impl<'a> ReviewsPage<'a> {
     pub(crate) async fn new(crev_reviews: &'a [Review], vet_reviews: &'a [VetReview<'a>], ver: &'a RichCrateVersion, k: &'a KitchenSink, markup: &'a Renderer, url: &Urler) -> ReviewsPage<'a> {
-        let version: SemVer = ver.version().parse().expect("semver");
+        let version: SemVer = ver.version_semver().expect("semver");
         let cargo_crev_origin = Origin::from_crates_io_name("cargo-crev");
         let cargo_vet_origin = Origin::from_crates_io_name("cargo-vet");
         let cargo_audit_origin = Origin::from_crates_io_name("cargo-audit");
