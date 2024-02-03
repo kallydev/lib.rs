@@ -216,6 +216,8 @@ pub enum KitchenSinkErr {
     CategoryQueryFailed,
     #[error("crate not found: {:?}", _0)]
     CrateNotFound(Origin),
+    #[error("crate can't be loaded due to invalid metadata: {}", _0)]
+    MangledCrateMetadata(String),
     #[error("author not found: {}", _0)]
     AuthorNotFound(SmolStr),
     #[error("error getting GH data: {}", _0)]
@@ -236,7 +238,7 @@ pub enum KitchenSinkErr {
     CratesDataDirEnvVarMissing,
     #[error("{} does not exist\nPlease get data files from https://lib.rs/data and put them in that directory, or set CRATES_DATA_DIR to their location.", _0)]
     CacheDbMissing(String),
-    #[error("Error when parsing verison")]
+    #[error("Error when parsing semver verison")]
     SemverParsingError,
     #[error("Db error {}", _0)]
     Db(#[from] #[source] Arc<crate_db::Error>),
@@ -264,6 +266,8 @@ pub enum KitchenSinkErr {
     BadRustcCompatData,
     #[error("bad cache: {}", _0)]
     BorkedCache(String),
+    #[error("Error fetching crate releases from GitHub")]
+    GitHubReleases(#[source] Arc<github_info::Error>),
     #[error("Event log error")]
     Event(#[from] #[source] Arc<event_log::Error>),
     #[error("RustSec: {}", _0)]
@@ -896,7 +900,7 @@ impl KitchenSink {
 
     /// Wrapper object for metadata common for all versions of a crate
     #[inline(never)]
-    pub async fn rich_crate_async(&self, origin: &Origin) -> CResult<RichCrate> {
+    pub async fn rich_crate_async(&self, origin: &Origin) -> KResult<RichCrate> {
         running()?;
         match origin {
             Origin::CratesIo(name) => {
@@ -906,7 +910,8 @@ impl KitchenSink {
                     updated_at: DateTime::parse_from_rfc3339(&c.updated_at)?.with_timezone(&Utc),
                     created_at: DateTime::parse_from_rfc3339(&c.created_at)?.with_timezone(&Utc),
                     yanked: c.yanked,
-                })).collect::<Result<_,chrono::ParseError>>()?;
+                })).collect::<Result<_,chrono::ParseError>>()
+                    .map_err(|e| KitchenSinkErr::MangledCrateMetadata(format!("crates.io dates don't parse for {origin:?}: {e}")))?;
                 Ok(RichCrate::new(origin.clone(), meta.krate.name, versions))
             },
             Origin::GitHub(r) => {
@@ -919,27 +924,29 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    async fn rich_crate_gh(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
+    async fn rich_crate_gh(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> KResult<RichCrate> {
         let host = Repo::GitHub(repo.clone());
-        let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
+        let cachebust = self.cachebust_string_for_repo(&host).await?;
         let versions = self.get_repo_versions(origin, &host, &cachebust).await?;
         Ok(RichCrate::new(origin.clone(), format!("github/{}/{package}", repo.owner).into(), versions))
     }
 
     #[inline(never)]
-    async fn rich_crate_gitlab(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> CResult<RichCrate> {
+    async fn rich_crate_gitlab(&self, origin: &Origin, repo: &SimpleRepo, package: &str) -> KResult<RichCrate> {
         let host = Repo::GitLab(repo.clone());
-        let cachebust = self.cachebust_string_for_repo(&host).await.context("ghrepo")?;
+        let cachebust = self.cachebust_string_for_repo(&host).await?;
         let versions = self.get_repo_versions(origin, &host, &cachebust).await?;
         Ok(RichCrate::new(origin.clone(), format!("gitlab/{}/{package}", repo.owner).into(), versions))
     }
 
     #[inline(never)]
-    async fn get_repo_versions(&self, origin: &Origin, repo: &Repo, cachebust: &str) -> CResult<Vec<CrateVersion>> {
+    async fn get_repo_versions(&self, origin: &Origin, repo: &Repo, cachebust: &str) -> KResult<Vec<CrateVersion>> {
         let package = match origin {
             Origin::GitLab(r) => &r.package,
             Origin::GitHub(r) => {
-                let releases = self.gh.releases(&r.repo, cachebust).await?.ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone())).context("releases not found")?;
+                let releases = self.gh.releases(&r.repo, cachebust).await
+                    .map_err(|e| KitchenSinkErr::GitHubReleases(e.into()))?
+                    .ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone()))?;
                 let versions: Vec<_> = releases.into_iter().filter_map(|r| {
                     let num_full = r.tag_name?;
                     let num = num_full.trim_start_matches(|c:char| !c.is_numeric());
@@ -964,7 +971,8 @@ impl KitchenSink {
             _ => unreachable!(),
         };
 
-        let versions: Vec<_> = self.crate_db.crate_versions(origin).await?.into_iter().map(|(num, timestamp)| {
+        let versions: Vec<_> = self.crate_db.crate_versions(origin).await
+            .map_err(|e| KitchenSinkErr::Db(e.into()))?.into_iter().map(|(num, timestamp)| {
             let date = Utc.timestamp_opt(i64::from(timestamp), 0).unwrap();
             CrateVersion {
                 num,
@@ -985,7 +993,8 @@ impl KitchenSink {
 
         let (_g, stop) = Stop::new();
         timeout("c", 200, blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
-            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)?;
+            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(e.to_string()))?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
                     let date = Utc.timestamp_opt(timestamp, 0).unwrap();
@@ -1000,7 +1009,8 @@ impl KitchenSink {
                     return Ok(versions);
                 }
             }
-            Err(KitchenSinkErr::CrateNotFound(origin)).context("missing releases, even tags")?
+            debug!("Can't find git releases for {origin:?} {repo:?} {package}");
+            return Err(KitchenSinkErr::CrateNotFound(origin));
         }).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await?
     }
 
