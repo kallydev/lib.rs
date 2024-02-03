@@ -724,7 +724,7 @@ fn query_from_path(path: &str) -> String {
 
 async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Result<HttpResponse, ServerError> {
     let page = render_404_page_int(state, path, item_name).await?;
-    Ok(serve_page(page))
+    Ok(serve_page(None, page))
 }
 
 fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, ServerError>>>> {
@@ -752,7 +752,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
     let crates = state.crates.load();
     let stale = is_bot(&req);
     let mut cache_time = 1800;
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("_{}.html", cat.slug), cache_time, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
@@ -780,7 +780,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let state: &AServerState = req.app_data().expect("appdata");
     let mut cache_time = 3600;
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("homepage", 300, async move {
@@ -880,7 +880,7 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
 
     let stale = is_bot(&req);
     let cache_time = 86400;
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
+    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
         Box::pin(render_crate_page(state.clone(), origin, cache_time))
     }).await?))
 }
@@ -996,7 +996,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 24 * 3600, refresh: false, last_modified: None})
     }).await?;
-    Ok(serve_page(rendered))
+    Ok(serve_page(Some(&req), rendered))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1035,7 +1035,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let stale = is_bot(&req);
     let cache_time = 3600;
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("@{}.html", aut.github.login.as_ascii_lowercase()), cache_time, stale, {
             let state = state.clone();
             run_timeout(format!("authorpage {}", aut.github.login), 60, async move {
@@ -1136,7 +1136,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     })
     .await?;
     if !atom_feed {
-        Ok(serve_page(rendered))
+        Ok(serve_page(Some(&req), rendered))
     } else {
         Ok(serve_feed(rendered))
     }
@@ -1167,7 +1167,7 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     };
     let stale = is_bot(&req);
     let cache_time = 600;
-    Ok(serve_page(with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
+    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
         Box::pin(render_crate_page(state.clone(), origin, cache_time))
     }).await?))
 }
@@ -1181,7 +1181,7 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
         Err(crate_name) => return render_404_page(state, crate_name, "git crate").await,
     };
 
-    Ok(serve_page(Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
+    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1192,7 +1192,7 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    Ok(serve_page(Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
+    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1202,7 +1202,7 @@ async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerE
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    Ok(serve_page(Box::pin(render_crate_features(state.clone(), origin)).await?))
+    Ok(serve_page(Some(&req), Box::pin(render_crate_features(state.clone(), origin)).await?))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1245,7 +1245,7 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    Ok(serve_page(Box::pin(render_crate_reverse_dependencies(state.clone(), origin)).await?))
+    Ok(serve_page(Some(&req), Box::pin(render_crate_reverse_dependencies(state.clone(), origin)).await?))
 }
 
 async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
@@ -1262,7 +1262,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
         return render_404_page(state, crate_name, "crate").await
     };
     let state = state.clone();
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         rt_run_timeout(&state.clone().rt, "revpage", 30, async move {
             let crates = state.crates.load();
             let ver = crates.rich_crate_version_async(&origin).await?;
@@ -1284,7 +1284,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let mut cache_time = 600;
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         with_file_cache(state, "_new_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("trendpage", 60, async move {
@@ -1307,7 +1307,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let mut cache_time = 6 * 3600;
-    Ok(serve_page(
+    Ok(serve_page(Some(&req),
         with_file_cache(state, "_stats_.html", cache_time, false, {
             let state = state.clone();
             run_timeout("globstats", 90, async move {
@@ -1731,8 +1731,8 @@ struct Rendered {
 }
 
 #[inline(never)]
-fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
-    let (status, body, enc) = match page {
+fn serve_page(req: Option<&HttpRequest>, Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
+    let (mut status, body, enc) = match page {
         Page::Html(status, html) => (status, html, None),
         Page::Compressed(status, page, enc) => (status, page, Some(enc)),
         Page::Redirect(url) => return HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish(),
@@ -1745,19 +1745,34 @@ fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -
     let extra_time = if last_modified_secs < 3600*24*365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
     let cache_time = cache_time.max(extra_time);
 
+    let etag = status.is_success().then(|| {
+        // last-modified is ambiguous, because it's modification of the content, not the whole state
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
+        hasher.update(&body);
+        let etag = format!("\"{}{}{:.16}\"", if refresh { "tmp" } else { "" }, enc.as_deref().unwrap_or_default(), base64::encode(hasher.finalize().as_bytes()));
+
+        if let Some(req) = req {
+            let headers = req.headers();
+            if let Some(if_none_match) = headers.get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()) {
+                if if_none_match.contains(&etag) {
+                    status = StatusCode::NOT_MODIFIED;
+                }
+            }
+        }
+
+        etag
+    });
+
     let mut h = HttpResponse::build(status);
+
+    if let Some(etag) = etag {
+        h.insert_header((header::ETAG, etag));
+    }
+
     if let Some(enc) = enc {
         log::debug!("Serving precompressed with {enc}");
         h.insert_header((header::CONTENT_ENCODING, enc));
-    }
-
-    if status.is_success() {
-        // last-modified is ambiguous, because it's modification of the content, not the whole state
-        let mut hasher = blake3::Hasher::new();
-        hasher.update(if refresh { b"1" } else { b"0" });
-        hasher.update(&body);
-        let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
-        h.insert_header((header::ETAG, etag));
     }
 
     h.content_type("text/html;charset=UTF-8");
@@ -1775,7 +1790,12 @@ fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
-    h.no_chunking(body.len() as u64).body(body)
+
+    if status == StatusCode::NOT_MODIFIED {
+        h.body(Vec::new())
+    } else {
+        h.no_chunking(body.len() as u64).body(body)
+    }
 }
 
 #[inline(never)]
@@ -1834,7 +1854,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let state: &AServerState = req.app_data().expect("appdata");
     let query = q.to_owned();
-    Ok(serve_page(tokio::task::spawn_blocking({
+    Ok(serve_page(Some(&req), tokio::task::spawn_blocking({
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
             let mut results = state.index.search(&query, 150, true).context("Search index failure")?;

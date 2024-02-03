@@ -595,10 +595,6 @@ impl<S: AsRef<str>> MyAsStr for Option<S> {
     }
 }
 
-pub(crate) fn date_now() -> impl std::fmt::Display {
-    Utc::now().format("%Y-%m-%d")
-}
-
 fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
     let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
         s.contains("](") || // url
