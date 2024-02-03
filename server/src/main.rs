@@ -39,11 +39,14 @@ use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
 use std::convert::TryInto;
 use std::env;
+use std::fs;
+use std::io;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
+use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
@@ -145,7 +148,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let page_cache_dir: PathBuf = "/var/tmp/crates-server".into();
     let github_token = env::var("GITHUB_TOKEN").context("GITHUB_TOKEN missing")?;
 
-    let _ = std::fs::create_dir_all(&page_cache_dir);
+    let _ = fs::create_dir_all(&page_cache_dir);
     assert!(page_cache_dir.exists(), "{} does not exist", page_cache_dir.display());
     assert!(public_document_root.exists(), "DOCUMENT_ROOT {} does not exist", public_document_root.display());
     assert!(data_dir.exists(), "CRATE_DATA_DIR {} does not exist", data_dir.display());
@@ -198,14 +201,14 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 info!("New crate updated {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = std::fs::remove_file(cache_path);
+                                let _ = fs::remove_file(cache_path);
                             },
                             CrateIndexed(origin_str) => {
                                 info!("Purging local cache {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 state.crates.load().reload_indexed_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = std::fs::remove_file(&cache_path);
+                                let _ = fs::remove_file(&cache_path);
                                 background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o, 600)));
                             },
                             CrateNeedsReindexing(origin_str) => {
@@ -220,7 +223,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 });
                             },
                             DailyStatsUpdated => {
-                                let _ = std::fs::remove_file(state.page_cache_dir.join("_stats_.html"));
+                                let _ = fs::remove_file(state.page_cache_dir.join("_stats_.html"));
                             },
                         }
                     }
@@ -508,7 +511,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     let crate_num = index.crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?.len();
     let total_crate_num = index.number_of_all_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
 
-    let md = std::fs::read_to_string(md_path).context("reading static page")?
+    let md = fs::read_to_string(md_path).context("reading static page")?
         .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))
         .replace("$TOTAL_CRATE_NUM", &Numeric::english().format_int(total_crate_num));
     let mut page = Vec::with_capacity(md.len() * 2);
@@ -1383,23 +1386,37 @@ impl<'k> RenderLock<'k> {
     }
 }
 
-fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<(u32, Vec<u8>), anyhow::Error> {
-    let mut page_cached = std::fs::read(cache_file)?;
+fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<'static>, anyhow::Error> {
+    let mut page_cached = fs::read(cache_file)?;
 
     if !is_acceptable || page_cached.len() <= 8 {
-        let _ = std::fs::remove_file(cache_file); // next req will block instead of an endless refresh loop
+        let _ = fs::remove_file(cache_file); // next req will block instead of an endless refresh loop
     }
     if page_cached.len() <= 8 {
         anyhow::bail!("bad cache");
     }
 
     let trailer_pos = page_cached.len() - 8; // The worst data format :)
-    if page_cached[trailer_pos .. trailer_pos + 4] != CACHE_MAGIC_TAG[..] {
-        let _ = std::fs::remove_file(cache_file);
+    let is_awful_format = page_cached[trailer_pos .. trailer_pos + 4] == CACHE_MAGIC_TAG[..];
+
+    if !is_awful_format {
+        Ok(rmp_serde::from_slice::<CachedPage>(&page_cached).map_err(|e| {
+            error!("bad cache: {e:?} {}", cache_file.display());
+            let _ = fs::remove_file(cache_file);
+            e
+        })?)
+    } else {
+        let trailer_pos = page_cached.len() - 8; // The worst data format :)
+        let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
+        let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
+        page_cached.truncate(trailer_pos);
+        Ok(CachedPage {
+            html: page_cached.into(),
+            last_modified,
+            cache_time: None,
+            content_encoding: None,
+        })
     }
-    let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
-    page_cached.truncate(trailer_pos);
-    Ok((timestamp, page_cached))
 }
 
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
@@ -1410,7 +1427,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
     let _g = blocking::awatch(format!("render lock {cache_file_name}"), l.lock()).await;
 
     let cache_file = state.page_cache_dir.join(cache_file_name);
-    if let Ok(modified) = std::fs::metadata(&cache_file).and_then(|m| m.modified()) {
+    if let Ok(modified) = fs::metadata(&cache_file).and_then(|m| m.modified()) {
         let now = SystemTime::now();
         let cache_time = u64::from(cache_time); // TODO: read it from the cache file
         // rebuild in debug always
@@ -1419,8 +1436,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
-        if let Ok((timestamp, page_cached)) = get_cached_page(&cache_file, is_acceptable) {
-            let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
+        if let Ok(page) = get_cached_page(&cache_file, is_acceptable) {
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
@@ -1428,11 +1444,12 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             if !is_fresh && !allow_stale && !stopped() {
                 background_refresh(state.clone(), cache_file, generate);
             }
+            assert!(page.content_encoding.is_none());
             return Ok(Rendered {
-                page: Page::Html(page_cached),
+                page: Page::Html(page.html.into_owned()),
                 cache_time: if !is_fresh { cache_time_remaining / 4 } else { cache_time_remaining }.max(2) as u32,
                 refresh: !is_acceptable,
-                last_modified,
+                last_modified: page.last_modified,
             });
         }
 
@@ -1452,7 +1469,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
         }.instrument(tracing::debug_span!("g", cache_file_name))});
 
-    let mut rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
+    let rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
         Ok(ran) => ran??,
         Err(_) => {
             warn!("{cache_file_name} is slow to generate");
@@ -1460,19 +1477,37 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         },
     };
 
-    let timestamp = rendered.last_modified.map_or(0, |a| a.timestamp() as u32);
-    if let Page::Html(ref mut page) = rendered.page {
+    if let Page::Html(page) = &rendered.page {
         running()?;
 
-        page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
-        page.extend_from_slice(&timestamp.to_le_bytes()); // The worst data format :)
-        if let Err(e) = std::fs::write(&cache_file, &page) {
-            error!("warning: Failed writing to {}: {}", cache_file.display(), e);
-        }
-        page.truncate(page.len() - 8);
+        write_serialized_cache(&CachedPage {
+            html: page.as_slice().into(),
+            cache_time: Some(rendered.cache_time),
+            last_modified: rendered.last_modified,
+            content_encoding: None,
+        }, &cache_file)?;
     }
 
     Ok(rendered)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedPage<'a> {
+    html: Cow<'a, [u8]>,
+    last_modified: Option<DateTime<Utc>>,
+    cache_time: Option<u32>,
+    content_encoding: Option<String>,
+}
+
+fn write_serialized_cache(page: &CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
+    let mut file = io::BufWriter::new(fs::File::create(cache_file)?);
+    rmp_serde::encode::write(&mut file, page).map_err(|e| {
+        error!("warning: Failed writing to {}: {e}", cache_file.display());
+        drop(file);
+        let _ = fs::remove_file(cache_file);
+        e
+    })?;
+    Ok(())
 }
 
 #[tracing::instrument(level = "debug", skip(state, generate))]
@@ -1485,21 +1520,20 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match blocking::awatch(format!("bg {}", cache_file.display()), generate).await {
-                    Ok(Rendered { page: Page::Html(mut page), last_modified, .. }) => {
+                    Ok(Rendered { page: Page::Html(page), last_modified, cache_time, .. }) => {
                         running()?;
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
 
-                        let timestamp = last_modified.map_or(0, |a| a.timestamp() as u32);
-                        page.extend_from_slice(&CACHE_MAGIC_TAG[..]); // The worst data format :)
-                        page.extend_from_slice(&timestamp.to_le_bytes());
-
-                        if let Err(e) = std::fs::write(&cache_file, &page) {
-                            error!("warning: Failed writing to {}: {}", cache_file.display(), e);
-                        }
+                        write_serialized_cache(&CachedPage {
+                            html: page.into(),
+                            last_modified,
+                            cache_time: Some(cache_time),
+                            content_encoding: None,
+                        }, &cache_file)?;
                     }
                     Ok(Rendered { page: _, .. }) => {
                         info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
-                        let _ = std::fs::remove_file(&cache_file);
+                        let _ = fs::remove_file(&cache_file);
                     },
                     Err(e) => {
                         error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
@@ -1798,7 +1832,7 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let _runs_in_bg = state.rt.spawn({
         let state = state.clone();
         async move {
-            let mut w = std::io::BufWriter::with_capacity(16000, w);
+            let mut w = io::BufWriter::with_capacity(16000, w);
             let crates = state.crates.load();
             if let Err(e) = front_end::render_sitemap(&mut w, &crates).await {
                 if let Ok(mut w) = w.into_inner() {
