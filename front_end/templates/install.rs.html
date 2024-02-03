@@ -60,8 +60,8 @@
             <h2>Adding <code>@c.ver.lib_name()</code> library as a dependency</h2>
             <p>Run this command in a terminal, in your project's directory:</p>
             @if c.is_build {
-                @if let Origin::CratesIo(name) = c.ver.origin() {
-                    <pre class="to-copy"><code><b>cargo add</b> --build @name</code></pre>
+                @if let Origin::CratesIo(_) = c.ver.origin() {
+                    <pre class="to-copy"><code><b>cargo add</b> --build @c.ver.short_name()</code></pre>
                 }
                 @if let Some((repo, package)) = c.ver.origin().clone().into_repo() {
                     <pre class="to-copy"><code><b>cargo add</b> --build @package --git @repo.canonical_git_url()</code></pre>
@@ -76,8 +76,8 @@
                 }
                 <p>to add it a dev dependency (if it's used only in tests, not in the final product). To add it as a regular run-time dependency, run:</p>
             }}
-            @if let Origin::CratesIo(name) = c.ver.origin() {
-                <pre class="to-copy"><code><b>cargo add</b> @name</code></pre>
+            @if let Origin::CratesIo(_) = c.ver.origin() {
+                <pre class="to-copy"><code><b>cargo add</b> @c.ver.short_name()</code></pre>
             }
             @if let Some((repo, package)) = c.ver.origin().clone().into_repo() {
                 <pre class="to-copy"><code><b>cargo add</b> @package --git @repo.canonical_git_url()</code></pre>
@@ -97,8 +97,8 @@
         @if c.ver.is_proc_macro() && !c.ver.has_lib() {
             <h2>Adding <code>@c.ver.short_name()</code> macro(s) as a dependency</h2>
             <p>Run this command in a terminal, in your project's directory:</p>
-            @if let Origin::CratesIo(name) = c.ver.origin() {
-                <pre class="to-copy"><code><b>cargo add</b> @name</code></pre>
+            @if let Origin::CratesIo(_) = c.ver.origin() {
+                <pre class="to-copy"><code><b>cargo add</b> @c.ver.short_name()</code></pre>
             }
             @if let Some((repo, package)) = c.ver.origin().clone().into_repo() {
                 <pre class="to-copy"><code><b>cargo add</b> @package --git @repo.canonical_git_url()</code></pre>
