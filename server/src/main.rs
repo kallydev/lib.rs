@@ -1429,9 +1429,13 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             if !is_fresh && !allow_stale && !stopped() {
                 background_refresh(state.clone(), cache_file, generate);
             }
-            assert!(page.content_encoding.is_none());
+            let body = page.html.into_owned();
             return Ok(Rendered {
-                page: Page::Html(StatusCode::OK, page.html.into_owned()),
+                page: if let Some(enc) = page.content_encoding {
+                    Page::Compressed(StatusCode::OK, body, enc)
+                } else {
+                    Page::Html(StatusCode::OK, body)
+                },
                 cache_time: if !is_fresh { cache_time_remaining / 4 } else { cache_time_remaining }.max(2) as u32,
                 refresh: !is_acceptable,
                 last_modified: page.last_modified,
@@ -1481,13 +1485,15 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 
     if let Page::Html(StatusCode::OK, page) = &rendered.page {
         running()?;
-
-        write_serialized_cache(&CachedPage {
-            html: page.as_slice().into(),
-            cache_time: Some(rendered.cache_time),
-            last_modified: rendered.last_modified,
-            content_encoding: None,
-        }, &cache_file)?;
+        let html = page.clone().into();
+        std::thread::spawn(move || {
+            let _ = write_serialized_cache(CachedPage {
+                html,
+                cache_time: Some(rendered.cache_time),
+                last_modified: rendered.last_modified,
+                content_encoding: None,
+            }, &cache_file);
+        });
     }
 
     Ok(rendered)
@@ -1501,9 +1507,21 @@ struct CachedPage<'a> {
     content_encoding: Option<String>,
 }
 
-fn write_serialized_cache(page: &CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
+fn write_serialized_cache(mut page: CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
+    let mut out = Vec::with_capacity(page.html.len()/6 + 1000);
+    let mut params = brotli::enc::BrotliEncoderParams::default();
+    params.quality = 11;
+    params.size_hint = page.html.len();
+    params.high_entropy_detection_quality = 0;
+    params.large_window = false;
+    params.appendable = false;
+    brotli::enc::BrotliCompress(&mut page.html.as_ref(), &mut out, &params)?;
+    log::debug!("br-compressed {} to {} ({})", page.html.len(), out.len(), cache_file.display());
+    page.html = Cow::Owned(out);
+    page.content_encoding = Some("br".into());
+
     let mut file = io::BufWriter::new(fs::File::create(cache_file)?);
-    rmp_serde::encode::write(&mut file, page).map_err(|e| {
+    rmp_serde::encode::write(&mut file, &page).map_err(|e| {
         error!("warning: Failed writing to {}: {e}", cache_file.display());
         drop(file);
         let _ = fs::remove_file(cache_file);
@@ -1526,7 +1544,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                         running()?;
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
 
-                        write_serialized_cache(&CachedPage {
+                        write_serialized_cache(CachedPage {
                             html: page.into(),
                             last_modified,
                             cache_time: Some(cache_time),
@@ -1699,14 +1717,8 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 #[derive(Debug)]
 enum Page {
     Html(StatusCode, Vec<u8>),
+    Compressed(StatusCode, Vec<u8>, String),
     Redirect(String),
-}
-
-impl Page {
-    pub fn into_response(self) -> HttpResponse {
-        let Self::Redirect(url) = self else { panic!() };
-        HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish()
-    }
 }
 
 #[derive(Debug)]
@@ -1720,8 +1732,10 @@ struct Rendered {
 
 #[inline(never)]
 fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
-    let Page::Html(status, page) = page else {
-        return page.into_response();
+    let (status, body, enc) = match page {
+        Page::Html(status, html) => (status, html, None),
+        Page::Compressed(status, page, enc) => (status, page, Some(enc)),
+        Page::Redirect(url) => return HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish(),
     };
 
     let err_max = (cache_time * 10).max(3600 * 24 * 2);
@@ -1732,12 +1746,16 @@ fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -
     let cache_time = cache_time.max(extra_time);
 
     let mut h = HttpResponse::build(status);
+    if let Some(enc) = enc {
+        log::debug!("Serving precompressed with {enc}");
+        h.insert_header((header::CONTENT_ENCODING, enc));
+    }
 
     if status.is_success() {
         // last-modified is ambiguous, because it's modification of the content, not the whole state
         let mut hasher = blake3::Hasher::new();
         hasher.update(if refresh { b"1" } else { b"0" });
-        hasher.update(&page);
+        hasher.update(&body);
         let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
         h.insert_header((header::ETAG, etag));
     }
@@ -1757,22 +1775,27 @@ fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
-    h.no_chunking(page.len() as u64).body(page)
+    h.no_chunking(body.len() as u64).body(body)
 }
 
 #[inline(never)]
 fn serve_feed(Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
-    let Page::Html(status, html) = page else {
-        return page.into_response();
+    let (status, body, enc) = match page {
+        Page::Html(status, html) => (status, html, None),
+        Page::Compressed(status, page, enc) => (status, page, Some(enc)),
+        Page::Redirect(url) => return HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish(),
     };
 
     let mut h = HttpResponse::build(status);
+    if let Some(enc) = enc {
+        h.insert_header((header::CONTENT_ENCODING, enc));
+    }
 
     if status.is_success() {
         // last-modified is ambiguous, because it's modification of the content, not the whole state
         let mut hasher = blake3::Hasher::new();
         hasher.update(if refresh { b"1" } else { b"0" });
-        hasher.update(&html);
+        hasher.update(&body);
         let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
         h.insert_header((header::ETAG, etag));
     }
@@ -1784,7 +1807,7 @@ fn serve_feed(Rendered { page, cache_time, refresh, last_modified }: Rendered) -
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
-    h.no_chunking(html.len() as u64).body(html)
+    h.no_chunking(body.len() as u64).body(body)
 }
 
 fn is_alnum(q: &str) -> bool {

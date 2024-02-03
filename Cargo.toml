@@ -92,6 +92,7 @@ debug = false
 
 [profile.dev.package]
 flate2 = { opt-level = 2 }
+brotli = { opt-level = 2 }
 
 [profile.release]
 opt-level = 2

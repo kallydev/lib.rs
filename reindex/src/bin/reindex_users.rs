@@ -58,7 +58,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             let c = match crates.rich_crate_version_async(&o).await {
                 Ok(c) => c,
                 Err(e) => {
-                    dump_error(&e);
+                    dump_error(&anyhow::Error::new(e));
                     return Ok(()); // don't stop entire process due to one failed crate
                 }
             };
