@@ -271,7 +271,7 @@ impl<'a> CratePage<'a> {
             changelog_url,
         };
         blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(ver)?, stats).await.context("Dependency checks")?;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(kitchen_sink.all_dependencies_flattened(&manifest)?, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 

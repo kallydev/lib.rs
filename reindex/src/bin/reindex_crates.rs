@@ -350,7 +350,7 @@ impl Reindexer {
         let image_deadline = Instant::now() + Duration::from_secs(2);
         let stats = crates.index()?.deps_stats()?;
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews) = futures::join!(
+        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest) = futures::join!(
             run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
@@ -358,7 +358,9 @@ impl Reindexer {
             crates.crate_blocklist_actions(all),
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
+            crates.crate_manifest(origin),
         );
+        let manifest = manifest?;
         let has_verified_repository_link = has_verified_repository_link?;
         let crev_reviews = crates.reviews_for_crate(origin);
         let ablocklist_banned = do_block && blocklist_actions.iter().any(|b| b.is_ban());
@@ -434,22 +436,22 @@ impl Reindexer {
             is_nightly: k.is_nightly(),
         });
 
-        let (runtime, _, build) = k.direct_dependencies();
+        let runtime = manifest.dependencies.iter().map(|(k, d)| (k.as_str(), d, false))
+            .chain(manifest.target.values().flat_map(|deps| deps.dependencies.iter().map(|(k, d)| (k.as_str(), d, true))));
+        let build = manifest.build_dependencies.iter().map(|(k, d)| (k.as_str(), d, false))
+            .chain(manifest.target.values().flat_map(|deps| deps.build_dependencies.iter().map(|(k, d)| (k.as_str(), d, true))));
 
         // outdated dev deps don't matter
-        let dependency_freshness = join_all(runtime.iter().chain(&build).filter_map(move |richdep| {
-                if let rich_crate::Dependency::Inherited(_) = &richdep.dep {
+        let dependency_freshness = join_all(runtime.chain(build).filter_map(move |(dep_key, dep, target_specific)| {
+                if !dep.is_crates_io() {
                     return None;
                 }
-                if !richdep.dep.is_crates_io() {
-                    return None;
-                }
-                let req = richdep.dep.req().parse().ok()?;
-                let origin = Origin::try_from_crates_io_name(&richdep.package)?;
+                let req = dep.req().parse().ok()?;
+                let origin = Origin::try_from_crates_io_name(dep.package().unwrap_or(dep_key))?;
                 Some(async move {
                     let pop = run_timeout("depf", 15, Box::pin(is_send(crates.version_popularity(&origin, &req, stats)))).await
                         .map_err(|e| log::error!("ver1pop {}", e)).unwrap_or(None);
-                    (richdep.is_optional(), pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
+                    (dep.optional() || target_specific, pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
                 })
             })).await
             .into_iter().map(|(is_optional, pop)| {

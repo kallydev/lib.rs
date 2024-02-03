@@ -2056,19 +2056,8 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub fn all_dependencies_flattened(&self, krate: &RichCrateVersion) -> Result<DepInfMap, KitchenSinkErr> {
-        block_in_place(format!("fdeps of {}", krate.short_name()), || {
-        let index = self.index()?;
-        let locked;
-        match krate.origin() {
-            Origin::CratesIo(name) => {
-                locked = index.crates_io_crates()?;
-                let krate = locked.get_res(name)?;
-                index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps)
-            },
-            _ => index.all_dependencies_flattened(krate).map_err(KitchenSinkErr::Deps),
-        }
-        })
+    pub fn all_dependencies_flattened(&self, manifest: &Manifest) -> Result<DepInfMap, KitchenSinkErr> {
+        self.index.all_dependencies_flattened(manifest).map_err(KitchenSinkErr::Deps)
     }
 
     #[inline(never)]

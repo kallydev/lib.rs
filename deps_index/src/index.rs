@@ -1,3 +1,4 @@
+use rich_crate::Manifest;
 use util::CowAscii;
 use parking_lot::RwLockReadGuard;
 use dashmap::DashMap;
@@ -15,8 +16,6 @@ use crates_index::Dependency;
 use log::{debug, warn, info, error};
 use parking_lot::RwLock;
 use rich_crate::Origin;
-use rich_crate::RichCrateVersion;
-use rich_crate::RichDep;
 use semver::Version as SemVer;
 use semver::VersionReq;
 use serde::{Deserialize, Serialize};
@@ -81,7 +80,6 @@ pub trait IVersion {
     fn version(&self) -> &str;
     fn dependencies(&self) -> Fudge;
     fn features(&self) -> &Self::Features;
-    fn is_yanked(&self) -> bool;
 }
 
 impl IVersion for Version {
@@ -90,18 +88,17 @@ impl IVersion for Version {
     fn version(&self) -> &str {self.version()}
     fn dependencies(&self) -> Fudge {Fudge::CratesIo(self.dependencies())}
     fn features(&self) -> &Self::Features  {self.features()}
-    fn is_yanked(&self) -> bool {self.is_yanked()}
 }
 
 pub trait ICrate {
     type Ver: IVersion;
     /// Returns feature keys, not actions. Don't include default.
-    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>);
+    fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>);
 }
 
 impl ICrate for Crate {
     type Ver = Version;
-    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
+    fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
         let latest = CratesIoIndexLookup::find_highest_crates_io_version(self, true);
         let dependencies = latest.dependencies();
         let features = latest.features();
@@ -131,39 +128,40 @@ impl ICrate for Crate {
 pub enum Fudge<'a> {
     CratesIo(&'a [Dependency]),
     /// Run dev build
-    Manifest((Vec<RichDep>, Vec<RichDep>, Vec<RichDep>)),
+    Manifest(&'a Manifest),
 }
 
 impl<'a> Fudge<'a> {
     pub(crate) fn has_any_dev_deps(&self) -> bool {
-        match self {
+        match *self {
             Fudge::CratesIo(d) => d.iter().any(|d| d.kind() == DependencyKind::Dev),
-            Fudge::Manifest((_, dev, _)) => !dev.is_empty(),
+            Fudge::Manifest(m) => !m.dev_dependencies.is_empty() || m.target.values().any(|t| !t.dev_dependencies.is_empty())
         }
     }
 }
 
-impl IVersion for RichCrateVersion {
+impl IVersion for Manifest {
     type Features = std::collections::BTreeMap<String, Vec<String>>;
-    fn name(&self) -> &str {self.short_name()}
-    fn version(&self) -> &str {self.version()}
-    fn dependencies(&self) -> Fudge {Fudge::Manifest(self.direct_dependencies())}
-    fn features(&self) -> &Self::Features {self.features()}
-    fn is_yanked(&self) -> bool {self.is_yanked()}
+    fn name(&self) -> &str { self.package().name() }
+    fn version(&self) -> &str { self.package().version() }
+    fn dependencies(&self) -> Fudge {
+        Fudge::Manifest(self)
+    }
+    fn features(&self) -> &Self::Features {&self.features}
 }
 
-impl ICrate for RichCrateVersion {
-    type Ver = RichCrateVersion;
-    fn latest_version_with_all_features_for_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
-        let enable_deps = self.direct_dependencies_normal().iter()
-            .chain(self.direct_dependencies_build())
-            .chain(self.direct_dependencies_dev())
-            .chain(self.direct_dependencies_targets().values().flat_map(|t| {
+impl ICrate for Manifest {
+    type Ver = Manifest;
+    fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
+        let enable_deps = self.dependencies.iter()
+            .chain(&self.build_dependencies)
+            .chain(&self.dev_dependencies)
+            .chain(self.target.values().flat_map(|t| {
                 t.dependencies.iter()
-                    .chain(t.dev_dependencies.iter())
-                    .chain(t.build_dependencies.iter())
+                    .chain(&t.dev_dependencies)
+                    .chain(&t.build_dependencies)
             }))
-            .filter(|(_, d)| d.optional())
+            .filter(|(_, d)| d.optional() && d.is_crates_io())
             .map(|(k, _)| k.as_str());
 
         // features without / either enable other features (no change), or optional deps (already included)
@@ -483,18 +481,26 @@ impl Index {
                 });
                 &mut iter1
             },
-            Fudge::Manifest((ref run, ref dev, ref build)) => {
-                if !build.is_empty() {
+            Fudge::Manifest(manifest) => {
+                if !manifest.build_dependencies.is_empty() {
                     has_any_relevant_direct_build_deps = true;
                 }
-                iter2 = run.iter()
-                .chain(dev.iter().filter(|_| wants.dev))
-                .chain(build.iter().filter(|_| wants.build))
-                .filter(|r| {
-                    wants.enable_all_targets || r.only_for_targets.is_empty() || r.only_for_targets.iter().any(|t| is_ok_default_target(t))
-                })
-                .map(|r| {
-                    (&*r.user_alias, &*r.package, r.dep.optional(), r.dep.req(), r.dep.detail().map_or(true, |d| d.default_features), r.dep.req_features())
+                iter2 = manifest.dependencies.iter()
+                .chain(manifest.dev_dependencies.iter().filter(|_| wants.dev))
+                .chain(manifest.build_dependencies.iter().filter(|_| wants.build))
+                .chain(manifest.target.iter()
+                    .filter(|(target, _)| {
+                        wants.enable_all_targets || is_ok_default_target_str(target)
+                    })
+                    .flat_map(|(_, deps)| {
+                        deps.dependencies.iter()
+                        .chain(deps.dev_dependencies.iter().filter(|_| wants.dev))
+                        .chain(deps.build_dependencies.iter().filter(|_| wants.build))
+                    })
+                )
+                .filter(|(_, dep)| dep.is_crates_io())
+                .map(|(dep_key, r)| {
+                    (&**dep_key, r.package().unwrap_or(dep_key), r.optional(), r.req(), r.detail().map_or(true, |d| d.default_features), r.req_features())
                 });
                 &mut iter2
             },

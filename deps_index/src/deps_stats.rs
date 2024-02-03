@@ -226,7 +226,7 @@ impl Index {
     }
 
     fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate) -> Result<FxHashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
-        let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_deps();
+        let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_optional_crates_io_deps();
         let key = {
             let mut inter = self.inter.write();
             (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
