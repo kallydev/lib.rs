@@ -226,7 +226,7 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let versions = match kitchen_sink.all_crates_io_versions(all.origin()) {
         Ok(v) => v,
-        Err(KitchenSinkErr::NoVersions) => Vec::new(),
+        Err(KitchenSinkErr::NoVersions(_)) => Vec::new(),
         Err(e) => return Err(e.into()),
     };
     let c = is_send(crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await.context("Versions data loading")?;

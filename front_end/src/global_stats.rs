@@ -6,6 +6,7 @@ use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
 use chrono::prelude::*;
+use futures::TryFutureExt;
 use kitchen_sink::DepsStats;
 use crate::Page;
 use crate::templates;
@@ -123,7 +124,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         category_stats(kitchen_sink),
         Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend)),
         kitchen_sink.crate_all_owners(),
-        kitchen_sink.all_crate_compat(),
+        kitchen_sink.all_crate_compat().map_err(anyhow::Error::new),
     )?;
 
     let (total_owners_at_month, hs_owner_crates) = owner_stats(kitchen_sink, &all_owners, start)?;

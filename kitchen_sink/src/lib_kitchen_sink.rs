@@ -209,13 +209,15 @@ pub enum Warning {
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum KitchenSinkErr {
     #[error("git checkout: {}", _0)]
-    GitCheckoutFailed(String),
+    GitCheckoutFailed(String, String),
     #[error("category count not found in crates db: {}", _0)]
     CategoryNotFound(String),
     #[error("category query failed")]
     CategoryQueryFailed,
     #[error("crate not found: {:?}", _0)]
     CrateNotFound(Origin),
+    #[error("Error getting data from crates.io")]
+    CratesIoError(#[source] Arc<crates_io_client::Error>),
     #[error("crate can't be loaded due to invalid metadata: {}", _0)]
     MangledCrateMetadata(String),
     #[error("author not found: {}", _0)]
@@ -230,8 +232,8 @@ pub enum KitchenSinkErr {
     DataNotFound(String),
     #[error("tarball unarchiving error in {}", _0)]
     UnarchiverError(String, #[source] Arc<tarball::UnarchiverError>),
-    #[error("crate has no versions")]
-    NoVersions,
+    #[error("crate has no versions: {}", _0)]
+    NoVersions(String),
     #[error("cached data has different version than the index")]
     CacheExpired,
     #[error("Environment variable CRATES_DATA_DIR is not set.\nChoose a dir where it's OK to store lots of data, and export it like CRATES_DATA_DIR=/var/lib/crates.rs")]
@@ -254,18 +256,16 @@ pub enum KitchenSinkErr {
     DerivedDataMissing,
     #[error("Missing github login for crate owner")]
     OwnerWithoutLogin,
-    #[error("Git index parsing failed: {}", _0)]
-    GitIndexParse(String),
     #[error("Git index {:?}: {}", _0, _1)]
     GitIndexFile(PathBuf, String),
     #[error("Git crate '{:?}' can't be indexed, because it's not on the list", _0)]
     GitCrateNotAllowed(Origin),
     #[error("Deps err: {}", _0)]
-    Deps(#[from] DepsErr),
-    #[error("Bad rustc compat data")]
-    BadRustcCompatData,
-    #[error("bad cache: {}", _0)]
-    BorkedCache(String),
+    Deps(#[source] DepsErr),
+    #[error("Bad rustc compat data: {}", _0)]
+    BadRustcCompatData(String),
+    #[error("Crate cache failed")]
+    BorkedCache(Arc<crates_io_client::Error>),
     #[error("Error fetching crate releases from GitHub")]
     GitHubReleases(#[source] Arc<github_info::Error>),
     #[error("Event log error")]
@@ -274,8 +274,10 @@ pub enum KitchenSinkErr {
     RustSec(#[from] #[source] Arc<creviews::security::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
-    #[error("Spawn blocking err: {}", _0)]
-    SpawnBlockingFailure(#[from] #[source] Arc<tokio::task::JoinError>),
+    #[error("Problem during rendering of a page")]
+    PageRenderError(#[source] Arc<anyhow::Error>),
+    #[error("Async job has been cancelled unexpectedly")]
+    SpawnBlockingFailure,
     #[error("OOM")]
     OOM,
     #[error("Internal error: {}", _0)]
@@ -298,8 +300,27 @@ impl From<crates_io_client::Error> for KitchenSinkErr {
     #[cold]
     fn from(e: crates_io_client::Error) -> Self {
         match e {
+            crates_io_client::Error::Timeout => Self::DataTimedOut,
             crates_io_client::Error::NotInCache => Self::CacheExpired,
-            other => Self::BorkedCache(other.to_string()),
+            e @ (crates_io_client::Error::RmpEnc(_) | crates_io_client::Error::Db(..) |
+            crates_io_client::Error::RmpDec(_)) =>Self::BorkedCache(Arc::new(e)),
+            crates_io_client::Error::Parse(json, debug) => {
+                debug!("json parse err: {json}, {}", String::from_utf8_lossy(&debug));
+                Self::MangledCrateMetadata(format!("crates.io parse error: {json}"))
+            },
+            crates_io_client::Error::Other(msg) => Self::MangledCrateMetadata(msg),
+            other => Self::CratesIoError(Arc::new(other)),
+        }
+    }
+}
+
+impl From<tokio::task::JoinError> for KitchenSinkErr {
+    #[cold]
+    fn from(e: tokio::task::JoinError) -> Self {
+        if let Ok(panic) = e.try_into_panic() {
+            Self::Panic(panic_to_str(panic))
+        } else {
+            Self::SpawnBlockingFailure
         }
     }
 }
@@ -308,6 +329,32 @@ impl From<TryReserveError> for KitchenSinkErr {
     #[cold]
     fn from(_: TryReserveError) -> Self {
         Self::OOM
+    }
+}
+
+impl From<crate_db::Error> for KitchenSinkErr {
+    #[cold]
+    fn from(err: crate_db::Error) -> Self {
+        Self::Db(err.into())
+    }
+}
+
+impl From<DepsErr> for KitchenSinkErr {
+    #[cold]
+    fn from(err: DepsErr) -> Self {
+        match err {
+            DepsErr::DepsNotAvailable => Self::DepsNotAvailable,
+            DepsErr::CrateNotFound(o) => Self::CrateNotFound(o),
+            DepsErr::NotAPackage(o) => Self::NotAPackage(o),
+            DepsErr::SemverParsingError(e) => {
+                log::warn!("Semver parsing error in deps: {e}");
+                Self::SemverParsingError
+            },
+            DepsErr::Stopped => Self::Stopped,
+            DepsErr::GitCrateNotAllowed(a) => Self::GitCrateNotAllowed(a),
+            DepsErr::NoVersionsMatched(a) => Self::NoVersions(a),
+            other => Self::Deps(other),
+        }
     }
 }
 
@@ -984,7 +1031,7 @@ impl KitchenSink {
         };
 
         let versions: Vec<_> = self.crate_db.crate_versions(origin).await
-            .map_err(|e| KitchenSinkErr::Db(e.into()))?.into_iter().map(|(num, timestamp)| {
+            .map_err(KitchenSinkErr::from)?.into_iter().map(|(num, timestamp)| {
             let date = Utc.timestamp_opt(i64::from(timestamp), 0).unwrap();
             CrateVersion {
                 num,
@@ -1006,7 +1053,7 @@ impl KitchenSink {
         let (_g, stop) = Stop::new();
         timeout("c", 200, blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
             let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(e.to_string()))?;
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(package.to_string(), e.to_string()))?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
                     let date = Utc.timestamp_opt(timestamp, 0).unwrap();
@@ -1023,7 +1070,7 @@ impl KitchenSink {
             }
             debug!("Can't find git releases for {origin:?} {repo:?} {package}");
             return Err(KitchenSinkErr::CrateNotFound(origin));
-        }).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await?
+        }).map_err(KitchenSinkErr::from))).await?
     }
 
     fn downloads_per_month_cached(&self, origin: &Origin, mut now: NaiveDate) -> KResult<Option<usize>> {
@@ -1101,8 +1148,6 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn crates_io_meta(&self, name: &str) -> KResult<CrateMetaFile> {
         debug_assert_eq!(name, name.as_ascii_lowercase());
-
-        tokio::task::yield_now().await;
         running()?;
 
         let latest_in_index = {
@@ -1276,12 +1321,12 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> KResult<CrateFilesSummary> {
-        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed("not a git crate".into()))?;
+        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed(origin.package_name_icase().to_string(), "not a git crate".into()))?;
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
         blocking::awatch(format!("repo-scan {repo:?} {origin:?}"), spawn_blocking(move || {
             let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("Can't find crate {origin:?} in repo {repo:?}: {e}")))?
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(origin.package_name_icase().to_string(), format!("Can't find crate in repo {repo:?}: {e}")))?
                 .ok_or_else(|| {
                     let (has, err) = crate_git_checkout::find_manifests(&checkout, &stop).unwrap_or_default();
                     for e in err {
@@ -1304,7 +1349,7 @@ impl KitchenSink {
 
             meta.path_in_repo = Some(found.inner_path);
             KResult::Ok(meta)
-        })).await.map_err(Arc::new)?
+        })).await?
     }
 
     #[inline(never)]
@@ -1327,8 +1372,7 @@ impl KitchenSink {
     }
 
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
-        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver)
-            .map_err(|e| KitchenSinkErr::DataNotFound(format!("{name}-{ver}: {e}")))).await?;
+        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
 
         let ugh = format!("untar1-{name}-{ver}");
         let meta = timeout(&ugh, 70, spawn_blocking({
@@ -1336,7 +1380,7 @@ impl KitchenSink {
                 let ver = ver.to_owned();
                 move || tarball::read_archive(&tarball[..], &name, &ver)
             })
-            .map_err(|e| KitchenSinkErr::Internal(std::sync::Arc::new(e)))).await?
+            .map_err(KitchenSinkErr::from)).await?
             .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))?;
         Ok(meta)
     }
@@ -2090,7 +2134,7 @@ impl KitchenSink {
 
     #[inline(never)]
     pub fn all_dependencies_flattened(&self, manifest: &Manifest) -> Result<DepInfMap, KitchenSinkErr> {
-        self.index.all_dependencies_flattened(manifest).map_err(KitchenSinkErr::Deps)
+        self.index.all_dependencies_flattened(manifest).map_err(KitchenSinkErr::from)
     }
 
     #[inline(never)]
@@ -2099,7 +2143,7 @@ impl KitchenSink {
             Origin::CratesIo(name) => {
                 Ok(self.index()?.crates_io_crates()?.get_res(name)?.versions().to_vec())
             },
-            _ => Err(KitchenSinkErr::NoVersions),
+            _ => Err(KitchenSinkErr::NoVersions(origin.package_name_icase().into())),
         }
     }
 
@@ -2162,7 +2206,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn crates_io_all_rev_deps_counts(&self) -> Result<StatsHistogram, KitchenSinkErr> {
         let index = self.index()?;
-        let stats = index.deps_stats().map_err(KitchenSinkErr::Deps)?;
+        let stats = index.deps_stats()?;
         let mut tmp = HashMap::new();
         for (o, r) in &stats.counts {
             let cnt = r.counters.runtime.all() + r.counters.build.all() + u32::from(r.counters.dev);
@@ -2760,7 +2804,7 @@ impl KitchenSink {
 
         // direct deps are used as extra keywords for similarity matching,
         // but we're taking only niche deps to group similar niche crates together
-        let raw_deps_stats = index.deps_stats().map_err(KitchenSinkErr::Deps)?;
+        let raw_deps_stats = index.deps_stats()?;
         let mut weighed_deps = Vec::<(&str, f32)>::new();
         let all_deps = manifest.direct_dependencies();
         let all_deps = [(all_deps.0.as_slice(), 1.0), (all_deps.2.as_slice(), 0.33)];
@@ -3011,26 +3055,25 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     #[cold]
-    pub async fn inspect_repo_manifests(&self, repo: &Repo) -> CResult<Vec<FoundManifest>> {
+    pub async fn inspect_repo_manifests(&self, repo: &Repo) -> KResult<Vec<FoundManifest>> {
         let checkout = self.checkout_repo(repo.clone(), true).await?;
         let (_g, stop) = Stop::new();
         let (has, _) = timeout("git-manifes", 200, blocking::awatch(format!("checkout {repo:?}"),
             spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop))
-                .map_err(|e| KitchenSinkErr::from(Arc::new(e)))))
-                .await??;
+                .map_err(KitchenSinkErr::from)))
+                .await?.map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))?;
         Ok(has)
     }
 
     #[tracing::instrument(level="debug",skip_all)]
-    async fn checkout_repo(&self, repo: Repo, shallow: bool) -> Result<crate_git_checkout::Repository, KitchenSinkErr> {
+    async fn checkout_repo(&self, repo: Repo, shallow: bool) -> KResult<crate_git_checkout::Repository> {
         running()?;
 
-        let repo_url = repo.canonical_git_url();
         let git_checkout_path = self.git_checkout_path.clone();
         timeout("checkout", 300, spawn_blocking(move || {
             crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{} {e}", repo.canonical_git_url())))
-        }).map_err(|e| KitchenSinkErr::GitCheckoutFailed(format!("{repo_url} {e}")))).await?
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))
+        }).map_err(KitchenSinkErr::from)).await?
     }
 
     #[tracing::instrument(level="debug",skip(self))]
@@ -3060,7 +3103,7 @@ impl KitchenSink {
                 let commit = found.commit;
                 manifest.package.map(move |p| (inner_path, p.name, commit.to_string()))
             })))
-        }).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await??;
+        }).map_err(KitchenSinkErr::from))).await??;
         self.crate_db.index_repo_crates(repo, manif).await.context("index rev repo")?;
 
         if let Repo::GitHub(ref repo) = repo {
@@ -3128,7 +3171,7 @@ impl KitchenSink {
                     }
                 }
             }, &stop).map(|_| changes)
-        }}).map_err(|e| KitchenSinkErr::from(Arc::new(e))))).await??;
+        }}).map_err(KitchenSinkErr::from))).await??;
         self.crate_db.index_repo_changes(repo, &changes).await?;
         self.repo_checkout_cache.set(check_cache_key, ())?;
         Ok(())
@@ -3301,10 +3344,10 @@ impl KitchenSink {
     }
 
     #[cold]
-    pub async fn all_crate_compat(&self) -> CResult<HashMap<Origin, CompatByCrateVersion>> {
+    pub async fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
         spawn_blocking(move || {
-            let mut all = db.get_all_compat_by_crate()?;
+            let mut all = db.get_all_compat_by_crate().map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             // TODO: apply rustc_release_from_date
             all.iter_mut().for_each(|(_, v)| BuildDb::postprocess_compat(v));
             Ok(all)
@@ -3315,7 +3358,7 @@ impl KitchenSink {
         running()?;
 
         self.crate_rustc_compat_db
-            .get_or_try_init(|| Ok(Arc::new(BuildDb::new(self.data_path.join("builds.db")).map_err(|_| KitchenSinkErr::BadRustcCompatData)?)))
+            .get_or_try_init(|| Ok(Arc::new(BuildDb::new(self.data_path.join("builds.db")).map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?)))
             .cloned()
     }
 

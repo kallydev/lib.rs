@@ -1,3 +1,4 @@
+use futures::TryFutureExt;
 use blocking::block_in_place;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
@@ -717,11 +718,16 @@ fn query_from_path(path: &str) -> String {
     let rawtext = decoded.as_deref().unwrap_or(path);
 
     rawtext.split(|c: char| !c.is_alphanumeric())
-        .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib")
+        .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib" && p != "gh" && p != "lab")
         .take(10).collect::<Vec<_>>().join(" OR ")
 }
 
-fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<HttpResponse, ServerError>>>> {
+async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Result<HttpResponse, ServerError> {
+    let page = render_404_page_int(state, path, item_name).await?;
+    Ok(serve_page(page))
+}
+
+fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, ServerError>>>> {
     let item_name = item_name.to_owned();
     let state = state.clone();
     let query = query_from_path(path);
@@ -730,16 +736,8 @@ fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Pin<Box
         let results = state.index.search(&query, 7, true).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
-        Ok(page)
-    })).map(|res| {
-        res?.map(|page| {
-            HttpResponse::NotFound()
-                .content_type("text/html;charset=UTF-8")
-                .no_chunking(page.len() as u64)
-                .insert_header((header::CACHE_CONTROL, "public, max-age=60, stale-while-revalidate=3600, stale-if-error=3600"))
-                .body(page)
-        })
-    }))
+        Ok(Rendered { page: Page::Html(StatusCode::NOT_FOUND, page), cache_time: 0, refresh: false, last_modified: None })
+    })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?).map_err(ServerError::new))
 }
 
 fn is_bot(req: &HttpRequest) -> bool {
@@ -766,7 +764,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time, refresh: false, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time, refresh: false, last_modified: None})
             })
         })
         .await?,
@@ -795,7 +793,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time, refresh: false, last_modified: Some(Utc::now())})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time, refresh: false, last_modified: Some(Utc::now())})
             })
         })
         .await?,
@@ -984,10 +982,8 @@ mem: {}MB",
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state2: &AServerState = req.app_data().expect("appdata");
-    let origin = if let Some(o) = get_origin_from_subpath(req.match_info()) {
-        o
-    } else {
-        return render_404_page(state2, req.path().trim_start_matches("/install"), "crate").await;
+    let Some(origin) = get_origin_from_subpath(req.match_info()) else {
+        return render_404_page(state2, req.path().trim_start_matches("/install"), "crate").await
     };
 
     let state = state2.clone();
@@ -998,7 +994,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         blocking::awatch(format!("inst for {origin:?}"), front_end::render_install_page(&mut page, &ver, &crates, &state.markup)).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 24 * 3600, refresh: false, last_modified: None})
     }).await?;
     Ok(serve_page(rendered))
 }
@@ -1048,7 +1044,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1135,7 +1131,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             if rend.is_incomplete() {
                 cache_time = 1;
             }
-            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), refresh: false, cache_time, last_modified: None})
         })
     })
     .await?;
@@ -1165,10 +1161,9 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crate page for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "crate").await,
+
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "crate").await
     };
     let stale = is_bot(&req);
     let cache_time = 600;
@@ -1194,10 +1189,8 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     let crate_name = req.match_info().query("crate");
     debug!("allver for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "crate").await,
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "crate").await
     };
     Ok(serve_page(Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
@@ -1206,10 +1199,8 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
 async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "crate").await,
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "crate").await
     };
     Ok(serve_page(Box::pin(render_crate_features(state.clone(), origin)).await?))
 }
@@ -1222,10 +1213,8 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     debug!("git redirect for {:?} {:?}", crate_name, at_ver);
 
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "git crate").await,
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "git crate").await
     };
 
     let at_ver = at_ver.to_owned();
@@ -1253,10 +1242,8 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
     let crate_name = req.match_info().query("crate");
     debug!("rev deps for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "crate").await,
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "crate").await
     };
     Ok(serve_page(Box::pin(render_crate_reverse_dependencies(state.clone(), origin)).await?))
 }
@@ -1271,10 +1258,8 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
     let crate_name = req.match_info().query("crate");
     debug!("crev for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
-    let crates = state.crates.load();
-    let origin = match Origin::try_from_crates_io_name(crate_name).filter(|o| crates.crate_exists(o)) {
-        Some(o) => o,
-        None => return render_404_page(state, crate_name, "crate").await,
+    let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
+        return render_404_page(state, crate_name, "crate").await
     };
     let state = state.clone();
     Ok(serve_page(
@@ -1289,7 +1274,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
-            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24 * 3600, refresh: false, last_modified: None})
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 24 * 3600, refresh: false, last_modified: None})
         })
         .await?,
     ))
@@ -1311,7 +1296,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1334,7 +1319,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 if rend.is_incomplete() {
                     cache_time /= 8;
                 }
-                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, cache_time, last_modified: None})
+                Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), refresh: false, cache_time, last_modified: None})
             })
         })
         .await?,
@@ -1446,7 +1431,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             }
             assert!(page.content_encoding.is_none());
             return Ok(Rendered {
-                page: Page::Html(page.html.into_owned()),
+                page: Page::Html(StatusCode::OK, page.html.into_owned()),
                 cache_time: if !is_fresh { cache_time_remaining / 4 } else { cache_time_remaining }.max(2) as u32,
                 refresh: !is_acceptable,
                 last_modified: page.last_modified,
@@ -1469,15 +1454,32 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
         }.instrument(tracing::debug_span!("g", cache_file_name))});
 
-    let rendered = match timeout(Duration::from_secs(if allow_stale {29} else {14}), generate_spawned).await {
-        Ok(ran) => ran??,
-        Err(_) => {
-            warn!("{cache_file_name} is slow to generate");
+    let rendered = match timeout(Duration::from_secs(if allow_stale {29} else {11}), generate_spawned).await {
+        Ok(res) => match res.map_err(KitchenSinkErr::from)? {
+            Ok(rendered) => rendered,
+            Err(err) => {
+                let kerr = err.downcast::<KitchenSinkErr>()?;
+                log::warn!("failure when generating {cache_file_name}: {kerr}");
+                let (query, item_name) = match kerr {
+                    KitchenSinkErr::CategoryNotFound(cat) => (cat, "category"),
+                    KitchenSinkErr::CrateNotFound(origin) | KitchenSinkErr::NotAPackage(origin) => (origin.package_name_icase().to_string(), "crate"),
+                    KitchenSinkErr::AuthorNotFound(a) => (a.into(), "author"),
+                    KitchenSinkErr::NoVersions(c) => (c, "releases of crate"),
+                    KitchenSinkErr::CrateNotFoundInRepo(c, _) => (c.into(), "git crate"),
+                    KitchenSinkErr::GitCrateNotAllowed(c) => (c.package_name_icase().to_string(), "git crate"),
+                    KitchenSinkErr::GitCheckoutFailed(p, _) => (p, "repo"),
+                    other => return Err(other.into()),
+                };
+                render_404_page_int(state, &query, item_name).await?
+            },
+        },
+        Err(elapsed) => {
+            warn!("{cache_file_name} is slow to generate {elapsed:?}");
             return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into())
         },
     };
 
-    if let Page::Html(page) = &rendered.page {
+    if let Page::Html(StatusCode::OK, page) = &rendered.page {
         running()?;
 
         write_serialized_cache(&CachedPage {
@@ -1520,7 +1522,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match blocking::awatch(format!("bg {}", cache_file.display()), generate).await {
-                    Ok(Rendered { page: Page::Html(page), last_modified, cache_time, .. }) => {
+                    Ok(Rendered { page: Page::Html(StatusCode::OK, page), last_modified, cache_time, .. }) => {
                         running()?;
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
 
@@ -1593,7 +1595,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
                 cache_time *= 2;
             }
         }
-        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), refresh: false, last_modified, cache_time})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), refresh: false, last_modified, cache_time})
     })
 }
 
@@ -1612,7 +1614,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, refresh: false, last_modified})
     }).await
 }
 
@@ -1631,7 +1633,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 3*24*3600, refresh: false, last_modified})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 3*24*3600, refresh: false, last_modified})
     }).await
 }
 
@@ -1644,7 +1646,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates, &state.markup).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 24*3600, refresh: false, last_modified: None})
+        Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, refresh: false, last_modified: None})
     }).await
 }
 
@@ -1696,7 +1698,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
 #[derive(Debug)]
 enum Page {
-    Html(Vec<u8>),
+    Html(StatusCode, Vec<u8>),
     Redirect(String),
 }
 
@@ -1717,8 +1719,8 @@ struct Rendered {
 }
 
 #[inline(never)]
-fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
-    let Page::Html(page) = page else {
+fn serve_page(Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
+    let Page::Html(status, page) = page else {
         return page.into_response();
     };
 
@@ -1729,19 +1731,23 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
     let extra_time = if last_modified_secs < 3600*24*365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
     let cache_time = cache_time.max(extra_time);
 
-    // last-modified is ambiguous, because it's modification of the content, not the whole state
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(if refresh { b"1" } else { b"0" });
-    hasher.update(&page);
-    let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
+    let mut h = HttpResponse::build(status);
 
-    let mut h = HttpResponse::Ok();
-    h.content_type("text/html;charset=UTF-8");
-    h.insert_header((header::ETAG, etag));
-    if !refresh {
-        h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}, stale-while-revalidate={}, stale-if-error={err_max}", cache_time * 3)));
+    if status.is_success() {
+        // last-modified is ambiguous, because it's modification of the content, not the whole state
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(if refresh { b"1" } else { b"0" });
+        hasher.update(&page);
+        let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
+        h.insert_header((header::ETAG, etag));
     }
-    if refresh {
+
+    h.content_type("text/html;charset=UTF-8");
+    if !status.is_success() {
+        h.insert_header((header::CACHE_CONTROL, "max-age=1")); // this is a DoS danger, so be sure it's used only for errors that happen for everyone
+    } else if !refresh {
+        h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}, stale-while-revalidate={}, stale-if-error={err_max}", cache_time * 3)));
+    } else if refresh {
         h.insert_header((header::REFRESH, "5"));
         h.insert_header((header::CACHE_CONTROL, "no-cache, s-maxage=4, must-revalidate"));
     }
@@ -1755,27 +1761,30 @@ fn serve_page(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> 
 }
 
 #[inline(never)]
-fn serve_feed(Rendered {page, cache_time, refresh, last_modified}: Rendered) -> HttpResponse {
-    let Page::Html(page) = page else {
+fn serve_feed(Rendered { page, cache_time, refresh, last_modified }: Rendered) -> HttpResponse {
+    let Page::Html(status, html) = page else {
         return page.into_response();
     };
 
-    // last-modified is ambiguous, because it's modification of the content, not the whole state
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(if refresh { b"1" } else { b"0" });
-    hasher.update(&page);
-    let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
+    let mut h = HttpResponse::build(status);
 
-    let mut h = HttpResponse::Ok();
+    if status.is_success() {
+        // last-modified is ambiguous, because it's modification of the content, not the whole state
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(if refresh { b"1" } else { b"0" });
+        hasher.update(&html);
+        let etag = format!("\"{:.16}\"", base64::encode(hasher.finalize().as_bytes()));
+        h.insert_header((header::ETAG, etag));
+    }
+
     h.content_type("application/atom+xml;charset=UTF-8");
-    h.insert_header((header::ETAG, etag));
-    if !refresh {
+    if !refresh && status.is_success() {
         h.insert_header((header::CACHE_CONTROL, format!("public, max-age={cache_time}")));
         if let Some(l) = last_modified {
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
-    h.no_chunking(page.len() as u64).body(page)
+    h.no_chunking(html.len() as u64).body(html)
 }
 
 fn is_alnum(q: &str) -> bool {
@@ -1819,7 +1828,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             let mut page = Vec::with_capacity(32000);
             front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
             minify_html(&mut page);
-            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(page), cache_time: 600, refresh: false, last_modified: None})
+            Ok::<_, anyhow::Error>(Rendered {page: Page::Html(StatusCode::OK, page), cache_time: 600, refresh: false, last_modified: None})
         })
     }).await??))
 }

@@ -244,14 +244,14 @@ impl CratesIoIndexLookup {
         let krate = self.get_res(crate_name)?;
         let max = self.iter_crates_versions_matching_requirement(krate, req)?
             .rev().max();
-        max.ok_or(DepsErr::NoVersionsMatched)
+        max.ok_or_else(|| DepsErr::NoVersionsMatched(crate_name.into()))
     }
 
     pub fn lowest_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, DepsErr> {
         let krate = self.get_res(crate_name)?;
         let min = self.iter_crates_versions_matching_requirement(krate, req)?
             .min();
-        min.ok_or(DepsErr::NoVersionsMatched)
+        min.ok_or_else(|| DepsErr::NoVersionsMatched(crate_name.into()))
     }
 
     #[inline]
