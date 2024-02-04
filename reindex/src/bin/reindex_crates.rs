@@ -310,24 +310,27 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             }
         }
 
-    let mut extra_keywords = source_code_texts.map(|t| {
-        Itertools::intersperse(t.doc.iter().map(|(_, s)| s.as_str())
-            .chain(t.idents.iter().map(|(_, s)| s.as_str())), " ")
-        .collect::<String>()
-    });
+    let mut extra_keywords = source_code_texts.as_ref().map(|t| {
+        t.doc.iter().map(|(_, s)| s.as_str())
+            .chain(t.idents.iter().map(|(_, s)| s.as_str()))
+        .collect::<Vec<_>>()
+    }).unwrap_or_default();
 
     let crate_name = k.short_name();
+    let tmp2;
     if crate_name.as_bytes().iter().any(|&c| c == b'_' || c == b'-') {
-        let extra_keywords = extra_keywords.get_or_insert_with(String::new);
-        if !extra_keywords.is_empty() {
-            extra_keywords.push(' ');
-        }
-        // Make serde-json searchable by serdejson
-        extra_keywords.extend(crate_name.chars().filter(|&c| c != '_' && c != '-'));
-        extra_keywords.push(' ');
         // Make serde-json searchable by 'json serde'
-        extra_keywords.extend(crate_name.chars().map(|c| if c.is_ascii_alphabetic() {c} else {' '}));
+        tmp2 = crate_name.chars().map(|c| if c.is_ascii_alphabetic() {c} else {' '}).collect::<String>();
+        extra_keywords.push(&tmp2);
     }
+
+    // Make serde-json searchable by serdejson
+    let keywordswithoutdashes = std::iter::once(crate_name).chain(keywords.iter().copied())
+        .filter(|s| s.contains(['_', '-']))
+        .map(|s| s.chars().filter(|&c| c != '_' && c != '-').collect::<String>()).collect::<Vec<_>>();
+    extra_keywords.extend(keywordswithoutdashes.iter().map(|s| s.as_str()));
+
+    let extra_keywords = Itertools::intersperse(extra_keywords.iter().copied(), " ").collect::<String>();
 
     indexer.add(IndexerData {
         origin: k.origin(),
@@ -337,7 +340,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         keywords: &keywords,
         readme: Some(unique_text.as_str()).filter(|s| !s.trim_start().is_empty()),
         monthly_downloads: downloads_per_month as u64,
-        extra_keywords,
+        extra_keywords: Some(extra_keywords),
         score,
     })?;
     Ok(())
