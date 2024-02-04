@@ -1401,9 +1401,8 @@ impl KitchenSink {
                     KitchenSinkErr::CrateNotFoundInRepo(package.as_str().into(), repo.canonical_git_url().into())
                 })?;
 
-
             let mut meta = tarball::read_repo(&checkout, found.tree, origin.package_name_icase(), &stop)
-                .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{origin:?} {:?}", found.tree), e.into()))?;
+                .map_err(|e| KitchenSinkErr::UnarchiverError(format!("repo for {origin:?} at tree {:?}/{}", found.commit, found.inner_path), e.into()))?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
 
@@ -2434,11 +2433,15 @@ impl KitchenSink {
         if !has_verified_repo {
             // it's a fork, find originals
             if let Some(repo) = krate.repository() {
-                in_repo = self.crate_db.crates_in_repo(repo).await?;
+                // This may be full of junk, because these are unpublished git crates
+                in_repo = self.crate_db.crates_in_repo(repo).await.kontext("Checking if it's a fork")?
+                    .into_iter().filter_map(|name| Origin::try_from_crates_io_name(&name)).collect::<Vec<_>>();
 
                 for (i, o) in in_repo.iter().enumerate() {
-                    let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
-                    *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+                    let rank = self.crate_db.crate_rank(&o).await.unwrap_or(0.) as f32;
+                    if rank > 0. {
+                        *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+                    }
                 }
             }
         }
@@ -2486,7 +2489,13 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     async fn related_namespace_crates(&self, krate: &RichCrateVersion, deadline_at: Instant) -> KResult<Vec<ArcRichCrateVersion>> {
         let repo_crates = if let Some(repo) = krate.repository() {
-            self.crate_db.crates_in_repo(repo).await?
+            // Repo crates may be junk, because these are unpublished git crates
+            let c = self.crate_db.crates_in_repo(repo).await?;
+            let index_lock = &*self.index()?.crates_io_crates()?;
+            c.into_iter()
+                .filter(|name| index_lock.get(&name.as_ascii_lowercase()).is_some())
+                .filter_map(|name| Origin::try_from_crates_io_name(&name))
+                .collect::<Vec<_>>()
         } else {
             vec![]
         };
@@ -3785,10 +3794,7 @@ impl KitchenSink {
         let crates_in_db = self.crate_db.crates_in_repo(crate_repo).await.kontext("Crates DB is borked")?;
         let index = &*self.index()?.crates_io_crates()?;
         let v_joined: String = crates_in_db.into_iter()
-            .filter_map(move |origin| match origin {
-                Origin::CratesIo(name) => index.get(&name)?.versions().last(), // Most recent
-                _ => None,
-            })
+            .filter_map(move |name| index.get(&name.as_ascii_lowercase())?.versions().last())
             .map(|v| v.version())
             .collect();
         if !v_joined.is_empty() {

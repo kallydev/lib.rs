@@ -468,7 +468,7 @@ impl CrateDb {
         }).await
     }
 
-    pub async fn crates_in_repo(&self, repo: &Repo) -> FResult<Vec<Origin>> {
+    pub async fn crates_in_repo(&self, repo: &Repo) -> FResult<Vec<SmolStr>> {
         let repo = repo.canonical_git_url();
         self.with_read("crates_in_repo", move |conn| {
             let mut q = conn.prepare_cached("
@@ -479,8 +479,8 @@ impl CrateDb {
             ").map_err(|e| Error::Db(e, "repo c"))?;
             let q = q.query_map([&repo], |r| {
                 let s = r.get_ref_unwrap(0).as_str()?;
-                crates_io_name(s)
-            })?.filter_map(|r| r.map_err(|e| error!("crepo: {}", e)).ok());
+                Ok(if Origin::is_valid_crate_name(s) { Some(s.into()) } else { None })
+            })?.filter_map(|r| r.map_err(|e| warn!("crates-in-repo: {e}")).ok().flatten());
             Ok(q.collect())
         }).await
     }
