@@ -1237,6 +1237,9 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
     let at_ver = qs.get("at").unwrap_or_default();
+    if at_ver.is_empty() {
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(crate_name)))).finish());
+    }
     debug!("git redirect for {:?} {:?}", crate_name, at_ver);
 
     let state: &AServerState = req.app_data().expect("appdata");

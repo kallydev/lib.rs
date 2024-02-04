@@ -72,6 +72,10 @@ impl CratesIoClient {
 
     #[inline(never)]
     pub async fn crate_data(&self, crate_name: &str, version: &str) -> Result<Vec<u8>, Error> {
+        if version.is_empty() {
+            return Err(Error::Other(format!("{crate_name} missing version")));
+        }
+
         let tarball_path = self.tarballs_path.join(format!("{}/{}.crate", fs_safe(crate_name), fs_safe(version)));
         if let Ok(data) = std::fs::read(&tarball_path) {
             return Ok(data);
@@ -93,6 +97,9 @@ impl CratesIoClient {
 
     #[inline(never)]
     pub async fn readme(&self, crate_name: &str, version: &str) -> Result<Option<Vec<u8>>, Error> {
+        if version.is_empty() {
+            return Err(Error::Other(format!("{crate_name} missing version")));
+        }
         let key = format!("{crate_name}.html");
         let url = format!("https://crates.io/api/v1/crates/{}/{}/readme", Encoded(crate_name), Encoded(version));
         self.readmes.get_cached((&key, version), &url).await

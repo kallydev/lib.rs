@@ -1213,6 +1213,9 @@ impl KitchenSink {
             let krate = index.get_res(name)?;
             krate.most_recent_version().version().to_string() // most recently published version
         };
+        if latest_in_index.is_empty() {
+            return Err(KitchenSinkErr::NoVersions(name.into()));
+        }
         let not_found_err = || KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name));
         let mut meta = watch("meta-1", self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
             .await.kontext("Getting crate metadata from crates.io")?.ok_or_else(not_found_err)?;
@@ -1448,7 +1451,10 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
     async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
-        debug!("Building whole crate {name}");
+        debug!("Building whole crate {name}/{ver}");
+        if ver.is_empty() {
+            return Err(KitchenSinkErr::NoVersions(name.into()).kontext("Unexpectedly empty verison"));
+        }
 
         let _f = timeout("data-throttle", 28, self.throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await;
 
@@ -3063,6 +3069,7 @@ impl KitchenSink {
                     let ver = crates.highest_version_by_lowercase_name(name, false).ok_or_else(|| KitchenSinkErr::CrateNotFound(origin.clone()))?;
                     let name = ver.name().to_string();
                     let version = ver.version().to_string();
+                    debug_assert!(!version.is_empty());
                     let is_yanked = ver.is_yanked();
                     (name, version, is_yanked, cache_key)
                 };
