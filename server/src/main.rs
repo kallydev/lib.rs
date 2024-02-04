@@ -448,7 +448,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/sitemap.xml", web::get().to(handle_sitemap))
             .route("/{crate}/info/refs", web::get().to(handle_git_clone))
             .route("/crates/{crate}/info/refs", web::get().to(handle_git_clone))
-            .service(actix_files::Files::new("/", &public_document_root))
+            .service(actix_files::Files::new("/", &public_document_root).disable_content_disposition())
             .default_service(web::route().to(default_handler))
     }})
     .bind("127.0.0.1:32531")
@@ -1477,15 +1477,19 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         },
     };
 
-    if let Page::Html(StatusCode::OK, page) = &rendered.page {
+    if let Page::Html(StatusCode::OK, _) = rendered.page {
         running()?;
-        let html = page.clone().into();
+        let mut rendered = rendered.clone();
         std::thread::spawn(move || {
-            let _ = write_serialized_cache(CachedPage {
-                html,
+            let _ = rendered.compress();
+            let Page::Html(StatusCode::OK, body) = rendered.page else {
+                return;
+            };
+            let _ = write_serialized_cache(&CachedPage {
+                html: body.into(),
                 cache_time: Some(rendered.cache_time),
                 last_modified: rendered.last_modified,
-                content_encoding: None,
+                content_encoding: rendered.enc,
             }, &cache_file);
         });
     }
@@ -1501,19 +1505,32 @@ struct CachedPage<'a> {
     content_encoding: Option<String>,
 }
 
-fn write_serialized_cache(mut page: CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
-    let mut out = Vec::with_capacity(page.html.len()/6 + 1000);
-    let mut params = brotli::enc::BrotliEncoderParams::default();
-    params.quality = 11;
-    params.size_hint = page.html.len();
-    params.high_entropy_detection_quality = 0;
-    params.large_window = false;
-    params.appendable = false;
-    brotli::enc::BrotliCompress(&mut page.html.as_ref(), &mut out, &params)?;
-    log::debug!("br-compressed {} to {} ({})", page.html.len(), out.len(), cache_file.display());
-    page.html = Cow::Owned(out);
-    page.content_encoding = Some("br".into());
+impl Rendered {
+    pub fn compress(&mut self) -> Result<(), anyhow::Error> {
+        if self.enc.is_some() {
+            return Ok(());
+        }
+        let body = match &mut self.page {
+            Page::Html(_, body) |
+            Page::Feed(_, body) => body,
+            Page::Redirect(..) => return Ok(()),
+        };
+        let mut out = Vec::with_capacity(body.len()/6 + 1000);
+        let mut params = brotli::enc::BrotliEncoderParams::default();
+        params.quality = 11;
+        params.size_hint = body.len();
+        params.high_entropy_detection_quality = 0;
+        params.large_window = false;
+        params.appendable = false;
+        brotli::enc::BrotliCompress(&mut body.as_slice(), &mut out, &params)?;
+        log::debug!("br-compressed {} to {}", body.len(), out.len());
+        *body = out;
+        self.enc = Some("br".into());
+        Ok(())
+    }
+}
 
+fn write_serialized_cache(page: &CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
     let mut file = io::BufWriter::new(fs::File::create(cache_file)?);
     rmp_serde::encode::write(&mut file, &page).map_err(|e| {
         error!("warning: Failed writing to {}: {e}", cache_file.display());
@@ -1534,18 +1551,22 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
                 match blocking::awatch(format!("bg {}", cache_file.display()), generate).await {
-                    Ok(Rendered { page: Page::Html(StatusCode::OK, page), last_modified, cache_time, .. }) => {
+                    Ok(mut p @ Rendered { page: Page::Html(StatusCode::OK, _), .. }) => {
                         running()?;
+                        p.compress()?;
+                        let Page::Html(StatusCode::OK, body) = p.page else {
+                            unreachable!();
+                        };
                         info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
 
-                        write_serialized_cache(CachedPage {
-                            html: page.into(),
-                            last_modified,
-                            cache_time: Some(cache_time),
-                            content_encoding: None,
+                        write_serialized_cache(&CachedPage {
+                            html: body.into(),
+                            last_modified: p.last_modified,
+                            cache_time: Some(p.cache_time),
+                            content_encoding: p.enc,
                         }, &cache_file)?;
                     }
-                    Ok(Rendered { page: _, .. }) => {
+                    Ok(Rendered { .. }) => {
                         info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
                         let _ = fs::remove_file(&cache_file);
                     },
@@ -1708,14 +1729,14 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     })
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Page {
     Html(StatusCode, Vec<u8>),
     Feed(StatusCode, Vec<u8>),
     Redirect(String),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Rendered {
     page: Page,
     // s
@@ -1726,7 +1747,16 @@ struct Rendered {
 }
 
 #[inline(never)]
-fn serve_page(req: Option<&HttpRequest>, Rendered { page, cache_time, enc, refresh, last_modified }: Rendered) -> HttpResponse {
+fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse {
+    let if_none_match = req.and_then(|r| r.headers().get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()));
+    let expects_br = if_none_match.map_or(false, |i| i.starts_with("\"br"));
+    if expects_br {
+        debug!("compressing to match 304 {if_none_match:?}");
+        let _ = rendered.compress().map_err(|e| error!("Failed to compress: {e} {if_none_match:?}"));
+    }
+
+    let Rendered { page, cache_time, refresh, enc, last_modified } = rendered;
+
     let (mut status, body, content_type) = match page {
         Page::Html(status, html) => (status, html, "text/html;charset=utf-8"),
         Page::Feed(status, xml) => (status, xml, "application/atom+xml;charset=UTF-8"),
@@ -1747,13 +1777,8 @@ fn serve_page(req: Option<&HttpRequest>, Rendered { page, cache_time, enc, refre
         hasher.update(&body);
         let etag = format!("\"{}{}{:.16}\"", if refresh { "tmp" } else { "" }, enc.as_deref().unwrap_or_default(), base64::encode(hasher.finalize().as_bytes()));
 
-        if let Some(req) = req {
-            let headers = req.headers();
-            if let Some(if_none_match) = headers.get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()) {
-                if if_none_match.contains(&etag) {
-                    status = StatusCode::NOT_MODIFIED;
-                }
-            }
+        if if_none_match.map_or(false, |i| i.contains(&etag)) {
+            status = StatusCode::NOT_MODIFIED;
         }
 
         etag
