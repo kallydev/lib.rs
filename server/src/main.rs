@@ -1029,7 +1029,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
         let login = login.to_owned();
         let crates = state.crates.load();
-        async move { crates.author_by_login(&login).await }
+        async move { crates.author_by_login(&login).await.map_err(anyhow::Error::from) }
     }).await {
         Ok(aut) => aut,
         Err(e) => {
@@ -1044,7 +1044,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let crates = state.crates.load();
     let aut2 = aut.clone();
-    let mut rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.all_crates_of_author(&aut2).await }).await?;
+    let mut rows = rt_run_timeout(&state.rt, "authorpage1", 60, async move { crates.all_crates_of_author(&aut2).await.map_err(anyhow::Error::from) }).await?;
     rows.retain(|c| c.deleted_at.is_none());
 
     if rows.is_empty() {
@@ -1113,7 +1113,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
         let login = login.to_owned();
         let crates = state.crates.load();
-        async move { crates.author_by_login(&login).await }
+        async move { crates.author_by_login(&login).await.map_err(anyhow::Error::from) }
     }).await {
         Ok(aut) => aut,
         Err(e) => {
@@ -1129,7 +1129,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     }
 
     let aut2 = aut.clone();
-    let mut rows = rt_run_timeout(&state.rt, "maintainer_dashboard1", 60, async move { crates.all_crates_of_author(&aut2).await }).await?;
+    let mut rows = rt_run_timeout(&state.rt, "maintainer_dashboard1", 60, async move { crates.all_crates_of_author(&aut2).await.map_err(anyhow::Error::from) }).await?;
     rows.retain(|c| c.deleted_at.is_none());
 
     if rows.is_empty() {
@@ -1241,7 +1241,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let state = Arc::clone(state);
     let git_url = rt_run_timeout(&state.clone().rt, "git revision lookup", 15, async move {
         let crates = state.crates.load();
-        crates.canonical_http_of_crate_at_version(&origin, &at_ver).await
+        crates.canonical_http_of_crate_at_version(&origin, &at_ver).await.map_err(anyhow::Error::from)
     })
     .await?;
     return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, git_url)).finish());
@@ -1289,6 +1289,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let reviews = crates.reviews_for_crate(ver.origin());
             let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
+                use std::error::Error;
                 error!("cargo vet fail: {e} {:?}", e.source())
             }).unwrap_or_default();
             front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;

@@ -87,7 +87,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
                 for (email, name) in emails_to_index {
                     if let Err(err) = crates.index_email(&email, name.as_deref(), data_source_date).await {
                         eprint!("•• {email}");
-                        dump_error(&err);
+                        dump_error(&anyhow::Error::from(err));
                     }
                 }
             }
@@ -122,5 +122,5 @@ async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), any
         }).collect(),
     });
 
-    crates.index_owner(owner, &owner_crates, owner_ranking_score).await
+    Ok(crates.index_owner(owner, &owner_crates, owner_ranking_score).await?)
 }
