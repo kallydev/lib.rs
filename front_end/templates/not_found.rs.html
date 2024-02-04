@@ -31,7 +31,7 @@
     <div class="inner-col">
         <p class=notfound>Page not found</p>
         @if !p.results.is_empty() {
-            <p class=tryalso>Here are some crates that mention “@p.query”. You can also try <a href="@url.search_ddg(&p.query)">searching with DuckDuckGo</a>.</p>
+            <p class=tryalso>There is no @p.item_name named “@p.query” on lib.rs. You can also try <a href="@url.search_ddg(&p.query)">searching with DuckDuckGo</a>.</p>
             <ol>
             @for c in p.results.iter() {
                 <li>

@@ -730,7 +730,7 @@ async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> R
     Ok(serve_page(None, page))
 }
 
-fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, ServerError>>>> {
+fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send>> {
     let item_name = item_name.to_owned();
     let state = state.clone();
     let query = query_from_path(path);
@@ -740,7 +740,7 @@ fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
         Ok(Rendered { page: Page::Html(StatusCode::NOT_FOUND, page), cache_time: 0, enc: None, refresh: false, last_modified: None })
-    })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?).map_err(ServerError::new))
+    })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?))
 }
 
 fn is_bot(req: &HttpRequest) -> bool {
@@ -1461,16 +1461,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             Err(err) => {
                 let kerr = err.downcast::<KitchenSinkErr>()?;
                 log::warn!("failure when generating {cache_file_name}: {kerr}");
-                let (query, item_name) = match kerr {
-                    KitchenSinkErr::CategoryNotFound(cat) => (cat, "category"),
-                    KitchenSinkErr::CrateNotFound(origin) | KitchenSinkErr::NotAPackage(origin) => (origin.package_name_icase().to_string(), "crate"),
-                    KitchenSinkErr::AuthorNotFound(a) => (a.into(), "author"),
-                    KitchenSinkErr::NoVersions(c) => (c, "releases of crate"),
-                    KitchenSinkErr::CrateNotFoundInRepo(c, _) => (c.into(), "git crate"),
-                    KitchenSinkErr::GitCrateNotAllowed(c) => (c.package_name_icase().to_string(), "git crate"),
-                    KitchenSinkErr::GitCheckoutFailed(p, _) => (p, "repo"),
-                    other => return Err(other.into()),
-                };
+                let Some((query, item_name)) = not_found_from_err(&kerr) else { return Err(kerr.into()) };
                 render_404_page_int(state, &query, item_name).await?
             },
         },
@@ -1498,6 +1489,21 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
     }
 
     Ok(rendered)
+}
+
+fn not_found_from_err(kerr: &KitchenSinkErr) -> Option<(&str, &str)> {
+    Some(match kerr {
+        KitchenSinkErr::CategoryNotFound(cat) => (cat.as_str(), "category"),
+        KitchenSinkErr::CrateNotFound(origin) | KitchenSinkErr::NotAPackage(origin) => (origin.package_name_icase(), "crate"),
+        KitchenSinkErr::AuthorNotFound(a) => (a.as_str(), "author"),
+        KitchenSinkErr::NoVersions(c) => (c.as_str(), "releases of crate"),
+        KitchenSinkErr::CrateNotFoundInRepo(c, _) => (&**c, "git crate"),
+        KitchenSinkErr::GitCrateNotAllowed(c) => (c.package_name_icase(), "git crate"),
+        KitchenSinkErr::GitCheckoutFailed(p, _) => (p.as_str(), "repo"),
+        KitchenSinkErr::PageRenderError(e) => return not_found_from_err(e.downcast_ref::<KitchenSinkErr>()?),
+        KitchenSinkErr::Context(_, e) => return not_found_from_err(e),
+        _other => return None,
+    })
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -1610,7 +1616,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         }
 
         if ver.is_hidden() || ver.is_spam() {
-            return Ok(Rendered { page: Page::Redirect(format!("/search?q={}", Encoded(all.name().replace(['-','_'], " OR ")))), enc: None, cache_time: 0, refresh: false, last_modified: None });
+            return Ok(render_404_page_int(&state, all.name(), "displayable crate").await?);
         }
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);

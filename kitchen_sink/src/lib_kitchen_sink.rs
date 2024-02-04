@@ -278,12 +278,40 @@ pub enum KitchenSinkErr {
     PageRenderError(#[source] Arc<anyhow::Error>),
     #[error("Async job has been cancelled unexpectedly")]
     SpawnBlockingFailure,
+    #[error("{}", _0)]
+    Context(Box<str>, #[source] Arc<Self>),
     #[error("OOM")]
     OOM,
     #[error("Internal error: {}", _0)]
     Internal(std::sync::Arc<dyn std::error::Error + Send + Sync>),
     #[error("Panic: {}", _0)]
     Panic(String),
+}
+
+impl KitchenSinkErr {
+    #[cold]
+    pub fn kontext(self, msg: impl Into<Box<str>>) -> Self {
+        Self::Context(msg.into(), Arc::new(self))
+    }
+
+    pub fn from_panic(s: Box<dyn std::any::Any + Send>) -> Self {
+        Self::Panic(panic_to_str(s).into())
+    }
+}
+
+pub trait Kontext {
+    fn kontext(self, msg: impl Into<Box<str>>) -> Self;
+    fn with_kontext<S>(self, msg: impl FnOnce() -> S) -> Self where S: Into<Box<str>>;
+}
+
+impl<T> Kontext for Result<T, KitchenSinkErr> {
+    fn kontext(self, msg: impl Into<Box<str>>) -> Self {
+        self.map_err(|e| e.kontext(msg))
+    }
+
+    fn with_kontext<S>(self, msg: impl FnOnce() -> S) -> Self where S: Into<Box<str>> {
+        self.map_err(|e| e.kontext(msg()))
+    }
 }
 
 fn panic_to_str(s: Box<dyn std::any::Any + Send>) -> String {
@@ -1722,7 +1750,7 @@ impl KitchenSink {
         };
         Ok((src, files.manifest, warnings))
 
-        }).map_err(|e| KitchenSinkErr::Panic(panic_to_str(e)))?
+        }).map_err(KitchenSinkErr::from_panic)?
     }
 
     #[cold]
