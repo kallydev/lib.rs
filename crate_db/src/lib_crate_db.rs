@@ -104,7 +104,7 @@ impl CrateDb {
         let mut conn = timeout(Duration::from_secs(15), self.conn.lock()).await
             .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
         if conn.is_none() {
-            *conn = Some(blocking::block_in_place(format!("conn {context}"), || {
+            *conn = Some(blocking::block_in_place(format_args!("conn {context}"), || {
                 Self::db(&self.url)
             })?);
         }
@@ -115,7 +115,7 @@ impl CrateDb {
     async fn with_read<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&mut Connection) -> FResult<T> {
         let mut conn = self.get_conn(context).await?;
         let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
-        blocking::block_in_place(format!("read {context}"), move || {
+        blocking::block_in_place(format_args!("read {context}"), move || {
             let now = std::time::Instant::now();
             let res = cb(conn);
             let elapsed = now.elapsed();
@@ -130,7 +130,7 @@ impl CrateDb {
     async fn with_write<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&Connection) -> FResult<T> {
         let mut conn = self.get_conn(context).await?;
         let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
-        blocking::block_in_place(format!("write {context}"), move || {
+        blocking::block_in_place(format_args!("write {context}"), move || {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
                 .map_err(|e| Error::Db(e, "w-tx"))?;
             let now = std::time::Instant::now();
@@ -486,7 +486,7 @@ impl CrateDb {
     }
 
     pub async fn github_repos_with_crate(&self, login: &str, crate_name: &str) -> FResult<Vec<Repo>> {
-        self.with_read("crates_in_repo", move |conn| {
+        self.with_read("gh_crates_in_repo", move |conn| {
             let mut q = conn.prepare_cached("
                 SELECT repo
                 FROM repo_crates

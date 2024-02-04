@@ -21,7 +21,6 @@ use crate::templates;
 use crate::url_domain;
 use crate::urler::Urler;
 use futures::stream::StreamExt;
-use futures::TryFutureExt;
 use kitchen_sink::ABlockAction;
 use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::CrateAuthor;
@@ -1134,7 +1133,7 @@ impl<'a> CratePage<'a> {
 
     async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> Result<ArcRichCrateVersion, KitchenSinkErr> {
         // FIXME: caching doesn't hold multiple versions, so fetchnig of precise old versions is super expensive
-        self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name)).await
+        self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name)).await.kontext("Dependency info")
 
         // let krate = self.kitchen_sink.index()?.crate_by_name(&Origin::from_crates_io_name(name))?;
         // let ver = krate.versions()

@@ -224,7 +224,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         w.next_autosave *= 2;
         w.next_save_time = now + Duration::from_secs(20);
         drop(w); // unlock writes
-        blocking::block_in_place("save", move || {
+        blocking::block_in_place(format_args!("save {}", self.path.display()), move || {
             let d = self.lock_for_read()?;
             if !self.save_unlocked(&d)? {
                 let mut w = self.inner.try_write_for(Duration::from_secs(20)).ok_or(Error::Timeout)?;

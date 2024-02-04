@@ -299,12 +299,17 @@ pub enum KitchenSinkErr {
 
 impl KitchenSinkErr {
     #[cold]
+    #[track_caller]
     pub fn kontext(self, msg: impl Into<Box<str>>) -> Self {
-        Self::Context(msg.into(), Arc::new(self))
+        let msg = msg.into();
+        debug!("error: {} {msg} {self}", std::panic::Location::caller());
+        Self::Context(msg, Arc::new(self))
     }
 
     pub fn from_panic(s: Box<dyn std::any::Any + Send>) -> Self {
-        Self::Panic(panic_to_str(s).into())
+        let msg = panic_to_str(s);
+        error!("Panic: {msg}");
+        Self::Panic(msg.into())
     }
 }
 
@@ -320,14 +325,22 @@ pub trait AKontext<T>: Sized {
 }
 
 impl<T> Kontext<T> for Result<T, KitchenSinkErr> {
+    #[track_caller]
     fn kontext(self, msg: impl Into<Box<str>>) -> Result<T, KitchenSinkErr> {
-        self.map_err(move |e| e.kontext(msg))
+        match self {
+            Ok(v) => Ok(v),
+            Err(e) => Err(e.kontext(msg)),
+        }
     }
 }
 
 impl<T, E> AKontext<T> for Result<T, E> where Arc<E>: Into<KitchenSinkErr> {
+    #[track_caller]
     fn kontext(self, msg: impl Into<Box<str>>) -> Result<T, KitchenSinkErr> {
-        self.map_err(move |e| Arc::new(e).into().kontext(msg))
+        match self {
+            Ok(v) => Ok(v),
+            Err(e) => Err(Arc::new(e).into().kontext(msg)),
+        }
     }
 }
 
@@ -1238,7 +1251,7 @@ impl KitchenSink {
     }
 
     fn rich_crate_version_data_derived(&self, origin: &Origin, allow_stale: bool) -> KResult<Option<CachedCrate>> {
-        blocking::block_in_place(format!("derived {origin:?}"), move || {
+        blocking::block_in_place(format_args!("derived {origin:?}"), move || {
         let origin_str = origin.to_str();
         let key = (origin_str.as_str(), "");
         let maybe_data: Option<CachedCrate> = self.derived_storage.get_deserialized(key).kontext("Crate cache is busted")?;
@@ -2019,7 +2032,7 @@ impl KitchenSink {
         if let Some(repo) = maybe_repo {
             let res = self.checkout_repo(repo.clone(), true).await
                 .and_then(|res| { running()?; Ok(res) })
-                .map(|checkout| block_in_place(format!("checkout {repo:?}"), || crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
+                .map(|checkout| block_in_place(format_args!("checkout {repo:?}"), || crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
                 Ok(Ok(Some((mut path, markup, found_relevant, git_sha1)))) => {
                     debug!("scanned repo of {} for readme best={found_relevant}; path={}", package.name, path.display());
@@ -2521,7 +2534,7 @@ impl KitchenSink {
         let iter = origins.into_iter()
         .filter(|(o, _)| o != krate.origin())
         .map(|(origin, ranking)| async move {
-            let other = deadline("rel-ns", deadline_at, self.rich_crate_version_stale_is_ok(&origin)).await.ok()?;
+            let other = deadline("rel-ns", deadline_at, self.rich_crate_version_stale_is_ok(&origin)).await.kontext("See-also filter").ok()?;
             if other.is_yanked() {
                 return None;
             }
@@ -2851,7 +2864,7 @@ impl KitchenSink {
         let (source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await
             .kontext("The crate hasn't been indexed yet, and couldn't load all necessary information")?;
 
-        let _ = block_in_place(format!("msrv {origin:?}"), || self.index_msrv_from_manifest(origin, &manifest))
+        let _ = block_in_place(format_args!("msrv {origin:?}"), || self.index_msrv_from_manifest(origin, &manifest))
             .map_err(|e| error!("msrv {}", e));
 
         // direct deps are used as extra keywords for similarity matching,
@@ -4153,7 +4166,7 @@ impl KitchenSink {
             self.crates_io_ids_to_github_mapping.get(&(owner.crates_io_id?)).ok()?
         });
         let login = orig_github_id.and_then(|id| {
-            let found = block_in_place(format!("gh{id}"), move || self.login_by_github_id(id.into())).ok()?;
+            let found = block_in_place(format_args!("gh{id}"), move || self.login_by_github_id(id.into())).ok()?;
             if !owner.github_login().unwrap_or("").eq_ignore_ascii_case(&found) {
                 debug!("mapped {id} to {found}; orig was {:?}", owner.github_login());
             }
@@ -4240,7 +4253,7 @@ impl KitchenSink {
         debug!("fetched crates io owners for {crate_name}: {owners:?}");
         for o in &owners {
             let (Some(id), Some(login)) = (o.github_id, o.github_login())  else { continue };
-            block_in_place(format!("owners{crate_name}"), || {
+            block_in_place(format_args!("owners{crate_name}"), || {
                 let known_github_id = self.user_db.user_by_github_login_opt(login, true)
                     .map_err(|e| error!("find user {login}: {e}")).ok().flatten().map(|u| u.id);
                 if known_github_id == Some(id) {
@@ -4336,7 +4349,7 @@ impl KitchenSink {
         let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(move |owner| async move {
             let crates_io_lookup = owner.crates_io_id
                 .filter(|_| owner.kind == OwnerKind::User) // teams have separate ID space
-                .and_then(move |cid| block_in_place(format!("cid {cid}"), move || self.crates_io_ids_to_github_mapping.get(&cid).ok()));
+                .and_then(move |cid| block_in_place(format_args!("cid {cid}"), move || self.crates_io_ids_to_github_mapping.get(&cid).ok()));
             owner.github_id = Some(if let Some(Some(id)) = crates_io_lookup {
                 id
             } else if let Some(id) = owner.github_id() {

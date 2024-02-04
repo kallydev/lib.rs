@@ -159,7 +159,7 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
     pub async fn next_batch(&mut self) -> Result<EventBatch<'_, T>> {
         let mut wait = 2;
         loop {
-            let mut batch = blocking::block_in_place(format!("batch w={wait}"), || {
+            let mut batch = blocking::block_in_place(format_args!("batch w={wait}"), || {
                 self.fetch_batch()
             })?;
             if !batch.is_empty() {

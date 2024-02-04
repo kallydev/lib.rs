@@ -25,7 +25,6 @@ mod search_page;
 mod urler;
 
 use log::warn;
-use futures::TryFutureExt;
 use futures::future::join_all;
 use std::sync::Arc;
 use blocking::block_in_place;
@@ -243,7 +242,8 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
     let more_crates = stuff.needs_additional_crates();
     let deadline = Instant::now() + Duration::from_secs(2);
     let more_crates = join_all(more_crates.into_iter().map(|origin| async {
-        timeout_at(deadline.into(), kitchen_sink.rich_crate_version_stale_is_ok(origin)).await.ok().and_then(|res| res.ok())
+        timeout_at(deadline.into(), kitchen_sink.rich_crate_version_stale_is_ok(origin)).await.ok()
+            .and_then(|res| res.map_err(|e| log::warn!("features exta crate: {e}")).ok())
     })).await;
     let more_crates = more_crates.iter().filter_map(|res| res.as_deref())
         .map(|k| (k.origin(), k)).collect();

@@ -201,7 +201,7 @@ impl<'a> AuthorPage<'a> {
         let now = Utc::now();
         futures::stream::iter(rows.into_iter())
             .map(|ownership| async move {
-                let krate = kitchen_sink.rich_crate_version_async(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?;
+                let krate = kitchen_sink.rich_crate_version_async(&ownership.origin).await.map_err(|e| error!("author page {e}")).ok()?;
                 let dl = kitchen_sink.downloads_per_month(&ownership.origin).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
                 let mut all_owners = kitchen_sink.crate_owners(&ownership.origin, CrateOwners::All).await
                     .map_err(|e| error!("author collab: {:?} {e}", ownership.origin)).unwrap_or_default();
