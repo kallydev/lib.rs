@@ -1,4 +1,3 @@
-use futures::TryFutureExt;
 use blocking::block_in_place;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
@@ -42,6 +41,7 @@ use std::convert::TryInto;
 use std::env;
 use std::fs;
 use std::io;
+use std::panic::catch_unwind;
 use std::path::Path;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -311,10 +311,13 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             let preload_result = state.rt.spawn_blocking({
                                 let k = k.clone();
                                 blocking::closure("prewarm2", move || {
-                                    k.prewarm();
-                                    info!("prewarmed; peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
+                                    catch_unwind(move || {
+                                        k.prewarm();
+                                        info!("prewarmed; peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
+                                    })
+                                    .map_err(KitchenSinkErr::from_panic)
                                 })
-                            }).await;
+                            }).await.map_err(KitchenSinkErr::from).and_then(|x| x);
                             if let Err(e) = preload_result {
                                 error!("Reload failed: {e}");
                                 std::process::exit(5);
