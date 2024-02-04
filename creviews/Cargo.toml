@@ -12,7 +12,7 @@ crev-lib = "0.25.1"
 crev-data = "0.25.0"
 crev-wot = "0.25.0"
 log = "0.4.19"
-reqwest = "0.11.18"
+reqwest.workspace = true
 toml = "0.8.0"
 serde = { workspace = true }
 quick-error = "2.0.1"

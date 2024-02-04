@@ -1,7 +1,7 @@
 [package]
 name = "fetcher"
 description = "Wraps reqwest adding throttling and custom user-agent"
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
@@ -10,10 +10,11 @@ publish = false
 path = "src/lib_fetcher.rs"
 
 [dependencies]
-reqwest = "0.11.12"
+reqwest.workspace = true
 tokio = { workspace = true }
 log = "0.4.17"
 quick-error = "2.0.1"
+serde.workspace = true
 
 [lints]
 workspace = true

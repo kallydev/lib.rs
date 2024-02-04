@@ -4,6 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use crate::SharedEvent::CrateNeedsReindexing;
 use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
 use feat_extractor::is_deprecated_requirement;
@@ -952,6 +953,7 @@ impl KitchenSink {
         let index = self.index()?;
         let mut crates = {
             let crates_io_crates = index.crates_io_crates()?;
+            let log = self.event_log();
             futures::stream::iter(crates_io_crates.keys())
                 .map(move |name| async move {
                     let origin = Origin::from_crates_io_name(name);
@@ -959,6 +961,8 @@ impl KitchenSink {
                         Ok(k) => {
                             let latest = k.versions().iter().map(|v| &v.created_at).max();
                             if latest.map_or(true, |created| created.timestamp() >= i64::from(min_timestamp)) {
+                                self.clear_local_cache_for_crate(&origin);
+                                let _ = log.post(&CrateNeedsReindexing(origin.to_str())).map_err(|e| log::error!("{origin:?} event {e}"));
                                 Some(origin)
                             } else {
                                 None
@@ -971,7 +975,7 @@ impl KitchenSink {
                     }
                 })
                 .buffer_unordered(8)
-                .filter_map(|x| async {x})
+                .filter_map(|o| async move { o })
                 .take(limit as usize)
                 .collect::<HashSet<_>>().await
         };
@@ -2181,7 +2185,7 @@ impl KitchenSink {
         let _ = self.advisories_for_crate(&Origin::from_crates_io_name("libc")).map_err(|e| error!("prewarm {e}"));
     }
 
-    pub fn reload_indexed_crate(&self, origin: &Origin) {
+    pub fn clear_local_cache_for_crate(&self, origin: &Origin) {
         let timeout = Duration::from_secs(25);
         self.loaded_rich_crate_version_cache.try_write_for(timeout).unwrap().remove(origin);
         self.crate_rustc_compat_cache.try_write_for(timeout).unwrap().remove(origin);

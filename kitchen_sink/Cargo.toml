@@ -42,7 +42,7 @@ url = "2.1.1"
 tokio = { workspace = true }
 itertools = "0.12"
 rayon = "1.3.0"
-reqwest = { version = "0.11.0", features = ["brotli", "gzip"] }
+reqwest.workspace = true
 chrono = { workspace = true }
 semver = { version = "1.0.4", features = ["serde"] }
 ctrlc = "3.1.4"

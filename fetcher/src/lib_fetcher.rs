@@ -1,7 +1,8 @@
+use tokio::sync::SemaphorePermit;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::time::Duration;
-use tokio::time::error::Elapsed;
+use reqwest::header::HeaderMap;
 use tokio::time::timeout;
 
 #[derive(Debug)]
@@ -23,16 +24,33 @@ quick_error! {
             display("{}", err)
             from()
         }
-        Timeout {
-            display("Request timed out")
-            from(Elapsed)
+        Res(url: String, err: String) {
+            display("{}: {}", url, err)
+        }
+        Timeout(url: String) {
+            display("Request timed out {}", url)
+            from(s: &str) -> (s.into())
         }
     }
 }
 
 impl Fetcher {
-    #[must_use] pub fn new(max_concurrent: u16) -> Self {
-        let client = reqwest::Client::builder().build().unwrap();
+    #[must_use]
+    pub fn new(max_concurrent: u16) -> Self {
+        Self::new_with_headers(max_concurrent, HeaderMap::new())
+    }
+
+    pub fn new_with_headers(max_concurrent: u16, default_headers: HeaderMap) -> Self {
+        let client = reqwest::Client::builder()
+            .default_headers(default_headers)
+            .https_only(true)
+            .no_deflate()
+            .brotli(true)
+            .user_agent("lib.rs/1.2")
+            .connect_timeout(Duration::from_secs(5))
+            .build()
+            .unwrap();
+
         Self {
             client,
             sem_timeout: (max_concurrent + 3).max(5),
@@ -40,24 +58,40 @@ impl Fetcher {
         }
     }
 
+    pub async fn post<U: serde::de::DeserializeOwned, T: serde::Serialize>(&self, url: &str, body: &T) -> Result<U, Error> {
+        let _s = self.lock(url).await?;
+
+        let res = timeout(Duration::from_secs(21), self.client.post(url).json(body).send()).await.map_err(|_| url)??;
+        if res.status().is_success() {
+            Ok(timeout(Duration::from_secs(61), res.json()).await.map_err(|_| url)??)
+        } else {
+            let why = timeout(Duration::from_secs(3), res.text()).await.map_err(|_| url)??;
+            Err(Error::Res(url.into(), why))
+        }
+    }
+
     pub async fn fetch(&self, url: &str) -> Result<Vec<u8>, Error> {
-        let _s = match self.sem.try_acquire() {
-            Ok(s) => {
-                log::info!("REQ {}", url);
-                s
-            },
-            Err(_) => {
-                log::info!("REQ (waiting up to {}s) {}", self.sem_timeout, url);
-                let s = timeout(Duration::from_secs(self.sem_timeout.into()), self.sem.acquire()).await?.expect("reqsem");
-                log::debug!("REQ now starts {}", url);
-                s
-            },
-        };
+        let _s = self.lock(url).await?;
 
         let res = timeout(Duration::from_secs(21), self.client.get(url)
-            .header(reqwest::header::USER_AGENT, "lib.rs/1.1")
-            .send()).await??
+            .send()).await.map_err(|_| url)??
             .error_for_status()?;
-        Ok(timeout(Duration::from_secs(61), res.bytes()).await??.to_vec())
+        Ok(timeout(Duration::from_secs(61), res.bytes()).await.map_err(|_| url)??.to_vec())
+    }
+
+    async fn lock(&self, url: &str) -> Result<SemaphorePermit<'_>, Error> {
+        match self.sem.try_acquire() {
+            Ok(s) => {
+                log::info!("REQ (start) {url}");
+                Ok(s)
+            },
+            Err(_) => {
+                log::info!("REQ (waiting up to {}s) {url}", self.sem_timeout);
+                let now = std::time::Instant::now();
+                let s = timeout(Duration::from_secs(self.sem_timeout.into()), self.sem.acquire()).await.map_err(|_| url)?.map_err(|e| Error::Timeout(e.to_string()))?;
+                log::debug!("REQ (starts after {}ms) {url}", now.elapsed().as_millis() as u32);
+                Ok(s)
+            },
+        }
     }
 }
