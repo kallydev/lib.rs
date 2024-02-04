@@ -139,6 +139,7 @@ fn main() -> ExitCode {
 
 const FOREGROUND_JOB_MAX_PERMITS: usize = 32;
 
+#[derive(Debug)]
 enum Purge {
     Nothing,
     Trending,
@@ -242,6 +243,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             },
                             DailyStatsUpdated => {
                                 let _ = fs::remove_file(state.page_cache_dir.join("_stats_.html"));
+                                let _ = fs::remove_file(state.page_cache_dir.join("_new_.html"));
                             },
                         }
                     }
@@ -253,7 +255,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
     // refresher thread
     let watchdog = state.rt.spawn({
-        let state = Arc::clone(&state);
+        let state: AServerState = state.clone();
         let timestamp = timestamp.clone();
         let enabled = enabled.clone();
         async move {
@@ -345,6 +347,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             drop(old);
                             let mem_after = ALLOCATOR.allocated() as isize;
                             info!("Reloaded state; added {}KB mem", mem_after - mem_before);
+                            background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
                         },
                         Err(e) => {
                             error!("Refresh failed: {e}");
@@ -355,6 +358,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     info!("Periodic index update");
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
                     blocking::watch("updindx", || state.crates.load().update_crate_index());
+                    background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
                     last_quick_update = Instant::now();
                 }
 
@@ -374,7 +378,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
     // watchdog
     std::thread::spawn({
-        let state = Arc::clone(&state);
+        let state: AServerState = state.clone();
         let enabled = enabled.clone();
         move || {
         std::thread::sleep(Duration::from_secs(60)); // give startup some time
@@ -1304,24 +1308,22 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
-    let mut cache_time = 600;
-    Ok(serve_page(Some(&req),
-        with_file_cache(state, "_new_.html", cache_time, false, {
-            let state = state.clone();
-            run_timeout("trendpage", 60, async move {
-                let crates = state.crates.load();
-                let mut page: Vec<u8> = Vec::with_capacity(32000);
-                let rend = RendCtx::new();
-                front_end::render_trending_crates(&mut page, Arc::clone(&crates), &state.markup, &rend).await?;
-                minify_html(&mut page);
-                if rend.is_incomplete() {
-                    cache_time /= 8;
-                }
-                Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cdn_cache: false, enc: None, refresh: false, cache_time, last_modified: None })
-            })
-        }, Purge::Trending)
-        .await?,
-    ))
+
+    Ok(serve_page(Some(&req), with_file_cache(state, "_new_.html", 600, false, render_new_trending(state.clone(), 600), Purge::Trending).await?))
+}
+
+fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>> {
+    run_timeout("trendpage", 60, async move {
+        let crates = state.crates.load();
+        let mut page: Vec<u8> = Vec::with_capacity(32000);
+        let rend = RendCtx::new();
+        front_end::render_trending_crates(&mut page, Arc::clone(&crates), &state.markup, &rend).await?;
+        minify_html(&mut page);
+        if rend.is_incomplete() {
+            cache_time /= 8;
+        }
+        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cdn_cache: true, enc: None, refresh: false, cache_time, last_modified: None })
+    })
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -1610,7 +1612,17 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                         let Page::Html(StatusCode::OK, body) = p.page else {
                             unreachable!();
                         };
-                        info!("Done refresh of {} in {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
+
+                        let should_purge = p.last_modified.map_or(true, |l| {
+                            let age = Utc::now().signed_duration_since(l);
+                            age.num_weeks().abs() < 10
+                        });
+
+                        if should_purge {
+                            state.purge(&purge).await;
+                        }
+
+                        info!("Done refresh of {} in {}ms <{:?}>", cache_file.display(), start.elapsed().as_millis() as u32, if should_purge { &purge } else { &Purge::Nothing });
 
                         write_serialized_cache(&CachedPage {
                             html: body.into(),
@@ -1618,8 +1630,6 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                             cache_time: Some(p.cache_time),
                             content_encoding: p.enc,
                         }, &cache_file)?;
-
-                        state.purge(&purge).await;
                     }
                     Ok(Rendered { .. }) => {
                         info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
