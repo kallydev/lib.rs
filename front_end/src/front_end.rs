@@ -269,13 +269,15 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let upd = upd?;
     let top = top?;
 
+    let t_err = |_| KitchenSinkErr::TimedOut("trending".into(), 10);
+
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut seen = HashSet::new();
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k).map_err(anyhow::Error::new)).await? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k).map_err(anyhow::Error::new)).await? };
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await.map_err(t_err)? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await.map_err(t_err)? };
             tmp1.push(async move { futures::try_join!(f1, f2) });
             if tmp1.len() >= 45 {
                 break;
@@ -299,8 +301,8 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp2 = Vec::with_capacity(top.len().min(45));
     for (k, _) in &top {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k).map_err(anyhow::Error::new)).await? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k).map_err(anyhow::Error::new)).await? };
+            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await.map_err(t_err)? };
+            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await.map_err(t_err)? };
             tmp2.push(async move { futures::try_join!(f1, f2) });
             if tmp2.len() >= 45 {
                 break;

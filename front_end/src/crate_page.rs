@@ -1,5 +1,6 @@
 use cargo_toml::Edition;
 use kitchen_sink::KitchenSinkErr;
+use kitchen_sink::Kontext;
 use rich_crate::{Manifest, ManifestExt};
 use ahash::HashMap;
 use ahash::HashMapExt;
@@ -176,15 +177,13 @@ impl<'a> CratePage<'a> {
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link, manifest) = futures::try_join!(
             blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
-            blocking::awatch("%C", kitchen_sink.top_keyword(all)),
+            blocking::awatch("%C", async { if top_category.is_some() { Ok(None) } else { kitchen_sink.top_keyword(all).await }}),
             blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
-            blocking::awatch("%7", async {
-                Ok(kitchen_sink.downloads_per_month(origin).await?)
-            }),
+            blocking::awatch("%7", kitchen_sink.downloads_per_month(origin)),
             blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
             blocking::awatch("%9", kitchen_sink.vets_for_crate(origin)),
-            blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver).map_err(From::from)),
-            blocking::awatch("%M", kitchen_sink.crate_manifest(ver.origin()).map_err(From::from)),
+            blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver)),
+            blocking::awatch("%M", kitchen_sink.crate_manifest(ver.origin())),
         )?;
         let (all_owners_match, blocklist_actions) = blocking::awatch("%F", kitchen_sink.crate_blocklist_actions(all)).await;
 
@@ -225,7 +224,7 @@ impl<'a> CratePage<'a> {
         let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
         let nofollow = looks_barely_used && !any_owner_is_trusted;
 
-        let mut suspicious_binary_files = blocking::block_in_place("sus", || kitchen_sink.get_suspicious_binary_files(origin, ver.version()))?;
+        let mut suspicious_binary_files = blocking::block_in_place("sus", || kitchen_sink.get_suspicious_binary_files(origin, ver.version())).kontext("Checking for binaries in tarball")?;
         suspicious_binary_files.iter_mut().take(10).for_each(|f| {
             if let Some(path) = f.path.to_str() {
                 if path.len() > 40 {
@@ -278,7 +277,7 @@ impl<'a> CratePage<'a> {
             manifest,
         };
         blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
-        let all_deps_flat = kitchen_sink.all_dependencies_flattened(&page.manifest)?;
+        let all_deps_flat = kitchen_sink.all_dependencies_flattened(&page.manifest).kontext("Error getting full resolved list of dependencies")?;
         let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(all_deps_flat, stats).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
