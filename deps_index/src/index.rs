@@ -322,8 +322,11 @@ impl Index {
     }
 
     pub fn update_crate_index(&self) -> Result<(), DepsErr> {
-        let new_index = blocking::watch("idx", || Self::scan_crates_index(&self.crates_index_path, true))?;
-        let mut locked_index = blocking::watch("idxlock", || self.indexed_crates_lazy.try_write_for(Duration::from_secs(25)))
+        let new_index = blocking::watch("idxscan", || {
+            let _block_other_writes = self.indexed_crates_lazy.try_read_for(Duration::from_secs(12));
+            Self::scan_crates_index(&self.crates_index_path, true)
+        })?;
+        let mut locked_index = blocking::watch("idxlock", || self.indexed_crates_lazy.try_write_for(Duration::from_secs(35)))
             .expect("can't replace crates index copy due to a weirdly long-lived lock");
         *locked_index = new_index;
         Ok(())
