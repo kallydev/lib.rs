@@ -669,11 +669,11 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             potential_name.push_str(qs);
         }
     }
-    let fallback_query = query_from_path(&potential_name);
+    let fallback_query = query_from_rawtext(&path_to_rawtext(&potential_name));
 
     let crates = state.crates.load();
 
-    let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 10, async move {
+    let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 15, async move {
         let fragments = potential_name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
             .map(|n| n.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
             .filter(|n| !n.is_empty() && (n.len() > 1 || potential_name.len() < 5));
@@ -738,10 +738,11 @@ fn invert_hyphens(name: &str) -> String {
     name.chars().map(|c| if c == '-' {'_'} else if c == '_' {'-'} else { c.to_ascii_lowercase() }).collect()
 }
 
-fn query_from_path(path: &str) -> String {
-    let decoded = decode(path).ok();
-    let rawtext = decoded.as_deref().unwrap_or(path);
+fn path_to_rawtext(path: &str) -> Cow<'_, str> {
+    decode(path).unwrap_or(Cow::Borrowed(path))
+}
 
+fn query_from_rawtext(rawtext: &str) -> String {
     rawtext.split(|c: char| !c.is_alphanumeric())
         .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib" && p != "gh" && p != "lab")
         .take(10).collect::<Vec<_>>().join(" OR ")
@@ -752,15 +753,16 @@ async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> R
     Ok(serve_page(None, page))
 }
 
-fn render_404_page_int(state: &AServerState, path: &str, item_name: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send>> {
-    let item_name = item_name.to_owned();
+fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send>> {
+    let item_label = item_label.to_owned();
     let state = state.clone();
-    let query = query_from_path(path);
+    let rawtext = path_to_rawtext(path).trim_matches('/').replace('/', " ");
+    let query = query_from_rawtext(&rawtext);
 
     Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
         let results = state.index.search(&query, 7, true).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_404_page(&mut page, &query, &item_name, &results.crates, &state.markup)?;
+        front_end::render_404_page(&mut page, &query, &item_label, &rawtext, &results.crates, &state.markup)?;
         Ok(Rendered { page: Page::Html(StatusCode::NOT_FOUND, page), cache_time: 0, cdn_cache: false, enc: None, refresh: false, last_modified: None })
     })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?))
 }

@@ -1,4 +1,5 @@
 @use crate::templates::base_html;
+@use crate::limit_text_len;
 @use crate::Urler;
 @use crate::NotFoundPage;
 
@@ -31,7 +32,7 @@
     <div class="inner-col">
         <p class=notfound>Page not found</p>
         @if !p.results.is_empty() {
-            <p class=tryalso>There is no @p.item_name named “@p.query” on lib.rs. You can also try <a href="@url.search_ddg(&p.query)">searching with DuckDuckGo</a>.</p>
+            <p class=tryalso>There is no @p.item_label named “@limit_text_len(p.item_orig_name, 15, 40)” on lib.rs. You can also try <a href="@url.search_ddg(&p.query)">searching with DuckDuckGo</a>.</p>
             <ol>
             @for c in p.results.iter() {
                 <li>
@@ -50,7 +51,7 @@
             </ol>
             <p><a href="@url.search_lib_rs(&p.query)">See more results</a> or <a href="/">browse all categories</a>.</p>
         } else {
-            <p>The URL you've followed is invalid, and there is no @p.item_name named “@p.query”.</p>
+            <p>The URL you've followed is invalid, and there is no @p.item_label named “@limit_text_len(p.item_orig_name, 15, 40)”.</p>
             <p><a href="/">Browse categories instead</a>.</p>
         }
     </div>
