@@ -10,12 +10,13 @@ use rayon::prelude::*;
 use semver::VersionReq;
 use util::SmolStr;
 use std::time::Instant;
-use string_interner::symbol::SymbolU32 as Sym;
+use lasso::Spur as Sym;
 use triomphe::Arc;
 use util::CowAscii;
 use util::FxHashMap;
 use util::FxHashSet;
 use util::PushString;
+use lasso::ThreadedRodeo as StringInterner;
 
 pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 
@@ -208,16 +209,16 @@ impl DepVisitor {
 
 impl Index {
     pub fn all_dependencies_flattened(&self, c: &impl ICrate) -> Result<DepInfMap, DepsErr> {
-        let collected = self.all_dependencies_flattened_internal(&*self.crates_io_crates()?, c)?;
+        let inter = &*self.inter.load();
+        let collected = self.all_dependencies_flattened_internal(&*self.crates_io_crates()?, c, inter)?;
 
         if collected.is_empty() {
             return Ok(HashMap::default());
         }
 
-        let inter = self.inter.read();
         let mut converted = HashMap::with_capacity_and_hasher(collected.len(), Default::default());
         converted.extend(collected.into_iter().map(|(k, v)| {
-            let name = inter.resolve(k).unwrap_or_default();
+            let name = inter.resolve(&k);
             debug_assert!(!name.is_empty());
             debug_assert_eq!(name, name.as_ascii_lowercase());
             (name.into(), v)
@@ -225,10 +226,9 @@ impl Index {
         Ok(converted)
     }
 
-    fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate) -> Result<FxHashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
+    fn all_dependencies_flattened_internal(&self, indexed_crates: &CratesIoIndexLookup, c: &impl ICrate, inter: &StringInterner) -> Result<FxHashMap<Sym, (AddDepsAs, MiniVer)>, DepsErr> {
         let (latest, mut non_default_feature_keys) = c.latest_version_with_all_features_for_optional_crates_io_deps();
         let key = {
-            let mut inter = self.inter.write();
             (inter.get_or_intern(&*latest.name().as_ascii_lowercase()), inter.get_or_intern(latest.version()))
         };
 
@@ -269,12 +269,13 @@ impl Index {
 
     #[inline(never)]
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
+        let inter = &*self.inter.load();
         let crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();
         let crates: Vec<(&str, FxHashMap<_,_>)> = crates.crates_by_lc
             .par_iter()
             .filter_map(move |(name_lowercase, c)| {
-                self.all_dependencies_flattened_internal(crates, c)
+                self.all_dependencies_flattened_internal(crates, c, inter)
                 .ok()
                 .filter(|collected| !collected.is_empty())
                 .map(move |deps| {
@@ -337,9 +338,8 @@ impl Index {
         }
 
         let counts: HashMap<_, _> = {
-            let inter = &*self.inter.read();
             counts.into_iter().map(move |(k, v)| {
-                let name = inter.resolve(k).unwrap_or_default();
+                let name = inter.resolve(&k);
                 (name.into(), v)
             }).collect()
         };

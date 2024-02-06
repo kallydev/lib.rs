@@ -1,3 +1,4 @@
+use arc_swap::ArcSwap;
 use rich_crate::Manifest;
 use util::CowAscii;
 use parking_lot::RwLockReadGuard;
@@ -25,8 +26,8 @@ use std::panic::UnwindSafe;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::Instant;
-use string_interner::StringInterner;
-use string_interner::symbol::SymbolU32 as Sym;
+use lasso::ThreadedRodeo as StringInterner;
+use lasso::Spur as Sym;
 use ahash::{HashMap, HashSet};
 use triomphe::Arc;
 
@@ -274,7 +275,7 @@ pub struct Index {
     crates_index_path: PathBuf,
     git_index: GitIndex,
 
-    pub(crate) inter: RwLock<StringInterner<Sym, string_interner::backend::StringBackend<Sym>>>,
+    pub(crate) inter: ArcSwap<StringInterner>,
     pub(crate) deps_set_cache: DashMap<DepNameVersionSym, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
     deps_stats: std::sync::OnceLock<DepsStats>,
 }
@@ -286,7 +287,7 @@ impl Index {
         Ok(Self {
             git_index: GitIndex::new(data_dir)?,
             deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
-            inter: RwLock::new(StringInterner::new()),
+            inter: ArcSwap::new(StringInterner::new().into()),
             deps_stats: std::sync::OnceLock::new(),
             indexed_crates_lazy: RwLock::default(),
             crates_index_path,
@@ -582,7 +583,7 @@ impl Index {
 
             let semver = MiniVer::try_from(matched_version.version()).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
             let deps_external_cache_key = {
-                let mut inter = self.inter.write();
+                let inter = self.inter.load();
                 (inter.get_or_intern(crate_name_lc), inter.get_or_intern(matched_version.version()))
             };
 
@@ -622,10 +623,9 @@ impl Index {
 
     #[cold]
     pub fn clear_cache(&self) {
-        let mut interner = self.inter.try_write_for(Duration::from_secs(30)).expect("interner deadlock");
         self.deps_set_cache.clear();
         self.deps_set_cache.shrink_to_fit();
-        *interner = StringInterner::new();
+        self.inter.swap(StringInterner::new().into());
     }
 }
 
