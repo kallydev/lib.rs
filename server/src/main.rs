@@ -234,10 +234,11 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 info!("Heard about outdated crate {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 let s2 = state.clone();
-                                let _runs_in_bg = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
-                                    let _b = s2.background_job.acquire().await;
-                                    // this kicks off indexing if not cached
-                                    let _ = s2.crates.load().rich_crate_version_async(&o).await;
+                                let _ = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
+                                    if let Ok(Ok(_s)) = timeout(Duration::from_secs(2), s2.background_job.acquire()).await {
+                                        // this kicks off indexing if not cached
+                                        let _ = s2.crates.load().rich_crate_version_async(&o).await;
+                                    }
                                     Ok(())
                                 });
                             },
@@ -347,7 +348,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             drop(old);
                             let mem_after = ALLOCATOR.allocated() as isize;
                             info!("Reloaded state; added {}KB mem", mem_after - mem_before);
-                            background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
+                            let _ = background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
                         },
                         Err(e) => {
                             error!("Refresh failed: {e}");
@@ -358,7 +359,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     info!("Periodic index update");
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
                     blocking::watch("updindx", || state.crates.load().update_crate_index());
-                    background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
+                    let _ = background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
                     last_quick_update = Instant::now();
                 }
 
@@ -1598,10 +1599,13 @@ impl ServerState {
 
 #[tracing::instrument(level = "debug", skip(state, generate, purge))]
 #[inline(never)]
-fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, purge: Purge) {
-    let _runs_in_bg = rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, {
-        async move {
-            running()?;
+async fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, mut purge: Purge) -> Result<(), anyhow::Error> {
+    rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, async move {
+        running()?;
+        let mut should_purge_now = true;
+
+        // works like a closure
+        let do_refresh = async {
             let start = Instant::now();
             debug!("Bg refresh of {}", cache_file.display());
             if let Ok(_s) = state.background_job.try_acquire() {
@@ -1609,20 +1613,23 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                     Ok(mut p @ Rendered { page: Page::Html(StatusCode::OK, _), .. }) => {
                         running()?;
                         p.compress()?;
-                        let Page::Html(StatusCode::OK, body) = p.page else {
+                        let Page::Html(_, body) = p.page else {
                             unreachable!();
                         };
 
-                        let should_purge = p.last_modified.map_or(true, |l| {
+                        // refresh means it's not ready yet, so don't purge cdn yet either
+                        if p.refresh {
+                            should_purge_now = false;
+                        }
+                        // if it's very old, nothing important has changed
+                        if p.last_modified.map_or(false, |l| {
                             let age = Utc::now().signed_duration_since(l);
-                            age.num_weeks().abs() < 10
-                        });
-
-                        if should_purge {
-                            state.purge(&purge).await;
+                            age.num_weeks().abs() > 10
+                        }) {
+                            purge = Purge::Nothing;
                         }
 
-                        info!("Done refresh of {} in {}ms <{:?}>", cache_file.display(), start.elapsed().as_millis() as u32, if should_purge { &purge } else { &Purge::Nothing });
+                        info!("Done refresh of {} in {}ms <{purge:?} {should_purge_now}>", cache_file.display(), start.elapsed().as_millis() as u32);
 
                         write_serialized_cache(&CachedPage {
                             html: body.into(),
@@ -1632,19 +1639,34 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                         }, &cache_file)?;
                     }
                     Ok(Rendered { .. }) => {
-                        info!("Refresh of {} bailed out after {}ms", cache_file.display(), start.elapsed().as_millis() as u32);
+                        warn!("Refresh of {} bailed out after {}ms  <{purge:?}>", cache_file.display(), start.elapsed().as_millis() as u32);
+                        should_purge_now = false;
                         let _ = fs::remove_file(&cache_file);
                     },
                     Err(e) => {
+                        should_purge_now = false;
                         error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
                     }
                 }
             } else {
-                info!("Too busy to refresh {}", cache_file.display());
+                should_purge_now = false;
+                info!("Too busy to refresh {} <{purge:?}>", cache_file.display());
             }
             Ok(())
+        };
+
+        let res = do_refresh.await;
+
+        if !matches!(purge, Purge::Nothing) {
+            // we shouldn't be dropping any purges here. The BG refresh may be in response to a crate change event.
+            // TODO: this is not good enough for restarts, so there may need to be a more permanent purge-queue
+            if !should_purge_now {
+                tokio::time::sleep(Duration::from_secs(15)).await;
+            }
+            state.purge(&purge).await
         }
-    });
+        res
+    }).await
 }
 
 #[inline(never)]
