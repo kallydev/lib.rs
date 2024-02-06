@@ -2212,6 +2212,10 @@ impl KitchenSink {
         }
     }
 
+    pub async fn prewarm_reindexing(&self) {
+        let _ = self.crate_db.all_explicit_keywords().await;
+    }
+
     #[inline]
     pub fn prewarm(&self) {
         let _ = self.index().unwrap().deps_stats().map_err(|e| error!("prewarm {e}"));
@@ -3830,9 +3834,9 @@ impl KitchenSink {
 
                 // multiple crates share a repo, which causes cache churn when version "changes"
                 // so pick one of them and track just that one version
-                let cachebust = self.cachebust_string_for_repo(crate_repo).await.kontext("contrib")?;
+                let cachebust = self.cachebust_string_for_repo(crate_repo).await.kontext("repo cachebust")?;
                 debug!("getting contributors for {:?}", repo);
-                let contributors = match tokio::time::timeout(Duration::from_secs(10), self.gh.contributors(repo, &cachebust)).await {
+                let contributors = match tokio::time::timeout(Duration::from_secs(16), self.gh.contributors(repo, &cachebust)).await {
                     Ok(c) => c.kontext("contributors")?.unwrap_or_default(),
                     Err(_timeout) => vec![],
                 };

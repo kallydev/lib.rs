@@ -123,8 +123,17 @@ fn run() -> anyhow::Result<()> {
 
     rt.spawn_blocking({
         let r = r.clone();
-        move || r.crates.prewarm()
+        move || {
+            r.crates.prewarm();
+        }
     });
+    // locks the db and causes timeouts everywhere
+    let _ = rt.block_on(rt.spawn({
+        let r = r.clone();
+        async move {
+            r.crates.prewarm_reindexing().await;
+        }
+    }));
 
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter())
@@ -361,7 +370,7 @@ impl Reindexer {
             crates.crate_blocklist_actions(all),
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
-            crates.crate_manifest(origin),
+            blocking::awatch("score-manifest", crates.crate_manifest(origin)),
             crates.changelog_url(k),
         );
         let manifest = manifest?;
