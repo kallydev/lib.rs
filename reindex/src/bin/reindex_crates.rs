@@ -460,7 +460,7 @@ impl Reindexer {
                 let origin = Origin::try_from_crates_io_name(dep.package().unwrap_or(dep_key))?;
                 Some(async move {
                     let pop = run_timeout("depf", 15, Box::pin(is_send(crates.version_popularity(&origin, &req, stats)))).await
-                        .map_err(|e| log::error!("ver1pop {}", e)).unwrap_or(None);
+                        .map_err(|e| log::error!("ver1pop {e:?}")).unwrap_or(None);
                     (dep.optional() || target_specific, pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
                 })
             })).await

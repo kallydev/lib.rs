@@ -1,13 +1,11 @@
 use ahash::HashMap;
 use std::cmp::Reverse;
 use std::collections::VecDeque;
-use std::eprintln;
 use std::fmt::Display;
 use std::future::Future;
-use std::io::stdout;
-use std::io::Write;
 use std::sync::{Mutex, Arc, Weak, MutexGuard};
 use std::time::{Duration, Instant};
+use log::{info, warn, log, error};
 
 type LockMap = HashMap<String, VecDeque<Weak<Instant>>>;
 static ACTIVE_WORK: Mutex<Option<LockMap>> = Mutex::new(None);
@@ -44,7 +42,7 @@ pub async fn awatch<F, R>(label: impl Display, cb: F) -> R where F: Future<Outpu
 
 fn lock_it() -> MutexGuard<'static, Option<LockMap>> {
     ACTIVE_WORK.lock().unwrap_or_else(|_| {
-        eprintln!("block: poison");
+        error!("block: poison");
         std::process::exit(10)
     })
 }
@@ -75,7 +73,7 @@ pub fn dump_all() {
         for w in v {
             let Some(a) = w.upgrade() else { continue };
             let elapsed = now.duration_since(*a);
-            eprintln!("blocking: {key} has been running for {}ms", elapsed.as_millis() as u32);
+            warn!("blocking: {key} has been running for {}ms", elapsed.as_millis() as u32);
         }
     }
 }
@@ -92,7 +90,7 @@ fn spawn_watchdog() {
 
                 let map_len = map.len();
                 if map_len > 2000 {
-                    eprintln!("blocking: {map_len} tasks running!");
+                    info!("blocking: {map_len} tasks running!");
                 }
                 let mut printed_any = false;
                 let mut worst = 0;
@@ -113,9 +111,9 @@ fn spawn_watchdog() {
                             }
 
                             let text = if millis > 10000 {
-                                format!("blocking: {key} HAS BEEN RUNNING FOR {}s // {map_len}*{timers_len}\n", millis/1000)
+                                format!("blocking: {key} HAS BEEN RUNNING FOR {}s // {map_len}*{timers_len}", millis/1000)
                             } else {
-                                format!("blocking: {key} has been running for {millis}ms // {map_len}*{timers_len}\n")
+                                format!("blocking: {key} has been running for {millis}ms // {map_len}*{timers_len}")
                             };
                             to_print.push((millis, text));
                         }
@@ -123,17 +121,32 @@ fn spawn_watchdog() {
                     });
                     if timers.len() > 100 {
                         printed_any = true;
-                        eprintln!("blocking: {key} has {} concurrent instances", timers.len());
+                        warn!("blocking: {key} has {} concurrent instances", timers.len());
                     }
                     !timers.is_empty()
                 });
 
                 if !to_print.is_empty() {
                     to_print.sort_by_key(|a| Reverse(a.0));
-                    let mut out = stdout().lock();
-                    let _ = out.write_fmt(format_args!("---- blocking: ({})\n", to_print.len()));
-                    for (_, t) in &to_print {
-                        let _ = out.write_all(t.as_bytes());
+                    let max_millis = to_print.iter().map(|&(m, _)| m).max().unwrap_or(0);
+                    let sev = if max_millis > 10000 {
+                        log::Level::Warn
+                    } else if max_millis > 3000 {
+                        log::Level::Info
+                    } else {
+                        log::Level::Debug
+                    };
+
+                    log!(sev, "\n---- blocking: ({})", to_print.len());
+                    for (m, t) in to_print {
+                        let sev = if m > 10000 {
+                            log::Level::Warn
+                        } else if m > 3000 {
+                            log::Level::Info
+                        } else {
+                            log::Level::Debug
+                        };
+                        log!(sev, "{t}");
                     }
                 }
 
@@ -141,7 +154,7 @@ fn spawn_watchdog() {
                     map.shrink_to_fit();
                 }
                 if printed_any && worst > 5000 {
-                    eprintln!("---- there were blocking tasks up to {worst}ms ({worst_name})\n\n");
+                    warn!("---- there were blocking tasks up to {worst}ms ({worst_name})\n");
                 }
             }
         }
