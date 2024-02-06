@@ -1237,8 +1237,19 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
     let at_ver = qs.get("at").unwrap_or_default();
+    let new_check = qs.get("nofollow").unwrap_or_default();
+
+    // Bots force me to fetch too many crate tarballs
+    if new_check.is_empty() || is_bot(&req) {
+        let url = format!("https://docs.rs/crate/{crate_name}/{at_ver}/source/");
+        return Ok(HttpResponse::TemporaryRedirect()
+            .insert_header(("X-Robots-Tag", "noindex, nofollow"))
+            .insert_header((header::LOCATION, url))
+            .finish());
+    }
+
     if at_ver.is_empty() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/crates/{}", Encoded(crate_name)))).finish());
+        return Ok(HttpResponse::Forbidden().finish());
     }
     debug!("git redirect for {:?} {:?}", crate_name, at_ver);
 
@@ -1254,7 +1265,11 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
         crates.canonical_http_of_crate_at_version(&origin, &at_ver).await.map_err(anyhow::Error::from)
     })
     .await?;
-    return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, git_url)).finish());
+    return Ok(HttpResponse::PermanentRedirect()
+        .insert_header(("X-Robots-Tag", "noindex, nofollow"))
+        .insert_header((header::CACHE_CONTROL, "public, immutable"))
+        .insert_header((header::LOCATION, git_url))
+        .finish());
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

@@ -8,6 +8,7 @@ use rich_crate::RichCrateVersion;
 use rich_crate::RichDep;
 use util::PushString;
 use std::borrow::Cow;
+use std::hash::Hash;
 use urlencoding::Encoded;
 
 /// One thing responsible for link URL scheme on the site.
@@ -149,8 +150,17 @@ impl Urler {
 
     pub fn git_source(&self, origin: &Origin, version: &str) -> String {
         let mut url = self.crate_abs_path_by_origin(origin);
+
+        // Bots crawl these links and I don't like it.
+        // I'll make these temporary eventually.
+        use std::hash::Hasher;
+        let mut h = ahash::AHasher::default();
+        origin.hash(&mut h);
+        version.hash(&mut h);
+        let decoy = h.finish();
+
         use std::fmt::Write;
-        let _ = write!(&mut url, "/source?at={}", Encoded(version));
+        let _ = write!(&mut url, "/source?at={}&nofollow={decoy:x}", Encoded(version));
         url
     }
 
