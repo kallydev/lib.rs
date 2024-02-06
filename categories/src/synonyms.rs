@@ -1,3 +1,4 @@
+use log::warn;
 use heck::AsKebabCase;
 use ahash::HashMapExt;
 use ahash::HashMap;
@@ -7,7 +8,7 @@ use std::path::Path;
 use std::io;
 use std::fs;
 use util::SmolStr;
-use log::debug;
+
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -17,6 +18,7 @@ impl Synonyms {
     pub fn new(data_dir: &Path) -> io::Result<Self> {
         let lines = fs::read_to_string(data_dir.join("tag-synonyms.csv"))?;
         let mut mapping = HashMap::<SmolStr, (SmolStr, u8)>::with_capacity(2500);
+        let mut needs_fixing = false;
         for l in lines.lines().filter(|l| !l.starts_with('#')) {
             let fail = move || io::Error::new(io::ErrorKind::InvalidData, l);
             let mut cols = l.splitn(3, ',');
@@ -25,11 +27,19 @@ impl Synonyms {
             let score: u8 = cols.next().and_then(|p| p.parse().ok()).ok_or_else(fail)?;
             match mapping.entry(find) {
                 Entry::Occupied(mut e) => if e.get().1 < score {
-                    debug!("duplicate synonym {l} and {}", e.get().0);
+                    warn!("duplicate synonym {l} and {}", e.get().0);
+                    needs_fixing = true;
                     e.insert((replace, score));
                 },
                 Entry::Vacant(e) => { e.insert((replace, score)); }
             }
+        }
+        if cfg!(debug_assertions) && needs_fixing {
+            let mut fixed = mapping.iter().map(|(k, (v, n))| {
+               format!("{k},{v},{n}")
+            }).collect::<Vec<String>>();
+            fixed.sort();
+            fs::write(data_dir.join("tag-synonyms.csv"), fixed.join("\n")).unwrap();
         }
         Ok(Self { mapping })
     }
