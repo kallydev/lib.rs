@@ -97,15 +97,15 @@ fn main() -> ExitCode {
     #[cfg(feature = "dhat-heap")]
     let _profiler = dhat::Profiler::builder().trim_backtraces(Some(15)).build();
 
-    // let mut b = env_logger::Builder::from_default_env();
-    // b.filter_module("html5ever", log::LevelFilter::Error);
-    // b.filter_module("tokei", log::LevelFilter::Error);
-    // b.filter_module("hyper", log::LevelFilter::Warn);
-    // b.filter_module("tantivy", log::LevelFilter::Error);
-    // if cfg!(debug_assertions) {
-    //     b.filter_level(log::LevelFilter::Debug);
-    // }
-    // let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
+    let mut b = env_logger::Builder::from_default_env();
+    b.filter_module("html5ever", log::LevelFilter::Error);
+    b.filter_module("tokei", log::LevelFilter::Error);
+    b.filter_module("hyper", log::LevelFilter::Warn);
+    b.filter_module("tantivy", log::LevelFilter::Error);
+    if cfg!(debug_assertions) {
+        b.filter_level(log::LevelFilter::Debug);
+    }
+    let _ = b.try_init().map_err(|e| eprintln!("log: {e}"));
 
     // console_subscriber::init();
 
