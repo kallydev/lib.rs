@@ -390,8 +390,12 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
 #[must_use] pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
     let v02 = "0.2.99".parse().unwrap();
     let v01 = "0.1.99".parse().unwrap();
+    let v077 = "0.7.7".parse().unwrap();
     let v4 = "4.99.99".parse().unwrap();
     match name {
+        // ahash 0.7 uses defunct stdsimd feature.
+        "ahash" if requirement.matches(&v077) => true,
+
         "time" | "tokio" | "futures" | "opengl32-sys" | "uuid-sys" if requirement.matches(&v01) => true,
         "winapi" | "winmm-sys" if requirement.matches(&v01) || requirement.matches(&v02) => true,
         "tokio" | "secur32-sys" if requirement.matches(&v02) => true,
