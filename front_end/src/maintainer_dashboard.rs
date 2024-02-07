@@ -21,7 +21,7 @@ use kitchen_sink::SemVer;
 use kitchen_sink::UserType;
 use kitchen_sink::VersionReq;
 use kitchen_sink::Warning;
-use log::warn;
+use log::{debug, warn};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -379,8 +379,9 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (1, "*-sys crate without links property".into(), format!("If this crate uses C libraries with public symbols, consider adding links = \"{}\" to crate's Cargo.toml to avoid other libraries colliding with them. Note that the links property adds exclusivity to dependency resolution, but doesn't do any linking.", k.short_name().trim_end_matches("-sys").trim_start_matches("lib")).into(), None)
                 },
                 Warning::Reserved(reason) => {
+                    debug!("identified by: {reason}");
                     extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                    (1, "Crate is 'reserved'".into(), format!("(identified by: {reason}). Please be respectful of crates.io and don't squat crate names.").into(), None)
+                    (1, "Crate is 'reserved'".into(), format!("Please be respectful of crates.io and don't squat crate names.").into(), None)
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
                     let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };
