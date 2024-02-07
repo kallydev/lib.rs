@@ -103,7 +103,7 @@ impl SimpleCache {
         let conn = Connection::open(&self.url)?;
         conn.execute_batch("
             CREATE TABLE IF NOT EXISTS cache2 (key TEXT NOT NULL PRIMARY KEY, ver TEXT NOT NULL, data BLOB NOT NULL);
-            PRAGMA read_uncommitted;",
+            ",
         )?;
         Ok(conn)
     }
