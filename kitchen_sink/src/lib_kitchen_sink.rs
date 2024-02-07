@@ -2868,16 +2868,25 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> KResult<()> {
         running()?;
-        info!("Indexing {:?}", origin);
 
         let index = self.index()?;
         if !index.crate_exists(origin) {
             let _ = self.crate_db.delete_crate(origin).await;
-            debug!("reindexing non-existent create; purged {origin:?}");
+            debug!("reindexing non-existent create; deleted from db {origin:?}");
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
 
-        timeout("before-index", 3, self.crate_db.before_index_latest(origin).map_err(Arc::new).map_err(KitchenSinkErr::from)).await
+        let gh_throttling = self.gh.wait_time();
+        info!("Indexing {:?} (GH ratelimit: {}ms)", origin, gh_throttling.as_millis() as u32);
+
+        if maintenance_only_reindexing {
+            if gh_throttling > Duration::from_secs(2) {
+                return Err(KitchenSinkErr::GitHub("Not enough GitHub API quota to reindex the crate".into()));
+            }
+            tokio::time::sleep(gh_throttling).await;
+        }
+
+        timeout("before-index", 5, self.crate_db.before_index_latest(origin).map_err(Arc::new).map_err(KitchenSinkErr::from)).await
             .kontext("The crate hasn't been indexed yet, and the database seems too busy now")?;
 
         let (source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await

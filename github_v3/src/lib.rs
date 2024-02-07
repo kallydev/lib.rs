@@ -206,9 +206,17 @@ impl Client {
             query_string_started: false,
         }
     }
+
+    pub fn wait_time(&self) -> Duration {
+        self.inner.wait_time()
+    }
 }
 
 impl ClientInner {
+    fn wait_time(&self) -> Duration {
+        Duration::from_millis(self.wait_ms.load(SeqCst))
+    }
+
     // Get a single response
     async fn raw_get(&self, url: &str, config: &ConfigInner) -> Result<reqwest::Response, GHError> {
         debug_assert!(url.starts_with("https://api.github.com/"));
@@ -216,10 +224,10 @@ impl ClientInner {
         let mut retries = 5u8;
         let mut retry_delay = 1;
         loop {
-            let wait_ms = self.wait_ms.load(SeqCst);
-            if wait_ms > 0 {
+            let wait_duration = self.wait_time();
+            if wait_duration > Duration::ZERO {
                 // This has poor behavior with concurrency. It should be pacing all requests.
-                tokio::time::sleep(Duration::from_millis(wait_ms)).await;
+                tokio::time::sleep(wait_duration).await;
             }
 
             let mut req = self.client.get(url);

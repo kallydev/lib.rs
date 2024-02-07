@@ -110,6 +110,10 @@ impl GitHub {
         let _ = self.social.save();
     }
 
+    pub fn wait_time(&self) -> Duration {
+        self.client.wait_time()
+    }
+
     pub async fn user_by_email(&self, email: &str) -> CResult<Option<Vec<User>>> {
         let std_suffix = "@users.noreply.github.com";
         if let Some(rest) = email.strip_suffix(std_suffix) {
@@ -241,6 +245,11 @@ impl GitHub {
                 return Ok(payload);
             }
             info!("GH cache near miss {}@{ver} vs {}", key.0, key.1);
+        }
+        let throttle = self.wait_time();
+        if throttle > Duration::from_secs(1) {
+            warn!("Throttling GH access on cache miss ({}ms)", throttle.as_millis() as u32);
+            tokio::time::sleep(throttle).await;
         }
 
         let val = match Self::get_cached_miss(Box::pin(cb(&self.client)), key).await? {
