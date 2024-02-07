@@ -721,7 +721,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
             HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
         } else {
-            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish()
+            HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}&f=1", Encoded(fallback_query)))).finish()
         })
     }
     if let Some(keyword) = found_keyword {
@@ -745,7 +745,7 @@ fn path_to_rawtext(path: &str) -> Cow<'_, str> {
 fn query_from_rawtext(rawtext: &str) -> String {
     rawtext.split(|c: char| !c.is_alphanumeric())
         .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib" && p != "gh" && p != "lab")
-        .take(10).collect::<Vec<_>>().join(" OR ")
+        .take(10).collect::<Vec<_>>().join(" ")
 }
 
 async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Result<HttpResponse, ServerError> {
@@ -757,12 +757,12 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
     let item_label = item_label.to_owned();
     let state = state.clone();
     let rawtext = path_to_rawtext(path).trim_matches('/').replace('/', " ");
-    let query = query_from_rawtext(&rawtext);
+    let fallback_query = query_from_rawtext(&rawtext);
 
     Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
-        let results = state.index.search(&query, 7, true).unwrap_or_default();
+        let results = state.index.search_fallback(&fallback_query, 7).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        front_end::render_404_page(&mut page, &query, &item_label, &rawtext, &results.crates, &state.markup)?;
+        front_end::render_404_page(&mut page, &fallback_query, &item_label, &rawtext, &results.crates, &state.markup)?;
         Ok(Rendered { page: Page::Html(StatusCode::NOT_FOUND, page), cache_time: 0, cdn_cache: false, enc: None, refresh: false, last_modified: None })
     })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?))
 }
@@ -1932,24 +1932,32 @@ fn is_alnum_dot(q: &str) -> bool {
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
     let qs = qstring::QString::from(qs.as_str());
-    let q = qs.get("q").unwrap_or("").trim_start();
+    let q = qs.get("q").unwrap_or_default().trim_start();
+    let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();
     if q.is_empty() {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
+    let bot = is_bot(&req);
 
     let state: &AServerState = req.app_data().expect("appdata");
     let query = q.to_owned();
     Ok(serve_page(Some(&req), tokio::task::spawn_blocking({
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
-            let mut results = state.index.search(&query, 150, true).context("Search index failure")?;
+            let limit = if bot && query.contains(' ') { 50 } else { 150 };
+            // stupid bots crawl did-you-mean links
+            let mut results = if !is_fallback_query {
+                state.index.search(&query, limit, true)
+            } else {
+                state.index.search_fallback(&query, limit / 2)
+            }.context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
             if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.5 {
                 return Ok(Rendered {
                     page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
-                    cache_time: 0, refresh: false, last_modified: None, cdn_cache: false, enc: None,
+                    cache_time: 60, refresh: false, last_modified: None, cdn_cache: false, enc: None,
                 });
             }
 

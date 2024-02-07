@@ -246,6 +246,22 @@ impl CrateSearchIndex {
             }).collect()
     }
 
+    /// Assume the query is garbage, and just show anything at all
+    pub fn search_fallback(&self, query_text: &str, limit: usize) -> tantivy::Result<SearchResults> {
+        let query_text = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
+        let results = self.search(&query_text, limit, true)?;
+
+        let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") } else if query_text.contains(' ') { query_text.replace('-', " OR ") } else {
+            return Ok(results);
+        };
+        if results.crates.len() >= limit && results.crates[0].crate_base_score > 0.4 {
+            return Ok(results);
+        }
+        let mut res = self.search(&fudged, limit, true)?;
+        res.nothing_found_without_dym = true;
+        Ok(res)
+    }
+
     /// if `sort_by_query_relevance` is false, sorts by internal crate score (relevance is still used to select the crates)
     /// Second arg is distinctive keywords
     pub fn search(&self, query_text: &str, limit: usize, sort_by_query_relevance: bool) -> tantivy::Result<SearchResults> {
@@ -257,8 +273,10 @@ impl CrateSearchIndex {
         let expanded_limit = (limit + 50 + limit / 2).max(200); // 200 is a hack for https://github.com/tantivy-search/tantivy/issues/700
         let mut docs = self.fetch_docs(&searcher, &query, expanded_limit)?;
 
-        // the query could be a crate name, and tantivy keeps missing exact matches!
-        self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
+        if sort_by_query_relevance {
+            // the query could be a crate name, and tantivy keeps missing exact matches!
+            self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
+        }
 
         let nothing_found_without_dym = docs.is_empty();
         let mut dym = self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?;
@@ -315,8 +333,17 @@ impl CrateSearchIndex {
         // This truncates to the limit
         let crates = move_representative_crates_to_top(&keywords, docs, limit);
 
-        let normalized_query = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
-        if normalized_query != query_text && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
+        let mut normalize_changed = false;
+        let normalized_query = query_text.split(' ')
+            .filter(|&w| w != "OR" && w != "AND")
+            .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .map(|w| {
+                let n = self.normalize_keyword(w);
+                if n != w { normalize_changed = true; }
+                n
+            }).join(" ");
+        if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
 
         Ok(SearchResults { crates, dym, nothing_found_without_dym, keywords })
     }
