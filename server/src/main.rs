@@ -191,7 +191,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         page_cache_dir,
         data_dir: data_dir.clone(),
         rt,
-        background_job: tokio::sync::Semaphore::new(5),
+        background_job: tokio::sync::Semaphore::new(15),
         foreground_job: tokio::sync::Semaphore::new(FOREGROUND_JOB_MAX_PERMITS),
         start_time: Instant::now(),
         last_ok_response: AtomicU32::new(0),

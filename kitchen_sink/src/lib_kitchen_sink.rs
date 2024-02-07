@@ -574,7 +574,7 @@ impl KitchenSink {
             stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).kontext("tmp3")?,
             is_deprecated_crate: TempCache::new(data_path.join("deprecated2.tmp"), Duration::ZERO).kontext("tmpdp")?,
             throttle: tokio::sync::Semaphore::new(40),
-            auto_indexing_throttle: tokio::sync::Semaphore::new(4),
+            auto_indexing_throttle: tokio::sync::Semaphore::new(6),
             crate_rustc_compat_cache: RwLock::default(),
             crate_rustc_compat_db: OnceCell::new(),
             event_log: EventLog::new(data_path.join("event_log.db")).kontext("events")?,
@@ -1307,9 +1307,11 @@ impl KitchenSink {
                     return Err(KitchenSinkErr::CacheExpired.into());
                 } else {
                     debug!("Getting/indexing {:?}", origin);
-                    let _th = timeout("autoindex-wait", 29, self.auto_indexing_throttle.acquire().map_err(|e| {
-                        KitchenSinkErr::TimedOut(format!("can't get a lock for reindexing {e}").into(), 29)
-                    })).await?;
+                    let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
+                        KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
+                    })).await.map_err(|e| {
+                        KitchenSinkErr::Context(format!("The server needs to reload data of {}, but is currently too busy reloading other crates", origin.package_name_icase()).into(), e.into())
+                    })?;
                     timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
                         .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
                         .kontext("Error during reindexing of the crate")?;
@@ -2265,7 +2267,6 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     pub fn update_crate_index(&self) {
-        self.clear_loaded_rich_crate_version_cache();
         let index = self.index().unwrap();
         let _ = index.update_crate_index().map_err(|e| error!("index update: {e}"));
         // something new could have been cached while the index has been updating
