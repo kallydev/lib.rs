@@ -44,14 +44,14 @@
             @if !p.dym.is_empty() {
                 <p>
                     Did you mean @for q in p.dym {
-                        <a href="@url.search_lib_rs(q)">@q</a>?
+                        <a rel="nofollow" href="@url.search_lib_rs(q)">@q</a>?
                     }
                 </p>
             } else {
                 @if let Some(iter) = p.alternative_searches() {
                     <p>@query
                         @for (query, label) in iter {
-                            <a href="@url.search_lib_rs(&query)">…@label</a>?
+                            <a rel="nofollow" href="@url.search_lib_rs(&query)">…@label</a>?
                         }
                     </p>
                 }
@@ -128,7 +128,7 @@
                     Narrow the search:
                 }
                 @for (is_last, (n, (query, label))) in iter.enumerate().identify_last() {
-                    <a href="@url.search_lib_rs(&query)">@if n == 0 {
+                    <a rel="nofollow" href="@url.search_lib_rs(&query)">@if n == 0 {
                         @if let SearchKind::Keyword(query) = p.query { @query }
                         @if let SearchKind::Query(query) = p.query { @query }
                     } else {…}@label</a>@if !is_last {,}
