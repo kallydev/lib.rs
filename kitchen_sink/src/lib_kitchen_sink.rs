@@ -4,6 +4,7 @@ extern crate log;
 mod ablocklist;
 mod yearly;
 
+use core::sync::atomic::Ordering::Relaxed;
 use crate::SharedEvent::CrateNeedsReindexing;
 use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
@@ -2575,7 +2576,7 @@ impl KitchenSink {
     pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = blocking::awatch("tc1", join_all(krate.category_slugs().iter().map(|slug| async move {
-            let c = timeout("top category", 6, self.top_crates_in_category(slug, rend)).await?;
+            let c = timeout("top category", 3, self.top_crates_in_category(slug, rend)).await?;
             Ok::<_, KitchenSinkErr>((c, slug))
         }))).await;
         cats.into_iter().filter_map(|cats| match cats {
@@ -4733,11 +4734,13 @@ impl KitchenSink {
     #[inline(never)]
     async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, rend: &RendCtx) {
         let with_owners = {
+            let errors = &AtomicU32::new(0);
             let deadline = Instant::now() + Duration::from_millis(1500 + crates.len() as u64 * 8);
             futures::stream::iter(crates.drain(..)).map(|(o, relevance_score)| async move {
-            if Instant::now() > deadline {
+            let num_errors = errors.load(Relaxed);
+            if Instant::now() > deadline || num_errors > 15 {
                 if !rend.is_incomplete() {
-                    warn!("Everything timed out in ranking");
+                    warn!("knock_duplicates giving up {num_errors}");
                     rend.set_incomplete();
                 }
                 return Some((o, relevance_score, vec![], vec![]));
@@ -4752,11 +4755,13 @@ impl KitchenSink {
                     c.keywords().to_vec()
                 },
                 Err(_) => {
-                    warn!("{:?} Timed out in ranking", o);
+                    let n = errors.fetch_add(1, Relaxed);
+                    warn!("{o:?} Timed out in ranking {n}");
                     Vec::new()
                 },
                 Ok(Err(e)) => {
-                    warn!("Skipping dedup {:?} because {}", o, e);
+                    let n = errors.fetch_add(1, Relaxed);
+                    warn!("Skipping dedup {o:?} {n} because {e}");
                     for e in anyhow::Error::new(e).chain() {
                         warn!(" • because {}", e);
                     }
@@ -4767,7 +4772,7 @@ impl KitchenSink {
             owners.retain(|o| !o.not_a_person && o.github_id.is_some());
             Some((o, relevance_score, owners, keywords))
         })
-        .buffer_unordered(20)
+        .buffer_unordered(15)
         .filter_map(|x| async {x})
         .collect::<Vec<_>>().await
         };
