@@ -23,7 +23,7 @@ log = "0.4.17"
 fs4 = "0.7"
 
 [dev-dependencies]
-env_logger = { version = "0.10.0", default-features = false }
+env_logger = { version = "0.11.1", default-features = false }
 
 [lints]
 workspace = true
