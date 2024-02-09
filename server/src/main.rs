@@ -208,28 +208,25 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     state.rt.spawn({
         let state = state.clone(); // not Arc
         async move {
+            let mut batch_size = 10;
             loop {
                 // must reload subscriber to avoid holding a reference to the old db after crates reload
                 let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
-                for _ in 0..300 {
-                    use kitchen_sink::SharedEvent::*;
-                    let Ok(batch) = subscriber.next_batch().await else { break; };
+                for _ in 0..30 {
+                    let Ok(mut batch) = subscriber.next_batch(batch_size.max(1)).await else { batch_size /= 2; break; };
                     debug!("Got events from the log {:?}", batch);
-                    for ev in batch.filter_map(|e| e.ok()) {
+                    batch.allow_auto_ack(false);
+
+                    let batch_res = try_join_all(batch.by_ref().filter_map(|e| e.ok()).map(|ev| async {
+                        use kitchen_sink::SharedEvent::*;
                         match ev {
-                            CrateUpdated(origin_str) => {
-                                info!("New crate updated {origin_str}");
-                                let o = Origin::from_str(&origin_str);
-                                let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
-                                let _ = fs::remove_file(cache_path);
-                            },
                             CrateIndexed(origin_str) => {
                                 info!("Purging local cache {}", origin_str);
                                 let o = Origin::from_str(&origin_str);
                                 state.crates.load().clear_local_cache_for_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
                                 let _ = fs::remove_file(&cache_path);
-                                background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o.clone(), 600)), Purge::Crate(o));
+                                background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o.clone(), 600)), Purge::Crate(o)).await?;
                             },
                             CrateNeedsReindexing(origin_str) => {
                                 info!("Heard about outdated crate {}", origin_str);
@@ -248,6 +245,12 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 let _ = fs::remove_file(state.page_cache_dir.join("_new_.html"));
                             },
                         }
+                        Ok::<_, anyhow::Error>(())
+                    })).await;
+                    if (batch_res.is_ok() || batch_size == 1) && batch.ack().is_ok() {
+                        batch_size = (10 + batch_size)/2;
+                    } else {
+                        batch_size = 1;
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }

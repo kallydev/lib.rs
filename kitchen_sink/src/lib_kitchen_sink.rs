@@ -479,8 +479,6 @@ pub enum SharedEvent {
     CrateIndexed(String),
     // Origin serialized
     CrateNeedsReindexing(String),
-    /// Newer crates.io release found
-    CrateUpdated(String),
     DailyStatsUpdated,
 }
 

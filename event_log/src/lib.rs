@@ -95,6 +95,7 @@ impl<T: DeserializeOwned + Serialize + Clone> EventLog<T> {
 #[derive(Debug)]
 pub struct EventBatch<'sub, T: DeserializeOwned + Serialize + Clone> {
     db: Arc<Db>,
+    allow_ack_on_drop: bool,
     ack: Option<u64>,
     sub: &'sub Subscription<T>,
     events: Vec<(u64, Vec<u8>)>,
@@ -104,6 +105,21 @@ pub struct EventBatch<'sub, T: DeserializeOwned + Serialize + Clone> {
 impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
     pub fn is_empty(&mut self) -> bool {
         self.events.is_empty()
+    }
+
+    pub fn allow_auto_ack(&mut self, allow_ack_on_drop: bool) {
+        self.allow_ack_on_drop = allow_ack_on_drop;
+    }
+
+    pub fn ack(&mut self) -> Result<(), Error> {
+        if let Some(ack) = self.ack {
+            blocking::block_in_place("ack", || {
+                let conn = self.db.db()?;
+                self.sub.mark_ack(ack, &conn)
+            }).map_err(|e| { error!("drop-ack: {}", e); e })
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -118,14 +134,10 @@ impl<T: DeserializeOwned + Serialize + Clone> Iterator for EventBatch<'_, T> {
 
 impl<T: DeserializeOwned + Serialize + Clone> Drop for EventBatch<'_, T> {
     fn drop(&mut self) {
-        if std::thread::panicking() {
+        if std::thread::panicking() || !self.allow_ack_on_drop {
             return;
         }
-
-        if let Some(ack) = self.ack {
-            let _ = self.db.db().and_then(|conn| self.sub.mark_ack(ack, &conn))
-                .map_err(|e| error!("drop-ack: {}", e));
-        }
+        let _ = self.ack();
     }
 }
 
@@ -137,18 +149,21 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
         Ok(())
     }
 
-    fn fetch_batch(&self) -> Result<EventBatch<'_, T>> {
+    fn fetch_batch(&self, batch_size: usize) -> Result<EventBatch<'_, T>> {
         // TODO: some kind of lock against concurrent access, so that last_event_id isn't messed up
         let db_arc = self.db.upgrade().ok_or(Error::Gone)?;
         let events = {
             let db = db_arc.db()?;
-            let mut q = db.prepare_cached("SELECT e.id, e.data FROM events e WHERE e.id > (SELECT last_event_id FROM subscribers WHERE name = ?1) ORDER BY e.id LIMIT 10")?;
-            let mut events = q.query_map([&self.name], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
+            let mut q = db.prepare_cached("SELECT e.id, e.data
+                FROM events e WHERE e.id > (SELECT last_event_id FROM subscribers WHERE name = ?1)
+                ORDER BY e.id LIMIT ?")?;
+            let mut events = q.query_map((&self.name, batch_size), |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
             events.reverse(); // batch iterator pops them!
             events
         };
         Ok(EventBatch {
             sub: self,
+            allow_ack_on_drop: true,
             ack: None,
             events,
             db: db_arc,
@@ -156,11 +171,11 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
         })
     }
 
-    pub async fn next_batch(&mut self) -> Result<EventBatch<'_, T>> {
+    pub async fn next_batch(&mut self, batch_size: usize) -> Result<EventBatch<'_, T>> {
         let mut wait = 2;
         loop {
             let mut batch = blocking::block_in_place(format_args!("batch w={wait}"), || {
-                self.fetch_batch()
+                self.fetch_batch(batch_size)
             })?;
             if !batch.is_empty() {
                 debug!("found event batch for {} with events {}-{}", self.name, batch.events[0].0, batch.events.last().unwrap().0);

@@ -7,7 +7,7 @@ async fn main() -> Result<()> {
     let mut s = e.subscribe("log viewer")?;
 
     loop {
-        let batch = s.next_batch().await?;
+        let batch = s.next_batch(10).await?;
         for e in batch {
             println!("{e:?}");
         }
