@@ -1191,7 +1191,7 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    let stale = is_bot(&req);
+    let stale = is_bot(&req) || req.headers().contains_key(header::IF_NONE_MATCH);
     let cache_time = 600;
     let purge = Purge::Crate(origin.clone());
     Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
@@ -1352,7 +1352,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     let state: &AServerState = req.app_data().expect("appdata");
     let mut cache_time = 6 * 3600;
     Ok(serve_page(Some(&req),
-        with_file_cache(state, "_stats_.html", cache_time, false, {
+        with_file_cache(state, "_stats_.html", cache_time, true, {
             let state = state.clone();
             run_timeout("globstats", 90, async move {
                 let crates = state.crates.load();
@@ -1471,7 +1471,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
 
             if !is_fresh && !allow_stale && !stopped() {
-                background_refresh(state.clone(), cache_file, generate, purge);
+                let _ = background_refresh(state.clone(), cache_file, generate, purge);
             }
             let body = page.html.into_owned();
             return Ok(Rendered {
@@ -1619,7 +1619,8 @@ impl ServerState {
 
 #[tracing::instrument(level = "debug", skip(state, generate, purge))]
 #[inline(never)]
-async fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, mut purge: Purge) -> Result<(), anyhow::Error> {
+// It must not be an `async fn`!
+fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, mut purge: Purge) -> impl Future<Output=Result<(), anyhow::Error>> + 'static + Send {
     rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, async move {
         running()?;
         let mut should_purge_now = true;
@@ -1686,7 +1687,7 @@ async fn background_refresh(state: AServerState, cache_file: PathBuf, generate: 
             state.purge(&purge).await
         }
         res
-    }).await
+    })
 }
 
 #[inline(never)]
@@ -1884,9 +1885,14 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
         let mut hasher = blake3::Hasher::new();
         hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
         hasher.update(&body);
-        let etag = format!("\"{}{}{:.16}\"", if refresh { "tmp" } else { "" }, enc.as_deref().unwrap_or_default(), base64::encode(hasher.finalize().as_bytes()));
+        let etag = format!("\"{}{}{}{:.12}\"",
+            body.len(),
+            if refresh { "tmp" } else { "" },
+            enc.as_deref().unwrap_or_default(),
+            base64::encode(hasher.finalize().as_bytes()),
+        );
 
-        if if_none_match.map_or(false, |i| i.contains(&etag)) {
+        if !refresh && if_none_match.map_or(false, |i| i.contains(&etag)) {
             status = StatusCode::NOT_MODIFIED;
         }
 

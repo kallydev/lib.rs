@@ -11,7 +11,7 @@ impl Cdn {
     pub(crate) fn new(zone: &str, bearer: &str) -> Result<Self, anyhow::Error> {
         Ok(Self {
             purge_url: format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"),
-            fetcher: Fetcher::new_with_headers(1, [
+            fetcher: Fetcher::new_with_headers(5, [
                 (header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {bearer}"))?),
             ].into_iter().collect()),
         })
