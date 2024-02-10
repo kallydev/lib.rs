@@ -2,7 +2,7 @@ use parse_cfg::Target;
 use once_cell::sync::Lazy;
 use ahash::HashMap;
 use ahash::HashMapExt;
-use log::{info, error};
+use log::{info, error, debug};
 use parking_lot::Mutex;
 use rich_crate::Origin;
 use rusqlite::*;
@@ -191,7 +191,7 @@ impl CompatRanges {
 
     #[must_use] pub fn oldest_ok_certain(&self) -> Option<RustcMinorVersion> {
         self.ok.iter()
-            .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
+            .filter(|(_, c)| c.0 == Compat::VerifiedWorks)
             .map(|(&v, _)| v)
             .next()
     }
@@ -377,6 +377,34 @@ impl BuildDb {
 
             // fix data after all the changes
             c.normalize();
+        }
+    }
+
+    // Assume semver-compatible crates don't break compat
+    pub fn postprocess_compat_optimistic_lax_msrv(compat: &mut CompatByCrateVersion) {
+        let mut prev: Option<(_, &SemVer)> = None;
+        let mut changes_left = 0; // change only a few versions, because MSRV could vary over time
+        for (ver, c) in compat.iter_mut() {
+            match prev {
+                Some((prev_oldest_ok_c, prev_ver)) if changes_left > 0 && ver.major == prev_ver.major && ver.pre == prev_ver.pre && (ver.major != 0 || ver.minor == prev_ver.minor) && prev_oldest_ok_c > c.newest_bad().unwrap_or(0) => {
+                    let new_oldest_ok = c.oldest_ok_certain().unwrap_or(999);
+                    if new_oldest_ok <= prev_oldest_ok_c {
+                        changes_left = 5;
+                    } else if (ver.minor != prev_ver.minor || ver.major == 0 || !ver.pre.is_empty()) && new_oldest_ok > prev_oldest_ok_c {
+                        changes_left -= 1;
+                    }
+                    debug!("{ver} may be compatible with rust {prev_oldest_ok_c} of {prev_ver} {changes_left}");
+                    c.add_compat(prev_oldest_ok_c, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
+                    c.normalize();
+                    if new_oldest_ok < prev_oldest_ok_c {
+                        prev = Some((new_oldest_ok, ver));
+                    }
+                },
+                _ => {
+                    prev = c.oldest_ok_certain().zip(Some(ver));
+                    changes_left = 5;
+                }
+            }
         }
     }
 

@@ -3320,6 +3320,7 @@ impl KitchenSink {
         Ok(u)
     }
 
+    /// For validator
     pub fn rustc_compatibility_no_deps(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let db = self.build_db()?;
         self.rustc_compatibility_inner_non_recursive(all, &db)
@@ -3432,7 +3433,9 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn rustc_compatibility(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
-        Ok(self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap())
+        let mut c = self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap();
+        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c);
+        Ok(c)
     }
 
     /// Relaxes heuristics to run more builds
@@ -3452,7 +3455,10 @@ impl KitchenSink {
         spawn_blocking(move || {
             let mut all = db.get_all_compat_by_crate().map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             // TODO: apply rustc_release_from_date
-            all.iter_mut().for_each(|(_, v)| BuildDb::postprocess_compat(v));
+            all.par_iter_mut().for_each(|(_, v)| {
+                BuildDb::postprocess_compat(v);
+                BuildDb::postprocess_compat_optimistic_lax_msrv(v);
+            });
             Ok(all)
         }).await?
     }
