@@ -3060,24 +3060,25 @@ impl KitchenSink {
 
     fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> KResult<Vec<(f32, String)>> {
         let keywords_from_source_code;
+        debug!("text_from_source_code: {:#?}", text_from_source_code);
         let mut readme_sections = feat_extractor::filter_sections_by_relevance(manifest, readme_by_section);
 
         let num_source_code_keywords = text_from_source_code.idents.len();
+        let max_keyword_weight = text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
         if num_source_code_keywords > 0 {
-            let preferred_size = (num_source_code_keywords/4).max(25).min(150);
-            let chunk_size = (num_source_code_keywords + preferred_size - 1) / preferred_size;
-            keywords_from_source_code = text_from_source_code.idents.chunks(chunk_size).map(|chunk| {
+            keywords_from_source_code = text_from_source_code.idents.chunks(2).map(|chunk| {
                 let avg = (chunk.iter().map(|&(w, _)| f64::from(w)).sum::<f64>() / chunk.len() as f64) as f32;
                 let mut chunk_as_text = String::with_capacity(chunk.len()*8);
                 chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
-                (avg, chunk_as_text)
+                (avg / max_keyword_weight, chunk_as_text)
             }).collect_vec();
-            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w, k.as_str())));
+            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w * 0.6, k.as_str())));
         }
 
+        let max_doc_weight = text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
         for (w, text) in &text_from_source_code.doc {
-            let w = *w as f32 / 24.;
-            readme_sections.push((w.min(0.4) + (w/16.), text));
+            let w = *w as f32 / max_doc_weight;
+            readme_sections.push((w * 0.4, text));
         }
         Ok(feat_extractor::extract_and_normalize_text_phrases(manifest, github_description, &readme_sections))
     }
