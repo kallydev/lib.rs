@@ -325,7 +325,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             }
         })
         .filter(|c| {
-            c.rustc_compat.oldest_ok().unwrap_or(999) > 1+c.rustc_compat.newest_bad().unwrap_or(0)
+            c.rustc_compat.oldest_ok_certain().unwrap_or(999) > 1+c.rustc_compat.newest_bad().unwrap_or(0)
         })
         .collect();
 
