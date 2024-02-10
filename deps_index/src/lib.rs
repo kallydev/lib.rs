@@ -7,7 +7,7 @@ use triomphe::Arc;
 use std::path::PathBuf;
 
 mod deps_stats;
-mod git_crates_index;
+mod index_of_git_crates;
 pub use crates_index::Crate as CratesIndexCrate;
 pub use crates_index::Version as CratesIndexVersion;
 pub use deps_stats::*;
@@ -34,7 +34,7 @@ pub enum DepsErr {
     #[error("Index is empty or parsing failed")]
     IndexBroken,
     #[error("Error in git index file {0:?}: {1}")]
-    GitIndexFile(PathBuf, String),
+    LocalGitIndexFile(PathBuf, String),
     #[error("Git crate {0:?} can't be indexed, because it's not on the list")]
     GitCrateNotAllowed(Origin),
 

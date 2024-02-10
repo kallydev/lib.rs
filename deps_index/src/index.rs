@@ -11,7 +11,7 @@ pub use crates_index::Version;
 use util::PushInCapacity;
 use crate::deps_stats::DepsStats;
 use crate::DepsErr;
-use crate::git_crates_index::GitIndex;
+use crate::index_of_git_crates::LocalGitCratesIndex;
 pub use crates_index::Crate;
 use crates_index::Dependency;
 use log::{debug, warn, info, error};
@@ -273,7 +273,7 @@ impl CratesIoIndexLookup {
 pub struct Index {
     indexed_crates_lazy: RwLock<CratesIoIndexLookup>,
     crates_index_path: PathBuf,
-    git_index: GitIndex,
+    git_index: LocalGitCratesIndex,
 
     pub(crate) inter: ArcSwap<StringInterner>,
     pub(crate) deps_set_cache: DashMap<DepNameVersionSym, HashMap<Features, DepSetResult>, util::FxHasherBuilder>,
@@ -285,7 +285,7 @@ impl Index {
     pub fn new(data_dir: &Path) -> Result<Self, DepsErr> {
         let crates_index_path = data_dir.join("index");
         Ok(Self {
-            git_index: GitIndex::new(data_dir)?,
+            git_index: LocalGitCratesIndex::new(data_dir)?,
             deps_set_cache: DashMap::with_capacity_and_hasher(10000, Default::default()),
             inter: ArcSwap::new(StringInterner::new().into()),
             deps_stats: std::sync::OnceLock::new(),
