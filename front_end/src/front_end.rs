@@ -586,17 +586,6 @@ fn limit_text_len_test() {
     assert_eq!("hello (world)…", limit_text_len("hello (world) long! lorem ipsum", 1, 15));
 }
 
-/// Ructe doesn't like complex expressions…
-trait MyAsStr {
-    fn as_str(&self) -> Option<&str>;
-}
-
-impl<S: AsRef<str>> MyAsStr for Option<S> {
-    fn as_str(&self) -> Option<&str> {
-        self.as_ref().map(|s| s.as_ref())
-    }
-}
-
 fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
     let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
         s.contains("](") || // url

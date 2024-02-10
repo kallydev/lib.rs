@@ -336,59 +336,6 @@ enum Payload {
     Dud,
 }
 
-impl Payloadable for Vec<CommitMeta> {
-    fn to(&self) -> Payload {
-        Payload::Meta(self.clone())
-    }
-
-    fn from(p: Payload) -> Option<Self> {
-        match p {
-            Payload::Meta(d) => Some(d), _ => None,
-        }
-    }
-}
-
-impl Payloadable for Vec<UserContrib> {
-    fn to(&self) -> Payload {
-        Payload::Contrib(self.clone())
-    }
-
-    fn from(p: Payload) -> Option<Self> {
-        match p {
-            Payload::Contrib(d) => Some(d), _ => None,
-        }
-    }
-}
-
-impl Payloadable for SearchResults<User> {
-    fn to(&self) -> Payload {
-        Payload::Res(self.clone())
-    }
-
-    fn from(p: Payload) -> Option<Self> {
-        match p {
-            Payload::Res(d) => Some(d), _ => None,
-        }
-    }
-}
-
-impl Payloadable for User {
-    fn to(&self) -> Payload {
-        Payload::User(self.clone())
-    }
-
-    fn from(p: Payload) -> Option<Self> {
-        match p {
-            Payload::User(d) => Some(d), _ => None,
-        }
-    }
-}
-
-pub(crate) trait Payloadable: Sized {
-    fn to(&self) -> Payload;
-    fn from(val: Payload) -> Option<Self>;
-}
-
 #[cfg(test)]
 #[tokio::test(flavor = "multi_thread")]
 async fn github_contrib() {
