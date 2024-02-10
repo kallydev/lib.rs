@@ -18,8 +18,8 @@ use std::io::BufReader;
 use std::io::Write;
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 6; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 3;
+const CONCURRENCY: usize = 5; // builds in parallel
+const MAX_OLD_VERSIONS: usize = 10;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
@@ -149,7 +149,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 let possible_rusts = available_rust_versions.iter().enumerate()
                 .filter(|&(_, &minor)| {
-                    minor > min_ver && minor < max_ver
+                    minor == best_ver || (minor > min_ver && minor <= max_ver)
                 })
                 .filter(|&(_, &v)| {
                     !existing_info.iter().any(|inf| inf.rustc_version == v)
@@ -304,7 +304,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
                 + if !has_ever_built && has_failed && has_anything_built_ok_yet { 15 } else { 0 } // unusable data? try fixing first
                 + if has_ever_built { 0 } else { 2 } // move to better ones
                 + if newest_bad < compat.newest_bad_certain().unwrap_or(0) { 5 } else { 0 } // really unusable data
-                + if compat.oldest_ok_certain().unwrap_or(999) > oldest_ok { 2 } else { 0 } // haven't really checked min ver yet
+                + if compat.oldest_ok_certain().unwrap_or(999) > oldest_ok { 5 } else { 0 } // haven't really checked min ver yet
                 + if newest_bad > 29 { 1 } else { 0 } // don't want to check old crap
                 + if no_compat_bottom { 2 } else { 0 } // don't want to show 1.0 as compat rust
                 + if oldest_ok  > 35 { 1 } else { 0 }
@@ -346,7 +346,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         candidates.truncate(3); // don't waste time on broken crates
     }
 
-    try_join_all(candidates.iter_mut().take(3).map(|c| { async move {
+    try_join_all(candidates.iter_mut().take(1).map(|c| { async move {
         let meta = crates.crate_files_summary_from_crates_io_tarball(&c.crate_name, &c.version.to_string()).await?;
         let msrv = crates.index_msrv_from_manifest(&Origin::from_crates_io_name(&c.crate_name), &meta.manifest)?;
         if msrv > 1 {

@@ -653,6 +653,7 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (76, "ptr_addr_eq"),
 (76, "ptr_from_ref"),
 (76, "result_option_inspect"),
+(76, "riscv_ratified"),
 (76, "std_hash_exports"),
 (76, "type_name_of_val"),
 ];
