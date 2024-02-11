@@ -33,11 +33,11 @@
           @if c.has_authors {
             <th>By</th>
           }
-          @if c.has_deps_changes {
-            <th class="deps">Dependency changes</th>
-          }
           @if c.has_feat_changes {
             <th>Features</th>
+          }
+          @if c.has_deps_changes {
+            <th class="deps">Dependency changes</th>
           }
           <th class="dl">Downloads/<abbr title="month">mo</abbr></th>
           <th class="msrv"><abbr title="minimum supported rust version">MSRV</abbr></th>
@@ -64,7 +64,7 @@
             @v.release_date.format("%b %e, %Y")
             @if v.yanked { <del> }
           </td>
-          @if c.has_authors {
+          @if c.has_authors && !c.authors_in_feat_column {
             <td>@if let Some((login, name)) = &v.published_by {
                 @if v.yanked && v.yanked_by != v.published_by { <del> }
                 <a href="@url.crate_owner_by_github_login(login)">@name.as_deref().unwrap_or(login)</a>
@@ -76,6 +76,37 @@
                 }
               }
             </td>
+          }
+
+          @if c.has_feat_changes {
+          <td class="feat" @if c.authors_in_feat_column { colspan="2" }>
+            @if c.has_authors && c.authors_in_feat_column {
+              <div>@if let Some((login, name)) = &v.published_by {
+                  @if v.yanked && v.yanked_by != v.published_by { <del> }
+                  <a href="@url.crate_owner_by_github_login(login)">@name.as_deref().unwrap_or(login)</a>
+                  @if v.yanked && v.yanked_by != v.published_by { </del> }
+                }
+                @if v.yanked && v.yanked_by != v.published_by {
+                  @if let Some((login, name)) = &v.yanked_by {
+                    <div class="yanked" title="yanked by"><a href="@url.crate_owner_by_github_login(login)">@name.as_deref().unwrap_or(login)</a></div>
+                  }
+                }
+              </div>
+            }
+            @if !v.feat_added.is_empty() || !v.feat_removed.is_empty() {
+              @if c.authors_in_feat_column && v.published_by.is_some() {
+                <p>@if v.feat_added.is_empty() {Features removed} else if v.feat_removed.is_empty() {Features added} else {Feature changes}:</p>
+              }
+              <ul>
+                @for f in &v.feat_added {
+                  <li class="add"><ins>@if c.most_recent_features.contains(f) {<a href="@url.features(&c.origin, Some(f))">@f</a>} else {@f}</ins></li>
+                }
+                @for f in &v.feat_removed {
+                  <li class="rm"><del>@f</del></li>
+                }
+              </ul>
+            }
+          </td>
           }
           @if c.has_deps_changes {
           <td class="deps">
@@ -89,20 +120,6 @@
                 }
                 @for dep in &v.deps_removed {
                   <li class="rm"><del>@dep</del></li>
-                }
-              </ul>
-            }
-          </td>
-          }
-          @if c.has_feat_changes {
-          <td class="feat">
-            @if !v.feat_added.is_empty() || !v.feat_removed.is_empty() {
-              <ul>
-                @for f in &v.feat_added {
-                  <li class="add"><ins>@if c.most_recent_features.contains(f) {<a href="@url.features(&c.origin, Some(f))">@f</a>} else {@f}</ins></li>
-                }
-                @for f in &v.feat_removed {
-                  <li class="rm"><del>@f</del></li>
                 }
               </ul>
             }
