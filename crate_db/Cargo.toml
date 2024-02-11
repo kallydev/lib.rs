@@ -12,6 +12,7 @@ path = "src/lib_crate_db.rs"
 [dependencies]
 rusqlite = "0.30.0"
 rich_crate = { path = "../rich_crate" }
+feat_extractor = { path = "../feat_extractor" }
 categories = { path = "../categories" }
 blocking = { path = "../blocking" }
 util = { path = "../util" }

@@ -3087,7 +3087,9 @@ impl KitchenSink {
                 chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
                 (avg / max_keyword_weight, chunk_as_text)
             }).collect_vec();
-            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w * 0.6, k.as_str())));
+            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w * 0.4, k.as_str())));
+            let keyword_max = text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
+            readme_sections.extend(text_from_source_code.idents.iter().take(10).map(|(w, k)| ((*w as f32 / keyword_max) * 0.6, k.as_str())));
         }
 
         let max_doc_weight = text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;

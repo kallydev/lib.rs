@@ -44,7 +44,7 @@ impl DetailedFeatures {
 
             for (k, v) in f.get_values() {
                 let mut comment = String::new();
-                for k in &k {
+                for &k in &k {
                     // TODO: stop at lines that look like commented-out TOML and reject all lines before
                     Self::decor_to_comment(k.decor().prefix(), true, false, &mut comment);
                 }

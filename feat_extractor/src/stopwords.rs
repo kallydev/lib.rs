@@ -1,9 +1,8 @@
-use lazy_static::lazy_static;
-use std::collections::{HashMap, HashSet};
+use once_cell::sync::Lazy;
+use ahash::{HashMap, HashSet};
 
-lazy_static! {
     /// ignore these as keywords
-    pub(crate) static ref STOPWORDS: HashSet<&'static str> = [
+pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [
     "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs",
     "accidentally", "additional", "adds", "against", "all", "allow", "allows",
     "already", "also", "alternative", "always", "an", "and", "any", "appropriate",
@@ -31,15 +30,15 @@ lazy_static! {
     "very", "via", "want", "way", "well", "we'll", "what", "when", "where", "which",
     "while", "will", "wip", "with", "without", "working", "works", "writing",
     "written", "yet", "you", "your", "build status", "meritbadge", "common",
-    "respective-method",
+    "respective-method", "time-ms", "returned", "requested", "out", "cause",
     "file was generated", "easy to use", "general-purpose", "fundamental",
     "zlib-license", "full-featured", "pure-rust", "equivalent", "nearly",
     "expected", "flavored", "between", "beautiful", "www", "active-development",
     "several", "simple-to-use", "apache2-license", "mit-license",
-    ].iter().copied().collect();
+    ].iter().copied().collect());
 
     /// If one is present, ignore the others
-    pub(crate) static ref COND_STOPWORDS: HashMap<&'static str, Option<&'static [&'static str]>> = [
+pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static str]>>> = Lazy::new(|| [
         ("game-engine", Some(&["game", "ffi"][..])),
         ("game-engines", Some(&["game", "ffi"])),
         ("game-development", Some(&["game", "ffi"])),
@@ -89,8 +88,10 @@ lazy_static! {
         ("ios", Some(&["core"])),
         ("macos", Some(&["core"])),
         ("osx", Some(&["core"])),
+        ("cli", Some(&["exit-code"])),
         ("mac", Some(&["core"])),
         ("module", Some(&["core"])),
+        ("config-dir", Some(&["application-secret", "exit-code"])),
         ("convolution", Some(&["kernel"])),
         ("wasm", Some(&["embedded", "javascript", "cli", "no-std", "no_std", "feature:no_std", "deploy"])),
         ("javascript", Some(&["embedded", "no-std", "no_std", "feature:no_std", "ecma"])),
@@ -234,5 +235,5 @@ lazy_static! {
         ("squatting", None), // spam
         ("malware", None), // spam
         ("unfinished", None), // spam
-    ].iter().copied().collect();
-}
+    ].iter().copied().collect());
+

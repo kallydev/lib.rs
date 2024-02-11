@@ -28,6 +28,8 @@ use triomphe::Arc;
 use util::CowAscii;
 use util::pick_top_n_unstable_by;
 use util::SmolStr;
+use feat_extractor::stopwords::KEYWORD_STOPWORDS as STOPWORDS;
+use feat_extractor::stopwords::COND_STOPWORDS;
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 
@@ -49,8 +51,6 @@ pub enum Error {
 pub mod builddb;
 
 mod schema;
-mod stopwords;
-use crate::stopwords::{COND_STOPWORDS, STOPWORDS};
 
 
 pub struct CrateDb {

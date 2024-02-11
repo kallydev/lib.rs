@@ -262,7 +262,7 @@ impl Collect {
     fn rust_code_stats(&mut self, file_stem: &str, file_content: &str) {
         match synscrape::ModuleScrape::from_file(file_stem, file_content) {
             Ok(m) => self.items.push(m),
-            Err(e) => log::error!("syn parse error: {e}"),
+            Err(e) => log::warn!("syn parse error: {file_stem} {e}"),
         };
     }
 }
