@@ -16,7 +16,7 @@ use ahash::HashMap;
 use ahash::HashSet;
 use util::SmolStr;
 use log::debug;
-use rich_crate::{RichCrate, RichCrateVersion};
+use rich_crate::{CrateOwner, RichCrate, RichCrateVersion};
 use semver::Version as SemVer;
 use std::mem;
 
@@ -30,6 +30,7 @@ pub struct AllVersions<'a> {
     pub(crate) has_feat_changes: bool,
     pub(crate) has_deps_changes: bool,
     pub(crate) most_recent_features: HashSet<&'a str>,
+    pub(crate) only_owner: Option<CrateOwner>,
 }
 
 #[derive(Debug)]
@@ -317,16 +318,17 @@ impl<'a> AllVersions<'a> {
         }
 
         // don't show authors only if there's only one owner, and all publishes/yanks are by them
-        let has_authors = only_owner.map_or(true, |only_owner| {
+        let has_authors = only_owner.as_ref().map_or(true, |only_owner| {
             version_history.iter()
             .flat_map(|v| v.published_by.iter().map(|(l, _)| l).chain(v.yanked_by.iter().map(|(l, _)| l)))
-            .any(|login| login != &only_owner.crates_io_login)
+            .any(move |login| login != &only_owner.crates_io_login)
         });
 
         Ok(Self {
             has_authors,
             has_feat_changes: version_history.iter().any(|v| !v.feat_added.is_empty() || !v.feat_removed.is_empty()),
             has_deps_changes: version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty()),
+            only_owner,
             changelog_url,
             most_recent_features,
             version_history,

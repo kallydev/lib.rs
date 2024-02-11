@@ -128,6 +128,13 @@
         </tr>
       }
       </table>
+      @if !c.has_authors {
+        @if let Some(only_owner) = &c.only_owner {
+          @if let Some(login) = only_owner.github_login() {
+            <p>All published by <a href="@url.crate_owner_by_github_login(login)">@only_owner.name().unwrap_or(login)</a>.</p>
+          }
+        }
+      }
       <p>Minimum Supported Rust Version (<abbr>MSRV</abbr>) is only approximate. A range of two versions means "oldest rustc verified to work ~ oldest rustc that might work". Actual <abbr>MSRV</abbr> will vary depending on crate features, target platform, and dependency versions. The data is estimated based on the latest stable Rust version available at the time the crate has been published and <code>cargo check</code> on Linux/aarch64.</p>
     </div>
   </main>
