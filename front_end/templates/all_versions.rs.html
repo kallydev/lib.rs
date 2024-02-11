@@ -43,7 +43,7 @@
           <th class="msrv"><abbr title="minimum supported rust version">MSRV</abbr></th>
         </tr>
       @for v in c.version_history.iter().rev() {
-        <tr class="@if v.yanked {yanked} @if v.is_semver_major_change {break}">
+        <tr class="@if v.yanked {yanked} @if v.is_semver_major_change {break}" id="version-@v.version">
           <th class="ver">
             @if !v.yanked {
               @if let Some(url) = url.crates_io_crate_at_version(&c.origin, &v.version.to_string()) {
@@ -81,7 +81,7 @@
           @if c.has_feat_changes {
           <td class="feat" @if c.authors_in_feat_column { colspan="2" }>
             @if c.has_authors && c.authors_in_feat_column {
-              <div>@if let Some((login, name)) = &v.published_by {
+              <div class="by">@if let Some((login, name)) = &v.published_by {
                   @if v.yanked && v.yanked_by != v.published_by { <del> }
                   <a href="@url.crate_owner_by_github_login(login)">@name.as_deref().unwrap_or(login)</a>
                   @if v.yanked && v.yanked_by != v.published_by { </del> }
@@ -95,7 +95,7 @@
             }
             @if !v.feat_added.is_empty() || !v.feat_removed.is_empty() {
               @if c.authors_in_feat_column && v.published_by.is_some() {
-                <p>@if v.feat_added.is_empty() {Features removed} else if v.feat_removed.is_empty() {Features added} else {Feature changes}:</p>
+                <p>Feature@if v.feat_added.is_empty() {s removed} else if v.feat_removed.is_empty() {s added} else { changes}</p>
               }
               <ul>
                 @for f in &v.feat_added {
@@ -115,8 +115,10 @@
                 @for (dep, origin) in &v.deps_added {
                   <li class="add"><ins><a href="@url.crate_by_origin(origin)">@dep</a></ins></li>
                 }
-                @for (dep,ver) in &v.deps_upgraded {
-                  <li class="up">@dep <ins>@ver</ins></li>
+                @for (dep, ver, link_it) in &v.deps_upgraded {
+                  <li class="up">@if let Some(origin) = link_it {<a
+                    href="@url.all_versions(origin).unwrap_or_else(||url.crate_by_origin(origin))#version-@ver">}@dep <ins>@ver</ins>@if link_it.is_some() {</a>}
+                  </li>
                 }
                 @for dep in &v.deps_removed {
                   <li class="rm"><del>@dep</del></li>

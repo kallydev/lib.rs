@@ -27,6 +27,7 @@ pub struct AllVersions<'a> {
     pub(crate) changelog_url: Option<String>,
     pub(crate) capitalized_name: String,
     pub(crate) has_authors: bool,
+    pub(crate) authors_in_feat_column: bool,
     pub(crate) has_feat_changes: bool,
     pub(crate) has_deps_changes: bool,
     pub(crate) most_recent_features: HashSet<&'a str>,
@@ -43,7 +44,7 @@ pub(crate) struct VerRow<'a> {
     // pub git_rev: Option<String>,
     pub deps_added: Vec<(&'a str, Origin)>,
     pub deps_removed: Vec<&'a str>,
-    pub deps_upgraded: Vec<(&'a str, SmolStr)>,
+    pub deps_upgraded: Vec<(&'a str, SmolStr, Option<Origin>)>,
     pub feat_added: Vec<&'a str>,
     pub feat_removed: Vec<&'a str>,
     pub dl: DownloadsBar,
@@ -219,7 +220,7 @@ impl<'a> AllVersions<'a> {
                             // both versions have the same crate
                             for (k, new) in new_v {
                                 if prev_v.get(k).is_none() && deps_upgraded.len() < MAX_CHANGES {
-                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into()));
+                                    deps_upgraded.push((new_k.into_inner(), new.to_string().into(), None));
                                 }
                             }
                         },
@@ -317,6 +318,15 @@ impl<'a> AllVersions<'a> {
             i.dl.num_width = 4. + 7. * (i.dl.str.0.len() + i.dl.str.1.len()) as f32; // approx visual width of the number
         }
 
+        let mut limit_link_spam = HashMap::default();
+        for (dep, _, link_it) in version_history.iter_mut().rev().flat_map(|v| v.deps_upgraded.iter_mut()) {
+            let n = limit_link_spam.entry(*dep).or_insert(0u8);
+            if *n < 3 {
+                *n += 1;
+                *link_it = Some(Origin::from_crates_io_name(*dep));
+            }
+        }
+
         // don't show authors only if there's only one owner, and all publishes/yanks are by them
         let has_authors = only_owner.as_ref().map_or(true, |only_owner| {
             version_history.iter()
@@ -324,11 +334,15 @@ impl<'a> AllVersions<'a> {
             .any(move |login| login != &only_owner.crates_io_login)
         });
 
+        let has_feat_changes = version_history.iter().any(|v| !v.feat_added.is_empty() || !v.feat_removed.is_empty());
+        let has_deps_changes = version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty());
+
         Ok(Self {
             has_authors,
-            has_feat_changes: version_history.iter().any(|v| !v.feat_added.is_empty() || !v.feat_removed.is_empty()),
-            has_deps_changes: version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty()),
+            authors_in_feat_column: has_authors && has_deps_changes && has_feat_changes,
             only_owner,
+            has_feat_changes,
+            has_deps_changes,
             changelog_url,
             most_recent_features,
             version_history,
