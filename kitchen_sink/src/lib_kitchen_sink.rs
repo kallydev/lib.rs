@@ -3694,7 +3694,7 @@ impl KitchenSink {
         // and neither parent nor child may want false association
 
         let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
-        if parent.is_yanked() {
+        if parent.is_yanked() || parent.is_hidden() {
             return None;
         }
         if Box::pin(self.are_namespace_related(&parent, child)).await.ok()?.is_some() {
@@ -3713,7 +3713,7 @@ impl KitchenSink {
         // Don't recommend cryptocrap to normal people
         let a_is_dodgy = a.category_slugs().iter().any(|s| &**s == "cryptography::cryptocurrencies");
         let b_is_dodgy = b.category_slugs().iter().any(|s| &**s == "cryptography::cryptocurrencies");
-        if a_is_dodgy != b_is_dodgy {
+        if a_is_dodgy != b_is_dodgy || a.is_spam() || b.is_spam() || a.is_hidden() || b.is_hidden() {
             return Ok(None);
         }
 
