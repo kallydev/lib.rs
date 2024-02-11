@@ -123,7 +123,7 @@ impl<'a> CratePageRevDeps<'a> {
                 let deps = s.rev_dep_names_default.iter().chain(s.rev_dep_names_optional.iter()).chain(s.rev_dep_names_dev.iter());
                 futures::future::join_all(deps.map(|rev_dep| async move {
                     let origin = Origin::from_crates_io_name(rev_dep);
-                    let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin)).await
+                    let downloads = timeout_at(deadline, kitchen_sink.downloads_per_month(&origin, false)).await
                         .unwrap_or(Ok(Some(100))); // if it times out, don't assume zero
                     let downloads = downloads.ok().and_then(|x| x).unwrap_or(0) as u32;
                     let crates_io_crates = &*index.crates_io_crates().unwrap();

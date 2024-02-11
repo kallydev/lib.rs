@@ -360,6 +360,7 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
     let t = kitchen_sink.traction_stats(origin, stats).await?;
     let r = kitchen_sink.crate_ranking_for_builder(origin).await?;
     let dl = kitchen_sink.downloads_per_month_or_equivalent(origin).await?.unwrap_or(0);
+    let dl2 = kitchen_sink.downloads_per_month(origin, false).await?.unwrap_or(0);
     let dep = stats.crates_io_dependents_stats_of(origin);
     let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap(), stats).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
@@ -368,7 +369,7 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
 
     writeln!(out, "<pre>{t:#?}
 rank: {r}
-dl: {dl}
+dl: {dl} {dl2}
 pop: {pop:#?}
 {dep:#?}
 {deprecated}

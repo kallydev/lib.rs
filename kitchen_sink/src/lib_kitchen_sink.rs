@@ -680,12 +680,24 @@ impl KitchenSink {
     }
 
     #[inline]
-    fn summed_year_downloads(&self, crate_name: &str, curr_year: u16) -> KResult<[u32; 366]> {
+    fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, denoised: bool) -> KResult<[u32; 366]> {
         let curr_year_data = self.yearly.get_crate_year(crate_name, curr_year).kontext("Download history database")?.unwrap_or_default();
         let mut summed_days = [0; 366];
         for (_, days) in curr_year_data {
             for (sd, vd) in summed_days.iter_mut().zip(days.0.iter()) {
                 *sd += *vd;
+            }
+        }
+        if denoised {
+            let mut moving_max = summed_days[..5].iter().copied().max().unwrap_or(0).max(1000);
+            for day in summed_days.iter_mut().skip(5) {
+                if *day > moving_max {
+                    // don't believe in sudden usage spikes
+                    *day = (*day).min(moving_max * 3 / 2 + 100);
+                    moving_max = *day;
+                } else {
+                    moving_max = moving_max * 7/8;
+                }
             }
         }
         Ok(summed_days)
@@ -801,7 +813,7 @@ impl KitchenSink {
         let mut ratios = Vec::new();
         ratios.try_reserve(all_crates.len())?;
 
-        let _ = self.summed_year_downloads("libc", curr_year); // prefetch outside of par_iter reduce locking there
+        let _ = self.summed_year_downloads("libc", curr_year, false); // prefetch outside of par_iter reduce locking there
 
         let deadline = Instant::now() + Duration::from_secs(10);
         ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
@@ -810,7 +822,7 @@ impl KitchenSink {
                     if Instant::now() > deadline {
                         return None;
                     }
-                    let d = self.summed_year_downloads(crate_name, curr_year).ok()?;
+                    let d = self.summed_year_downloads(crate_name, curr_year, false).ok()?;
                     let prev_week_avg = average_nonzero(&d[day_of_year-shortlen*2 .. day_of_year-shortlen], 7, true);
                     if prev_week_avg < 70. * missing_data_factor { // it's too easy to trend from zero downloads!
                         return None;
@@ -921,7 +933,7 @@ impl KitchenSink {
         }
 
         // normalize data sample to be proportional to montly downloads
-        let actual_downloads_per_month = self.downloads_per_month(origin).await?.unwrap_or(total as usize * 30 / days.max(3)); // avoid div/0 and extremes from incomplete data
+        let actual_downloads_per_month = self.downloads_per_month(origin, false).await?.unwrap_or(total as usize * 30 / days.max(3)); // avoid div/0 and extremes from incomplete data
         Ok(out.into_iter().map(|(k,v)|
             (k.clone(), (v as usize * actual_downloads_per_month / total.max(1) as usize) as u32)
         ).collect())
@@ -934,7 +946,7 @@ impl KitchenSink {
         let mut now = Utc::now().date_naive();
 
         let mut curr_year = now.year() as u16;
-        let mut summed_days = self.summed_year_downloads(k.name(), curr_year)?;
+        let mut summed_days = self.summed_year_downloads(k.name(), curr_year, false)?;
 
         let day_of_year = now.ordinal0();
         let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
@@ -953,7 +965,7 @@ impl KitchenSink {
                 let year = this_date.year() as u16;
                 if year != curr_year {
                     curr_year = year;
-                    summed_days = self.summed_year_downloads(k.name(), curr_year)?;
+                    summed_days = self.summed_year_downloads(k.name(), curr_year, false)?;
                 }
                 let day_of_year = this_date.ordinal0() as usize;
                 if summed_days[day_of_year] > 0 {
@@ -1132,11 +1144,11 @@ impl KitchenSink {
         }).map_err(KitchenSinkErr::from))).await?
     }
 
-    fn downloads_per_month_cached(&self, origin: &Origin, mut now: NaiveDate) -> KResult<Option<usize>> {
+    fn downloads_per_month_from_history(&self, origin: &Origin, mut now: NaiveDate, denoised: bool) -> KResult<Option<usize>> {
         Ok(match origin {
             Origin::CratesIo(name) => {
                 let mut curr_year = now.year() as u16;
-                let mut summed_days = self.summed_year_downloads(name, curr_year)?;
+                let mut summed_days = self.summed_year_downloads(name, curr_year, denoised)?;
 
                 let day_of_year = now.ordinal0();
                 let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
@@ -1152,7 +1164,7 @@ impl KitchenSink {
                     let year = this_date.year() as u16;
                     if year != curr_year {
                         curr_year = year;
-                        summed_days = self.summed_year_downloads(name, curr_year)?;
+                        summed_days = self.summed_year_downloads(name, curr_year, denoised)?;
                     }
                     let day_of_year = this_date.ordinal0() as usize;
                     total += summed_days[day_of_year] as usize;
@@ -1168,11 +1180,11 @@ impl KitchenSink {
     }
 
     #[inline]
-    pub async fn downloads_per_month(&self, origin: &Origin) -> KResult<Option<usize>> {
+    pub async fn downloads_per_month(&self, origin: &Origin, denoised: bool) -> KResult<Option<usize>> {
         Ok(match origin {
             Origin::CratesIo(name) => {
                 let now = Utc::now().date_naive();
-                if let Some(total) = self.downloads_per_month_cached(origin, now).kontext("Cached downloads stats")? {
+                if let Some(total) = self.downloads_per_month_from_history(origin, now, denoised).kontext("Cached downloads stats")? {
                     return Ok(Some(total));
                 }
                 // Downloads are scraped daily, so <1 day crates need a fallback
@@ -1184,7 +1196,7 @@ impl KitchenSink {
     }
 
     pub async fn downloads_per_month_or_equivalent(&self, origin: &Origin) -> KResult<Option<usize>> {
-        if let Some(dl) = self.downloads_per_month(origin).await? {
+        if let Some(dl) = self.downloads_per_month(origin, true).await? {
             return Ok(Some(dl));
         }
 
@@ -2683,7 +2695,7 @@ impl KitchenSink {
                 continue;
             }
 
-            let (downloads, contrib) = futures::join!(self.downloads_per_month(origin), self.all_contributors(&k));
+            let (downloads, contrib) = futures::join!(self.downloads_per_month(origin, true), self.all_contributors(&k));
             let downloads = downloads?.unwrap_or(1000);
             let (authors, _teams) = contrib?;
 
@@ -2801,7 +2813,7 @@ impl KitchenSink {
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn index_crate(&self, k: &RichCrate, score: f64) -> KResult<()> {
         running()?;
-        self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin()).await?).await?;
+        self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin(), true).await?).await?;
         Ok(())
     }
 
@@ -4504,7 +4516,7 @@ impl KitchenSink {
         // people expect sorting by downloads, even though it's meh, so compromise on half-users half-downloads
         let now = Utc::now().date_naive();
         for (origin, _, popularity) in &mut out {
-            *popularity *= self.downloads_per_month_cached(origin, now).unwrap_or_default().unwrap_or(0) as f64;
+            *popularity *= self.downloads_per_month_from_history(origin, now, true).unwrap_or_default().unwrap_or(0) as f64;
         }
         pick_top_n_unstable_by(&mut out, limit, |a,b| b.2.total_cmp(&a.2));
         Ok(out.into_iter().map(|(o, _, p)| (o,p)).collect())

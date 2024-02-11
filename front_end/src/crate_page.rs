@@ -178,7 +178,7 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
             blocking::awatch("%C", async { if top_category.is_some() { Ok(None) } else { kitchen_sink.top_keyword(all).await }}),
             blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
-            blocking::awatch("%7", kitchen_sink.downloads_per_month(origin)),
+            blocking::awatch("%7", kitchen_sink.downloads_per_month(origin, false)),
             blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
             blocking::awatch("%9", kitchen_sink.vets_for_crate(origin)),
             blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver)),

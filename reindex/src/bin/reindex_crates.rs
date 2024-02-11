@@ -362,7 +362,7 @@ impl Reindexer {
         let image_deadline = Instant::now() + Duration::from_secs(2);
         let stats = crates.index()?.deps_stats()?;
 
-        let (traction_stats, downloads_per_month, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest, changelog) = futures::join!(
+        let (traction_stats, downloads_per_month_or_equivalent, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest, changelog) = futures::join!(
             run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
@@ -385,13 +385,13 @@ impl Reindexer {
         let vet_reviews = vet_reviews?;
         let has_vet_reviews = vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
         let has_vet_trust = vet_reviews.iter().any(|r| r.is_wildcard_trust());
-        let downloads_per_month = downloads_per_month?.unwrap_or(0) as u32;
+        let downloads_per_month_or_equivalent = downloads_per_month_or_equivalent?.unwrap_or(0) as u32;
         let advisories = crates.advisories_for_crate(origin)?;
         let semver: SemVer = k.version_semver()?;
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver)?;
         let has_crev_reviews = !crev_reviews.is_empty();
 
-        let (contrib_info, owners, is_repo_archived) = futures::try_join!(
+        let (contrib_info, owners, is_repo_archived, downloads_per_month) = futures::try_join!(
             run_timeout("contr", 20, Box::pin(crates.all_contributors(k))),
             run_timeout("own", 20, Box::pin(crates.crate_owners(k.origin(), CrateOwners::All))),
             async {
@@ -401,8 +401,10 @@ impl Reindexer {
                     }
                 }
                 Ok(false)
-            }
+            },
+            run_timeout("dl", 20, Box::pin(crates.downloads_per_month(&origin, false)))
         )?;
+        let downloads_per_month = downloads_per_month.unwrap_or(0);
 
         let contributors_count = contrib_info.0.len() as u32;
 
@@ -492,8 +494,8 @@ impl Reindexer {
             is_proc_macro: k.is_proc_macro(),
             has_docs_rs,
             is_nightly: k.is_nightly(),
-            downloads_per_month,
-            downloads_per_month_minus_most_downloaded_user: downloads_per_month, // fixed below
+            downloads_per_month: downloads_per_month_or_equivalent,
+            downloads_per_month_minus_most_downloaded_user: downloads_per_month_or_equivalent, // fixed below
             number_of_direct_reverse_deps: 0,
             number_of_indirect_reverse_deps: 0,
             number_of_indirect_reverse_optional_deps: 0,
@@ -522,11 +524,11 @@ impl Reindexer {
                 deps.rev_dep_names_optional.iter().map(|n| (n, true)))
                 .filter_map(|(name, opt)| Some((Origin::try_from_crates_io_name(name)?, opt)))
                 .map(|(o, opt)| async move {
-                    let dl = run_timeout("dlpm", 5, Box::pin(crates.downloads_per_month(&o))).await.unwrap_or_default().unwrap_or_default();
+                    let dl = run_timeout("dlpm", 5, Box::pin(crates.downloads_per_month(&o, true))).await.unwrap_or_default().unwrap_or_default();
                     if opt { dl / 2 } else { dl } // hyper-tls vs reqwest
                 })).await;
             let biggest = tmp.into_iter().max().unwrap_or(0);
-            temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month.saturating_sub(biggest as u32);
+            temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month_or_equivalent.saturating_sub(biggest as u32);
         }
 
         let is_deprecated = is_deprecated(k);
@@ -555,7 +557,7 @@ impl Reindexer {
         debug!("score {base_score:?} {temp_score:?} {overall:?}");
         let score = ranking::combined_score(&base_score, &temp_score, &overall);
 
-        Ok((downloads_per_month as usize, score))
+        Ok((downloads_per_month, score))
     }
 }
 
