@@ -2,7 +2,6 @@
 /// Trait to help insert commas, etc. in printed lists of iterated things
 pub trait IdentifyLast: Iterator + Sized {
     fn identify_last(self) -> LastIter<Self>;
-    fn peek_prev(self) -> PrevIter<Self>;
     /// Returns PREFIX
     fn comma_list(self, oxford: bool) -> CommaIter<Self>;
 }
@@ -13,9 +12,6 @@ where It: Iterator
     fn identify_last(mut self) -> LastIter<Self> {
         let e = self.next();
         LastIter { iter: self, buffer: e }
-    }
-    fn peek_prev(self) -> PrevIter<Self> {
-        PrevIter { iter: self, prev: None }
     }
     fn comma_list(self, oxford: bool) -> CommaIter<Self> {
         CommaIter { nth: 0, oxford, iter: self.identify_last() }
