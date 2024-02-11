@@ -53,6 +53,7 @@ pub(crate) struct VerRow<'a> {
     pub msrv: Option<(u16, u16, bool)>, // min version, max version, both are rustc minor v; true if certain
     pub version_url: Option<String>,
     pub version_url_label: &'static str,
+    pub links_changed: Option<(Option<&'a str>, Option<&'a str>)>,
 }
 
 /// Don't display everything for weird crates
@@ -103,7 +104,7 @@ impl<'a> AllVersions<'a> {
 
         let mut combined_meta: Vec<_> = {
             let index = kitchen_sink.index()?;
-            let crates_io_index = index.crates_io_crates()?;
+            let crates_io_index = &*index.crates_io_crates()?;
             all_versions.iter().filter_map(|version_meta| {
             let num = version_meta.version();
             let sem: SemVer = num.parse().ok()?;
@@ -154,6 +155,7 @@ impl<'a> AllVersions<'a> {
         let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
         let mut prev_features = None::<(HashSet<_>, _)>;
         let mut prev_semver = None::<SemVer>;
+        let mut prev_links = combined_meta.get(0).and_then(|(_, meta, ..)| meta.links());
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
             let advisory = advisories.iter()
                 .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&version))
@@ -188,6 +190,7 @@ impl<'a> AllVersions<'a> {
                 // everything intentionally left empty, don't update prev deps, so
                 // that only stable compares with stable
                 return VerRow {
+                    links_changed: None,
                     yanked,
                     security_advisory_url,
                     version,
@@ -206,6 +209,9 @@ impl<'a> AllVersions<'a> {
                     version_url_label: "",
                 }
             }
+
+            let links_changed = (version_meta.links() != prev_links).then_some((version_meta.links(), prev_links));
+            prev_links = version_meta.links();
 
             let mut feat_added = Vec::new();
             let mut feat_removed = Vec::new();
@@ -283,6 +289,7 @@ impl<'a> AllVersions<'a> {
             };
 
             VerRow {
+                links_changed,
                 security_advisory_url,
                 yanked,
                 version,
@@ -335,7 +342,7 @@ impl<'a> AllVersions<'a> {
         });
 
         let has_feat_changes = version_history.iter().any(|v| !v.feat_added.is_empty() || !v.feat_removed.is_empty());
-        let has_deps_changes = version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty());
+        let has_deps_changes = version_history.iter().any(|v| !v.deps_added.is_empty() || !v.deps_removed.is_empty() || !v.deps_upgraded.is_empty() || v.links_changed.is_some());
 
         Ok(Self {
             has_authors,

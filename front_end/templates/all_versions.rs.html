@@ -52,7 +52,7 @@
                 @v.version
               }
             } else {
-              <del>@v.version</del>
+              <del title="yanked">@v.version</del>
             }
             @if let Some(url) = &v.security_advisory_url {
               <a href="@url" title="issue">⚠️</a>
@@ -110,7 +110,7 @@
           }
           @if c.has_deps_changes {
           <td class="deps">
-            @if !v.deps_added.is_empty() || !v.deps_upgraded.is_empty() || !v.deps_removed.is_empty() {
+            @if !v.deps_added.is_empty() || !v.deps_upgraded.is_empty() || !v.deps_removed.is_empty() || v.links_changed.is_some() {
               <ul>
                 @for (dep, origin) in &v.deps_added {
                   <li class="add"><ins><a href="@url.crate_by_origin(origin)">@dep</a></ins></li>
@@ -120,8 +120,12 @@
                     href="@url.all_versions(origin).unwrap_or_else(||url.crate_by_origin(origin))#version-@ver">}@dep <ins>@ver</ins>@if link_it.is_some() {</a>}
                   </li>
                 }
-                @for dep in &v.deps_removed {
-                  <li class="rm"><del>@dep</del></li>
+                @for (i, dep) in v.deps_removed.iter().enumerate() {
+                  <li class="rm"><del @if i==0 {title="removed"}>@dep</del></li>
+                }
+                @if let Some((new_links, prev_links)) = v.links_changed {
+                  <li>links @if let Some(new_links) = new_links {<code>@new_links</code>}
+                    else {<del title="removed">@prev_links.unwrap_or("links")</del>}</li>
                 }
               </ul>
             }
