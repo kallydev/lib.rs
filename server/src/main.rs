@@ -1937,19 +1937,22 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     if q.is_empty() {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
-    let bot = is_bot(&req);
+
+    // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
+    // bots being lost in the see-also links)
+    if (is_fallback_query || q.contains(' ')) && is_bot(&req) {
+        return Ok(HttpResponse::Forbidden().insert_header((header::VARY, "user-agent")).finish());
+    }
 
     let state: &AServerState = req.app_data().expect("appdata");
     let query = q.to_owned();
     Ok(serve_page(Some(&req), tokio::task::spawn_blocking({
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
-            let limit = if bot && query.contains(' ') { 50 } else { 150 };
-            // stupid bots crawl did-you-mean links
             let mut results = if !is_fallback_query {
-                state.index.search(&query, limit, true)
+                state.index.search(&query, 150, true)
             } else {
-                state.index.search_fallback(&query, limit / 2)
+                state.index.search_fallback(&query, 50)
             }.context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items

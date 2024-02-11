@@ -1,12 +1,12 @@
 User-Agent: *
 Disallow: /keywords/
 Disallow: /install/
-Disallow: /search?
+Disallow: /search
 Disallow: /crates/faker
 
 User-Agent: *
 Disallow: /crates/*/source
-Disallow: /crates/*/versions
+Disallow: */versions
 Disallow: */source?at*
 Disallow: /~*/dash
 
