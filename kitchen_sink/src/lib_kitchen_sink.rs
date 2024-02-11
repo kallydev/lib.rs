@@ -3332,9 +3332,17 @@ impl KitchenSink {
             .map_err(|e| error!("bad compat: {}", e))
             .unwrap_or_default();
 
+        Self::add_compat_from_rustc(all, &mut c, 0);
+        // this is needed to copy build failures from non-matching versions to matching versions
+        BuildDb::postprocess_compat(&mut c);
+        Ok(c)
+    }
+
+    fn add_compat_from_rustc(all: &RichCrate, c: &mut CompatByCrateVersion, back_compat_policy: u16) {
         // insert versions that aren't in the db, to have the full list.
         // doing so before postproc will copy data to these.
-        for ver in all.versions().iter().filter(|v| !v.yanked) {
+        for (i, ver) in all.versions().iter().rev().filter(|v| !v.yanked).enumerate() {
+            let latest_version = i == 0;
             let semver: SemVer = match ver.num.parse() {
                 Ok(v) => v,
                 Err(e) => {
@@ -3345,13 +3353,22 @@ impl KitchenSink {
             let c = c.entry(semver).or_default();
 
             let created = ver.created_at;
-            if let Some(expected_rust) = Self::rustc_release_from_date(&created) {
-                c.add_compat(expected_rust, Compat::ProbablyWorks, Some("Assumed from release date".into()));
+            if let Some(newest_rust_at_release_date) = Self::rustc_release_from_date(&created) {
+                let newest_bad = c.newest_bad().unwrap_or(0);
+                if newest_bad >= newest_rust_at_release_date {
+                    continue;
+                }
+                // if we have no good data about recent compat, assume only compat with latest ver
+                let speculatively_back_compat = if latest_version || newest_bad < newest_rust_at_release_date.saturating_sub(6) {
+                    newest_rust_at_release_date
+                } else {
+                    // close small gaps in the data
+                    newest_rust_at_release_date.saturating_sub(back_compat_policy).max(newest_bad + 1)
+                };
+                let expected_rust = newest_rust_at_release_date.min(speculatively_back_compat);
+                c.add_compat(expected_rust, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}-{speculatively_back_compat}")));
             }
         }
-        // this is needed to copy build failures from non-matching versions to matching versions
-        BuildDb::postprocess_compat(&mut c);
-        Ok(c)
     }
 
     fn crate_rustc_compat_get_cached(&self, origin: &Origin) -> Option<CompatByCrateVersion> {
@@ -3606,6 +3623,8 @@ impl KitchenSink {
         }
         // postprocess (again) to update
         BuildDb::postprocess_compat(&mut c);
+        // Most crates support at least stable-3
+        Self::add_compat_from_rustc(all, &mut c, 2);
 
         self.crate_rustc_compat_set_cached(all.origin().clone(), c.clone());
         Ok(Some(c))
