@@ -1500,7 +1500,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
         }.instrument(tracing::debug_span!("g", cache_file_name))});
 
-    let rendered = match timeout(Duration::from_secs(if allow_stale {29} else {11}), generate_spawned).await {
+    let rendered = match timeout(Duration::from_secs(if allow_stale {13} else {8}), generate_spawned).await {
         Ok(res) => match res.map_err(KitchenSinkErr::from)? {
             Ok(rendered) => rendered,
             Err(err) => {

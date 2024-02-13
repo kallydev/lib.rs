@@ -137,7 +137,7 @@ impl Builder {
 struct ClientInner {
     client: reqwest::Client,
     // FIXME: this should be per endpoint, because search and others have different throttling
-    wait_ms: AtomicU64,
+    wait_until_timestamp_ms: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -179,7 +179,7 @@ impl Client {
                     .timeout(Duration::from_secs(20))
                     .build()
                     .unwrap(),
-                wait_ms: AtomicU64::new(0),
+                wait_until_timestamp_ms: AtomicU64::new(0),
             }),
         }
     }
@@ -214,7 +214,9 @@ impl Client {
 
 impl ClientInner {
     fn wait_time(&self) -> Duration {
-        Duration::from_millis(self.wait_ms.load(SeqCst))
+        let ts_ms = self.wait_until_timestamp_ms.load(SeqCst);
+        let until = SystemTime::UNIX_EPOCH + Duration::from_millis(ts_ms);
+        until.duration_since(SystemTime::now()).unwrap_or(Duration::ZERO)
     }
 
     // Get a single response
@@ -240,17 +242,19 @@ impl ClientInner {
             let headers = res.headers();
             let status = res.status();
 
-            let wait_ms = match (Self::rate_limit_remaining(headers), Self::rate_limit_reset(headers)) {
+            let now = SystemTime::now();
+            let wait_duration = match (Self::rate_limit_remaining(headers), Self::rate_limit_reset(headers)) {
                 (Some(rl), Some(rs)) => {
-                    rs.duration_since(SystemTime::now()).ok()
+                    rs.duration_since(now).ok()
                         .and_then(|d| d.checked_div(rl + 2))
-                        .and_then(|d| d.as_millis().try_into().ok())
-                        .unwrap_or(0)
-                        .min(30_000) // 30s wait max
+                        .unwrap_or(Duration::ZERO)
+                        .min(Duration::from_secs(30)) // 30s wait max
                 }
-                _ => if status == StatusCode::TOO_MANY_REQUESTS {3} else {0},
+                _ => Duration::from_secs(if status == StatusCode::TOO_MANY_REQUESTS {3} else {0}),
             };
-            self.wait_ms.store(wait_ms, SeqCst);
+            let wait_until = now + wait_duration;
+            let wait_until_timestamp_ms = wait_until.duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u64;
+            self.wait_until_timestamp_ms.store(wait_until_timestamp_ms, SeqCst);
 
             let should_wait_for_content = status == StatusCode::ACCEPTED;
             if should_wait_for_content && retries > 0 {
