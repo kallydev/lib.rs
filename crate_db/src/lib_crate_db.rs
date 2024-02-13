@@ -519,14 +519,16 @@ impl CrateDb {
         paths.remove(&child_path);
         let mut child_path = child_path.as_str();
 
-        loop {
-            child_path = child_path.rsplit_once('/').map_or("", |x| x.0);
-            if let Some(child) = paths.get(child_path) {
-                return Ok(Origin::try_from_crates_io_name(child));
-            }
-            if child_path.is_empty() {
-                // in these paths "" is the root
-                break;
+        if !child_path.is_empty() {
+            loop {
+                child_path = child_path.rsplit_once('/').map_or("", |x| x.0);
+                if let Some(child) = paths.get(child_path) {
+                    return Ok(Origin::try_from_crates_io_name(child));
+                }
+                if child_path.is_empty() {
+                    // in these paths "" is the root
+                    break;
+                }
             }
         }
 
