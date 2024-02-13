@@ -25,6 +25,8 @@ use std::sync::Arc;
 use tar::Archive;
 use util::SmolStr;
 
+mod dashboard_scrape;
+
 struct Incident<Date, Set> {
     start: Date, end: Date,
     headroom: u32, lookaround: u8,
@@ -109,6 +111,8 @@ async fn main() {
         let handle = tokio::runtime::Handle::current();
         let ksink = Arc::new(KitchenSink::new_default().await?);
         let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
+        let wk = Utc::now().iso_week();
+        let rust_usage_crates_io_stats = ksink.main_data_dir().join(format!("rust_usage_crates_io_stats-{}-{}.csv", wk.year(), wk.week()));
 
         let process_res = handle.clone().spawn_blocking({
             let last_fetch_timestamp_path = last_fetch_timestamp_path.clone();
@@ -242,6 +246,10 @@ async fn main() {
     }}).await??;
 
     if let Some((owners, date_of_file_str)) = process_res {
+        if let Err(e) = dashboard_scrape::refresh_usage(&rust_usage_crates_io_stats).await {
+            eprintln!("error: {e} in {rust_usage_crates_io_stats:?}");
+        }
+
         eprintln!("Upserting owners of {} crates", owners.len());
         ksink.index_crates_io_crate_all_owners(owners, date_of_file).await?;
         std::fs::write(&last_fetch_timestamp_path, date_of_file_str)?;

@@ -53,6 +53,8 @@ pub struct GlobalStats {
     pub(crate) rustc_stats_all: Vec<Compat>,
     pub(crate) rustc_stats_recent: Vec<Compat>,
     pub(crate) rustc_stats_recent_num: usize,
+
+    pub(crate) rustc_usage: Option<Vec<(u16, f32, f32)>>,
 }
 
 pub type CallbackFn = fn(&Urler, &str) -> String;
@@ -131,7 +133,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let (rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent) = block_in_place("rstats", move || {
         recent_rustc_stats(start, end, recent_crates, compat_data)
     })?;
-
+    let rustc_usage = kitchen_sink.get_rust_usage_crates_io_stats().map(make_rustc_usage_chart);
     let dl = downloads_over_time(start, end, kitchen_sink)?;
 
     assert!(dl.len() >= 52*2);
@@ -237,6 +239,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         rustc_stats_recent_num,
         hs_rev_deps,
         vs,
+        rustc_usage,
     };
 
     block_in_place("globhtml", move || {
@@ -252,6 +255,44 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         }, &dl, &stats, &urler)
     })?;
     Ok(())
+}
+
+fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32)> {
+    data.sort_unstable_by(|a,b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+
+    let mut out: Vec<_> = data.into_iter().map(|(ver, is_nightly, cnt)| {
+        (ver, is_nightly, cnt, 0, 0)
+    }).collect();
+
+    let mut sum_nightly = 0;
+    out.iter_mut().for_each(|(_, is_nightly, cnt, _, total_nightly)| {
+        if *is_nightly {
+            sum_nightly += *cnt;
+        }
+        *total_nightly = sum_nightly;
+    });
+
+    // x-nightly is older than x-stable
+    out.sort_unstable_by(|a,b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+
+    let mut sum = 0;
+    out.iter_mut().for_each(|(_, _, cnt, running_total, _)| {
+        sum += *cnt;
+        *running_total = sum;
+    });
+
+    let sum_scale = 100. / sum as f64;
+    out.into_iter()
+        .filter(|&(_, nightly, ..)| !nightly)
+        .filter(|&(ver, ..)| ver >= 65 || ver%5 == 0)
+        .filter(|&(.., total, _)| (total as f64) < (sum as f64 * 0.999))
+        .map(move |(ver, _, _, total, total_nightly)| {
+            let stable = total as f64 * sum_scale;
+            let nightly = total_nightly as f64 * sum_scale;
+
+            (ver, stable as f32, nightly as f32)
+        })
+        .collect()
 }
 
 fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> Option<Vs> {

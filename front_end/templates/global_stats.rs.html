@@ -9,6 +9,7 @@
 @use crate::templates::base_html;
 @use crate::templates::histogram_html;
 @use crate::templates::global_stats_rustc_html;
+@use crate::templates::global_stats_rustc_use_html;
 @use crate::Urler;
 
 @(page: &Page, dl_by_week: &[(u64, u64)], stats: &GlobalStats, url: &Urler)
@@ -32,6 +33,9 @@
 
     <main id="global-stats">
         <style>
+            #rustc-usage th, #rustc-usage td @{ padding: 0.2em 0.25em; text-align: left; font-weight: normal; white-space: nowrap @}
+            #rustc-usage td @{ border-left: 1px solid rgba(100,100,100,0.3); text-align: right @}
+            #rustc-usage .nightly td @{ border-top: 2px solid rgba(100,100,100,0.3); @}
             #global-stats p @{ max-width: 60em; text-wrap: balance; text-wrap: pretty; @}
             #global-stats h2 @{ margin-top: 1.5em; @}
             #rustc .breakdowns @{ display: flex; flex-wrap: wrap; @}
@@ -245,6 +249,13 @@ display: -webkit-box;
             <h3>@stats.rustc_stats_recent_num most recently updated crates</h3>
             @:global_stats_rustc_html(&stats.rustc_stats_recent)
         </section>
+        @if let Some(usage) = &stats.rustc_usage {
+            <section>
+                <h3>Usage of Rust versions based on crates.io requests</h3>
+                <p>This is based on preliminary request log data. This is not limited to real users, and includes automated traffic like CI.</p>
+                @:global_stats_rustc_use_html(usage)
+            </section>
+        }
       </div>
     </td></tr>
     </section>

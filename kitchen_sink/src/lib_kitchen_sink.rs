@@ -4467,6 +4467,24 @@ impl KitchenSink {
         Ok(self.stats_histograms.get(kind).kontext(kind)?)
     }
 
+    /// Rustc minor ver, is nightly, number of requests
+    pub fn get_rust_usage_crates_io_stats(&self) -> Option<Vec<(u16, bool, u64)>> {
+        let wk = (Utc::now() - Duration::from_secs(3600*22)).iso_week();
+        let path = self.main_data_dir().join(format!("rust_usage_crates_io_stats-{}-{}.csv", wk.year(), wk.week()));
+
+        let max_rust_ver = 3 + Self::rustc_release_from_date(&Utc::now())?;
+
+        let csv = std::fs::read_to_string(path).ok()?;
+        Some(csv.lines().filter(|l| !l.is_empty()).filter_map(|l| {
+            let mut p = l.split(',');
+            let v = p.next()?.parse().ok()?;
+            if v > max_rust_ver {
+                return None;
+            }
+            Some((v, p.next()? == "n", p.next()?.parse().ok()?))
+        }).collect())
+    }
+
     /// Direct reverse dependencies, but with release dates (when first seen or last used)
     pub fn index_dependers_liveness_ranges(&self, origin: &Origin, ranges: Vec<DependerChanges>) -> KResult<()> {
         self.depender_changes.set(origin.to_str(), ranges).kontext("Can't index depender changes")?;
