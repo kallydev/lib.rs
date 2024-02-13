@@ -3648,7 +3648,7 @@ impl KitchenSink {
     }.boxed()}
 
     fn rustc_release_from_date(date: &DateTime<Utc>) -> Option<u16> {
-        let zero = Utc.with_ymd_and_hms(2015,5,15,0,0,0).unwrap();
+        let zero = Utc.with_ymd_and_hms(2015,5,15,0,0,0).latest()?;
         let age = date.signed_duration_since(zero);
         let weeks = age.num_weeks();
         if weeks < 0 { return None; }
@@ -4909,8 +4909,10 @@ impl KitchenSink {
     }
 
     #[inline]
-    pub async fn recently_updated_crates_in_category(&self, slug: &str) -> KResult<Vec<Origin>> {
-        self.crate_db.recently_updated_crates_in_category(slug).await.kontext("recently_updated_crates_in_category")
+    pub async fn recently_updated_crates_in_category(&self, slug: &str, deadline: Instant, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
+        let mut crates = self.crate_db.recently_updated_crates_in_category(slug).await.kontext("recently_updated_crates_in_category")?;
+        self.make_recently_udpated_notable(&mut crates, deadline, rend).await;
+        Ok(crates)
     }
 
     /// Case sensitive!
@@ -4935,14 +4937,18 @@ impl KitchenSink {
         let mut crates = self.crate_db.recently_updated_crates(limit).await.kontext("notable_recently_updated_crates")?;
 
         if limit < 750 {
-            let now = Utc::now();
             let deadline = Instant::now() + Duration::from_millis(2500 + crates.len() as u64 * 16);
-            futures::stream::iter(crates.iter_mut()).for_each_concurrent(Some(20), |(o, rel)| async move {
-                *rel *= 0.1 + self.notable_recently_updated_big_update_score(o, now, deadline).await;
-            }).await;
-            self.knock_duplicates(&mut crates, rend).await;
+            self.make_recently_udpated_notable(&mut crates, deadline, rend).await;
         }
         Ok(crates)
+    }
+
+    async fn make_recently_udpated_notable(&self, crates: &mut Vec<(Origin, f64)>, deadline: Instant, rend: &RendCtx) {
+        let now = Utc::now();
+        futures::stream::iter(crates.iter_mut()).for_each_concurrent(Some(20), |(o, rel)| async move {
+            *rel *= 0.1 + self.notable_recently_updated_big_update_score(o, now, deadline).await;
+        }).await;
+        self.knock_duplicates(crates, rend).await;
     }
 
     // An update stays relevant for time proportional to time between previous updates

@@ -1023,12 +1023,12 @@ impl CrateDb {
     /// Newly added or updated crates in the category, filtered to include only not-terrible crates
     ///
     /// Returns `origin` strings
-    pub async fn recently_updated_crates_in_category(&self, slug: &str) -> FResult<Vec<Origin>> {
+    pub async fn recently_updated_crates_in_category(&self, slug: &str) -> FResult<Vec<(Origin, f64)>> {
         let slug = slug.to_owned();
         self.with_read("recently_updated_crates_in_category", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select max(created) + 3600*24*7 * c.rank_weight * k.ranking, -- week*rank ~= best this week
-                    k.origin
+                        k.origin, c.rank_weight * k.ranking
                     from categories c
                     join crate_versions v using (crate_id)
                     join crates k on v.crate_id = k.id
@@ -1040,7 +1040,7 @@ impl CrateDb {
                     limit 20
             "#)?;
             let q = query.query_map([&slug], |row| {
-                Ok(Origin::from_str(row.get_ref_unwrap(1).as_str()?))
+                Ok((Origin::from_str(row.get_ref_unwrap(1).as_str()?), row.get_unwrap(2)))
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("upd: {}", e)).ok());
             Ok(q.collect())

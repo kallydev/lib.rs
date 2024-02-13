@@ -3,6 +3,7 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use cargo_toml::MaintenanceStatus;
 use categories::CATEGORIES;
 use categories::Category;
 use categories::CategoryMap;
@@ -112,28 +113,29 @@ impl<'a> HomePage<'a> {
         let seen = &mut HashSet::with_capacity(5000);
         let deadline = Instant::now() + Duration::from_secs(48);
         let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline, rend).await;
-        blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen)).await;
+        blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen, rend)).await;
         all
     }
 
     /// Add most recently updated crates to the list of top crates in each category
-    fn add_updated_to_all_categories<'z, 's: 'z>(&'s self, cats: &'z mut [HomeCategory], seen: &'z mut HashSet<Origin>) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=()>>> {
+    fn add_updated_to_all_categories<'z, 's: 'z>(&'s self, cats: &'z mut [HomeCategory], seen: &'z mut HashSet<Origin>, rend: &'z RendCtx) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=()>>> {
         let deadline = Instant::now() + Duration::from_secs(5);
         Box::pin(async move {
         // it's not the same order as before, but that's fine, it adds more variety
         for cat in cats {
             // depth first
             let (_, recently_updated) = futures::join!(
-                self.add_updated_to_all_categories(&mut cat.sub, seen),
-                self.crates.recently_updated_crates_in_category(&cat.cat.slug)
+                self.add_updated_to_all_categories(&mut cat.sub, seen, rend),
+                self.crates.recently_updated_crates_in_category(&cat.cat.slug, deadline, rend)
             );
 
             // Aim for 140 characters of crate names, so that categories are visually similar
             let mut text_length = cat.top.iter().map(|c| c.short_name().len() as u32 + 1).sum::<u32>();
-            for c in recently_updated.expect("recently_updated_crates_in_category") {
-                if seen.insert(c.clone()) {
-                    if let Ok(Ok(c)) = timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c)).await {
-                        if c.is_hidden() || c.is_spam() {
+            for (o, _) in recently_updated.expect("recently_updated_crates_in_category") {
+                if seen.insert(o.clone()) {
+                    if let Ok(Ok(c)) = timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&o)).await {
+                        let m = c.maintenance();
+                        if c.is_yanked() || c.is_hidden() || c.is_spam() || c.repository().is_none() || (m != MaintenanceStatus::None && m != MaintenanceStatus::ActivelyDeveloped) {
                             continue;
                         }
                         text_length += c.short_name().len() as u32 + 1;
