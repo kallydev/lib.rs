@@ -40,19 +40,19 @@ RUN rustup set profile minimal
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    35+1,
-    40+1,
-    45+1,
-    50+1,
-    55+1,
-    56+1,
-    58+1,
-    60+1,
-    62+1,
-    66+1,
-    68+1,
-    69+1,
-    73+1,
+    35+2,
+    40+2,
+    45+2,
+    50+2,
+    55+2,
+    56+2,
+    58+2,
+    60+2,
+    62+2,
+    66+2,
+    68+2,
+    69+2,
+    73+2,
 ];
 
 use crate_db::builddb::*;
@@ -536,6 +536,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
                 echo >>"$stdoutfile" "CHECKING $rustver $crate_name $libver (minimal-versions)"
                 printf > Cargo.toml '[package]\nname="_____"\nversion="0.0.0"\n[profile.dev]\ndebug=false\n[dependencies]\n%s = "=%s"\n[dev-dependencies]\nminimal-versions-are-broken="1"' "$crate_name" "$libver";
                 rm -f Cargo.lock
+                export DOCS_RS=1
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +"$rustfetchver" -Z no-index-update -Z minimal-versions generate-lockfile;
                 timeout 40 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>>"$stderrfile";
             }}

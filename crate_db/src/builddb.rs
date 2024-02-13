@@ -2,7 +2,7 @@ use parse_cfg::Target;
 use once_cell::sync::Lazy;
 use ahash::HashMap;
 use ahash::HashMapExt;
-use log::{info, error, debug};
+use log::{info, error};
 use parking_lot::Mutex;
 use rich_crate::Origin;
 use rusqlite::*;
@@ -393,7 +393,6 @@ impl BuildDb {
                     } else if (ver.minor != prev_ver.minor || ver.major == 0 || !ver.pre.is_empty()) && new_oldest_ok > prev_oldest_ok_c {
                         changes_left -= 1;
                     }
-                    debug!("{ver} may be compatible with rust {prev_oldest_ok_c} of {prev_ver} {changes_left}");
                     c.add_compat(prev_oldest_ok_c, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
                     c.normalize();
                     if new_oldest_ok < prev_oldest_ok_c {

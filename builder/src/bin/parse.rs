@@ -656,6 +656,16 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (76, "riscv_ratified"),
 (76, "std_hash_exports"),
 (76, "type_name_of_val"),
+(77, "array_methods"),
+(77, "bound_map"),
+(77, "cow_from_array_ref"),
+(77, "file_create_new"),
+(77, "ip_in_core"),
+(77, "mutex_unpoison"),
+(77, "offset_of"),
+(77, "round_ties_even"),
+(77, "slice_first_last_chunk"),
+(77, "slice_group_by"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
@@ -713,6 +723,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("file not found for module") ||
                         desc.starts_with("could not parse/generate dep") ||
                         desc.contains("No such file or directory") ||
+                        desc.contains(" in `winapi`") || // we can't test windows
                         desc.starts_with("error: could not parse/generate dep") ||
                         desc.starts_with("couldn't create a temp dir:") {
                         return Err(format!("• err: broken build, ignoring: {desc}")); // oops, our bad
