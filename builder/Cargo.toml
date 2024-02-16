@@ -7,7 +7,7 @@ default-run = "builder"
 
 [dependencies]
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
-rusqlite = "0.30.0"
+rusqlite.workspace = true
 parking_lot = "0.12.1"
 chrono = { workspace = true }
 regex = { workspace = true }

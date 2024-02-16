@@ -10,7 +10,7 @@ name ="crate_db"
 path = "src/lib_crate_db.rs"
 
 [dependencies]
-rusqlite = "0.30.0"
+rusqlite.workspace = true
 rich_crate = { path = "../rich_crate" }
 feat_extractor = { path = "../feat_extractor" }
 categories = { path = "../categories" }
