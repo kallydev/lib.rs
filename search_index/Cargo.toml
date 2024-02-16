@@ -22,6 +22,7 @@ ahash = "0.8.0"
 levenshtein_automata = "0.2.1"
 unicase = "2.6.0"
 log = "0.4.20"
+deunicode = "1.4.2"
 
 [lints]
 workspace = true

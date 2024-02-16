@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
@@ -8,6 +9,9 @@ use levenshtein_automata::Distance;
 use levenshtein_automata::LevenshteinAutomatonBuilder;
 use log::debug;
 use rich_crate::Origin;
+use tantivy::tokenizer::Token;
+use tantivy::tokenizer::TokenStream;
+use tantivy::tokenizer::Tokenizer;
 use util::pick_top_n_unstable_by;
 use util::smol_fmt;
 use std::{fs, path::Path};
@@ -55,7 +59,7 @@ pub struct CrateSearchIndex {
     crate_score: Field,
 
     tantivy_index: Index,
-    synonyms: Synonyms,
+    synonyms: Arc<Synonyms>,
 }
 
 #[derive(Debug, Clone)]
@@ -92,15 +96,15 @@ pub struct Indexer {
 impl CrateSearchIndex {
     pub fn new(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
         let data_dir = data_dir.as_ref();
-        let synonyms = Synonyms::new(data_dir)?;
+        let synonyms = Arc::new(Synonyms::new(data_dir)?);
 
         let index_dir = data_dir.join("tantivy21");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
         let tantivy_index = Index::open_in_dir(index_dir)?;
+        tantivy_index.tokenizers().register("keywords", KewordTokenizer(synonyms.clone()));
         let schema = tantivy_index.schema();
-
 
         Ok(Self {
             tantivy_index,
@@ -117,14 +121,21 @@ impl CrateSearchIndex {
         })
     }
 
-    fn reset_db_to_empty(index_dir: &Path, synonyms: Synonyms) -> tantivy::Result<Self> {
+    fn reset_db_to_empty(index_dir: &Path, synonyms: Arc<Synonyms>) -> tantivy::Result<Self> {
         let _ = fs::create_dir_all(index_dir);
 
         let mut schema_builder = SchemaBuilder::default();
 
         let origin_pkey = schema_builder.add_text_field("origin", STRING | STORED);
         let crate_name_field = schema_builder.add_text_field("crate_name", STRING | STORED);
-        let keywords_field = schema_builder.add_text_field("keywords", TEXT | STORED);
+        let keyword_field_indexing = TextFieldIndexing::default()
+            .set_tokenizer("keywords")
+            .set_fieldnorms(false)
+            .set_index_option(IndexRecordOption::WithFreqs);
+        let keyword_options = TextOptions::default()
+            .set_indexing_options(keyword_field_indexing)
+            .set_stored();
+        let keywords_field = schema_builder.add_text_field("keywords", keyword_options);
         let description_field = schema_builder.add_text_field("description", TEXT | STORED);
         let text_field_indexing = TextFieldIndexing::default().set_tokenizer("en_stem").set_index_option(IndexRecordOption::WithFreqs);
         let text_options = TextOptions::default().set_indexing_options(text_field_indexing);
@@ -814,4 +825,76 @@ impl Indexer {
         let pkey = Term::from_field_text(self.index.origin_pkey, &origin);
         self.writer.delete_term(pkey);
     }
+}
+
+
+#[derive(Clone)]
+struct KewordTokenizer(Arc<Synonyms>);
+
+struct KeywordTokenStream<'a> {
+    syn: Arc<Synonyms>,
+    src: std::str::Split<'a, char>,
+    tok: Token,
+}
+
+impl TokenStream for KeywordTokenStream<'_> {
+    fn token(&self) -> &Token { &self.tok }
+    fn token_mut(&mut self) -> &mut Token { &mut self.tok }
+    fn advance(&mut self) -> bool {
+        while let Some(kw) = self.src.next() {
+            if kw.is_empty() {
+                self.tok.offset_to += 1;
+                continue;
+            }
+            let kw = self.syn.normalize(kw, 5);
+            let mut text: String = kw
+                .trim_matches(|c: char| c.is_ascii_punctuation())
+                .chars()
+                .filter_map(|c| deunicode::deunicode_char(c.to_ascii_lowercase()))
+                .flat_map(|s| s.chars().map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }))
+                .collect();
+            while text.chars().next_back() == Some('-') {
+                text.pop();
+            }
+
+            self.tok.offset_from = if self.tok.offset_to != 0 { self.tok.offset_to + 1 } else { 0 };
+            self.tok.offset_to = self.tok.offset_from + kw.len();
+            self.tok.position = self.tok.position.wrapping_add(self.tok.position);
+            self.tok.text = text;
+            return true;
+        }
+        false
+    }
+}
+
+impl Tokenizer for KewordTokenizer {
+    type TokenStream<'a> = KeywordTokenStream<'a>;
+    fn token_stream<'a>(&'a mut self, src: &'a str) -> Self::TokenStream<'a> {
+        KeywordTokenStream {
+            tok: Token {
+                offset_from: 0,
+                offset_to: 0,
+                position: 0usize.wrapping_sub(1), // so next starts at 0
+                text: String::default(),
+                position_length: 1,
+            },
+            syn: self.0.clone(),
+            src: src.split(' '),
+        }
+    }
+}
+
+#[test]
+fn tokeniz() {
+    let mut k = KewordTokenizer(Arc::new(Synonyms::new("../data".as_ref()).unwrap()));
+    let mut s = k.token_stream("żółw-TEST    a b!_ -c a_x.! こんにちは1 東京☃️ end");
+    assert_eq!(s.next().unwrap().text, "zolw-test");
+    assert_eq!(s.next().unwrap().text, "a");
+    assert_eq!(s.next().unwrap().text, "b");
+    assert_eq!(s.next().unwrap().text, "c");
+    assert_eq!(s.next().unwrap().text, "a-x");
+    assert_eq!(s.next().unwrap().text, "konnitiha1");
+    assert_eq!(s.next().unwrap().text, "Dong-Jing-snowman");
+    assert_eq!(s.next().unwrap().text, "end");
+    assert_eq!(s.next(), None);
 }
