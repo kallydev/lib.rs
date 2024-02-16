@@ -105,7 +105,7 @@ impl<'a> AuthorPage<'a> {
             }
             let kw_base_relevance = if *updated_long_time_ago || krate.maintenance() == MaintenanceStatus::Deprecated { 0.5 } else { 2. };
             for (i, k) in krate.keywords().iter().enumerate() {
-                let k = synonyms.normalize(k);
+                let k = synonyms.normalize(k, 1);
                 // take first(-ish) keyword from each crate to avoid one crate taking most
                 // ranking should not be important here, it counts what the owner chose to work on
                 *keywords.entry(k).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 2) as f32;
@@ -115,7 +115,7 @@ impl<'a> AuthorPage<'a> {
             let n = krate.short_name().trim_matches(|c: char| c.is_ascii_punctuation());
             if n.chars().any(|c| c.is_ascii_punctuation()) {
                 for (i, k) in n.split(|c: char| c.is_ascii_punctuation()).filter(|w| !w.is_empty()).enumerate() {
-                    *keywords.entry(synonyms.normalize(k)).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 3) as f32;
+                    *keywords.entry(synonyms.normalize(k, 1)).or_insert(0.) += (ownership.crate_ranking + kw_base_relevance) / (i + 3) as f32;
                 }
             }
 

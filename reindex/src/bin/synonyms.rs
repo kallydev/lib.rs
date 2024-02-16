@@ -114,7 +114,7 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
     for (k, _) in all_kw {
         let singular = k.strip_suffix('s').unwrap_or(k);
         let print = |k, prev, n| {
-            let prev = synon.normalize(prev);
+            let prev = synon.normalize(prev, 1);
             if k != prev && synon.get(k).is_none() { println!("{k},{prev},{n}"); }
         };
         if singular.len() > 2 {

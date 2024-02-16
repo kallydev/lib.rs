@@ -146,7 +146,7 @@ impl CrateSearchIndex {
     }
 
     #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
-        self.synonyms.normalize(kw)
+        self.synonyms.normalize(kw, 4)
     }
 
     fn parse_query(&self, query_text: &str) -> Result<Box<dyn Query>, QueryParserError> {
@@ -248,7 +248,7 @@ impl CrateSearchIndex {
 
     /// Assume the query is garbage, and just show anything at all
     pub fn search_fallback(&self, query_text: &str, limit: usize) -> tantivy::Result<SearchResults> {
-        let query_text = query_text.split(' ').map(|w| self.normalize_keyword(w)).join(" ");
+        let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 4)).join(" ");
         let results = self.search(&query_text, limit, true)?;
 
         let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") } else if query_text.contains(' ') { query_text.replace('-', " OR ") } else {
@@ -339,7 +339,7 @@ impl CrateSearchIndex {
             .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
             .filter(|w| !w.is_empty())
             .map(|w| {
-                let n = self.normalize_keyword(w);
+                let n = self.synonyms.normalize(w, 1);
                 if n != w { normalize_changed = true; }
                 n
             }).join(" ");
@@ -459,7 +459,12 @@ impl CrateSearchIndex {
         for doc in docs {
             kw_dedupe.clear();
             doc.keywords_normalized_s = doc.keywords_s.split(' ').filter_map(|k| {
-                let normalized = self.synonyms.normalize(k);
+                let mut normalized = self.synonyms.normalize(k, 1);
+                // normalize very aggressively, because this is used for similarity grouping
+                // and SERP shouldn't display many redundant keywords
+                if normalized != k {
+                    normalized = self.synonyms.normalize(normalized, 1);
+                }
                 kw_dedupe.insert(normalized).then_some(normalized)
             }).join(" ");
         }

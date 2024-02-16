@@ -51,17 +51,17 @@ impl Synonyms {
         Some((tag, relevance))
     }
 
-    fn get_matching(&self, keyword: &str) -> Option<&str> {
+    fn get_matching(&self, keyword: &str, min_votes: u8) -> Option<&str> {
         let (tag, votes) = self.mapping.get(keyword)?;
-        if *votes > 0 {
+        if *votes >= min_votes {
             return Some(tag)
         }
         None
     }
 
-    #[must_use] pub fn normalize<'a>(&'a self, keyword: &'a str) -> &'a str {
-        if let Some(alt) = self.get_matching(keyword) {
-            if let Some(alt2) = self.get_matching(alt) {
+    #[must_use] pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
+        if let Some(alt) = self.get_matching(keyword, 2.max(min_votes).min(5)) {
+            if let Some(alt2) = self.get_matching(alt, 4.max(min_votes+1).min(5)) {
                 return alt2;
             }
             return alt;

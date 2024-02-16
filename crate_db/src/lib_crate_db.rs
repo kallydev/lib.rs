@@ -292,9 +292,11 @@ impl CrateDb {
         let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p.is_empty());
 
         // GitHub keywords tend to be spammier than cargo.toml keywords, and they are less relevant in monorepos
-        let crate_keywords = package.keywords().iter().map(|k| (k.as_str(), 1.))
-            .chain(c.bad_categories.iter().map(|k| (self.tag_synonyms.normalize(k), 0.9)))
-            .chain(c.source_data.github_keywords.iter().flatten().map(move |k| (k.as_str(), if is_main_crate {0.8} else {0.6})));
+        let crate_keywords = package.keywords().iter().map(|k| (self.tag_synonyms.normalize(k, 5), 1.))
+            .chain(c.bad_categories.iter().map(|k| (self.tag_synonyms.normalize(k, 5), 0.9)))
+            .chain(c.source_data.github_keywords.iter().flatten().map(move |k| (k.as_str(), if is_main_crate {0.88} else {0.5})))
+            .chain(package.keywords().iter().filter_map(|k| self.tag_synonyms.get(k).map(|(k, w)| (k, w as f64 * 0.8))))
+            .chain(c.bad_categories.iter().filter_map(|k| self.tag_synonyms.get(k).map(|(k, w)| (k, w as f64 * 0.8))));
 
         let mut prev_keyword = None;
         for (i, (k, w)) in crate_keywords.enumerate() {
@@ -946,7 +948,7 @@ impl CrateDb {
         // push the synonyms to the end, so that the first few keywords are more diverse.
         let mut seen = HashSet::with_capacity(keywords.len());
         let (mut res, mut redundant): (Vec<_>, _) = keywords.into_iter().partition(|(_, k)| {
-            seen.insert(synonyms.normalize(k).to_owned())
+            seen.insert(synonyms.normalize(k, 1).to_owned())
         });
         res.append(&mut redundant);
 
@@ -1198,7 +1200,7 @@ impl CrateDb {
                 } else if next_word_raw.len() < 2 || STOPWORDS.contains(next_word_raw) {
                     continue;
                 }
-                let next_word_syn = self.tag_synonyms.normalize(next_word_raw);
+                let next_word_syn = self.tag_synonyms.normalize(next_word_raw, 1);
                 if next_word_syn != next_word_raw {
                     if let Some(w2) = code_keywords.get(next_word_raw).copied() {
                         has_in_code += 0.125 * w2;
