@@ -4040,7 +4040,7 @@ impl KitchenSink {
                 if author.email.is_none() && author.url.is_none() {
                     let name = &*name.as_ascii_lowercase();
                     let name = name.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
-                    let looks_like_team = [" developers", " contributors", " team", " members", " inc", " inc", " corp"]
+                    let looks_like_team = [" developers", " contributors", " team", " members", " inc", " inc", " corp", " commons conservancy"]
                         .into_iter().any(|s| name.ends_with(s));
                     if looks_like_team && team_authors.len() < 3 {
                         ca.not_a_person = true;
@@ -4176,32 +4176,37 @@ impl KitchenSink {
             }
         }
 
-        self.crate_owners_and_contributors_inner(authors, team_authors)
+        self.crate_owners_and_contributors_inner(authors.into_values().collect(), team_authors)
     }
 
     #[inline(never)]
-    fn crate_owners_and_contributors_inner<'a>(&self, mut authors: HashMap<u32, CrateAuthor>, team_authors: Vec<CrateAuthor>) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    fn crate_owners_and_contributors_inner<'a>(&self, mut authors: Vec<CrateAuthor>, team_authors: Vec<CrateAuthor>) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         if authors.len() > 1 {
-            let owner_names: HashSet<_> = authors.values()
+            let owner_names: HashSet<_> = authors.iter()
                 .filter(|a| a.owner)
                 .map(|a| a.name().to_ascii_lowercase())
                 .collect();
-            authors.retain(move |_, a| {
+            authors.retain(move |a| {
                 // some users have mutliple github accounts which get duped via email search or contributors
                 a.owner || !owner_names.contains(&*a.name().as_ascii_lowercase())
             });
         }
 
-        let max_author_contribution = authors
-            .values()
+        authors.sort_unstable_by(|a,b| b.contribution.total_cmp(&a.contribution));
+
+        let max_author_contribution = authors.iter()
             .map(|a| if a.owner || a.nth_author.is_some() { a.contribution } else { 0. })
             .max_by(|a, b| a.total_cmp(b))
             .unwrap_or(0.);
-        let big_contribution = if max_author_contribution < 50. { 200. } else { max_author_contribution / 2. };
+        let big_contribution = if max_author_contribution < 50. { 200. } else { max_author_contribution * 0.66 };
 
         let mut contributors = 0;
-        let (mut authors_or_owners, mut passive_owners): (Vec<_>, Vec<_>) = authors.into_values()
-            .filter(|a| if a.owner || a.nth_author.is_some() || a.contribution >= big_contribution {
+        let mut max_added_authors_from_contributors = 5;
+        let (mut authors_or_owners, mut passive_owners): (Vec<_>, Vec<_>) = authors.into_iter()
+            .filter(|a| if a.owner || a.nth_author.is_some() || (a.contribution >= big_contribution && max_added_authors_from_contributors > 0) {
+                if max_added_authors_from_contributors > 0 && !a.owner && a.nth_author.is_none() {
+                    max_added_authors_from_contributors -= 1;
+                }
                 true
             } else {
                 contributors += 1;
