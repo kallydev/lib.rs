@@ -41,7 +41,7 @@ use categories::Category;
 use chrono::prelude::*;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
-use crate::urler::Urler;
+pub use crate::urler::Urler;
 use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;

@@ -145,7 +145,7 @@ const FOREGROUND_JOB_MAX_PERMITS: usize = 32;
 enum Purge {
     Nothing,
     Trending,
-    Category(String),
+    Category(&'static Category),
     Stats,
     Crate(Origin),
 }
@@ -794,7 +794,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
 
     let stale = is_bot(&req);
     let mut cache_time = 1800;
-    let purge = Purge::Category(cat.slug.clone());
+    let purge = Purge::Category(cat);
     Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("_{}{sort_key}.html", cat.slug), cache_time, stale, {
             let state = state.clone();
@@ -1613,19 +1613,25 @@ fn write_serialized_cache(page: &CachedPage<'_>, cache_file: &Path) -> Result<()
 impl ServerState {
     async fn purge(&self, purge: &Purge) {
         let Some(cdn) = &self.cdn else { return };
+        let url = front_end::Urler::new(None);
         let files = match purge {
             Purge::Nothing => return,
             Purge::Trending => vec!["https://lib.rs/new".into()],
-            Purge::Category(slug) => vec![format!("https://lib.rs/{}", slug.replace("::", "/"))],
+            Purge::Category(cat) => vec![
+                format!("https://lib.rs{}", url.category(cat, SortOrder::Quality)),
+                format!("https://lib.rs{}", url.category(cat, SortOrder::Popularity)),
+                format!("https://lib.rs{}", url.category(cat, SortOrder::Recency)),
+            ],
             Purge::Stats => vec!["https://lib.rs/stats".into()],
             Purge::Crate(o) => {
-                let name = o.package_name_icase();
-                vec![
-                    format!("https://lib.rs/crate/{name}"),
-                    format!("https://lib.rs/crate/{name}/audit"),
-                    format!("https://lib.rs/crate/{name}/features"),
-                    format!("https://lib.rs/crate/{name}/versions"),
-                ]
+                let mut urls = vec![
+                    format!("https://lib.rs{}", url.crate_by_origin(o)),
+                    format!("https://lib.rs{}", url.reviews(o)),
+                    format!("https://lib.rs{}", url.install(o)),
+                    format!("https://lib.rs{}", url.features(o, None)),
+                ];
+                if let Some(p) = url.all_versions(o) { urls.push(format!("https://lib.rs{p}")) }
+                urls
             }
         };
         let _ = cdn.purge(&files).await.map_err(|e| log::error!("{e}"));
