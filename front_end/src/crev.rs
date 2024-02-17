@@ -52,6 +52,13 @@ pub struct ReviewsPage<'a> {
     pub(crate) crate_tarball_download_url: Option<String>,
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
     deadline: Instant,
+    pub(crate) reviews_order: [ReviewSet; 2],
+}
+
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum ReviewSet {
+    Crev,
+    Vet,
 }
 
 pub(crate) struct Legend<'a> {
@@ -131,13 +138,15 @@ impl<'a> ReviewsPage<'a> {
         let mut review_author_repetition = HashMap::default();
         let mut review_author_notes = HashSet::<String>::default();
         crev_reviews.retain(|&(seen, _, r)| {
-            if r.rating == Rating::Negative || !r.issues.is_empty() {
+            let is_latest = r.version == version || review_author_repetition.is_empty(); // empty when latest of crev reviews
+
+            if is_latest && (r.rating == Rating::Negative || !r.issues.is_empty()) {
+                // old negative reviews may not be relevant any more
                 return true;
             }
 
-            let is_latest = r.version == version;
             let repetition_points = review_author_repetition.entry(r.author_url.clone()).or_insert(0);
-            if seen { *repetition_points += 2; }
+            if seen { *repetition_points += 10; }
             if !is_latest { *repetition_points += 3; }
 
             let mut low_value_points = *repetition_points;
@@ -212,11 +221,20 @@ impl<'a> ReviewsPage<'a> {
         drop(owners_s);
 
         // stable sort
-        vet_reviews.sort_by(|a,b| b.semver.cmp(&a.semver));
+        vet_reviews.sort_by(|a,b| b.semver.cmp(&a.semver).then_with(|| {
+            let a_weak = a.r.criteria().iter().any(|c| c == "unknown");
+            let b_weak = b.r.criteria().iter().any(|c| c == "unknown");
+            a_weak.cmp(&b_weak)
+        }));
 
         let mut vet_notes_dupes = HashSet::new();
+        let mut author_dupes = HashSet::new();
         let mut non_latest_shown = false;
-        vet_reviews.iter_mut().for_each(|r| {
+        vet_reviews.retain_mut(|r| {
+            // hide dupes from the same author, but not diffs, since they need to be put together
+            if r.semver.is_some() && !author_dupes.insert((r.r.who(), r.r.aggregated_from())) {
+                return false;
+            }
             r.latest_warn = match r.semver.as_ref() {
                 Some(this_ver) if !non_latest_shown && this_ver < &version => {
                     non_latest_shown = true;
@@ -227,12 +245,22 @@ impl<'a> ReviewsPage<'a> {
             if let Some(note) = r.r.notes() {
                 r.fold = !note.is_empty() && !vet_notes_dupes.insert(note);
             }
+            true
         });
 
         let mut advisories = k.advisories_for_crate(ver.origin()).unwrap_or_default().into_iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&version))
             .collect::<Vec<_>>();
         advisories.sort_unstable_by_key(|a| Reverse(a.severity()));
+
+        let max_vet_ver = vet_reviews.iter().find_map(|r| r.semver.as_ref());
+        let max_crev_ver = crev_reviews.get(0).map(|r| &r.2.version);
+
+        let reviews_order = if max_vet_ver > max_crev_ver {
+            [ReviewSet::Vet, ReviewSet::Crev]
+        } else {
+            [ReviewSet::Crev, ReviewSet::Vet]
+        };
 
         Self {
             suspicious_binary_files,
@@ -248,6 +276,7 @@ impl<'a> ReviewsPage<'a> {
             cargo_audit_origin,
             crate_tarball_download_url: k.crate_tarball_download_url(ver),
             deadline: Instant::now() + Duration::from_secs(4),
+            reviews_order,
         }
     }
 
