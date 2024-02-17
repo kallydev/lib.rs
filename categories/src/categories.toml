@@ -476,6 +476,7 @@ short-description = """
 Crates for creating games."""
 obvious-keywords = ["engine", "gamedev", "game-dev", "game", "game-engine", "game-development"]
 preference = 1.2
+siblings = ["games"]
 
 [games]
 name = "Games"
@@ -486,6 +487,7 @@ Applications for fun and entertainment. Games written in Rust, and tools and mod
 short-description = """
 Fun and entertainment. Games and mods implemented in Rust."""
 obvious-keywords = ["game", "games", "play"]
+siblings = ["game-development"]
 preference = 1
 
 # lots of dupes with graphics-api category
@@ -506,6 +508,7 @@ short-description = """
 Create a graphical user interface."""
 obvious-keywords = ["gui", "ui", "user-interface", "interface"]
 preference = 1.15
+siblings = ["accessibility"]
 
 [hardware-support]
 name = "Hardware support"
