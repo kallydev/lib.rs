@@ -348,7 +348,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             drop(old);
                             let mem_after = ALLOCATOR.allocated() as isize;
                             info!("Reloaded state; added {}KB mem", mem_after - mem_before);
-                            let _ = background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
+                            let cache_file = state.page_cache_dir.join("_new_.html");
+                            let _ = background_refresh(state.clone(), cache_file, render_new_trending(state.clone(), 600), Purge::Trending);
                         },
                         Err(e) => {
                             error!("Refresh failed: {e}");
@@ -359,7 +360,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     info!("Periodic index update");
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
                     blocking::watch("updindx", || state.crates.load().update_crate_index());
-                    let _ = background_refresh(state.clone(), "_new_.html".into(), render_new_trending(state.clone(), 600), Purge::Trending);
+                    let cache_file = state.page_cache_dir.join("_new_.html");
+                    let _ = background_refresh(state.clone(), cache_file, render_new_trending(state.clone(), 600), Purge::Trending);
                     last_quick_update = Instant::now();
                 }
 
@@ -1621,6 +1623,7 @@ impl ServerState {
 #[inline(never)]
 // It must not be an `async fn`!
 fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, mut purge: Purge) -> impl Future<Output=Result<(), anyhow::Error>> + 'static + Send {
+    debug_assert!(cache_file.is_absolute());
     rt_run_timeout_bg(&state.clone().rt, "refreshbg", 300, async move {
         running()?;
         let mut should_purge_now = true;
