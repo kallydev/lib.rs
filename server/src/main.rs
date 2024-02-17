@@ -13,6 +13,8 @@ use ahash::HashMapExt;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
 use cap::Cap;
+use futures::future::try_join_all;
+use kitchen_sink::SortOrder;
 use crate::cdn::Cdn;
 use categories::CATEGORIES;
 use categories::Category;
@@ -779,16 +781,27 @@ fn is_bot(req: &HttpRequest) -> bool {
 async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
+    let sort_order = match qstring::QString::from(req.query_string()).get("sort").unwrap_or_default() {
+        "popular" => SortOrder::Popularity,
+        "new" => SortOrder::Recency,
+        _ => SortOrder::Quality,
+    };
+    let sort_key = match sort_order {
+        SortOrder::Quality => "",
+        SortOrder::Popularity => "_pop",
+        SortOrder::Recency => "_new",
+    };
+
     let stale = is_bot(&req);
     let mut cache_time = 1800;
     let purge = Purge::Category(cat.slug.clone());
     Ok(serve_page(Some(&req),
-        with_file_cache(state, &format!("_{}.html", cat.slug), cache_time, stale, {
+        with_file_cache(state, &format!("_{}{sort_key}.html", cat.slug), cache_time, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 let rend = RendCtx::new();
-                front_end::render_category(&mut page, cat, &crates, &state.markup, &rend).await?;
+                front_end::render_category(&mut page, cat, &crates, &state.markup, sort_order, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 if rend.is_incomplete() {

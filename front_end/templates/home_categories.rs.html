@@ -8,7 +8,7 @@
     @for cat in cats {
         <li>
         <div>
-            <a href="@url.category(cat.cat)">@if toplevel {
+            <a href="@url.category(cat.cat, Default::default())">@if toplevel {
                 <h3>@cat.cat.standalone_name()</h3>
             } else {
                 <h4>@cat.cat.standalone_name()</h4>
@@ -23,7 +23,7 @@
                     >@for (last, part) in t.short_name().split('_').identify_last() {@part@if !last {_<wbr>}}</a></li>
             }
             @if cat.pop.saturating_sub(cat.top.len()) > 2 {
-                <li>and <a class="more" href="@url.category(cat.cat)">@(cat.pop - cat.top.len()) more…</a></li>
+                <li>and <a class="more" href="@url.category(cat.cat, Default::default())">@(cat.pop - cat.top.len()) more…</a></li>
             }
             </ul>
         </li>

@@ -1,6 +1,7 @@
 use categories::Category;
 use heck::ToKebabCase;
 use kitchen_sink::CrateAuthor;
+use kitchen_sink::SortOrder;
 use kitchen_sink::UserType;
 use rich_crate::Origin;
 use rich_crate::Repo;
@@ -197,12 +198,17 @@ impl Urler {
     }
 
     /// First page of category listing
-    pub fn category(&self, cat: &Category) -> String {
-        let mut out = String::with_capacity(1 + cat.slug.len());
+    pub fn category(&self, cat: &Category, sort_order: SortOrder) -> String {
+        let mut out = String::with_capacity(1 + cat.slug.len() + if sort_order != SortOrder::Quality { 15 } else { 0 });
         for s in cat.slug.split("::") {
             out.push_ascii_in_cap(b'/');
             out.push_str_in_cap(s);
         }
+        out.push_str_in_cap(match sort_order {
+            SortOrder::Quality => "",
+            SortOrder::Popularity => "?sort=popular",
+            SortOrder::Recency => "?sort=new",
+        });
         out
     }
 

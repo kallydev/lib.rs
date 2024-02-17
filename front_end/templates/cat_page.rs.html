@@ -6,6 +6,7 @@
 @use crate::templates::labels_html;
 @use crate::Urler;
 @use rich_crate::Origin;
+@use kitchen_sink::SortOrder;
 
 @(p: &CatPage, url: &Urler)
 
@@ -28,7 +29,7 @@
             <span class="categories has-keywords">
             @for (i, subcat) in p.parent_categories().iter().enumerate() {
                 <span property="itemListElement" typeof="ListItem">
-                  <a href="@url.category(subcat)" title="@subcat.short_description" property="item" typeof="WebPage"><span property="name">@subcat.name</span></a>
+                  <a href="@url.category(subcat, p.sort_order)" title="@subcat.short_description" property="item" typeof="WebPage"><span property="name">@subcat.name</span></a>
                   <meta property="position" content="@(i+3)">
                 </span>
                 ›
@@ -56,11 +57,18 @@
                 <li><a href="/stats">Stats</a></li>
               }
               <li class=active>@if p.crates.len() != p.count {
-                    @p.crates.len() of @p.count crates
+                    @if p.sort_order == SortOrder::Recency { latest } @p.crates.len() of @p.count crates @if p.sort_order == SortOrder::Popularity { by downloads }
                 } else {
-                    @p.count crates
+                    @p.count @if p.sort_order == SortOrder::Recency { latest } crates @if p.sort_order == SortOrder::Popularity { by downloads }
                 }
               </li>
+              @if !p.main_page_nav {
+                <li class="sort-by"><span>Sort:
+                @if p.sort_order == SortOrder::Quality { <b>Best</b> } else { <a rel="canonical" href="@url.category(p.cat, SortOrder::Quality)">Best</a> }
+                @if p.sort_order == SortOrder::Popularity { <b>Popular</b> } else { <a rel="nofollow" href="@url.category(p.cat, SortOrder::Popularity)">Popular</a> }
+                @if p.sort_order == SortOrder::Recency { <b>New</b> } else { <a rel="nofollow" href="@url.category(p.cat, SortOrder::Recency)">New</a> }
+                </span></li>
+              }
             </ul></nav>
         </div>
     </header>
@@ -71,7 +79,7 @@
             <div class="inner-col">
               <ul class="crates-list">
                 @for subcat in p.subcategories_and_siblings() {
-                    <li><a href="@url.category(subcat)">
+                    <li><a href="@url.category(subcat, p.sort_order)">
                       <div class=h>
                         <h4>@subcat.name</h4>
                         <p class=desc>@subcat.description</p>
@@ -122,7 +130,7 @@
           See also:
             @for (last, cat) in related.iter().identify_last() {
             @for (last, subcat) in cat.iter().identify_last() {
-              <a href="@url.category(subcat)" title="@subcat.short_description">@subcat.name</a>
+              <a href="@url.category(subcat, p.sort_order)" title="@subcat.short_description">@subcat.name</a>
               @if !last {›}
             }
             @if !last {|}

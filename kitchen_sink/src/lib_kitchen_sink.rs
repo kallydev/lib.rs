@@ -52,6 +52,7 @@ pub use crate_db::builddb::Compat;
 pub use crate_db::builddb::CompatByCrateVersion;
 pub use crate_db::builddb::CompatRanges;
 pub use crate_db::CrateOwnerRow;
+pub use crate_db::SortOrder;
 pub use crates_io_client::CrateDepKind;
 pub use crates_io_client::CrateDependency;
 use crates_io_client::CrateMetaFile;
@@ -447,7 +448,7 @@ pub struct KitchenSink {
     pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
-    top_crates_cached: Mutex<HashMap<String, Arc<DoubleCheckedCell<CachedCategory>>>>,
+    top_crates_cached: Mutex<HashMap<(Box<str>, SortOrder), Arc<DoubleCheckedCell<CachedCategory>>>>,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
@@ -2592,7 +2593,7 @@ impl KitchenSink {
     pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = blocking::awatch("tc1", join_all(krate.category_slugs().iter().map(|slug| async move {
-            let c = timeout("top category", 3, self.top_crates_in_category(slug, rend)).await?;
+            let c = timeout("top category", 3, self.top_crates_in_category(slug, SortOrder::Quality, rend)).await?;
             Ok::<_, KitchenSinkErr>((c, slug))
         }))).await;
         cats.into_iter().filter_map(|cats| match cats {
@@ -4758,26 +4759,32 @@ impl KitchenSink {
     // Sorted from the top, returns origins
     #[tracing::instrument(level="debug",skip(self))]
     #[inline(never)]
-    pub async fn top_crates_in_category(&self, slug: &str, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
+    pub async fn top_crates_in_category(&self, slug: &str, sort_order: SortOrder, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
         let cell = {
             let mut cache = self.top_crates_cached.lock().unwrap();
-            Arc::clone(cache.entry(slug.to_owned()).or_insert_with(|| Arc::new(DoubleCheckedCell::new())))
+            Arc::clone(cache.entry((slug.into(), sort_order)).or_insert_with(|| Arc::new(DoubleCheckedCell::new())))
         };
 
         let res = cell.get_or_try_init(async {
             watch("topcc", async {
                 let (total_count, _) = self.category_crate_count(slug).await.kontext("Can't get category crate count")?;
-                let wanted_num = (total_count * 2 / 3 + 50).max(105).min(3000);
+                let wanted_num = if sort_order == SortOrder::Quality {
+                    (total_count * 2 / 3 + 50).max(105).min(3000)
+                } else {
+                    (total_count / 2 + 25).max(100).min(1000)
+                };
 
                 let mut crates = if slug == "uncategorized" {
                     self.crate_db.top_crates_uncategorized(wanted_num + 50).await?
                 } else if slug == "std" {
                     self.most_popular_crates(250).kontext("Error selecting most popular crates")?
                 } else {
-                    self.crate_db.top_crates_in_category_partially_ranked(slug, wanted_num + 50).await
+                    self.crate_db.top_crates_in_category_partially_ranked(slug, wanted_num + 50, sort_order).await
                         .kontext("Can't get pre-ranking sample of crates from the category")?
                 };
-                watch("dupes", self.knock_duplicates(&mut crates, rend)).await;
+                if sort_order == SortOrder::Quality {
+                    watch("dupes", self.knock_duplicates(&mut crates, rend)).await;
+                }
                 let crates: Vec<_> = crates.into_iter()
                     .map(|(o, _)| o).take(wanted_num as usize)
                     .collect();
@@ -4790,7 +4797,7 @@ impl KitchenSink {
 
         if res.expires < std::time::Instant::now() {
             let mut cache = self.top_crates_cached.lock().unwrap();
-            cache.remove(slug);
+            cache.remove(&(slug.into(), sort_order));
         }
 
         Ok(Arc::clone(&res.origins))

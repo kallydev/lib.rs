@@ -983,18 +983,23 @@ impl CrateDb {
 
     /// Most popular crates in the category
     /// Returns weight/importance as well
-    pub async fn top_crates_in_category_partially_ranked(&self, slug: &str, limit: u32) -> FResult<Vec<(Origin, f64)>> {
+    pub async fn top_crates_in_category_partially_ranked(&self, slug: &str, limit: u32, sort_order: SortOrder) -> FResult<Vec<(Origin, f64)>> {
         self.with_read("top_crates_in_category_partially_ranked", |conn| {
+            let (sort_expr, filter_expr) = match sort_order {
+                SortOrder::Quality => ("c.rank_weight * k.ranking", ""),
+                SortOrder::Popularity => ("k.recent_downloads * (c.rank_weight+1) * CASE WHEN k.ranking < 0.4 THEN k.ranking ELSE 0.4 END", "AND k.recent_downloads > 2000"),
+                SortOrder::Recency => ("c.rank_weight * k.ranking * (3600*24*7) + (select MAX(created) as cr from crate_versions v where v.crate_id = k.id having cr > 1582066313)", ""),
+            };
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
             let mut query = conn.prepare_cached(
-            "SELECT k.origin, (k.ranking * c.rank_weight) as w
+            &format!("SELECT k.origin, ({sort_expr}) as w
                 FROM categories c
                 JOIN crates k on c.crate_id = k.id
                 WHERE c.slug = ?1
-                AND k.ranking > 0.12
-                ORDER by w desc
-                LIMIT ?2",
+                AND k.ranking > 0.12 {filter_expr}
+                ORDER by w DESC
+                LIMIT ?2"),
             )?;
             let q = query.query_map((slug, limit), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1)))
@@ -1247,6 +1252,14 @@ impl CrateDb {
         eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.package_name_icase());
         readme_keywords
     }
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Hash)]
+pub enum SortOrder {
+    #[default]
+    Quality,
+    Popularity,
+    Recency,
 }
 
 pub enum RepoChange {

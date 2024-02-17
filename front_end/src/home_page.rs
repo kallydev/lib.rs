@@ -182,7 +182,7 @@ impl<'a> HomePage<'a> {
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
             let mut c = futures::future::join_all(c.into_iter().map(|cat| async move {
-                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, rend)).await;
+                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), rend)).await;
                 (cat, top.map_err(anyhow::Error::from).and_then(|x| x.map_err(anyhow::Error::from)))
             })).await;
 

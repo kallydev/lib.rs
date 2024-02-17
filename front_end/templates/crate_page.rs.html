@@ -34,11 +34,11 @@
       @for (last, (major, cat)) in c.category_slugs_unique().iter().enumerate().identify_last() {
         @for (last, (i, subcat)) in cat.iter().enumerate().identify_last() {
           @if major < 2 {
-            <span property="itemListElement" typeof="ListItem"><a href="@url.category(subcat)"
+            <span property="itemListElement" typeof="ListItem"><a href="@url.category(subcat, Default::default())"
               title="@subcat.short_description" property="item" typeof="WebPage"><span
               property="name">@subcat.name</span></a><meta property="position" content="@(i+2)"></span>
           } else {
-            <a href="@url.category(subcat)" title="@subcat.short_description">@subcat.name</a>
+            <a href="@url.category(subcat, Default::default())" title="@subcat.short_description">@subcat.name</a>
           }
           @if !last {›}
         }
@@ -232,7 +232,7 @@
               }
 
               @if let Some((top, cat)) = c.top_category() {
-                <p class="top-n">#<b>@top</b> in <a href="@url.category(cat)" title="@cat.description">@cat.name</a></p>
+                <p class="top-n">#<b>@top</b> in <a href="@url.category(cat, Default::default())" title="@cat.description">@cat.name</a></p>
               } else {
                 @if let Some((top, keyword)) = c.top_keyword() {
                   <p class="top-n">#<b>@top</b> in <a href="@url.keyword(&keyword)">#@keyword</a></p>
