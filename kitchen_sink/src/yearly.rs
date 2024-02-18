@@ -71,6 +71,11 @@ impl AllDownloads {
         Ok(())
     }
 
+    pub fn for_each_in_year(&self, year: u16, cb: impl FnMut(&Box<str>, PerVersionDownloads)) -> Result<(), simple_cache::Error> {
+        let y = self.get_full_year(year)?;
+        y.for_each(cb)
+    }
+
     fn get_full_year(&self, year: u16) -> Result<Arc<TempCache<PerVersionDownloads>>, simple_cache::Error> {
         let mut t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl (full)");
         let cache = self.get_cache(&mut t, year)?;
