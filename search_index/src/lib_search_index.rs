@@ -98,6 +98,9 @@ impl CrateSearchIndex {
         let data_dir = data_dir.as_ref();
         let synonyms = Arc::new(Synonyms::new(data_dir)?);
 
+        let dir_name = std::env::var_os("TANTIVY_INDEX_DIR");
+        let data_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy21".as_ref()));
+
         let index_dir = data_dir.join("tantivy21");
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
