@@ -46,7 +46,7 @@ impl DetailedFeatures {
                 let mut comment = String::new();
                 for &k in &k {
                     // TODO: stop at lines that look like commented-out TOML and reject all lines before
-                    Self::decor_to_comment(k.decor().prefix(), true, false, &mut comment);
+                    Self::decor_to_comment(k.leaf_decor().prefix(), true, false, &mut comment);
                 }
                 // TODO: reject comments that look like commented-out values, like `features = []`
                 Self::decor_to_comment(v.decor().suffix(), false, false, &mut comment);
@@ -86,7 +86,7 @@ impl DetailedFeatures {
         for (k, v) in table.get_values() {
             let mut comment = String::new();
             for k in &k {
-                Self::decor_to_comment(k.decor().prefix(), true, true, &mut comment);
+                Self::decor_to_comment(k.leaf_decor().prefix(), true, true, &mut comment);
             }
             Self::decor_to_comment(v.decor().suffix(), false, true, &mut comment);
             // workspace-inherited deps have a weird structure
