@@ -4,6 +4,11 @@ version = "0.4.7"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 default-run = "builder"
+autobins = false
+
+[[bin]]
+path = "src/bin/builder.rs"
+name = "builder"
 
 [dependencies]
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
