@@ -13,7 +13,7 @@ util = { path = "../util" }
 feat_extractor = { path = "../feat_extractor" }
 serde = { workspace = true }
 serde_json = "1.0.44"
-toml = "0.8.0"
+toml = "0.8.10"
 lazy_static = "1.4.0"
 regex = { workspace = true }
 url = "2.1.0"

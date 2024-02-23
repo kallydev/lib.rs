@@ -12,17 +12,17 @@ homepage = "https://lib.rs/github_v3"
 license = "CC0-1.0"
 
 [dependencies]
-reqwest = { version = "0.11.9", features = ["json"] }
+reqwest = { version = "0.11.24", features = ["json"] }
 serde = { version = "1.0.135", features = ["derive"] }
 serde_json = "1.0.78"
-thiserror = "1.0.30"
+thiserror = "1.0.56"
 futures = "0.3.19"
 async-stream = "0.3.2"
-tokio = { version = "1.15.0", features = ["time"] }
+tokio = { version = "1.36.0", features = ["time"] }
 urlencoding = "2.1.0"
 
 [dev-dependencies]
-tokio = { version = "1.15.0", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time"] }
 
 [features]
 default = ["gzip"]

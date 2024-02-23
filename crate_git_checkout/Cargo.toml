@@ -20,7 +20,7 @@ lazy_static = "1.4.0"
 thiserror = "1.0.35"
 ahash = "0.8.0"
 log = "0.4.17"
-fs4 = "0.7"
+fs4 = "0.8"
 
 [dev-dependencies]
 env_logger = { version = "0.11.1", default-features = false }

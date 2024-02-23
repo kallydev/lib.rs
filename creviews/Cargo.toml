@@ -13,7 +13,7 @@ crev-data = "0.25.0"
 crev-wot = "0.25.0"
 log = "0.4.19"
 reqwest.workspace = true
-toml = "0.8.0"
+toml = "0.8.10"
 serde = { workspace = true }
 quick-error = "2.0.1"
 ahash = { version = "0.8.3", features = ["serde"] }

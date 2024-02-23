@@ -2081,10 +2081,13 @@ fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: 
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    Box::pin(SpawnAbortOnDrop(tokio::task::Builder::new()
-            .name(label)
-            .spawn_on(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)), rt).unwrap())
-    .map(move |res| -> Result<T, anyhow::Error> {
+    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
+    #[cfg(tokio_unstable)]
+    let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
+    #[cfg(not(tokio_unstable))]
+    let task = rt.spawn(fut);
+
+    Box::pin(SpawnAbortOnDrop(task).map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
     }).instrument(tracing::debug_span!("a", label)))
 }
@@ -2096,11 +2099,13 @@ fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, sec
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    tokio::task::Builder::new()
-            .name(label)
-            .spawn_on(kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut)), rt)
-            .unwrap()
-    .map(move |res| -> Result<T, anyhow::Error> {
+    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
+    #[cfg(tokio_unstable)]
+    let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
+    #[cfg(not(tokio_unstable))]
+    let task = rt.spawn(fut);
+
+    task.map(move |res| -> Result<T, anyhow::Error> {
         res?.map_err(|_| anyhow!("{label} timed out after >{secs}s"))?
     }).instrument(tracing::debug_span!("b", label))
 }
