@@ -388,7 +388,7 @@ impl Reindexer {
         let downloads_per_month_or_equivalent = downloads_per_month_or_equivalent?.unwrap_or(0) as u32;
         let advisories = crates.advisories_for_crate(origin)?;
         let semver: SemVer = k.version_semver()?;
-        let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver)?;
+        let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver).unwrap_or(false);
         let has_crev_reviews = !crev_reviews.is_empty();
 
         let (contrib_info, owners, is_repo_archived, downloads_per_month) = futures::try_join!(

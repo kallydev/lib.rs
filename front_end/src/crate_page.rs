@@ -189,9 +189,9 @@ impl<'a> CratePage<'a> {
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 
         let crev_reviews = blocking::block_in_place("%r", || kitchen_sink.reviews_for_crate(origin));
-        let advisories = blocking::block_in_place("%R", || kitchen_sink.advisories_for_crate(origin))?;
+        let advisories = blocking::block_in_place("%R", || kitchen_sink.advisories_for_crate(origin)).unwrap_or_default();
         let semver: SemVer = ver.version_semver()?;
-        let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver)?;
+        let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver).unwrap_or(false);
         let advisory = advisories.into_iter()
             .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&semver))
             .max_by_key(|a| a.severity().unwrap_or(Severity::None));

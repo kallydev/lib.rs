@@ -32,7 +32,13 @@ unsafe impl Send for DebcargoList {}
 
 impl DebcargoList {
     pub fn new(cache_dir: &Path) -> Result<Self, Error> {
-        let index = Index::new(cache_dir)?;
+        let index = match Index::new(cache_dir) {
+            Ok(i) => i,
+            Err(_) => {
+                let _ = std::fs::remove_dir_all(cache_dir.join("debcargo.git"));
+                Index::new(cache_dir)?
+            },
+        };
 
         let list = Self { index, list: RwLock::default() };
         Ok(list)
