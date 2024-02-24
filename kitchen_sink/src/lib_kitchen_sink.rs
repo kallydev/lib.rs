@@ -657,8 +657,17 @@ impl KitchenSink {
         Ok(out)
     }
 
-    pub fn crates_io_login_on_blocklist(&self, login: &str) -> Option<&ABlockReason> {
-        self.ablocklist.get(login)
+    pub fn crates_io_login_on_blocklist(&self, login: &str, github_id: Option<u32>) -> Option<&ABlockReason> {
+        if let Some(res) = github_id.and_then(move |id| self.ablocklist.get_by_github_id(id)) {
+            return Some(res);
+        }
+        let res = self.ablocklist.get_by_login(login)?;
+        #[cfg(debug_assertions)]
+        if let Some(github_id) = github_id {
+            let path = self.main_data_dir().join("ablocklist.csv");
+            self.ablocklist.append_line(&path, login, github_id, res).unwrap();
+        }
+        Some(res)
     }
 
     #[inline(never)]
@@ -2532,7 +2541,7 @@ impl KitchenSink {
 
         let owners = self.crate_owners(krate.origin(), CrateOwners::Strict).await?;
         for github_id in owners.iter()
-            .filter(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_none())
+            .filter(|&o| self.crates_io_login_on_blocklist(&o.crates_io_login, o.github_id()).is_none())
             .filter_map(|o| o.github_id)
             .take(20) {
             let crates = self.crate_db.all_crates_of_github_id(github_id).await?;
@@ -3776,7 +3785,7 @@ impl KitchenSink {
     /// (common, out of how many). A is considered more important, b is matched against it.
     async fn common_real_owners(&self, a: &Origin, b: &Origin) -> KResult<(usize, usize)> {
         let (a_owners, b_owners) = futures::try_join!(self.crate_owners(a, CrateOwners::Strict), self.crate_owners(b, CrateOwners::Strict))?;
-        if a_owners.iter().chain(&b_owners).any(|o| self.crates_io_login_on_blocklist(&o.crates_io_login).is_some()) {
+        if a_owners.iter().chain(&b_owners).any(|o| self.crates_io_login_on_blocklist(&o.crates_io_login, o.github_id()).is_some()) {
             return Ok((0,0));
         }
         let a_owners: HashSet<_> = a_owners.into_iter().filter_map(|o| o.github_id).collect();

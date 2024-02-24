@@ -179,7 +179,7 @@ impl<'a> AuthorPage<'a> {
         collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
         let collab: Vec<_> = collab.into_iter().take(100).map(|(_, login, _, krate)| (login.into(), krate.into())).collect();
 
-        let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&aut.github.login);
+        let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&aut.github.login, Some(aut.github.id));
 
         Ok(Self {
             founder_crates, member_crates,

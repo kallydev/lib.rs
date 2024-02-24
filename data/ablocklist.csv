@@ -1,20 +1,19 @@
 # username, b|h, url, reason
-r3v2d0g, b,, crate name squatting/spamming
-seekseat, b,, crate name squatting, false crate descriptions
-andres-roman, b,, squatting crates using fake descriptions and stolen code
-ccmlm, b,, abuse of crates.io downloads
-cuimoman, b,, crate name squatting
+a-kenji:65275785,b,,crate name squatting
+beeb:703631,h,,
+BurntSushi:456674,h,https://gitlab.com/crates.rs/crates.rs/-/issues/121#note_1178288733,lib.rs calls cryptocurrencies a magic beans scam, etc. BurntSushi doesn't want to be a party to what he sees as sneering or similar editorializing on a web site that he perceives to be a crate index. (Even if he agrees with the substance of the editorial.)
+ccmlm:64945090,b,,abuse of crates.io downloads
 cratesquatter, b,, crate name squatting
-thatroma, b,, crate name squatting
-hualingson, b,, crate name squatting
-jackpot51, h,,
-loseloss, b,, crate name squatting
-marlonhanks, b,, squatting crates using fake descriptions and stolen code
-a-kenji, b,, crate name squatting
-yuulive, b,, crate name squatting
-burntsushi, h, https://gitlab.com/crates.rs/crates.rs/-/issues/121#note_1178288733, lib.rs calls cryptocurrencies a magic beans scam, etc. BurntSushi doesn't want to be a party to what he sees as sneering or similar editorializing on a web site that he perceives to be a crate index. (Even if he agrees with the substance of the editorial.)
-phil-skillwon, b,, crate name squatting
-whitequark, h,,
-beeb, h,,
-jhpratt, h,,
-epage, h,,
+epage:60961,h,,
+hualingson:4235646,b,,crate name squatting
+jackpot51:7741236,h,,
+jhpratt:3161395,h,,
+marlonhanks:6027733,b,,squatting crates using fake descriptions and stolen code
+pcgeek86:466713,b,,crate name squatting
+phil-skillwon:59995609,b,,crate name squatting
+r3v2d0g:8067794,b,,crate name squatting/spamming
+seekseat:137135266,b,,crate name squatting, false crate descriptions
+trevorstr:147647647,b,,crate name squatting
+whitequark:54771,h,,
+yuulive:80621497,b,,crate name squatting
+andres-roman:74897762,b,,squatting crates using fake descriptions and stolen code

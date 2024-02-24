@@ -1127,11 +1127,6 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     debug!("maintainer_dashboard for {:?}", login);
     let state: &AServerState = req.app_data().expect("appdata");
 
-    let crates = state.crates.load();
-    if crates.crates_io_login_on_blocklist(login).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(login)))).finish());
-    }
-
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
         let login = login.to_owned();
         let crates = state.crates.load();
@@ -1148,6 +1143,11 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
+    }
+
+    let crates = state.crates.load();
+    if crates.crates_io_login_on_blocklist(&aut.github.login, Some(aut.github.id)).is_some() {
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(login)))).finish());
     }
 
     let aut2 = aut.clone();
