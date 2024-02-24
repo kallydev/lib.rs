@@ -249,6 +249,8 @@ pub enum KitchenSinkErr {
     Stopped,
     #[error("Deps not available (timeout?)")]
     DepsNotAvailable,
+    #[error("The crate is not allowed to be displayed on this site")]
+    Blocklisted,
     #[error("Crate data timeout")]
     DataTimedOut,
     #[error("{} timed out after {}s", _0, _1)]
@@ -4819,7 +4821,7 @@ impl KitchenSink {
         let with_owners = {
             let errors = &AtomicU32::new(0);
             let deadline = Instant::now() + Duration::from_millis(1500 + crates.len() as u64 * 8);
-            futures::stream::iter(crates.drain(..)).map(|(o, relevance_score)| async move {
+            futures::stream::iter(crates.drain(..)).map(|(o, mut relevance_score)| async move {
             let num_errors = errors.load(Relaxed);
             if Instant::now() > deadline || num_errors > 15 {
                 if !rend.is_incomplete() {
@@ -4852,6 +4854,9 @@ impl KitchenSink {
                 },
             };
             let mut owners = owners.unwrap_or_default();
+            if self.ablocklist.actions_for_owners(&owners).0 {
+                relevance_score *= 0.5;
+            }
             owners.retain(|o| !o.not_a_person && o.github_id.is_some());
             Some((o, relevance_score, owners, keywords))
         })

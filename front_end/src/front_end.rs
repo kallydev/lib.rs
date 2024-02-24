@@ -24,6 +24,7 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
+use kitchen_sink::ArcRichCrateVersion;
 use kitchen_sink::SortOrder;
 use log::warn;
 use futures::future::join_all;
@@ -42,6 +43,7 @@ use chrono::prelude::*;
 use crate::author_page::AuthorPage;
 use crate::crate_page::{Contributors, CratePage};
 pub use crate::urler::Urler;
+use futures::FutureExt;
 use kitchen_sink::CrateOwnerRow;
 use kitchen_sink::CrateOwners;
 use kitchen_sink::KitchenSink;
@@ -264,37 +266,47 @@ pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], ve
     Ok(())
 }
 
+async fn get_new_trending_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(ArcRichCrateVersion, RichCrate), KitchenSinkErr> {
+    let a = async {
+        let krate = kitchen_sink.rich_crate_async(origin).await?;
+        if kitchen_sink.crate_blocklist_actions(&krate).await.0 {
+            // it's either spam or the author doesn't want to be on the site, so skip it entirely
+            return Err(KitchenSinkErr::Blocklisted);
+        }
+        Ok(krate)
+    };
+    let b = kitchen_sink.rich_crate_version_async(origin);
+    let (a, b) = futures::try_join!(a, b)?;
+    Ok((b, a))
+}
+
 pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<KitchenSink>, renderer: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let (top, upd) = futures::join!(kitchen_sink.clone().trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(100, rend)));
     let kitchen_sink = &*kitchen_sink;
     let upd = upd?;
     let top = top?;
 
-    let t_err = |_| KitchenSinkErr::TimedOut("trending".into(), 10);
+    let timeout_err = |res: Result<_, _>| -> Result<_, KitchenSinkErr> {
+        let res: Result<_, KitchenSinkErr> = res.map_err(|_| {
+            rend.set_incomplete(); // only mark incomplete on timeouts
+            KitchenSinkErr::TimedOut("Trending".into(), 10)
+        })?;
+        let c = res.inspect_err(|e| warn!("Trending skips: {e}"))?;
+        Ok(c)
+    };
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut seen = HashSet::new();
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await.map_err(t_err)? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await.map_err(t_err)? };
-            tmp1.push(async move { futures::try_join!(f1, f2) });
+            tmp1.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k)).map(timeout_err));
             if tmp1.len() >= 45 {
                 break;
             }
         }
     }
-    let mut updated = blocking::awatch("tren-1", join_all(tmp1)).await.into_iter().filter_map(|res| {
-        match res {
-            Ok(res) => Some(res),
-            Err(e) => {
-                rend.set_incomplete();
-                warn!("new skips1: {e}");
-                None
-            },
-        }
-    }).collect::<Vec<_>>();
+    let mut updated = blocking::awatch("tren-1", join_all(tmp1)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
     if updated.is_empty() {
         anyhow::bail!("failed to load recently updated crates");
     }
@@ -302,25 +314,14 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp2 = Vec::with_capacity(top.len().min(45));
     for (k, _) in &top {
         if seen.insert(k) {
-            let f1 = async move { timeout_at(deadline, kitchen_sink.rich_crate_version_async(k)).await.map_err(t_err)? };
-            let f2 = async move { timeout_at(deadline, kitchen_sink.rich_crate_async(k)).await.map_err(t_err)? };
-            tmp2.push(async move { futures::try_join!(f1, f2) });
+            tmp2.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k)).map(timeout_err));
             if tmp2.len() >= 45 {
                 break;
             }
         }
     }
 
-    let mut trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| {
-        match res {
-            Ok(res) => Some(res),
-            Err(e) => {
-                rend.set_incomplete();
-                warn!("new skips2: {e}");
-                None
-            },
-        }
-    }).collect::<Vec<_>>();
+    let mut trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
     if trending.is_empty() {
         anyhow::bail!("failed to load trending crates");
     }
