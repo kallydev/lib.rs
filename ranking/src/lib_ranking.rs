@@ -25,7 +25,14 @@ pub struct CrateVersionInputs<'a> {
     pub readme: Option<&'a Handle>,
     pub owners: &'a [CrateOwner],
     pub authors: &'a [Author],
+
+    pub repo_is_forked: bool,
     pub contributors: Option<u32>, // based on source history
+    // contributors can be easily faked by pushing git history, so cross-check with other activity
+    pub stargazers_count: Option<u32>,
+    pub open_issues_count: Option<u32>,
+    pub crates_share_of_the_repo: f32,
+
     pub edition: Edition,
     pub is_app: bool,
     pub has_build_rs: bool,
@@ -283,15 +290,33 @@ fn versions_score(ver: &[CrateVersion]) -> Score {
     s
 }
 
-fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option<u32>) -> Score {
+fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
     // trust/reputation score is not used here, because it's indexed separately, and varies over time
     // see temporal inputs for trust.
     let mut s = Score::new();
-    let owners = owners.len() as u32;
-    let authors = (authors.len() as u32).max(owners);
+    let owners = cr.owners.len() as u32;
+    // fudged fallback authors field is now optional
+    let authors = (cr.authors.len() as u32).max(owners + if owners > 1 { 1 } else { 0 });
     s.has("more than one owner", 6, owners > 1);
     s.n("authors", 4, authors);
-    let contributors = f64::from(contributors.unwrap_or(0).max(owners));
+
+    // fallback assumes true, as otherwise it'd be github-centric
+    let has_open_issues = cr.open_issues_count.unwrap_or(1) > 0;
+    // authors can be easily faked, so cap relative to number of owners, which are harder to fake
+    let fallback_contributors = owners + authors.min(owners + 2);
+    let num_contributors = cr.contributors.unwrap_or(fallback_contributors).max(fallback_contributors)
+        // if you have contributors but not stars, it's suspicious
+        .min(cr.stargazers_count.unwrap_or(400)/5)
+        // I don't believe when you have lots of contributors and inbox 0
+        .min(if has_open_issues { 100 } else { 30 });
+
+    let contributors = f64::from(num_contributors)
+        // monorepos shouldn't lift all crates in there
+        * f64::from(cr.crates_share_of_the_repo)
+        // contributors likely came with the forked history, so check for other activity
+        * if cr.repo_is_forked && cr.stargazers_count.unwrap_or(0) < (200+num_contributors*5) {
+            if has_open_issues { 0.8 } else { 0.4 }
+        } else { 1. };
     s.frac("contributors", 6, (contributors / 10.).min(1.));
     s.frac("lots contributors", 4, (contributors / 100.).min(1.));
     s
@@ -321,7 +346,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     score.group("README", 5, readme_score(cr.readme, cr.is_app));
     score.group("Code", 3, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
-    score.group("Authors/Owners", 3, authors_score(cr.authors, cr.owners, cr.contributors));
+    score.group("Authors/Owners", 3, authors_score(cr));
 
     score
 }
@@ -418,7 +443,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     // Score added in an unusual way, because not being in Debian is not neccessarily a bad thing
     // (e.g. a crate may be for Windows or Mac only)
     if cr.is_in_debian {
-        score.has("Debian endorsement", 4, true);
+        score.has("Debian endorsement", 3, true);
     }
 
     debug_assert_eq!(cr.owners.len(), cr.owner_trust.len());

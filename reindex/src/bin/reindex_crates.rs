@@ -14,7 +14,7 @@ use kitchen_sink::RichCrate;
 use kitchen_sink::SemVer;
 use kitchen_sink::SpawnAbortOnDrop;
 use kitchen_sink::VersionPopularity;
-use kitchen_sink::{self, stop, stopped, KitchenSink, Origin, RichCrateVersion};
+use kitchen_sink::{stop, stopped, KitchenSink, Origin, RichCrateVersion};
 use log::debug;
 use log::info;
 use log::warn;
@@ -32,7 +32,6 @@ use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::convert::TryInto;
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -391,22 +390,27 @@ impl Reindexer {
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver).unwrap_or(false);
         let has_crev_reviews = !crev_reviews.is_empty();
 
-        let (contrib_info, owners, is_repo_archived, downloads_per_month) = futures::try_join!(
+        let has_parent = crates.parent_crate_origin_unverified(k).await.is_some();
+        let (contrib_info, owners, github_repo, downloads_per_month) = futures::try_join!(
             run_timeout("contr", 20, Box::pin(crates.all_contributors(k))),
             run_timeout("own", 20, Box::pin(crates.crate_owners(k.origin(), CrateOwners::All))),
-            async {
+            run_timeout("gh-repo", 20, Box::pin(async {
                 if let Some(repo) = k.repository() {
-                    if let Some(github_repo) = Box::pin(crates.github_repo(repo)).await? {
-                        return Ok(github_repo.archived);
-                    }
+                    crates.github_repo(repo).await
+                } else {
+                    Ok(None)
                 }
-                Ok(false)
-            },
+            })),
             run_timeout("dl", 20, Box::pin(crates.downloads_per_month(&origin, false)))
         )?;
         let downloads_per_month = downloads_per_month.unwrap_or(0);
 
         let contributors_count = contrib_info.0.len() as u32;
+        let is_repo_archived = github_repo.as_ref().map_or(false, |r| r.archived);
+        // can't be too harsh on repo verification, because it may not be available on the first indexing of the first release
+        let crates_share_of_the_repo = if has_verified_repository_link { 1.0 } else { 0.4 }
+            * if !has_parent { 1.0 } else { 0.75 }
+            * if !is_repo_archived { 1.0 } else { 0.25 }; // if the repo is closed, let's not reward for its stats
 
         let langs = k.language_stats();
         let (rust_code_lines, rust_comment_lines) = langs.langs.get(&udedokei::Language::Rust).map(|rs| (rs.code, rs.comments)).unwrap_or_default();
@@ -432,6 +436,12 @@ impl Reindexer {
             owners: &owners,
             authors: &authors,
             contributors: Some(contributors_count),
+
+            open_issues_count: is_repo_archived.then_some(0).or(github_repo.as_ref().and_then(|r| r.open_issues_count)),
+            stargazers_count: github_repo.as_ref().map(|r| r.stargazers_count),
+            repo_is_forked: github_repo.as_ref().map_or(false, |r| r.fork),
+            crates_share_of_the_repo,
+
             edition: package.edition(),
             total_code_lines,
             rust_code_lines,

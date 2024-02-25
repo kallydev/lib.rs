@@ -3692,10 +3692,8 @@ impl KitchenSink {
         res
     }
 
-    #[tracing::instrument(level="debug",skip_all)]
-    #[inline(never)]
-    pub async fn parent_crate(&self, child: &RichCrateVersion) -> Option<ArcRichCrateVersion> {
-        let parent_origin = self.parent_crate_same_repo_unverified(child).await.or_else(|| {
+    pub async fn parent_crate_origin_unverified(&self, child: &RichCrateVersion) -> Option<Origin> {
+        self.parent_crate_same_repo_unverified(child).await.or_else(|| {
             // See if there's a crate that is a prefix for this name (even if it doesn't share a repo)
             let mut rest = child.short_name();
             while let Some((name, _)) = rest.rsplit_once(|c:char| c == '_' || c == '-') {
@@ -3706,7 +3704,13 @@ impl KitchenSink {
                 rest = name;
             }
             None
-        })?;
+        })
+    }
+
+    #[tracing::instrument(level="debug",skip_all)]
+    #[inline(never)]
+    pub async fn parent_crate(&self, child: &RichCrateVersion) -> Option<ArcRichCrateVersion> {
+        let parent_origin = self.parent_crate_origin_unverified(child).await?;
         // dependencies are not enough to establish relationship, because they're uni-directional,
         // and neither parent nor child may want false association
 
@@ -3902,10 +3906,21 @@ impl KitchenSink {
                 // so pick one of them and track just that one version
                 let cachebust = self.cachebust_string_for_repo(crate_repo).await.kontext("repo cachebust")?;
                 debug!("getting contributors for {:?}", repo);
+
                 let contributors = match tokio::time::timeout(Duration::from_secs(16), self.gh.contributors(repo, &cachebust)).await {
                     Ok(c) => c.kontext("contributors")?.unwrap_or_default(),
                     Err(_timeout) => vec![],
                 };
+
+                let gh_repo = self.gh.repo(repo, &cachebust).await.kontext("github repo for contributors")?;
+                let max_contributors = if let Some(repo) = gh_repo {
+                    if repo.archived {
+                        return Ok(HashMap::new());
+                    }
+                    // reject unrealistic numbers of contributors, especially for inactive fork repos
+                    repo.stargazers_count / if repo.fork { if repo.open_issues_count.unwrap_or(0) > 0 { 3 } else { 4 } } else { 2 }
+                } else { 10 }; // shouldn't happen!?
+
                 let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::new();
                 for contr in contributors {
                     if let Some(mut author) = contr.author {
@@ -3937,6 +3952,9 @@ impl KitchenSink {
                             },
                         }
                     }
+                }
+                if by_login.len() > max_contributors as usize {
+                    return Ok(HashMap::new());
                 }
                 Ok(by_login)
             },
