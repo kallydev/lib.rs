@@ -22,12 +22,12 @@
             <div class=meta>
                 @if most_recently_published_list {
                     <span class="version"><span>@if let Origin::GitHub{..} = k.origin() {GitHub } else {v}</span>@all.most_recent_version()</span>
-                    @:labels_html(k, (false, false), false)
+                    @:labels_html(k, (false, false), false, "")
                     @if let Some(at) = all.versions().iter().map(|v| &v.created_at).max() {
                         <span class=pubdate>@HumanTime::from(*at)</span>
                     }
                 } else {
-                    @:labels_html(k, (false, false), false)
+                    @:labels_html(k, (false, false), false, "")
                     @for k in k.keywords() {
                         <span class=k><span>#</span>@k</span>
                     }

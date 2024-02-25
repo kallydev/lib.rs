@@ -111,7 +111,7 @@ pub struct CratePage<'a> {
     pub(crate) is_unmaintained: bool,
     // path - type
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
-    deprecation_reason: Option<String>,
+    pub(crate) deprecation_reason: Option<String>,
     deadline: Instant,
     pub changelog_url: Option<String>,
     manifest: Manifest,
@@ -343,7 +343,8 @@ impl<'a> CratePage<'a> {
             else if self.is_unmaintained { "unmaintained" }
             else if self.ver.maintenance() == MaintenanceStatus::Deprecated || deprecation_reason == Some("deprecated-repo") || deprecation_reason == Some("description-deprecated") { "deprecated" }
             else if self.former_glory < 0.3 { "unpopular" }
-            else if self.ver.maintenance() == MaintenanceStatus::AsIs || deprecation_reason == Some("archived") { "archived" }
+            else if self.ver.maintenance() == MaintenanceStatus::AsIs { "minimal maintenance" }
+            else if deprecation_reason == Some("archived") { "archived" }
             else if self.ver.is_spam() || self.ver.is_hidden() || self.banned || self.deprecation_reason.is_some() { "not recommended" }
             else { "" };
 

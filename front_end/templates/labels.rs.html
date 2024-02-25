@@ -1,7 +1,7 @@
 @use rich_crate::RichCrateVersion;
 @use rich_crate::MaintenanceStatus;
 
-@(ver: &RichCrateVersion, build_or_dev: (bool, bool), unmaintained: bool)
+@(ver: &RichCrateVersion, build_or_dev: (bool, bool), unmaintained: bool, reason: &str)
 
 <span class="labels">
   @if ver.is_yanked() {
@@ -13,7 +13,7 @@
       @if ver.maintenance() == MaintenanceStatus::Deprecated {
         <span class="yanked">deprecated</span>
       }
-      @if ver.maintenance() == MaintenanceStatus::AsIs {
+      @if ver.maintenance() == MaintenanceStatus::AsIs && reason == "archived" {
         <span title="as-is" class="yanked">archived</span>
       }
     }

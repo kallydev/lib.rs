@@ -63,7 +63,7 @@
       </span>
     }
     <h2>
-      @:labels_html(c.ver, c.is_build_or_dev(), c.is_unmaintained)
+      @:labels_html(c.ver, c.is_build_or_dev(), c.is_unmaintained, c.deprecation_reason.as_deref().unwrap_or_default())
 
       <span property="name">
       @if c.ver.is_yanked() || c.ver.is_spam() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
