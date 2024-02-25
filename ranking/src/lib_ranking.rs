@@ -122,17 +122,17 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
     s.has("has_benches", 5, cr.has_benches); // FIXME: should check git
 
     // docs are very important (TODO: this may be redundant with docs.rs)
-    s.has("has_documentation_link", 30, cr.has_documentation_link);
-    s.has("has_homepage_link", 20, cr.has_homepage_link);
-    s.has("has_changelog", 3, cr.has_changelog);
+    s.has("has_documentation_link", 20, cr.has_documentation_link);
+    s.has("has_homepage_link", 15, cr.has_homepage_link);
+    s.has("has_changelog", 5, cr.has_changelog);
 
     // we care about being able to analyze
     s.has("has_repository_link", 10, cr.has_repository_link);
     s.has("has_verified_repository_link", 15, cr.has_verified_repository_link);
 
     // helps lib.rs show crate in the right place
-    s.has("has_keywords", 8, cr.has_keywords);
-    s.has("has_categories", 6, cr.has_own_categories);
+    s.has("has_keywords", 7, cr.has_keywords);
+    s.has("has_categories", 5, cr.has_own_categories);
 
     // probably non-trivial crate
     s.has("has_features", 4, cr.has_features);
@@ -289,8 +289,8 @@ fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option
     let mut s = Score::new();
     let owners = owners.len() as u32;
     let authors = (authors.len() as u32).max(owners);
-    s.has("more than one owner", 3, owners > 1);
-    s.n("authors", 5, authors);
+    s.has("more than one owner", 6, owners > 1);
+    s.n("authors", 4, authors);
     let contributors = f64::from(contributors.unwrap_or(0).max(owners));
     s.frac("contributors", 6, (contributors / 10.).min(1.));
     s.frac("lots contributors", 4, (contributors / 100.).min(1.));
@@ -299,10 +299,18 @@ fn authors_score(authors: &[Author], owners: &[CrateOwner], contributors: Option
 
 fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut s = Score::new();
-    s.has("Non-trivial", 1, cr.total_code_lines > 700); // usually trivial/toy programs
+    if cr.total_code_lines == 0 {
+        log::warn!("no code found?");
+    }
+    if cr.total_code_lines != 0 && cr.total_code_lines < 100 { // if 0 maybe a bug?
+        s.has("HelloWorld", 10, false);
+        return s;
+    }
+    // TODO: this should be size per age?
+    s.has("Non-trivial", 2, cr.rust_code_lines > 700); // usually trivial/toy programs
     s.has("Non-giant", 1, cr.total_code_lines < 80_000); // these should be split into crates
-    s.frac("Rust LoC", 2, (f64::from(cr.rust_code_lines) / 5000.).min(1.)); // prefer substantial projects (and ignore vendored non-Rust code)
-    s.frac("Comments", 2, (10. * f64::from(cr.rust_comment_lines) / (3000. + f64::from(cr.rust_code_lines))).min(1.)); // it's easier to keep small project commented
+    s.frac("Rust LoC", 3, (f64::from(cr.rust_code_lines) / 10000.).min(1.)); // prefer substantial projects (and ignore vendored non-Rust code)
+    s.frac("Comments", 3, (10. * f64::from(cr.rust_comment_lines) / (3000. + f64::from(cr.rust_code_lines))).min(1.)); // it's easier to keep small project commented
     s
 }
 
@@ -311,7 +319,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
 
     score.group("Cargo.toml", 2, cargo_toml_score(cr));
     score.group("README", 5, readme_score(cr.readme, cr.is_app));
-    score.group("Code", 2, code_score(cr));
+    score.group("Code", 3, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
     score.group("Authors/Owners", 3, authors_score(cr.authors, cr.owners, cr.contributors));
 
