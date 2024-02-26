@@ -1,9 +1,6 @@
-#![allow(unused)]
-#![allow(dead_code)]
 use reqwest::header;
 use serde::Deserialize;
 use serde::Deserializer;
-use ahash::HashSetExt;
 use ahash::HashMapExt;
 use chrono::prelude::*;
 use kitchen_sink::CrateOwner;
@@ -17,8 +14,8 @@ use libflate::gzip::Decoder;
 use rayon::prelude::*;
 use ahash::HashMap;
 use ahash::HashSet;
-use std::convert::TryInto;
-use std::fs::File;
+use std::num::NonZeroU32;
+use std::num::NonZeroU64;
 use std::io::BufReader;
 use std::io::Read;
 use std::sync::Arc;
@@ -84,7 +81,7 @@ const SOURCEGRAPH_SPAMMED: &[&str] = &[
     "tokei", "rs-es", "rusp", "snailquote", "sql_lexer", "rusoto", "cobs",
 ];
 
-const NUM_CRATES: usize = 100_000;
+const NUM_CRATES: usize = 150_000;
 type BoxErr = anyhow::Error;
 use anyhow::Context;
 
@@ -113,6 +110,9 @@ async fn main() {
         let last_fetch_timestamp_path = ksink.main_data_dir().join("datadump.timestamp");
         let wk = Utc::now().iso_week();
         let rust_usage_crates_io_stats = ksink.main_data_dir().join(format!("rust_usage_crates_io_stats-{}-{}.csv", wk.year(), wk.week()));
+        if let Err(e) = dashboard_scrape::refresh_usage(&rust_usage_crates_io_stats).await {
+            eprintln!("error: {e} in {rust_usage_crates_io_stats:?}");
+        }
 
         let process_res = handle.clone().spawn_blocking({
             let last_fetch_timestamp_path = last_fetch_timestamp_path.clone();
@@ -154,7 +154,6 @@ async fn main() {
             let mut a = Archive::new(Decoder::new(res)?);
             let mut crate_owners = None;
             let mut crates = None;
-            let mut metadata = None;
             let mut teams = None;
             let mut users = None;
             let mut downloads = None;
@@ -176,10 +175,6 @@ async fn main() {
                         "crates.csv" => {
                             eprintln!("parse_crates…");
                             crates = Some(parse_crates(file).context("crates.csv")?);
-                        },
-                        "metadata.csv" => {
-                            eprintln!("parse_metadata…");
-                            metadata = Some(parse_metadata(file).context("metadata.csv")?);
                         },
                         "teams.csv" => {
                             eprintln!("parse_teams…");
@@ -209,7 +204,8 @@ async fn main() {
                         "crates_keywords.csv" | "keywords.csv" | // got better data than this
                         "categories.csv" | // got my own categories
                         "metadata.json" | "README.md" | // not relevant
-                        "import.sql" | "export.sql" | "schema.sql" // NoSQL
+                        "import.sql" | "export.sql" | "schema.sql" | // NoSQL
+                        "metadata.csv"
                         => eprintln!("skip"),
                         p => eprintln!("Ignored unexpected file {p}"),
                     };
@@ -285,7 +281,7 @@ fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &
             let max_date = end + chrono::Duration::days(lookaround.into());
 
             for version_id in versions.iter().map(|row| row.id) {
-                if let Some(mut dl) = downloads.get_mut(&version_id) {
+                if let Some(dl) = downloads.get_mut(&version_id) {
                     let before = dl.iter().filter(|(day, _, _)| (*day >= min_date && *day < start) )
                         .map(|&(_, dl, _)| dl).max().unwrap_or(0);
                     let after = dl.iter().filter(|(day, _, _)| (*day <= max_date && *day > end) )
@@ -297,7 +293,7 @@ fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &
                         .filter(|(day, dl, _)| {
                             *dl > max_dl && *day >= start && *day <= end
                         })
-                        .for_each(|(day, dl, ovr)| {
+                        .for_each(|(_day, dl, ovr)| {
                             // eprintln!("cut {day} {dl} > {max_dl} to {expected} for {name} in {start}-{end} incident");
                             *dl = expected;
                             *ovr = true;
@@ -345,7 +341,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
     // hopefully the hashmap is randomizing examples
     for (crate_id, name) in crates {
         if let Some(v) = versions.get(crate_id) {
-            let non_yanked_releases = v.iter().filter(|d| d.yanked != 't').count() as u32;
+            let non_yanked_releases = v.iter().filter(|d| !d.yanked).count() as u32;
             if non_yanked_releases == 0 {
                 continue;
             }
@@ -365,10 +361,10 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
                 }
 
                 if let Some(size) = latest.crate_size {
-                    let size_kib = if size > 5_000_000 {
-                        size / (1000 * 500) * 500 // coarser buckets
+                    let size_kib = if size.get() > 5_000_000 {
+                        size.get() / (1000 * 500) * 500 // coarser buckets
                     } else {
-                        size / 1000
+                        size.get() / 1000
                     };
                     insert_hist_item(&mut crate_sizes, size_kib as u32, name);
                 }
@@ -383,18 +379,18 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
             insert_hist_item(&mut num_releases, non_yanked_releases, name);
         }
     }
-    ksink.index_stats_histogram("releases", num_releases);
-    ksink.index_stats_histogram("sizes", crate_sizes);
-    ksink.index_stats_histogram("deps", num_deps);
-    ksink.index_stats_histogram("age", age);
-    ksink.index_stats_histogram("maintenance", maintenance);
-    ksink.index_stats_histogram("languish", languish);
+    ksink.index_stats_histogram("releases", num_releases)?;
+    ksink.index_stats_histogram("sizes", crate_sizes)?;
+    ksink.index_stats_histogram("deps", num_deps)?;
+    ksink.index_stats_histogram("age", age)?;
+    ksink.index_stats_histogram("maintenance", maintenance)?;
+    ksink.index_stats_histogram("languish", languish)?;
 
     // histogram cache doesn't support string keys
     let fudge = licenses.into_iter().enumerate().map(|(i, (lic, num))| {
         (i as u32, (num, vec![lic])) // TODO: normalize license names/parse spdx
     }).collect();
-    ksink.index_stats_histogram("licenses-hack", fudge);
+    ksink.index_stats_histogram("licenses-hack", fudge)?;
 
     Ok(())
 }
@@ -421,7 +417,7 @@ pub struct DepChangeAggregator {
     pub removed: u16,
     /// Crate has this dependnecy, but is not active any more
     pub expired: u16,
-    pub by_owner: HashMap<(u32, u8), f32>, // owner id, owner kind
+    pub by_owner: HashMap<(NonZeroU32, u8), f32>, // owner id, owner kind
 }
 
 /// Direct reverse dependencies, but with release dates (when first seen or last used)
@@ -468,7 +464,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
                 let unstable = version_str.starts_with("0.");
                 // a little bit of deterministic fuzzyness
                 // to make date cut-offs less sharp
-                let rand = (ver_id % 17) as i32;
+                let rand = (ver_id.get() % 17) as i32;
                 let days_fresh = if junk {
                     30 * 2 + rand + if has_multiple_owners { 14 } else { 0 } // assume more owners means it's likely to be a dead hobby project
                 } else if unstable && releases_from_oldest.len() < 3 {
@@ -528,9 +524,9 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 
         let crates_own_owners: HashSet<_> = owners.get(&dep_crate_id).map(Vec::as_slice).unwrap_or_default()
             .iter().map(|o| (o.owner_id, o.owner_kind))
-            .chain([(362, 1), (21274, 0)]) // rust-bus doesn't count
+            .chain([(362.try_into().unwrap(), 1), (21274.try_into().unwrap(), 0)]) // rust-bus doesn't count
             .collect();
-        let mut users_aggregate = HashMap::<(u32, u8), f64>::new();
+        let mut users_aggregate = HashMap::<(NonZeroU32, u8), f64>::new();
         let deps_by_day = by_day.into_iter().map(|(at, DepChangeAggregator { added, removed, expired, by_owner })| {
             for (owner_id, net_change) in by_owner {
                 if crates_own_owners.contains(&owner_id) {
@@ -545,7 +541,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 
         let name = crates.get(&dep_crate_id).expect("bork crate");
         let origin = Origin::from_crates_io_name(name);
-        ksink.index_dependers_liveness_ranges(&origin, deps_by_day);
+        ksink.index_dependers_liveness_ranges(&origin, deps_by_day)?;
     }
     Ok(())
 }
@@ -553,9 +549,9 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users: &Users) -> Vec<(Origin, Vec<CrateOwner>)> {
     owners.into_par_iter()
     .filter_map(move |(crate_id, owners)| {
-        crates.get(&crate_id).map(move |k| (crate_id, owners, Origin::from_crates_io_name(k)))
+        crates.get(&crate_id).map(move |k| (owners, Origin::from_crates_io_name(k)))
     })
-    .map(move |(crate_id, owners, origin)| {
+    .map(move |(owners, origin)| {
         let mut owners: Vec<_> = owners
             .into_iter()
             .filter_map(|o| {
@@ -563,7 +559,7 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                 let invited_by_github_id = o.created_by_id.and_then(|id| users.get(&id).and_then(|u| u.github_id.try_into().ok()));
                 let mut o = match o.owner_kind {
                     0 => {
-                        if o.owner_id == 21274 { // rust-bus
+                        if o.owner_id.get() == 21274 { // rust-bus
                             return None;
                         }
                         let u = users.get(&o.owner_id).expect("owner consistency");
@@ -582,11 +578,11 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                             last_seen_at: None,
                             contributor_only: false,
                             not_a_person: false,
-                            crates_io_id: Some(o.owner_id),
+                            crates_io_id: Some(o.owner_id.get()),
                         }
                     },
                     1 => {
-                        if o.owner_id == 362 {
+                        if o.owner_id.get() == 362 {
                             return None;
                         }
                         let u = match teams.get(&o.owner_id) {
@@ -640,7 +636,7 @@ struct CrateOwnerRow {
     #[serde(deserialize_with = "date_fudge")]
     created_at: DateTime<Utc>,
     created_by_id: Option<UserId>,
-    owner_id: u32,
+    owner_id: NonZeroU32,
     owner_kind: u8,
 }
 
@@ -656,7 +652,7 @@ fn date_fudge<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
     }
 }
 
-type CrateId = u32;
+type CrateId = NonZeroU32;
 type CrateOwners = HashMap<CrateId, Vec<CrateOwnerRow>>;
 
 #[inline(never)]
@@ -677,7 +673,7 @@ struct TeamRow {
     /// ID not of the org login, but membership within the org
     team_github_id: u32,
     /// cratesio
-    id: u32,
+    id: TeamId,
     /// in the funny format
     login: SmolStr,
     /// human str
@@ -686,7 +682,7 @@ struct TeamRow {
     github_id: Option<u32>,
 }
 
-type TeamId = u32;
+type TeamId = NonZeroU32;
 type Teams = HashMap<TeamId, TeamRow>;
 
 #[inline(never)]
@@ -710,7 +706,7 @@ struct UserRow {
     name: SmolStr,
 }
 
-type UserId = u32;
+type UserId = NonZeroU32;
 type Users = HashMap<UserId, UserRow>;
 
 #[inline(never)]
@@ -725,14 +721,25 @@ fn parse_users(file: impl Read) -> Result<Users, BoxErr> {
     Ok(out)
 }
 
-type CrateVersionId = u32;
+type CrateVersionId = NonZeroU32;
+
+#[derive(Debug)]
+struct CrateVersionRowMin {
+    crate_size: Option<NonZeroU64>,
+    created_at: DateTime<Utc>,
+    id: CrateVersionId,
+    license: String,
+    num: String, // ver
+    yanked: bool,
+}
 
 #[derive(Deserialize, Debug)]
+#[allow(unused)]
 struct CrateVersionRow {
     #[serde(with = "hex")]
     checksum: [u8; 32],
     crate_id: CrateId,
-    crate_size: Option<u64>,
+    crate_size: Option<NonZeroU64>,
     #[serde(deserialize_with = "date_fudge")]
     created_at: DateTime<Utc>,
     downloads: u64,
@@ -750,7 +757,7 @@ struct CrateVersionRow {
 #[derive(Deserialize, Debug)]
 struct CrateVersionRowOld {
     crate_id: CrateId,
-    crate_size: Option<u64>,
+    crate_size: Option<NonZeroU64>,
     #[serde(deserialize_with = "date_fudge")]
     created_at: DateTime<Utc>,
     downloads: u64,
@@ -763,10 +770,10 @@ struct CrateVersionRowOld {
     yanked: char,
 }
 
-type VersionsMap = HashMap<CrateId, Vec<CrateVersionRow>>;
+type VersionsMap = HashMap<CrateId, Vec<CrateVersionRowMin>>;
 
 #[inline(never)]
-fn parse_versions(mut file: impl Read) -> Result<VersionsMap, BoxErr> {
+fn parse_versions(file: impl Read) -> Result<VersionsMap, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
@@ -790,7 +797,14 @@ fn parse_versions(mut file: impl Read) -> Result<VersionsMap, BoxErr> {
              rust_version: None,
             })
         })?;
-        out.entry(row.crate_id).or_insert_with(Vec::new).push(row);
+        out.entry(row.crate_id).or_insert_with(Vec::new).push(CrateVersionRowMin {
+            crate_size: row.crate_size,
+            created_at: row.created_at,
+            id: row.id,
+            license: row.license,
+            num: row.num,
+            yanked: row.yanked == 't',
+        });
     }
     Ok(out)
 }
@@ -805,7 +819,7 @@ fn date_from_str(date: &str) -> Option<NaiveDate> {
 }
 
 #[inline(never)]
-fn parse_version_downloads(mut file: impl Read) -> Result<VersionDownloads, BoxErr> {
+fn parse_version_downloads(file: impl Read) -> Result<VersionDownloads, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
@@ -835,7 +849,6 @@ fn parse_crates(file: impl Read) -> Result<CratesMap, BoxErr> {
     for r in csv.records() {
         let r = r?;
         let id: CrateId = r.get(5).and_then(|s| s.parse().ok()).context("bad record1")?;
-        debug_assert!(id > 0);
         let name = r.get(8).context("bad record2")?;
         debug_assert!(Origin::try_from_crates_io_name(name).is_some(), "bad name: {name:?}' cio_id={id} {r:?}");
         out.insert(id, name.into());
@@ -844,7 +857,7 @@ fn parse_crates(file: impl Read) -> Result<CratesMap, BoxErr> {
 }
 
 /// version ID depends on crate ID
-type CrateDepsMap = HashMap<u32, Vec<u32>>;
+type CrateDepsMap = HashMap<CrateVersionId, Vec<CrateId>>;
 
 #[inline(never)]
 fn parse_dependencies(file: impl Read) -> Result<CrateDepsMap, BoxErr> {
@@ -855,7 +868,7 @@ fn parse_dependencies(file: impl Read) -> Result<CrateDepsMap, BoxErr> {
         let r = r?;
         // 0crate_id,1default_features,2explicit_name,3features,4id,5kind,6optional,7req,8target,9version_id
         let crate_id: CrateId = r.get(0).and_then(|s| s.parse().ok()).with_context(|| format!("{r:?} bad record3"))?;
-        let version_id: u32 = r.get(9).or_else(|| r.get(8)).and_then(|s| s.parse().ok()).with_context(|| format!("{r:?} bad record4"))?;
+        let version_id: CrateVersionId = r.get(9).or_else(|| r.get(8)).and_then(|s| s.parse().ok()).with_context(|| format!("{r:?} bad record4"))?;
         out.entry(version_id).or_insert_with(Vec::new).push(crate_id);
     }
     Ok(out)
