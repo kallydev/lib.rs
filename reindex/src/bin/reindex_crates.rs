@@ -162,7 +162,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
     let renderer = &Renderer::new(None);
     let seen_repos = &Mutex::new(HashSet::new());
     let repo_concurrency = &tokio::sync::Semaphore::new(4);
-    futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(16, move |(i, origin)| {
+    futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(8, move |(i, origin)| {
         let mut tx = tx.clone();
         async move {
         if stopped() {return;}
