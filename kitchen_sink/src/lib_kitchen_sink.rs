@@ -4749,7 +4749,7 @@ impl KitchenSink {
         self.crate_db.index_crate_all_owners(&all_owners, date_of_file).await?;
 
         block_in_place("all owners u", || {
-            let users = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
+            let user_iter = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
                 Some(User {
                     id: o.github_id?,
                     login: o.github_login()?.into(),
@@ -4765,8 +4765,16 @@ impl KitchenSink {
                     created_at: None,
                     two_factor_authentication: None,
                 })
-            })).collect::<Vec<_>>();
-            self.user_db.index_users(&users, date_of_file.into(), true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))
+            }));
+            let mut batch = Vec::with_capacity(100);
+            for u in user_iter {
+                batch.push(u);
+                if batch.len() >= 100 {
+                    self.user_db.index_users(&batch, date_of_file.into(), true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))?;
+                    batch.clear();
+                }
+            }
+            self.user_db.index_users(&batch, date_of_file.into(), true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))
         })?;
         running()?;
         block_in_place("all owners i", move || {
