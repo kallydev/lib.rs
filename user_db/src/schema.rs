@@ -7,6 +7,7 @@ impl UserDb {
     pub(crate) fn db(path: &Path) -> Result<Connection> {
         let conn = Connection::open(path)?;
         conn.execute_batch(r#"
+            PRAGMA busy_timeout = 3000;
             BEGIN;
             CREATE TABLE IF NOT EXISTS github_users (
                 id            INTEGER NOT NULL,

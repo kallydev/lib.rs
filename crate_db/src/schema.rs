@@ -5,6 +5,7 @@ impl CrateDb {
     pub(crate) fn db(url: &str) -> Result<Connection> {
         let conn = Connection::open(url)?;
         conn.execute_batch(r#"
+            PRAGMA busy_timeout = 3000;
             BEGIN;
             CREATE TABLE IF NOT EXISTS crates (
                 id              INTEGER PRIMARY KEY,
@@ -75,7 +76,6 @@ impl CrateDb {
             CREATE INDEX IF NOT EXISTS categories_slug_idx on categories(slug);
             COMMIT;"#)?;
         conn.execute_batch("
-            PRAGMA cache_size = 500000;
             PRAGMA threads = 4;")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;
         Ok(conn)
