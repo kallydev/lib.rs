@@ -19,7 +19,7 @@ use std::io::Write;
 use std::sync::Arc;
 
 const CONCURRENCY: usize = 5; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 10;
+const MAX_OLD_VERSIONS: usize = 2;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
@@ -53,6 +53,7 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     68+2,
     69+2,
     73+2,
+    64+2,
 ];
 
 use crate_db::builddb::*;
@@ -128,12 +129,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .take(max_to_waste_trying)
             .filter_map(|x| {
                 let max_ver = x.rustc_compat.oldest_ok_certain().unwrap_or(999);
-                let min_ver = x.rustc_compat.newest_bad_likely().unwrap_or(18);
+                let min_ver = x.rustc_compat.newest_bad_likely().unwrap_or(31);
+                let lowest_not_bad_yet = x.rustc_compat.newest_bad().map(|v| v+1);
 
                 // cargo install --message-format is v1.58+ :(
-                let upper_limit = x.rustc_compat.oldest_ok().unwrap_or(if x.is_app {62} else {55});
+                let upper_limit = x.rustc_compat.oldest_ok().unwrap_or(65);
                 // don't pick 1.29 as the first choice
-                let lower_limit = x.rustc_compat.newest_bad().unwrap_or(if x.is_app {58} else {43});
+                let lower_limit = x.rustc_compat.newest_bad().unwrap_or(if x.is_app {58} else {55});
 
                 // min_ver ignores bad deps, but that often leads it to be stuck on last edition
                 // which is super wasteful
@@ -141,7 +143,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 // same for approx max ver that may come from msrv or binaries
                 let max_ver = max_ver.min(upper_limit.max(min_ver) + 10);
 
-                let best_ver = (upper_limit * 5 + lower_limit * 11)/16; // bias towards lower ver, because lower versions see features from newer versions
+                let best_ver = if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
+                    ((upper_limit-1) + (lower_limit+1) * 4)/5 // bias towards lower ver, because lower versions see features from newer versions
+                } else {
+                    ((upper_limit-1) + (lower_limit+1))/2
+                };
 
                 let origin = Origin::from_crates_io_name(&x.crate_name);
                 let mut existing_info = db.get_compat_raw(&origin).unwrap_or_default();
@@ -149,7 +155,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 let possible_rusts = available_rust_versions.iter().enumerate()
                 .filter(|&(_, &minor)| {
-                    minor == best_ver || (minor > min_ver && minor <= max_ver)
+                    minor == best_ver || Some(minor) == lowest_not_bad_yet || (minor > min_ver && minor <= max_ver)
                 })
                 .filter(|&(_, &v)| {
                     !existing_info.iter().any(|inf| inf.rustc_version == v)
@@ -264,7 +270,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
     let mut rng = rand::thread_rng();
 
     let popularity_factor = crates.crate_ranking_for_builder(origin).await.unwrap_or(0.3);
-    if popularity_factor < rng.gen_range(0.15..0.33) {
+    if popularity_factor < rng.gen_range(0.2..0.45) {
         return Ok(vec![]);
     }
 

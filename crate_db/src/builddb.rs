@@ -394,9 +394,10 @@ impl BuildDb {
                     } else if (ver.minor != prev_ver.minor || ver.major == 0 || !ver.pre.is_empty()) && new_oldest_ok > prev_oldest_ok_c {
                         changes_left -= 1;
                     }
-                    c.add_compat(prev_oldest_ok_c, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
+                    let guessed_compat = prev_oldest_ok_c + (3u16.saturating_sub(changes_left));
+                    c.add_compat(guessed_compat, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
                     c.normalize();
-                    if new_oldest_ok < prev_oldest_ok_c {
+                    if new_oldest_ok <= guessed_compat {
                         prev = Some((new_oldest_ok, ver));
                     }
                 },
