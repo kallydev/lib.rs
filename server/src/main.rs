@@ -40,7 +40,6 @@ use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
-use std::convert::TryInto;
 use std::env;
 use std::fs;
 use std::io;
@@ -677,7 +676,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     let crates = state.crates.load();
 
-    let (found_crate, found_keyword, found_author) = rt_run_timeout(&state.rt, "findcrate", 15, async move {
+    let (found_crate, found_keyword, found_author, timed_out) = rt_run_timeout(&state.rt, "url 404 fallback", 3, async move {
         let fragments = potential_name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
             .map(|n| n.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
             .filter(|n| !n.is_empty() && (n.len() > 1 || potential_name.len() < 5));
@@ -696,21 +695,21 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             if let Some(k) = crate_maybe {
                 // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
                 let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
-                return Ok((Some((k, is_good)), None, None))
+                return Ok((Some((k, is_good)), None, None, false))
             }
 
             if crates.is_it_a_keyword(&inverted_hyphens).await {
-                return Ok((None, Some(inverted_hyphens), None))
+                return Ok((None, Some(inverted_hyphens), None, false))
             }
 
             if let Ok(author) = crates.author_by_login(&candidate_name).await {
                 if let Ok(rows) = crates.all_crates_of_author(&author).await {
-                    return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty())))
+                    return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty()), false))
                 }
             }
         }
-        Ok((None, None, None))
-    }).await?;
+        Ok((None, None, None, false))
+    }).await.unwrap_or((None, None, None, true));
 
     if let Some((k, is_good)) = found_crate {
         let show_crate = if is_good { true } else {
@@ -734,7 +733,9 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     if let Some(author) = found_author {
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&author)))).finish());
     }
-
+    if timed_out {
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish());
+    }
     render_404_page(state, path, "crate or category").await
 }
 

@@ -1242,7 +1242,7 @@ impl KitchenSink {
             return Err(KitchenSinkErr::NoVersions(name.into()));
         }
         let not_found_err = || KitchenSinkErr::CrateNotFound(Origin::from_crates_io_name(name));
-        let mut meta = watch("meta-1", self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
+        let mut meta = watch(&format!("cio-meta-{name}"), self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
             .await.kontext("Getting crate metadata from crates.io")?.ok_or_else(not_found_err)?;
         if !meta.versions.iter().any(|v| v.num == latest_in_index) {
             warn!("Crate data missing latest version {}@{}", name, latest_in_index);
@@ -1495,7 +1495,7 @@ impl KitchenSink {
 
         let (meta, crates_io_meta) = futures::join!(
             self.crate_files_summary_from_crates_io_tarball(name, ver),
-            timeout("cio meta fetch", 16, self.crates_io_meta(name_lower)),
+            timeout("crates.io meta fetch", 9, self.crates_io_meta(name_lower)),
         );
 
         let mut files = meta?;
