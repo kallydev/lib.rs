@@ -390,11 +390,11 @@ impl BuildDb {
                 Some((prev_oldest_ok_c, prev_ver)) if changes_left > 0 && ver.major == prev_ver.major && ver.pre == prev_ver.pre && (ver.major != 0 || ver.minor == prev_ver.minor) && prev_oldest_ok_c > c.newest_bad().unwrap_or(0) => {
                     let new_oldest_ok = c.oldest_ok_certain().unwrap_or(999);
                     if new_oldest_ok <= prev_oldest_ok_c {
-                        changes_left = 5;
+                        changes_left = 8;
                     } else if (ver.minor != prev_ver.minor || ver.major == 0 || !ver.pre.is_empty()) && new_oldest_ok > prev_oldest_ok_c {
                         changes_left -= 1;
                     }
-                    let guessed_compat = prev_oldest_ok_c + (3u16.saturating_sub(changes_left));
+                    let guessed_compat = prev_oldest_ok_c + (4u16.saturating_sub(changes_left));
                     c.add_compat(guessed_compat, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
                     c.normalize();
                     if new_oldest_ok <= guessed_compat {
@@ -403,7 +403,7 @@ impl BuildDb {
                 },
                 _ => {
                     prev = c.oldest_ok_certain().zip(Some(ver));
-                    changes_left = 5;
+                    changes_left = 8;
                 }
             }
         }

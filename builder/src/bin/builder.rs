@@ -549,7 +549,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         }}
         for job in {jobs}; do
             (
-                check_crate_with_rustc $job "/tmp/output-$job" "/tmp/outputerr-$job" && echo "# R.$job done OK" || echo "# R.$job failed"
+                check_crate_with_rustc $job "/tmp/output-$job" "/tmp/outputerr-$job" && echo "# R.$job done OK" || echo "# R.$job failed" '{check_command}';
             ) &
         done
         wait
@@ -561,7 +561,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
             cleanup $job
         done
     "##,
-        check_command = if versions.iter().all(|v| v.is_app && v.rustc_ver >= 58) { "install \"$crate_name\" --version \"$libver\" --debug --root=./install-test" } else { "check" },
+        check_command = if versions.iter().all(|v| v.is_app && v.rustc_ver >= 58) { "install \"$crate_name\" -f --bins --version \"$libver\" --debug --root=./install-test" } else { "check" },
         divider = parse::DIVIDER,
         jobs = versions.iter().map(|c| format!("\"{} {} {}\"", rustc_minor_ver_to_version(c.rustc_ver), c.crate_name, c.version)).collect::<Vec<_>>().join(" "),
     );
