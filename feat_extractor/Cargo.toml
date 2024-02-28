@@ -5,7 +5,6 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 
 [dependencies]
-rake = { git = "https://github.com/kornelski/rake-rs", rev = "542367497622bf23103f6458352636c63c55a5d0" }
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
 semver = "1.0.14"
@@ -20,6 +19,8 @@ itertools = "0.12.1"
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
 heck = "0.4.1"
+bitflags = "2.4.2"
+either = "1.10.0"
 
 [lints]
 workspace = true

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use log::warn;
 use heck::AsKebabCase;
 use ahash::HashMapExt;
@@ -8,6 +9,7 @@ use std::path::Path;
 use std::io;
 use std::fs;
 use util::SmolStr;
+use itertools::Itertools;
 
 
 pub struct Synonyms {
@@ -72,32 +74,59 @@ impl Synonyms {
 
 #[must_use]
 pub fn normalize_keyword(k: &str) -> SmolStr {
-    let mut k: SmolStr = k.trim_end_matches("'s").chars().filter(|&c| c != '\'' && c != '`').collect();
+    let k = k.split(|c: char| c.is_ascii_whitespace() || c == '_' || c == '-').map(|k| {
+        let mut k = match k.trim_end_matches("'s").trim_end_matches("’s") {
+            "I/O" => "io",
+            "i/o" => "io",
+            "C++" => "cpp",
+            "c++" => "cpp",
+            "IoT" => "iot",
+            "NaN" => "nan",
+            "TeX" => "tex",
+            "LaTeX" => "latex",
+            other => other,
+        };
+
+        // SSDs, APIs, etc.
+        let mut chars = k.chars();
+        if let Some((last, before_last)) = chars.next_back().zip(chars.next_back()) {
+            if k.len() > 2 && last == 's' && before_last.is_ascii_uppercase() {
+                k = k.trim_end_matches('s');
+            }
+        }
+
+        let mut k = Cow::Borrowed(k);
+
+        if k.contains("%") {
+            k = k.replace("%", "percent").into();
+        }
+
+        // MiB, GiB
+        if k.ends_with("iB") {
+            k.to_mut().make_ascii_lowercase();
+        }
+
+        // iOS etc.
+        let mut chars = k.chars();
+        if let Some((first, second)) = chars.next().zip(chars.next()) {
+            if first.is_ascii_lowercase() && second.is_ascii_uppercase() {
+                k.to_mut().make_ascii_lowercase();
+            }
+        }
+
+        // i-os and java-script look bad
+        if k.contains("Script") {
+            k.to_mut().make_ascii_lowercase();
+        }
+
+        k
+    }).join(" ");
 
     // heck messes up CJK
     if !k.is_ascii() {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
-    // SSDs, APIs, etc.
-    let mut chars = k.chars();
-    if let Some((last, before_last)) = chars.next_back().zip(chars.next_back()) {
-        if k.len() > 2 && last == 's' && before_last.is_ascii_uppercase() {
-            k = k.trim_end_matches('s').into();
-        }
-    }
-
-    let mut chars = k.chars();
-    if let Some((first, second)) = chars.next().zip(chars.next()) {
-        if first.is_ascii_lowercase() && second.is_ascii_uppercase() {
-            k.make_ascii_lowercase();
-        }
-    }
-
-    // i-os and java-script look bad
-    if k.starts_with("IoT") || k.starts_with("LaTeX") || k.ends_with("Script") {
-        k.make_ascii_lowercase();
-    }
     smol_fmt!("{}", AsKebabCase(k.as_str()))
 }
 

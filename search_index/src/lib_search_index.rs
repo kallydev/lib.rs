@@ -172,7 +172,7 @@ impl CrateSearchIndex {
         query_parser.set_field_boost(self.keywords_field, 1.5);
         query_parser.set_field_boost(self.description_field, 1.1);
         query_parser.set_field_boost(self.readme_field, 0.4);
-        query_parser.set_field_boost(self.extra_field, 0.05);
+        query_parser.set_field_boost(self.extra_field, 0.6);
         query_parser.parse_query(query_text)
             .or_else(|_| {
                 let mangled_query: String = query_text.chars().map(|ch| {

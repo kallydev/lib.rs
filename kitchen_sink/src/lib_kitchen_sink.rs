@@ -6,6 +6,7 @@ mod yearly;
 
 use core::sync::atomic::Ordering::Relaxed;
 use crate::SharedEvent::CrateNeedsReindexing;
+use feat_extractor::KeywordsInputs;
 use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
 use feat_extractor::is_deprecated_requirement;
@@ -26,7 +27,6 @@ use std::sync::atomic::AtomicU32;
 use blocking::block_in_place;
 use tokio::time::Instant;
 use udedokei::synscrape::extract_idents_enabled_by_features;
-use udedokei::synscrape::TextFromSourceCode;
 use util::CowAscii;
 use util::pick_top_n_unstable_by;
 use util::PushInCapacity;
@@ -89,7 +89,6 @@ use cargo_toml::Manifest;
 use cargo_toml::Package;
 use categories::Category;
 use chrono::prelude::*;
-use chrono::DateTime;
 use crate_db::{builddb::BuildDb, CrateDb, CrateVersionData, RepoChange};
 use creviews::Creviews;
 use double_checked_cell_async::DoubleCheckedCell;
@@ -556,7 +555,7 @@ impl KitchenSink {
             repo_checkout_cache: TempCache::new(data_path.join("repo_checkout.db"), Duration::from_secs(3600*24*14)).kontext("repo_checkout.db")?,
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).kontext("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).kontext("docs")?,
-            crate_db: CrateDb::new_with_synonyms(&Self::assert_exists(data_path.join("crate_data.db"))?, Arc::clone(&synonyms)).kontext("db")?,
+            crate_db: CrateDb::new(&Self::assert_exists(data_path.join("crate_data.db"))?).kontext("db")?,
             synonyms,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).kontext("derived-db")?,
             extra_derived_storage: SimpleCache::new(data_path.join("syn_src_text.db"), true).kontext("syn-db")?,
@@ -2887,6 +2886,8 @@ impl KitchenSink {
             debug!("reindexing non-existent create; deleted from db {origin:?}");
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
         }
+        // This will be slow when called for the first time
+        let all_keywords = self.crate_db.all_explicit_keywords().await?;
 
         let gh_throttling = self.gh.wait_time();
         info!("Indexing {:?} (GH ratelimit: {}ms)", origin, gh_throttling.as_millis() as u32);
@@ -2980,22 +2981,31 @@ impl KitchenSink {
 
         let renderer = render_readme::Renderer::new(None);
 
-        let mut readme_text = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
+        let mut readme_sections = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
         let mut lib_text = source_data.lib_file.as_ref().map(|rs| {
             let lines = rs.lines().filter_map(|l| l.strip_prefix("//!")).join("\n");
             renderer.visible_text_by_section(&Markup::Markdown(lines))
         }).unwrap_or_default();
-        readme_text.append(&mut lib_text);
+        readme_sections.append(&mut lib_text);
 
-        let ranked_phrases = self.extract_ranked_phrases(&manifest, &readme_text, source_data.github_description.as_deref(), &source_data.text_from_source_code)
-            .kontext("Text scraping failed!?")?;
-        let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
+
+        let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::keywords_from_phrases(&KeywordsInputs {
+            manifest: &manifest,
+            readme_by_section: &readme_sections,
+            github_description: source_data.github_description.as_deref(),
+            github_keywords: source_data.github_keywords.as_deref(),
+            repo_relevance: if parent_origin.is_some() { 0.3 } else { 0.6 }, // github topics are spammy
+            text_from_source_code: &source_data.text_from_source_code,
+            parent_crate_name: parent_origin.as_ref().map(|o| o.package_name_icase()),
+            data_dir: self.main_data_dir(),
+            all_keywords: &all_keywords,
+            bad_categories: &bad_categories,
+            tag_synonyms: &self.synonyms,
+        });
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
-            parent_origin: parent_origin.as_ref(),
             cache_key,
             category_slugs: &category_slugs,
-            bad_categories: &bad_categories,
             authors: &authors,
             origin,
             repository: repository.as_ref(),
@@ -3005,8 +3015,8 @@ impl KitchenSink {
             is_spam_or_hidden: spam || hidden || feat_extractor::is_squatspam_partial(manifest.package().version(), manifest.package().description()).is_some(),
             manifest: &manifest,
             source_data: &source_data,
-            extracted_auto_keywords: &extracted_auto_keywords,
-            ranked_phrases: &ranked_phrases,
+            visible_auto_keywords: &visible_auto_keywords,
+            invisible_auto_keywords: &invisible_auto_keywords,
         });
         let d = timeout("db-index", 16, db_index.map_err(Arc::new).map_err(KitchenSinkErr::from)).await
             .kontext("The big complex processing to index a new version of a crate has failed")?;
@@ -3016,6 +3026,8 @@ impl KitchenSink {
         }
 
         let crate_version = manifest.package().version().to_string();
+
+
         let cached = CachedCrate {
             manifest,
             cache_key,
@@ -3023,7 +3035,7 @@ impl KitchenSink {
                 hidden,
                 spam,
                 categories: d.categories,
-                keywords: d.keywords,
+                keywords: visible_auto_keywords.into_iter().map(|(_, k)| k).collect(),
                 path_in_repo: source_data.path_in_repo,
                 vcs_info_git_sha1: source_data.vcs_info_git_sha1,
                 language_stats: source_data.language_stats,
@@ -3046,9 +3058,12 @@ impl KitchenSink {
         };
         let origin_str = &*origin.to_str();
         self.derived_storage.set_serialize((origin_str, ""), &cached).kontext("Crate cache is busted")?;
-        self.extra_derived_storage.set_serialize((origin_str, "1"), &source_data.text_from_source_code)?;
         if !source_data.suspicious_binary_files.is_empty() {
             self.extra_derived_storage.set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
+        }
+
+        if !invisible_auto_keywords.is_empty() {
+            self.extra_derived_storage.set_serialize((&format!("{origin_str}!kw"), &crate_version), &invisible_auto_keywords)?;
         }
 
         if !maintenance_only_reindexing {
@@ -3073,39 +3088,12 @@ impl KitchenSink {
             }
             return Ok(res);
         }
-        // temporary fallback to previous key
-        Ok(self.extra_derived_storage.get_deserialized((&format!("{origin_str}-bins"), crate_version))?.unwrap_or_default())
+        Ok(Vec::new())
     }
 
-    fn extract_ranked_phrases(&self, manifest: &Manifest, readme_by_section: &[(String, String)], github_description: Option<&str>, text_from_source_code: &TextFromSourceCode) -> KResult<Vec<(f32, String)>> {
-        let keywords_from_source_code;
-        debug!("text_from_source_code: {:#?}", text_from_source_code);
-        let mut readme_sections = feat_extractor::filter_sections_by_relevance(manifest, readme_by_section);
-
-        let num_source_code_keywords = text_from_source_code.idents.len();
-        let max_keyword_weight = text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
-        if num_source_code_keywords > 0 {
-            keywords_from_source_code = text_from_source_code.idents.chunks(2).map(|chunk| {
-                let avg = (chunk.iter().map(|&(w, _)| f64::from(w)).sum::<f64>() / chunk.len() as f64) as f32;
-                let mut chunk_as_text = String::with_capacity(chunk.len()*8);
-                chunk_as_text.extend(Itertools::intersperse(chunk.iter().map(|(_, k)| k.as_str()), " "));
-                (avg / max_keyword_weight, chunk_as_text)
-            }).collect_vec();
-            readme_sections.extend(keywords_from_source_code.iter().map(|(w, k)| (*w * 0.4, k.as_str())));
-            let keyword_max = text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
-            readme_sections.extend(text_from_source_code.idents.iter().take(10).map(|(w, k)| ((*w as f32 / keyword_max) * 0.6, k.as_str())));
-        }
-
-        let max_doc_weight = text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
-        for (w, text) in &text_from_source_code.doc {
-            let w = *w as f32 / max_doc_weight;
-            readme_sections.push((w * 0.4, text));
-        }
-        Ok(feat_extractor::extract_and_normalize_text_phrases(manifest, github_description, &readme_sections))
-    }
 
     #[tracing::instrument(level="debug",skip(self))]
-    async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
+    pub async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
         let ((source_data, manifest, warnings), cache_key) = match origin {
             Origin::CratesIo(ref name) => {
                 let (name, version, is_yanked, cache_key) = {

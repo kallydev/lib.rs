@@ -1,8 +1,4 @@
 use ahash::HashMap;
-use ahash::HashSet;
-use ahash::HashSetExt;
-use categories::normalize_keyword;
-use categories::Synonyms;
 use chrono::prelude::*;
 use log::{trace, debug, info, warn, error};
 use once_cell::sync::OnceCell;
@@ -17,16 +13,13 @@ use rich_crate::Repo;
 use rich_crate::RichCrate;
 use rusqlite::*;
 use std::borrow::Cow;
-use std::cmp::Reverse;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
 use tokio::sync::Mutex;
 use tokio::sync::MutexGuard;
 use tokio::time::timeout;
-use triomphe::Arc;
 use util::CowAscii;
-use util::pick_top_n_unstable_by;
 use util::SmolStr;
 use feat_extractor::stopwords::KEYWORD_STOPWORDS as STOPWORDS;
 use feat_extractor::stopwords::COND_STOPWORDS;
@@ -56,7 +49,6 @@ mod schema;
 pub struct CrateDb {
     url: String,
     conn: Mutex<Option<Connection>>,
-    tag_synonyms: Arc<Synonyms>,
     all_explicit_keywords_cache: OnceCell<HashMap<SmolStr, u32>>,
 }
 
@@ -70,18 +62,15 @@ pub struct CrateVersionData<'a> {
     pub is_spam_or_hidden: bool,
     pub authors: &'a [rich_crate::Author],
     pub category_slugs: &'a [Cow<'a, str>],
-    pub bad_categories: &'a [SmolStr],
     pub repository: Option<&'a Repo>,
-    pub extracted_auto_keywords: &'a [(f32, SmolStr)],
-    pub ranked_phrases: &'a [(f32, String)],
+    pub visible_auto_keywords: &'a [(f32, SmolStr)],
+    pub invisible_auto_keywords: &'a [(f32, SmolStr)],
     pub cache_key: u64,
-    pub parent_origin: Option<&'a Origin>,
 }
 
 /// Metadata guessed
 pub struct DbDerived {
     pub categories: Vec<SmolStr>,
-    pub keywords: Vec<SmolStr>,
 }
 
 pub struct CrateOwnerStat {
@@ -91,9 +80,8 @@ pub struct CrateOwnerStat {
 }
 
 impl CrateDb {
-    pub fn new_with_synonyms(path: &Path, tag_synonyms: Arc<Synonyms>) -> FResult<Self> {
+    pub fn new(path: &Path) -> FResult<Self> {
         Ok(Self {
-            tag_synonyms,
             url: format!("file:{}?cache=shared", path.display()),
             conn: Mutex::new(None),
             all_explicit_keywords_cache: OnceCell::new(),
@@ -180,7 +168,7 @@ impl CrateDb {
         let mut insert_keyword = self.gather_crate_keywords(&c).await?;
 
         let mut out = String::with_capacity(200);
-        let _ = write!(&mut out, "https://lib.rs/{} ", if c.origin.is_crates_io() { c.origin.package_name_icase() } else { &origin });
+        let _ = write!(&mut out, "https://lib.rs/crates/{} ", if c.origin.is_crates_io() { c.origin.package_name_icase() } else { &origin });
 
         c.category_slugs.iter().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
@@ -214,8 +202,7 @@ impl CrateDb {
 
             // guessing categories if needed
             let categories = {
-                let keywords = insert_keyword.keywords.keys().map(|k| k.as_str()).collect();
-                self.extract_crate_categories(tx, &c, &keywords, is_important_ish)?
+                self.extract_crate_categories(tx, &c, &insert_keyword.keywords, is_important_ish)?
             };
 
             let had_explicit_categories = categories.iter().any(|c| c.explicit);
@@ -263,69 +250,17 @@ impl CrateDb {
             Ok(categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>())
         }).await?;
 
-        let package = c.manifest.package.as_ref().expect("package");
-        let normalized_source_keywords: Vec<_> = package.keywords().iter()
-            .filter(|&k| !k.is_empty() && k != c.origin.package_name_icase())
-            .map(|k| normalize_keyword(k)).collect();
-        let keywords = if normalized_source_keywords.len() < 2 {
-            // let other write transactions finish
-            tokio::task::yield_now().await;
-            let weighed_keywords = self.with_read("kwidf", |tx| Self::keywords_by_tf_idf_tx(tx, c.origin)).await?;
-            Self::sorted_keywords(weighed_keywords, c.origin.package_name_icase(), &self.tag_synonyms)
-        } else {
-            normalized_source_keywords
-        };
-
         Ok(DbDerived {
             categories,
-            keywords,
         })
     }
 
-    async fn gather_crate_keywords<'a>(&self, c: &CrateVersionData<'a>) -> Result<KeywordInsert<'a>, Error> {
-        let all_keywords = self.all_explicit_keywords().await?;
-
+    async fn gather_crate_keywords<'a>(&self, c: &CrateVersionData<'a>) -> Result<KeywordInsert, Error> {
         let manifest = c.manifest;
         let package = manifest.package.as_ref().expect("package");
 
-        let mut insert_keyword = KeywordInsert::new(&c.source_data.text_from_source_code.idents)?;
+        let mut insert_keyword = KeywordInsert::new()?;
 
-        let is_main_crate = c.source_data.path_in_repo.as_ref().map_or(true, |p| p.is_empty());
-
-        // GitHub keywords tend to be spammier than cargo.toml keywords, and they are less relevant in monorepos
-        let crate_keywords = package.keywords().iter().map(|k| (self.tag_synonyms.normalize(k, 5), 1.))
-            .chain(c.bad_categories.iter().map(|k| (self.tag_synonyms.normalize(k, 5), 0.9)))
-            .chain(c.source_data.github_keywords.iter().flatten().map(move |k| (k.as_str(), if is_main_crate {0.88} else {0.5})))
-            .chain(package.keywords().iter().filter_map(|k| self.tag_synonyms.get(k).map(|(k, w)| (k, w as f64 * 0.8))))
-            .chain(c.bad_categories.iter().filter_map(|k| self.tag_synonyms.get(k).map(|(k, w)| (k, w as f64 * 0.8))));
-
-        let mut prev_keyword = None;
-        for (i, (k, w)) in crate_keywords.enumerate() {
-            let w: f64 = w * 100. / (6 + i * 2) as f64;
-            if let Some((prev, prev_w)) = prev_keyword.replace((k, w)) {
-                let compound = format!("{prev}-{k}");
-                if all_keywords.contains_key(compound.as_str()) {
-                    insert_keyword.add(&compound, prev_w, true);
-                    insert_keyword.add(k, w/2., false);
-                    continue;
-                }
-            }
-            insert_keyword.add(k, w, true);
-        }
-
-        let name_trimmed = package.name.trim_start_matches("rust").trim_end_matches("rust")
-            .trim_end_matches("-core").trim_end_matches("4rs");
-        for (i, k) in name_trimmed.split(|c: char| !c.is_alphanumeric()).filter(|k| k.len() > 2).enumerate() {
-            if k == "internal" || k == "rs" || k == "impl" || k == "shared" {
-                continue;
-            }
-            let w: f64 = 100. / (8 + i * 2) as f64;
-            insert_keyword.add(k, w, false);
-        }
-
-        if let Some(l) = package.links() {
-            insert_keyword.add(l.trim_start_matches("lib"), 0.54, false);
-        }
         if let Some(lib) = c.source_data.lib_file.as_ref() {
             insert_keyword.add_raw(hex_hash(lib).into(), 1., false);
         }
@@ -336,22 +271,11 @@ impl CrateDb {
             insert_keyword.add_raw(hex_hash(txt).into(), 1., false);
         }
 
-        let readme_tfidf_keywords = self.extract_readme_tfidf_keywords(c, all_keywords, &insert_keyword.code_keywords);
-        for (i, (w2, k)) in readme_tfidf_keywords.iter().enumerate().chain(c.extracted_auto_keywords.iter().enumerate()) {
-            let w = f64::from(*w2) * 150. / (80 + i) as f64;
-            if let Some((other, wother)) = self.tag_synonyms.get(k) {
-                // intentionally flipped around to prefer normalized
-                insert_keyword.add(other, w, false);
-                insert_keyword.add(k, w * (1. - f64::from(wother)), false);
-            } else {
-                insert_keyword.add(k, w, false);
-            }
+        for (w, k) in c.visible_auto_keywords {
+            insert_keyword.add(k, *w as f64, true);
         }
-        insert_keyword.add_synonyms(&self.tag_synonyms);
-
-        // Tag it with similarity to its parent
-        if let Some(par) = c.parent_origin {
-            insert_keyword.add(par.package_name_icase(), 0.8, false);
+        for (w, k) in c.invisible_auto_keywords {
+            insert_keyword.add(k, *w as f64, false);
         }
 
         if let Some(url) = package.homepage() {
@@ -402,7 +326,7 @@ impl CrateDb {
     /// (rank-relevance, relevance, slug)
     ///
     /// Rank relevance is normalized and biased towards one top category
-    fn extract_crate_categories(&self, conn: &Connection, c: &CrateVersionData<'_>, keywords: &HashSet<&str>, is_important_ish: bool) -> FResult<Vec<CategoryCandidate>> {
+    fn extract_crate_categories(&self, conn: &Connection, c: &CrateVersionData<'_>, keywords: &HashMap<SmolStr, (f64, bool)>, is_important_ish: bool) -> FResult<Vec<CategoryCandidate>> {
         let had_explicit_categories = !c.category_slugs.is_empty();
         let candidates = if had_explicit_categories {
             let cat_w = 10.0 / (8.0 + c.category_slugs.len() as f64);
@@ -800,7 +724,7 @@ impl CrateDb {
                     FROM keywords k JOIN crate_keywords ck ON (ck.keyword_id = k.id)
                     WHERE k.visible
                     GROUP BY k.id
-                    HAVING count(*) > 1
+                    HAVING count(*) > 4
                     ORDER BY sum(ck.weight)*count(*) DESC
                     LIMIT 25000
                 ").map_err(|e| Error::Db(e, "akw"))?;
@@ -877,65 +801,6 @@ impl CrateDb {
         }).await
     }
 
-    pub fn keywords_by_tf_idf_tx(conn: &Connection, origin: &Origin) -> FResult<Vec<(u32, SmolStr)>> {
-        let mut query = conn.prepare_cached(r#"
-            -- avg is sum/count for tf-idf
-            select (avg(ck.weight) * max(srck.weight)) as relevance, k.keyword
-            -- find the crate to categorize
-            from crates
-            -- find its keywords
-            join crate_keywords srck on crates.id = srck.crate_id
-            -- find other crates using these keywords
-            -- ck.weight * srck.weight gives strenght of the connection
-            -- and divided by count(*) for tf-idf for relevance
-            join crate_keywords ck on ck.keyword_id = srck.keyword_id
-            join keywords k on k.id = ck.keyword_id
-            -- ideally it should ignore keywords equal categories, but that's expensive
-            -- left join categories c on c.slug = k.keyword
-            -- and c.slug is null
-            where crates.origin = ?1
-            and k.visible
-            group by ck.keyword_id
-            order by 1 desc
-            limit 15
-            "#)?;
-        let res: Vec<(u32, SmolStr)> = query.query_map([&origin.to_str()], |row| {
-            let weight: f64 = row.get_unwrap(0);
-            let name = SmolStr::from(row.get_ref_unwrap(1).as_str()?);
-            Ok(((weight * 8192.) as u32, name)) // easier to sort integers
-        })?.collect::<std::result::Result<_,_>>()?;
-        Ok(res)
-    }
-
-    fn sorted_keywords(mut keywords: Vec<(u32, SmolStr)>, crate_name: &str, synonyms: &Synonyms) -> Vec<SmolStr> {
-        keywords.iter_mut().for_each(move |(weight, name)| {
-            // keywords overlapping category name are common, and not very informative - the crate most likely will be in the category anyway
-            // checks only top-level names, since subcategory slugs contain :: that won't be in any keyword (and I can't be bothered to make a kebab-case normalized set)
-            if name == crate_name || categories::CATEGORIES.root.contains_key(&**name) {
-                *weight /= 4;
-            }
-        });
-        keywords.sort_unstable_by_key(|v| Reverse(v.0));
-        let best_weight = keywords.get(0).map(|&(v,_)| v).unwrap_or(0);
-
-        // When keywords repeat due to synonyms ("foo", "foos", "the-foo"),
-        // push the synonyms to the end, so that the first few keywords are more diverse.
-        let mut seen = HashSet::with_capacity(keywords.len());
-        let (mut res, mut redundant): (Vec<_>, _) = keywords.into_iter().partition(|(_, k)| {
-            seen.insert(synonyms.normalize(k, 1).to_owned())
-        });
-        res.append(&mut redundant);
-
-        let min_weight = best_weight / 16;
-        res.into_iter().filter_map(move |(weight, k)|{
-            if weight >= min_weight {
-                Some(k)
-            } else {
-                None
-            }
-        }).take(10).collect()
-    }
-
     /// Find most relevant/popular keywords in the category
     pub async fn top_keywords_in_category(&self, slug: &str) -> FResult<Vec<SmolStr>> {
         self.with_read("top_keywords_in_category", |conn| {
@@ -962,7 +827,7 @@ impl CrateDb {
             let (sort_expr, filter_expr) = match sort_order {
                 SortOrder::Quality => ("c.rank_weight * k.ranking", ""),
                 SortOrder::Popularity => ("k.recent_downloads * (c.rank_weight+1) * CASE WHEN k.ranking < 0.4 THEN k.ranking ELSE 0.4 END", "AND k.recent_downloads > 2000"),
-                SortOrder::Recency => ("c.rank_weight * k.ranking * (3600*24*7) + (select MAX(created) as cr from crate_versions v where v.crate_id = k.id having cr > 1582066313)", ""),
+                SortOrder::Recency => ("c.rank_weight * k.ranking * (3600*24*7) + (select MAX(created) as cr from crate_versions v where v.crate_id = k.id)", ""),
             };
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
@@ -1167,65 +1032,7 @@ impl CrateDb {
         }).await
     }
 
-    fn extract_readme_tfidf_keywords(&self, c: &CrateVersionData, all_keywords: &HashMap<SmolStr, u32>, code_keywords: &HashMap<&str, f32>) -> Vec<(f32, SmolStr)> {
-        let mut readme_keywords = HashMap::default();
-        for (mut w, text) in c.ranked_phrases {
-            debug_assert!(text.chars().all(|c| !c.is_alphabetic() || !c.is_ascii() || c.is_ascii_lowercase()), "not lowercased: {text}");
-            let mut prev_word = None;
-            for next_word_raw in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
-                let mut has_in_code = 0.;
-                if let Some(w2) = code_keywords.get(next_word_raw).copied() {
-                    has_in_code = 0.15 * w2;
-                } else if next_word_raw.len() < 2 || STOPWORDS.contains(next_word_raw) {
-                    continue;
-                }
-                let next_word_syn = self.tag_synonyms.normalize(next_word_raw, 1);
-                if next_word_syn != next_word_raw {
-                    if let Some(w2) = code_keywords.get(next_word_raw).copied() {
-                        has_in_code += 0.125 * w2;
-                    }
-                }
-                if has_in_code > 0. {
-                    w *= 1.2 + has_in_code;
-                }
-                if let Some(p) = prev_word {
-                    let k = normalize_keyword(&format!("{p}-{next_word_syn}"));
-                    let w2 = if all_keywords.contains_key(k.as_str()) { 1.05 } else { code_keywords.get(k.as_str()).copied().unwrap_or(0.) };
-                    if w2 > 0. {
-                        *readme_keywords.entry(k).or_insert(0.) += w * w2; // slight boost to prefer compound keywords over single words
-                    }
-                }
-                prev_word = Some(next_word_syn);
 
-                let k = normalize_keyword(next_word_syn);
-                let w2 = if all_keywords.contains_key(k.as_str()) { w } else { code_keywords.get(k.as_str()).map(move |&w2| w2 * w).unwrap_or(0.) };
-                if w2 > 0. {
-                    *readme_keywords.entry(k).or_insert(0.) += w2;
-                }
-            }
-        }
-
-        let mut readme_keywords = readme_keywords.into_iter().map(|(k,v)| {
-            let pop = 1+all_keywords.get(k.as_str()).copied().unwrap_or(10); // code keywords get made-up freq
-            let v = if v < 2. { v * 0.5 } else { v }; // words that occur only once are suspect, more likely to be mentions of something else
-            (v / (pop as f32), k)
-        }).collect::<Vec<_>>();
-
-        let max = readme_keywords.iter()
-            // keyword == crate name is always most popular, and kills other ones
-            .filter(|k| k.1 != c.origin.package_name_icase())
-            .max_by(|a,b| a.0.total_cmp(&b.0)).map_or(0., |&(k, _)| k).max(0.00001);
-        readme_keywords.retain_mut(|(k, _)| {
-            *k = (*k / max).min(1.);
-            *k > 0.05
-        });
-
-        let num_kw = 5 + readme_keywords.len()/2;
-        pick_top_n_unstable_by(&mut readme_keywords, num_kw, |a,b| b.0.total_cmp(&a.0));
-
-        eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.package_name_icase());
-        readme_keywords
-    }
 }
 
 fn unprefixed(mut s: &str) -> &str {
@@ -1320,81 +1127,44 @@ pub enum RepoChange {
     Replaced { crate_name: SmolStr, replacement: SmolStr, weight: f64 },
 }
 
-pub struct KeywordInsert<'a> {
+pub struct KeywordInsert {
     /// k => (weight, explicit)
     keywords: HashMap<SmolStr, (f64, bool)>,
-    pub(crate) code_keywords: HashMap<&'a str, f32>,
     ready: bool,
 }
 
-impl<'a> KeywordInsert<'a> {
-    pub fn new(source_code_idents: &'a [(u32, SmolStr)]) -> FResult<Self> {
-        let max = source_code_idents.iter().map(|&(v, _)| v).max().unwrap_or(0).max(12) as f32;
+impl KeywordInsert {
+    pub fn new() -> FResult<Self> {
         Ok(Self {
-            code_keywords: source_code_idents.iter().map(|(v, k)| (k.as_str(), *v as f32 / max)).collect(),
             keywords: HashMap::default(),
             ready: false,
         })
     }
 
     pub fn add(&mut self, word: &str, mut weight: f64, mut visible: bool) {
-        let word = word
-            .trim_matches(|c: char| !c.is_alphanumeric())
-            .trim_end_matches("-rs")
-            .trim_start_matches("rust-");
         if word.is_empty() || weight <= 0.000001 {
             return;
         }
-        let word = normalize_keyword(word);
         if word == "rust" || word == "rs" {
             return;
         }
-        if let Some(w2) = self.code_keywords.get(word.as_str()).copied() {
-            weight *= 1.5 * f64::from(w2);
-        } else if STOPWORDS.contains(word.as_str()) {
+        debug_assert_eq!(word, word.as_ascii_lowercase());
+        if STOPWORDS.contains(word) {
             weight *= 0.1;
         }
         if word.len() > 50 { // too long
             visible = false;
         }
-        self.add_raw(word, weight, visible);
+        self.add_raw(word.into(), weight, visible);
     }
 
-    pub fn add_raw(&mut self, word: SmolStr, mut weight: f64, visible: bool) {
+    pub fn add_raw(&mut self, word: SmolStr, weight: f64, visible: bool) {
         if word.is_empty() {
             return;
-        }
-        // match "keyword" of "feature:keyword"
-        let suffix = word.rsplit_once(':').map_or(word.as_str(), |(_, l)| l);
-        if let Some(w2) = self.code_keywords.get(suffix).copied() {
-            weight *= 1.3 * f64::from(w2);
         }
         let k = self.keywords.entry(word).or_insert((weight, visible));
         if k.0 < weight {k.0 = weight}
         if visible {k.1 = visible}
-    }
-
-    pub fn add_synonyms(&mut self, tag_synonyms: &Synonyms) {
-        let mut to_add = Vec::new();
-        for (k, &(v, _)) in &self.keywords {
-            if let Some((k, v)) = self.get_synonym(tag_synonyms, k, v) {
-                if let Some((k2, v2)) = self.get_synonym(tag_synonyms, &k, v) {
-                    to_add.push((k2, v2));
-                }
-                to_add.push((k, v));
-            }
-        }
-        for (s, v) in to_add {
-            self.keywords.entry(s).or_insert((v, false));
-        }
-    }
-
-    fn get_synonym(&self, tag_synonyms: &Synonyms, k: &str, v: f64) -> Option<(SmolStr, f64)> {
-        let (synonym, relevance) = tag_synonyms.get(k)?;
-        if self.keywords.get(synonym).is_some() {
-            return None;
-        }
-        Some((normalize_keyword(synonym), v * f64::from(relevance.min(0.8))))
     }
 
     /// Clears old keywords from the db
@@ -1414,7 +1184,7 @@ impl<'a> KeywordInsert<'a> {
         let mut insert_name = conn.prepare_cached("INSERT OR IGNORE INTO keywords (keyword, visible) VALUES (?1, ?2)")?;
         let mut insert_value = conn.prepare_cached("INSERT OR IGNORE INTO crate_keywords(keyword_id, crate_id, weight, explicit)
             VALUES (?1, ?2, ?3, ?4)")?;
-        let mut make_visible = conn.prepare_cached("UPDATE keywords SET visible = 1 WHERE id = ?1")?;
+        let mut make_visible = conn.prepare_cached("UPDATE keywords SET visible = 2 WHERE id = ?1")?;
 
         for (cond, stopwords) in COND_STOPWORDS.iter() {
             if self.keywords.get(*cond).is_some() {
@@ -1499,8 +1269,7 @@ fn try_indexing() {
     let f = rt.spawn(async move {
     let t = tempfile::NamedTempFile::new().unwrap();
 
-    let sy = categories::Synonyms::new(Path::new("../data/")).unwrap();
-    let db = CrateDb::new_with_synonyms(t.as_ref(), Arc::new(sy)).unwrap();
+    let db = CrateDb::new(t.as_ref()).unwrap();
     let origin = Origin::from_crates_io_name("cratedbtest");
     let source_data = CrateVersionSourceData {
         capitalized_name: "captname".into(),
@@ -1516,23 +1285,21 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         source_data: &source_data,
         manifest: &manifest,
         origin: &origin,
-        parent_origin: None,
         deps_stats: &[],
         is_build: false,
         is_dev: false,
         is_spam_or_hidden: false,
         authors: &[],
         category_slugs: &["science".into()],
-        bad_categories: &["quz".into(), "book".into(), "quux".into()],
         repository: None,
         cache_key: 1,
-        extracted_auto_keywords: &[],
-        ranked_phrases: &[],
+        visible_auto_keywords: &[(1., "auto-keyword".into())],
+        invisible_auto_keywords: &[(1., "hidden-keyword".into())],
     }).await.unwrap();
-    assert_eq!(1, db.crates_with_keyword("test-crate").await.unwrap());
+    assert_eq!(1, db.crates_with_keyword("auto-keyword").await.unwrap());
+    assert_eq!(0, db.crates_with_keyword("hidden-keyword").await.unwrap());
     assert_eq!(new_derived.categories.len(), 1); // uses slugs, not manifest
     assert_eq!(&*new_derived.categories[0], "science");
-    assert_eq!(new_derived.keywords.len(), 2); // only keywords from manifest
     });
     rt.block_on(f).unwrap();
 }

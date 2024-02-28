@@ -1971,36 +1971,40 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// Based on the set of keywords, adjust relevance of given categories
 ///
 /// Returns (weight, slug)
-#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<SmolStr, f64>, keywords: &HashSet<&str>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
+#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<SmolStr, f64>, keywords: &HashMap<SmolStr, (f64, bool)>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
     // everyone gets this wrong…
     if let Some(val) = candidates.get("parsing").copied() {
-        if !candidates.contains_key("parser-implementations") && !["parser-generator", "lexer", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains(k)) {
+        if !candidates.contains_key("parser-implementations") && !["parser-generator", "lexer", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains_key(k)) {
             candidates.insert("parser-implementations".into(), val*0.9);
         }
     }
 
     for (cond, actions) in KEYWORD_CATEGORIES {
-        let matched_times = match cond {
+        let match_relevance = match cond {
             Cond::All(reqs) => {
                 assert!(reqs.len() < 5);
-                if reqs.iter().all(|&k| keywords.contains(k)) {1} else {continue;}
+                if !reqs.iter().all(|&k| keywords.contains_key(k)) {continue;}
+
+                let n = reqs.iter().filter_map(|&k| keywords.get(k))
+                    .map(|&(w,_)| 1.+w.min(0.8)).sum::<f64>() * 0.66;
+                n.sqrt()
             },
             Cond::NotAny(reqs) => {
-                if !reqs.iter().any(|&k| keywords.contains(k)) {1} else {continue;}
+                if !reqs.iter().any(|&k| keywords.contains_key(k)) {1.} else {continue;}
             },
             Cond::Any(reqs) => {
-                let n = reqs.iter().filter(|&&k| keywords.contains(k)).count();
-                if n == 0 {
+                let n = reqs.iter().filter_map(|&k| keywords.get(k))
+                    .map(|&(w,_)| 1.+w.min(0.8)).sum::<f64>() * 0.66;
+                if n == 0. {
                     continue;
                 }
-                n
+                n.sqrt()
             },
         };
-        trace!("matched rule {}:{} *{matched_times}",
+        trace!("matched rule {}:{} *{match_relevance:0.1}",
             match cond { Cond::All(_) => "all", Cond::NotAny(_) => "not", Cond::Any(_) => "any" },
-            match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|k| keywords.contains(k)).collect::<Vec<_>>().join(","), Cond::NotAny(r) => r.join("~") });
+            match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|&k| keywords.contains_key(k)).collect::<Vec<_>>().join(","), Cond::NotAny(r) => r.join("~") });
 
-        let match_relevance = (matched_times as f64).sqrt();
         for &(slug, mul, add) in *actions {
             debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);
             debug_assert!(mul >= 1.0 || add < 0.0000001, "{}", slug);
@@ -2017,7 +2021,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         }
     }
     candidates.retain(|_, v| *v > 0.0001);
-    debug!("keywords {} => candidates {candidates:?}", keywords.iter().copied().collect::<Vec<_>>().join(","));
+    debug!("keywords {} => candidates {candidates:?}", keywords.keys().map(|s| s.as_str()).collect::<Vec<_>>().join(","));
 
     if candidates.is_empty() {
         return Vec::new();

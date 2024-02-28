@@ -31,6 +31,7 @@ use rich_crate::Dependency;
 use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
+use util::SmolStr;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::pin::Pin;
@@ -39,7 +40,6 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
-use udedokei::synscrape::TextFromSourceCode;
 
 struct Reindexer {
     crates: KitchenSink,
@@ -47,7 +47,7 @@ struct Reindexer {
 }
 
 /// `(ver, downloads_per_month, source_code_texts, score)`
-type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Option<TextFromSourceCode>, f64);
+type SearchIndexDataTmp = (ArcRichCrateVersion, usize, Vec<SmolStr>, f64);
 
 fn main() -> ExitCode {
     if let Err(e) = run() {
@@ -102,10 +102,10 @@ fn run() -> anyhow::Result<()> {
             let renderer = Arc::new(Renderer::new(None));
             let mut n = 0usize;
             let mut next_n = 100usize;
-            while let Some((ver, downloads_per_month, source_code_texts, score)) = rx.recv().await {
+            while let Some((ver, downloads_per_month, extra_auto_keywords, score)) = rx.recv().await {
                 if stopped() {break;}
                 blocking::block_in_place("indxsear", || {
-                    index_search(&mut indexer, &lines, &renderer, &ver, downloads_per_month, source_code_texts, score)?;
+                    index_search(&mut indexer, &lines, &renderer, &ver, downloads_per_month, &extra_auto_keywords, score)?;
                     n += 1;
                     if n == next_n {
                         next_n *= 2;
@@ -238,13 +238,16 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
         run_timeout("rcv", 45, Box::pin(is_send(crates.rich_crate_version_async(origin)))),
     )?;
 
-    let source_code_texts = crates.extra_derived_storage.get_deserialized::<TextFromSourceCode>((origin.to_str().as_str(), "1"))?;
+    let crate_version = v.version();
+    let origin_str = &*origin.to_str();
+    let extra_auto_keywords = crates.extra_derived_storage.get_deserialized::<Vec<(f32, SmolStr)>>((&format!("{origin_str}!kw"), crate_version))?.unwrap_or_default();
+    let extra_auto_keywords = extra_auto_keywords.into_iter().map(|(_, w)| w).collect();
 
     let (downloads_per_month, score) = run_timeout("score", 41, Box::pin(is_send(self.crate_overall_score(&k, &v, renderer)))).await?;
     debug!("{origin:?} has score {score} and {downloads_per_month}dl/mo");
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, Box::pin(async {
-            search_sender.send((v.clone(), downloads_per_month, source_code_texts, score)).await
+            search_sender.send((v.clone(), downloads_per_month, extra_auto_keywords, score)).await
                 .map_err(|e| {stop();e})
         })),
         run_timeout("ic", 50, Box::pin(crates.index_crate(&k, score)))
@@ -254,8 +257,8 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
 }
 }
 
-fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, source_code_texts: Option<TextFromSourceCode>, score: f64) -> Result<(), anyhow::Error> {
-    let to_delete = k.is_spam() || k.is_hidden();
+fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]>, renderer: &Renderer, k: &RichCrateVersion, downloads_per_month: usize, extra_auto_keywords: &[SmolStr], score: f64) -> Result<(), anyhow::Error> {
+    let to_delete = k.is_spam() || k.is_hidden() || score < 0.0001;
 
     if to_delete {
         indexer.delete(k.origin());
@@ -319,11 +322,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             }
         }
 
-    let mut extra_keywords = source_code_texts.as_ref().map(|t| {
-        t.doc.iter().map(|(_, s)| s.as_str())
-            .chain(t.idents.iter().map(|(_, s)| s.as_str()))
-        .collect::<Vec<_>>()
-    }).unwrap_or_default();
+    let mut extra_keywords = extra_auto_keywords.iter().map(|s| s.as_str()).collect::<Vec<_>>();
 
     let crate_name = k.short_name();
     let tmp2;
