@@ -833,13 +833,6 @@ fn parse_version_downloads(file: impl Read) -> Result<VersionDownloads, BoxErr> 
     Ok(out)
 }
 
-#[inline(never)]
-fn parse_metadata(mut file: impl Read) -> Result<u64, BoxErr> {
-    let mut s = String::with_capacity(60);
-    file.read_to_string(&mut s)?;
-    s.split('\n').nth(1).and_then(|s| s.parse().ok()).context("bad num")
-}
-
 type CratesMap = HashMap<CrateId, SmolStr>;
 
 #[inline(never)]
