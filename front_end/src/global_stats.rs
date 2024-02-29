@@ -134,7 +134,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         recent_rustc_stats(start, end, recent_crates, compat_data)
     })?;
     let rustc_usage = kitchen_sink.get_rust_usage_crates_io_stats().map(make_rustc_usage_chart);
-    let dl = downloads_over_time(start, end, kitchen_sink)?;
+    let dl = block_in_place("dl-total", || downloads_over_time(start, end, kitchen_sink))?;
 
     assert!(dl.len() >= 52*2);
     let this_year = &dl[dl.len()-52..];

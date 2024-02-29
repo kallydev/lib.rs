@@ -24,7 +24,7 @@ async fn main() -> ExitCode {
 }
 
 fn dump_error(e: &anyhow::Error) {
-    eprintln!("••• error: {e}");
+    eprintln!("••• Reindex Users error: {e}");
     for c in e.chain() {
         eprintln!("•   error: -- {c}");
     }

@@ -2654,7 +2654,7 @@ impl KitchenSink {
                     }
                 },
                 Ok(None) => warn!("{email} not found on github"),
-                Err(e) => error!("•••• {e}"),
+                Err(e) => error!("••• index {email} failure: {e}"),
             }
         }
         Ok(())
@@ -2935,7 +2935,7 @@ impl KitchenSink {
 
         let parent_origin = if let Some(repo) = &repository {
             self.crate_db.parent_crate(repo, package.name()).await
-                .map_err(|e| KitchenSinkErr::DataNotFound(e.to_string()))?
+                .kontext("Parent crate for reindexing")?
         } else {
             None
         };
@@ -3210,7 +3210,7 @@ impl KitchenSink {
         running()?;
 
         let git_checkout_path = self.git_checkout_path.clone();
-        timeout("checkout", 300, spawn_blocking(move || {
+        timeout(&format!("checkout-{repo:?};shal={shallow}"), 100, spawn_blocking(move || {
             crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)
                 .map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))
         }).map_err(KitchenSinkErr::from)).await?

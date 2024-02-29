@@ -583,7 +583,7 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
             stop();
             panic!("{}", s);
         }
-        log::error!("••• Error: {}", s);
+        log::error!("••• Reindex Error: {}", s);
         for c in e.chain().skip(1) {
             let s = c.to_string();
             log::error!("•   error: -- {}", s);

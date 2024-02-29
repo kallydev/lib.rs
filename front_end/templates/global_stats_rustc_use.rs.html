@@ -17,7 +17,7 @@
             <td>@nightly.round()%</td>
         }
     </tr>
-    <tr><th>…use this <strong>nightly</strong> version of Rust or newer</th>
+    <tr><th>…use this or newer <strong>nightly</strong> version of Rust</th>
         @for (ver,_,_) in rustc_stats.iter().copied() {
             <td>1.@ver+</td>
         }
