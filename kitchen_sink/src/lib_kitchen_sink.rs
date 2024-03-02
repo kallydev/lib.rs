@@ -691,26 +691,7 @@ impl KitchenSink {
 
     #[inline]
     fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, denoised: bool) -> KResult<[u32; 366]> {
-        let curr_year_data = self.yearly.get_crate_year(crate_name, curr_year).kontext("Download history database")?.unwrap_or_default();
-        let mut summed_days = [0; 366];
-        for (_, days) in curr_year_data {
-            for (sd, vd) in summed_days.iter_mut().zip(days.0.iter()) {
-                *sd += *vd;
-            }
-        }
-        if denoised {
-            let mut moving_max = summed_days[..5].iter().copied().max().unwrap_or(0).max(1000);
-            for day in summed_days.iter_mut().skip(5) {
-                if *day > moving_max {
-                    // don't believe in sudden usage spikes
-                    *day = (*day).min(moving_max * 3 / 2 + 100);
-                    moving_max = *day;
-                } else {
-                    moving_max = moving_max * 7/8;
-                }
-            }
-        }
-        Ok(summed_days)
+        self.yearly.summed_year_downloads(crate_name, curr_year, denoised).kontext("Download history database")
     }
 
     // Get top n crates-io crates with most sharply increasing downloads
@@ -917,7 +898,7 @@ impl KitchenSink {
         let now = Utc::now().date_naive();
         let curr_year = now.year() as u16;
         let curr_year_data = match origin {
-            Origin::CratesIo(name) => self.yearly.get_crate_year(name, curr_year)?.unwrap_or_default(),
+            Origin::CratesIo(name) => self.yearly.get_crate_year_no_bots(name, curr_year)?.unwrap_or_default(),
             _ => return Ok(HashMap::new()),
         };
 
@@ -2846,7 +2827,7 @@ impl KitchenSink {
                 let curr_year = day.year() as u16;
                 let curr_year_data = match year_data.entry(curr_year) {
                     Vacant(e) => {
-                        e.insert((false, self.yearly.get_crate_year(crates_io_name, curr_year)?.unwrap_or_default()))
+                        e.insert((false, self.yearly.get_crate_year_raw(crates_io_name, curr_year)?.unwrap_or_default()))
                     },
                     Occupied(e) => e.into_mut(),
                 };
@@ -2861,7 +2842,7 @@ impl KitchenSink {
         }
         for (curr_year, (modified, curr_year_data)) in year_data {
             if modified {
-                self.yearly.set_crate_year(crates_io_name, curr_year, &curr_year_data)?;
+                self.yearly.set_crate_year_raw(crates_io_name, curr_year, &curr_year_data)?;
             }
         }
         Ok(())
