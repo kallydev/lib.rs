@@ -16,7 +16,7 @@ synscrape = { path = "../synscrape" }
 util = { path = "../util" }
 rayon = "1.5.0"
 rand = "0.8"
-itertools = "0.12.0"
+itertools.workspace = true
 categories = { path = "../categories" }
 ahash = "0.8.0"
 levenshtein_automata = "0.2.1"

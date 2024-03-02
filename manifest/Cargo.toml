@@ -8,7 +8,7 @@ path = "src/lib_manifest.rs"
 
 [dependencies]
 util = { path = "../util" }
-itertools = "0.12.0"
+itertools.workspace = true
 serde = { workspace = true }
 toml_edit = "0.22"
 regex = { workspace = true }

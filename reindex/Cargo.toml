@@ -32,7 +32,7 @@ log = "0.4.14"
 anyhow = "1.0.41"
 console-subscriber = "0.2.0"
 ahash = "0.8.0"
-itertools = "0.12"
+itertools.workspace = true
 rich_crate = { path = "../rich_crate" }
 
 [dev-dependencies]
