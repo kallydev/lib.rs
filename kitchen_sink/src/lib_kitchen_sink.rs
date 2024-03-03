@@ -3668,9 +3668,6 @@ impl KitchenSink {
     /// The relationship is based on directory layout of monorepos.
     #[inline(never)]
     pub async fn parent_crate_same_repo_unverified(&self, child: &RichCrateVersion) -> Option<Origin> {
-        if !child.has_path_in_repo() {
-            return None;
-        }
         let repo = child.repository()?;
         let db_query = self.crate_db.parent_crate(repo, child.short_name()).map_err(|e| KitchenSinkErr::DataNotFound(e.to_string()));
         let res = timeout("parcrate", 10, db_query).await.ok()?;
@@ -3681,37 +3678,52 @@ impl KitchenSink {
         res
     }
 
-    pub async fn parent_crate_origin_unverified(&self, child: &RichCrateVersion) -> Option<Origin> {
-        self.parent_crate_same_repo_unverified(child).await.or_else(|| {
-            // See if there's a crate that is a prefix for this name (even if it doesn't share a repo)
-            let mut rest = child.short_name();
-            while let Some((name, _)) = rest.rsplit_once(|c:char| c == '_' || c == '-') {
-                let origin = Origin::try_from_crates_io_name(name)?;
-                if self.crate_exists(&origin) {
-                    return Some(origin);
+    pub async fn parent_crate_possible_origins_unverified(&self, child: &RichCrateVersion) -> Vec<Origin> {
+        let mut out = Vec::new();
+        if let Some(origin) = self.parent_crate_same_repo_unverified(child).await {
+            out.push(origin);
+        }
+        let index = self.index().unwrap();
+
+        // See if there's a crate that is a prefix for this name (even if it doesn't share a repo)
+        let mut rest = child.short_name();
+        while let Some((name, _)) = rest.rsplit_once(|c:char| c == '_' || c == '-') {
+            rest = name;
+            if let Some(origin) = Origin::try_from_crates_io_name(name) {
+                if index.crate_exists(&origin) {
+                    out.push(origin);
                 }
-                rest = name;
+                if let Some(origin) = name.strip_prefix("lib").and_then(Origin::try_from_crates_io_name) {
+                    if index.crate_exists(&origin) {
+                        out.push(origin);
+                        continue;
+                    }
+                }
             }
-            None
-        })
+            if out.len() > 4 {
+                break;
+            }
+        }
+        out
     }
 
     #[tracing::instrument(level="debug",skip_all)]
     #[inline(never)]
     pub async fn parent_crate(&self, child: &RichCrateVersion) -> Option<ArcRichCrateVersion> {
-        let parent_origin = self.parent_crate_origin_unverified(child).await?;
+        let parent_origins = self.parent_crate_possible_origins_unverified(child).await;
         // dependencies are not enough to establish relationship, because they're uni-directional,
         // and neither parent nor child may want false association
 
-        let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
-        if parent.is_yanked() || parent.is_hidden() {
-            return None;
+        for parent_origin in parent_origins {
+            let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
+            if parent.is_yanked() || parent.is_hidden() {
+                continue;
+            }
+            if Box::pin(self.are_namespace_related(&parent, child)).await.ok()?.is_some() {
+                return Some(parent)
+            }
         }
-        if Box::pin(self.are_namespace_related(&parent, child)).await.ok()?.is_some() {
-            Some(parent)
-        } else {
-            None
-        }
+        None
     }
 
     /// Do these crate belong to the same project? (what would have been a namespace)
@@ -5197,13 +5209,21 @@ fn not_a_personal_login(login: &str) -> bool {
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo
-fn crate_name_namespace_prefix(crate_name: &str) -> &str {
-    crate_name
-        .trim_start_matches("rust-")
-        .trim_start_matches("cargo-")
+fn crate_name_namespace_prefix(mut name: &str) -> &str {
+    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys")) = name.rsplit_once(['-','_']) {
+        name = rest;
+    }
+    if let Some(("rust" | "cargo", rest)) = name.split_once(['-','_']) {
+        name = rest;
+    }
+    if let Some((rest, "rs" | "cli" | "rust")) = name.rsplit_once(['-','_']) {
+        name = rest;
+    }
+
+    name
         .trim_start_matches("lib")
         .split(|c: char| c == '_' || c == '-').find(|&n| n.len() > 1)
-        .unwrap_or(crate_name)
+        .unwrap_or(name)
 }
 
 impl Drop for KitchenSink {

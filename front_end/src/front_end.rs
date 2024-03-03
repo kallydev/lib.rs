@@ -460,12 +460,15 @@ pub(crate) fn limit_description_len<'c>(text: &'c str, len_min: usize, len_max: 
         word != skip_word && !word.is_empty() && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
         "provides" | "implementation" | "rust" | "to" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
     });
-    let text = if let Some(first_ok_word) = first_ok_word {
+    let text = first_ok_word.and_then(|first_ok_word| {
         let skip_len = (first_ok_word.as_ptr() as usize) - (text.as_ptr() as usize);
-        text.get(skip_len..).unwrap_or(text)
-    } else {
-        text
-    };
+        // avoid chopping "a"/"an" if not necessary
+        if text.len() > len_max || skip_len > 5 {
+            text.get(skip_len..)
+        } else {
+            None
+        }
+    }).unwrap_or(text);
     limit_text_len(text, len_min, len_max)
 }
 

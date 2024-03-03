@@ -208,6 +208,11 @@ impl CratesIoIndexLookup {
     }
 
     #[inline]
+    #[must_use] pub fn exists(&self, crate_name: &str) -> bool {
+        self.crates_by_lc.contains_key(&*crate_name.as_ascii_lowercase())
+    }
+
+    #[inline]
     #[must_use] pub fn get(&self, lowercase_name: &str) -> Option<&Crate> {
         debug_assert_eq!(lowercase_name, lowercase_name.as_ascii_lowercase());
         self.crates_by_lc.get(lowercase_name)

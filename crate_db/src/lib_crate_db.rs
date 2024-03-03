@@ -504,53 +504,21 @@ impl CrateDb {
 
     pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url = repo.canonical_git_url();
-        let mut paths = self.with_read("parent_crate", move |conn| {
-            let mut q = conn.prepare_cached("SELECT path, crate_name FROM repo_crates WHERE repo = ?1 LIMIT 200")
+        let paths = self.with_read("parent_crate", move |conn| {
+            let mut q = conn.prepare_cached("SELECT rc.path, rc.crate_name, MAX(0.5 + c.ranking * c.recent_downloads)
+                FROM repo_crates rc
+                JOIN crates c ON c.origin = 'crates.io:' || LOWER(rc.crate_name)
+                WHERE rc.repo = ?1
+                GROUP BY rc.crate_name -- there may be duplicate names
+                LIMIT 200")
                 .map_err(|e| Error::Db(e, "parent"))?;
-            let tmp = q.query_map([&repo_url], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok(tmp.collect::<std::result::Result<HashMap<String, String>, _>>()?)
+            let tmp = q.query_map([&repo_url], |r| {
+                Ok((r.get_ref(0)?.as_str()?.into(), (r.get_ref(1)?.as_str()?.into(), r.get(2)?)))
+            })?;
+            Ok(tmp.collect::<Result<HashMap<SmolStr, (SmolStr, f32)>, _>>()?)
         }).await?;
 
-        if paths.len() < 2 {
-            return Ok(None);
-        }
-
-        let child_path = if let Some(a) = paths.iter().find(|(_, child)| *child == child_name)
-            .map(|(path, _)| path.clone()) {a} else {return Ok(None)};
-
-        paths.remove(&child_path);
-        let mut child_path = child_path.as_str();
-
-        if !child_path.is_empty() {
-            loop {
-                child_path = child_path.rsplit_once('/').map_or("", |x| x.0);
-                if let Some(child) = paths.get(child_path) {
-                    return Ok(Origin::try_from_crates_io_name(child));
-                }
-                if child_path.is_empty() {
-                    // in these paths "" is the root
-                    break;
-                }
-            }
-        }
-
-        fn unprefixed(s: &str) -> &str {
-            if let Some(("rust", rest)) = s.split_once(['-','_']) {
-                return rest;
-            }
-            if let Some((rest, "rs" | "cli")) = s.rsplit_once(['-','_']) {
-                return rest;
-            }
-            s.strip_prefix("rust").unwrap_or(s)
-        }
-
-        Ok(if let Some(child) = repo.repo_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefixed(n)))).filter(|&c| c != child_name) {
-            Origin::try_from_crates_io_name(child)
-        } else if let Some(child) = repo.url_owner_name().and_then(|n| paths.get(n).or_else(|| paths.get(unprefixed(n)))).filter(|&c| c != child_name) {
-            Origin::try_from_crates_io_name(child)
-        } else {
-            None
-        })
+        Ok(find_parent_in_repo(paths, repo, child_name))
     }
 
     /// additions and removals
@@ -1252,6 +1220,85 @@ impl CrateDb {
         eprintln!("scraped keywords {} = {readme_keywords:?}", c.origin.package_name_icase());
         readme_keywords
     }
+}
+
+fn unprefixed(mut s: &str) -> &str {
+    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys")) = s.rsplit_once(['-','_']) {
+        if rest.is_empty() {
+            return s;
+        }
+        s = rest;
+    }
+    if let Some(("rust" | "cargo", rest)) = s.split_once(['-','_']) {
+        if rest.is_empty() {
+            return s;
+        }
+        s = rest;
+    }
+    if let Some((rest, "rs" | "cli" | "rust")) = s.rsplit_once(['-','_']) {
+        if rest.is_empty() {
+            return s;
+        }
+        return rest;
+    }
+    s.trim_start_matches("rust").trim_start_matches("lib")
+}
+
+fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo: &Repo, child_name: &str) -> Option<Origin> {
+    if paths.len() <= 1 {
+        return None;
+    }
+
+    let (path_in_repo, &(_, child_rank)) = paths.iter().find(|&(_, (n, _))| n == child_name)?;
+    let mut path_in_repo = &*path_in_repo.clone();
+    let child_segments = path_in_repo.split('/').count();
+
+    // keep child in there for later
+    paths.retain(|path, (_, rank)| {
+        // we only want parents or all crates are siblings
+        path.split('/').count() <= child_segments &&
+        // Remove potentially unused/junk crates
+        *rank >= child_rank * 0.2
+    });
+
+    if !path_in_repo.is_empty() {
+        loop {
+            path_in_repo = path_in_repo.rsplit_once('/').unwrap_or_default().0;
+            if let Some((parent_name, _)) = paths.get(path_in_repo) {
+                return Origin::try_from_crates_io_name(parent_name);
+            }
+            if path_in_repo.is_empty() {
+                // in these paths "" is the root
+                break;
+            }
+        }
+    }
+
+    let repo_name = repo.repo_name().unwrap_or_default();
+    let repo_base_name = unprefixed(repo_name);
+    let url_owner_name = repo.url_owner_name().unwrap_or_default();
+
+    // if there's no dir hierarchy, make one by names and ranking
+    let mut by_hier_score: Vec<_> = paths.iter().map(|(path, (name, rank))| {
+        let name = &**name;
+        let segments = path.split('/').count();
+        let base_name = unprefixed(name);
+        let matches =
+            u8::from(child_name.contains(name)) +
+            u8::from(child_name.contains(base_name)) +
+            u8::from(name == repo_name) +
+            u8::from(name == url_owner_name) +
+            u8::from(base_name == repo_name) +
+            u8::from(base_name == repo_base_name) +
+            u8::from(base_name == url_owner_name);
+
+        (matches, !segments, base_name, *rank as u32, name)
+    }).collect();
+    by_hier_score.sort_unstable();
+
+    // find next after child
+    let idx = by_hier_score.iter().position(|&(.., name)| name == child_name)?;
+    by_hier_score.get(idx+1).and_then(|(.., name)| Origin::try_from_crates_io_name(name))
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Hash)]

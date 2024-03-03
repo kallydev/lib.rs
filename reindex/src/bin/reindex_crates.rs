@@ -390,7 +390,7 @@ impl Reindexer {
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver).unwrap_or(false);
         let has_crev_reviews = !crev_reviews.is_empty();
 
-        let has_parent = crates.parent_crate_origin_unverified(k).await.is_some();
+        let has_parent = crates.parent_crate_same_repo_unverified(k).await.is_some();
         let (contrib_info, owners, github_repo, downloads_per_month) = futures::try_join!(
             run_timeout("contr", 20, Box::pin(crates.all_contributors(k))),
             run_timeout("own", 20, Box::pin(crates.crate_owners(k.origin(), CrateOwners::All))),
