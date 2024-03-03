@@ -75,6 +75,7 @@ pub struct CrateVersionData<'a> {
     pub extracted_auto_keywords: &'a [(f32, SmolStr)],
     pub ranked_phrases: &'a [(f32, String)],
     pub cache_key: u64,
+    pub parent_origin: Option<&'a Origin>,
 }
 
 /// Metadata guessed
@@ -347,6 +348,11 @@ impl CrateDb {
             }
         }
         insert_keyword.add_synonyms(&self.tag_synonyms);
+
+        // Tag it with similarity to its parent
+        if let Some(par) = c.parent_origin {
+            insert_keyword.add(par.package_name_icase(), 0.8, false);
+        }
 
         if let Some(url) = package.homepage() {
             if url.len() > 5 {
@@ -1510,6 +1516,7 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         source_data: &source_data,
         manifest: &manifest,
         origin: &origin,
+        parent_origin: None,
         deps_stats: &[],
         is_build: false,
         is_dev: false,

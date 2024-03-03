@@ -2928,6 +2928,14 @@ impl KitchenSink {
 
         let package = manifest.package();
         let repository = package.repository().and_then(|r| Repo::new(r).ok());
+
+        let parent_origin = if let Some(repo) = &repository {
+            self.crate_db.parent_crate(repo, package.name()).await
+                .map_err(|e| KitchenSinkErr::DataNotFound(e.to_string()))?
+        } else {
+            None
+        };
+
         let authors = package.authors().iter().map(|a| Author::new(a)).collect::<Vec<_>>();
 
         let mut bad_categories = Vec::new();
@@ -2980,6 +2988,7 @@ impl KitchenSink {
         let extracted_auto_keywords = feat_extractor::auto_keywords(&ranked_phrases);
 
         let db_index = self.crate_db.index_latest(CrateVersionData {
+            parent_origin: parent_origin.as_ref(),
             cache_key,
             category_slugs: &category_slugs,
             bad_categories: &bad_categories,
