@@ -3208,6 +3208,16 @@ impl KitchenSink {
             }
             Ok::<_, KitchenSinkErr>((checkout, manif.into_iter().filter_map(|found| {
                 let inner_path = found.inner_path;
+                // exclude utils and test crates from the index
+                let path_prefix = inner_path.split('/')
+                    .filter(|&p| p != "crates")
+                    .next().unwrap_or_default();
+                if ["tests", "test", "demo", "vendor", "test_suite", "test_utils", "test-utils", "integration-tests",
+                    "examples", "example", "fuzz", "fuzzing", "benches", "benchmark", "bench", "xtask"].contains(&path_prefix) ||
+                    path_prefix.starts_with("tests-") || path_prefix.starts_with(".") {
+                    return None;
+                }
+
                 let manifest = found.manifest;
                 let commit = found.commit;
                 manifest.package.map(move |p| (inner_path, p.name, commit.to_string()))
