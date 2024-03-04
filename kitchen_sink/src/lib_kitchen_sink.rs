@@ -3120,17 +3120,35 @@ impl KitchenSink {
                     .kontext("Error while obtaining crate from crates.io")?;
                 (res, cache_key)
             },
-            Origin::GitHub { .. } | Origin::GitLab { .. } => {
-                if !self.crate_exists(origin) {
+            Origin::GitHub(_) | Origin::GitLab(_) => {
+                if !self.crate_exists(origin) || self.is_git_crate_redundant(&origin).await {
                     let _ = self.crate_db.delete_crate(origin).await;
                     return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
                 }
+
                 let res = blocking::awatch(&format!("reindexing-repo-{origin:?}"), self.rich_crate_version_from_repo(origin)).await
                     .kontext("Error while obtaining crate from a repository")?;
                 (res, 0)
             },
         };
         Ok((source_data, manifest, warnings, cache_key))
+    }
+
+    async fn is_git_crate_redundant(&self, git_origin: &Origin) -> bool {
+        if let Some((git_repo, package)) = git_origin.clone().into_repo() {
+            let Some(crates_io_origin) = Origin::try_from_crates_io_name(&package) else {
+                return false;
+            };
+            if let Ok(k) = self.rich_crate_version_stale_is_ok(&crates_io_origin).await {
+                if let Some(cio_repo) = k.repository() {
+                    if git_repo == *cio_repo {
+                        warn!("git crate {git_repo:?}/{package} is redundant");
+                        return true;
+                    }
+                }
+            }
+        }
+        false
     }
 
     #[inline(never)]
