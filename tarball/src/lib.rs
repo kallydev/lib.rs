@@ -38,10 +38,13 @@ pub enum UnarchiverError {
     Timeout,
 }
 
-fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, gzip::Decoder<R>>) -> Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
+fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, gzip::Decoder<R>>) -> Result<(), UnarchiverError>, stop: &AtomicU32) -> Result<(), UnarchiverError> {
     let mut archive = Archive::new(gzip::Decoder::new(archive)?);
     let entries = archive.entries()?;
     for entry in entries {
+        if stop.load(Ordering::Relaxed) > 0 {
+            return Err(UnarchiverError::Timeout);
+        }
         cb(entry?)?;
     }
     Ok(())
@@ -79,7 +82,7 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
     collect.finish()
 }
 
-pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<CrateFilesSummary, UnarchiverError> {
+pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
     debug!("untar {crate_name}-{ver} {}B", archive.len());
 
@@ -103,7 +106,7 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str) -> Result<Crate
             _ => {},
         }
         Ok(())
-    })?;
+    }, stop)?;
     collect.finish()
 }
 
@@ -588,7 +591,7 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
 #[test]
 fn unpack_crate() {
     let k = include_bytes!("../test.crate");
-    let d = read_archive(&k[..], "testing", "1.0.0").unwrap();
+    let d = read_archive(&k[..], "testing", "1.0.0", &AtomicU32::new(0)).unwrap();
     assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");
     assert_eq!(d.manifest.package.as_ref().unwrap().version(), "0.5.1");
     assert!(d.lib_file.unwrap().contains("fn nothing"));

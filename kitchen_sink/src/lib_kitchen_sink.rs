@@ -1441,12 +1441,13 @@ impl KitchenSink {
 
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
         let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
+        let (_g, stop) = Stop::new();
 
         let ugh = format!("untar1-{name}-{ver}");
         let meta = timeout(&ugh, 70, spawn_blocking({
                 let name = name.to_owned();
                 let ver = ver.to_owned();
-                move || tarball::read_archive(&tarball[..], &name, &ver)
+                move || tarball::read_archive(&tarball[..], &name, &ver, &stop)
             })
             .map_err(KitchenSinkErr::from)).await?
             .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))?;

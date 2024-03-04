@@ -171,7 +171,7 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%7", kitchen_sink.changelog_url(ver)),
         );
 
-        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = Instant::now() + std::time::Duration::from_secs(20);
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link, manifest) = futures::try_join!(
