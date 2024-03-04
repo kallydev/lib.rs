@@ -4,7 +4,6 @@ use quick_error::quick_error;
 use smartstring::alias::String as SmolStr;
 use std::path::Path;
 use std::sync::RwLock;
-use std::sync::RwLockWriteGuard;
 
 quick_error! {
     #[derive(Debug)]
@@ -21,12 +20,16 @@ quick_error! {
     }
 }
 
-pub struct DebcargoList {
+struct DebcargoListInner {
     index: Index,
-    list: RwLock<HashSet<SmolStr>>,
+    list: HashSet<SmolStr>,
 }
 
-// *Hopefully* `git2::Repository` is safe to use?
+pub struct DebcargoList {
+    inner: RwLock<DebcargoListInner>,
+}
+
+// this is problematic, because gix::ThreadSafeRepository is not thread safe?
 unsafe impl Sync for DebcargoList {}
 unsafe impl Send for DebcargoList {}
 
@@ -45,41 +48,47 @@ impl DebcargoList {
             }
         };
 
-        let list = Self { index, list: RwLock::default() };
-        Ok(list)
+        Ok(Self {
+            inner: RwLock::new(DebcargoListInner { index, list: HashSet::default() })
+        })
     }
 
     pub fn update(&self) -> Result<(), Error> {
-        self.index.update(None)?;
-        let mut locked_list = self.list.write().unwrap();
-        locked_list.clear();
-        self.fill_list(locked_list)?;
-        Ok(())
-    }
-
-    fn fill_list(&self, mut locked_list: RwLockWriteGuard<'_, HashSet<SmolStr>>) -> Result<(), Error> {
-        if !locked_list.is_empty() {
-            return Ok(());
-        }
-
-        let data = self.index.list_all()?;
-        if data.is_empty() {
-            return Err("unexpectedly empty".into());
-        }
-
-        locked_list.extend(data.into_iter().map(|e| SmolStr::from(e.name)));
+        let mut inner = self.inner.write().unwrap();
+        inner.index.update(None)?;
+        inner.list.clear();
+        inner.fill_list()?;
         Ok(())
     }
 
     pub fn has(&self, crate_name: &str) -> Result<bool, Error> {
-        let mut l = self.list.read().unwrap();
-        if l.is_empty() {
+        let mut l = self.inner.read().unwrap();
+        if l.list.is_empty() {
             drop(l);
-            let locked_list = self.list.write().unwrap();
-            self.fill_list(locked_list)?;
-            l = self.list.read().unwrap();
+            self.inner.write().unwrap().fill_list()?;
+            l = self.inner.read().unwrap();
         }
-        Ok(l.contains(crate_name))
+        Ok(l.list.contains(crate_name))
+    }
+}
+
+impl DebcargoListInner {
+    fn fill_list(&mut self) -> Result<(), Error> {
+        if !self.list.is_empty() {
+            return Ok(());
+        }
+
+        self.list.extend(self.index.list_all()
+            .into_iter()
+            .filter_map(|res| {
+                res.inspect_err(|e| log::warn!("debcargo: {e}")).ok()
+            })
+            .map(|p| SmolStr::from(p.name)));
+
+        if self.list.is_empty() {
+            return Err("unexpectedly empty".into());
+        }
+        Ok(())
     }
 }
 
