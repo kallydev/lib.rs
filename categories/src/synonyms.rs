@@ -19,8 +19,8 @@ impl Synonyms {
         let lines = fs::read_to_string(data_dir.join("tag-synonyms.csv"))?;
         let mut mapping = HashMap::<SmolStr, (SmolStr, u8)>::with_capacity(2500);
         let mut needs_fixing = false;
-        for l in lines.lines().filter(|l| !l.starts_with('#')) {
-            let fail = move || io::Error::new(io::ErrorKind::InvalidData, l);
+        for l in lines.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
+            let fail = move || io::Error::new(io::ErrorKind::InvalidData, format!("synonyms error at: {l}"));
             let mut cols = l.splitn(3, ',');
             let find = SmolStr::from(cols.next().ok_or_else(fail)?);
             let replace = SmolStr::from(cols.next().ok_or_else(fail)?);

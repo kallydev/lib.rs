@@ -131,7 +131,7 @@ fn main() -> ExitCode {
 
     if let Err(e) = res {
         for c in e.chain() {
-            error!("Sever Error: {}", c);
+            error!("Sevrer Error: {c}\n{c:?}");
         }
         return ExitCode::FAILURE;
     }
