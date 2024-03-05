@@ -3953,7 +3953,7 @@ impl KitchenSink {
                 let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::new();
                 for contr in contributors {
                     if let Some(mut author) = contr.author {
-                        if author.user_type == UserType::Bot {
+                        if author.user_type == UserType::Bot || author.login.is_empty() {
                             continue;
                         }
                         let count = contr.weeks.iter()

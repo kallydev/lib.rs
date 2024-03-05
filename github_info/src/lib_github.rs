@@ -132,7 +132,7 @@ impl GitHub {
     }
 
     pub async fn user_by_login(&self, login: &str) -> CResult<Option<User>> {
-        if login.contains(':') {
+        if login.contains(':') || login.trim_start().is_empty() {
             return Err(Error::GitHub(format!("bad login '{login}'")));
         }
 

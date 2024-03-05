@@ -75,6 +75,7 @@ pub struct User {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MinimalUser {
     pub id: Option<u32>,
+    #[serde(default)]
     pub login: SmolStr,
     pub name: Option<SmolStr>,
     pub avatar_url: Option<Box<str>>,  // "https://avatars0.githubusercontent.com/u/1111?v=4",
@@ -99,6 +100,9 @@ impl TryFrom<MinimalUser> for User {
     type Error = ();
 
     fn try_from(m: MinimalUser) -> Result<Self, ()> {
+        if m.login.is_empty() {
+            return Err(());
+        }
         Ok(Self {
             id: m.github_id().ok_or(())?,
             login: m.login,
@@ -157,7 +161,9 @@ pub struct GitCommit {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommitMeta {
     // pub sha: String, // TODO: deserialize to bin
+    #[serde(default)]
     pub author: Option<MinimalUser>,
+    #[serde(default)]
     pub committer: Option<MinimalUser>,
     pub commit: GitCommit,
     // parents: [{sha}]
@@ -204,12 +210,18 @@ impl GitHubRepo {
             return self.html_url.clone();
         }
         let owner = self.owner.as_ref()?;
+        if owner.login.is_empty() {
+            return None;
+        }
         Some(format!("https://github.com/{}/{}", owner.login, self.name))
     }
 
     #[must_use] pub fn github_page_url(&self) -> Option<String> {
         if self.has_pages {
             let owner = self.owner.as_ref()?;
+            if owner.login.is_empty() {
+                return None;
+            }
             Some(format!("https://{}.github.io/{}/", owner.login, self.name))
         } else {
             None

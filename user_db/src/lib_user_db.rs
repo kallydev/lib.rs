@@ -215,6 +215,9 @@ impl UserDb {
             "})?;
         let timestamp = fetched_at.duration_since(SystemTime::UNIX_EPOCH).ok().unwrap_or_default().as_secs();
         for user in users {
+            if user.login.is_empty() {
+                continue;
+            }
             let login_lowercase = &*user.login.as_ascii_lowercase();
             let args: &[&dyn ToSql] = &[
                 &user.id,
