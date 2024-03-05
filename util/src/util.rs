@@ -81,15 +81,16 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
 
 /// Compare letters case-insensitively and ignore separator char differences
 #[must_use] pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
-    if a.len() != b.len() {
+    if a.is_empty() || b.is_empty() {
         return false;
     }
-    fn is_sep(x: u8) -> bool {
-        x == b'-' || x == b'_' || x == b' '
+    fn not_sep(&x: &u8) -> bool {
+        !(x == b'-' || x == b'_' || x == b' ')
     }
-    a.as_bytes().iter().copied().zip(b.as_bytes().iter().copied()).all(|(a, b)| {
-        a.to_ascii_lowercase() == b.to_ascii_lowercase() || (is_sep(a) && is_sep(b))
-    })
+    itertools::Itertools::zip_longest(
+        a.as_bytes().iter().copied().filter(not_sep),
+        b.as_bytes().iter().copied().filter(not_sep),
+    ).all(|x| x.both().map_or(false, |(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase()))
 }
 
 #[inline(always)]

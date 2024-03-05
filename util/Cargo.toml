@@ -9,6 +9,7 @@ path = "src/util.rs"
 [dependencies]
 rustc-hash = "1.1.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
+itertools.workspace = true
 
 [lints]
 workspace = true

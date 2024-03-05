@@ -443,7 +443,7 @@ impl CrateSearchIndex {
             return Ok(());
         }
 
-        let has_exact_match = docs.iter().any(|doc| crate_name_fuzzy_eq(&doc.crate_name, query_text));
+        let has_exact_match = docs.iter().any(|doc| doc.crate_name.eq_ignore_ascii_case(query_text));
         if has_exact_match {
             return Ok(());
         }

@@ -1892,7 +1892,7 @@ impl KitchenSink {
                 *cat = "game-development".to_string();
             }
             if cat == "games" && keywords.iter().any(|k| {
-                    eq(k, "game-dev") || eq(k, "game-development") || eq(k,"gamedev") || eq(k,"framework") || eq(k,"utilities") || eq(k,"parser") || eq(k,"api")
+                    eq(k, "game-dev") || eq(k, "game-development") || eq(k,"framework") || eq(k,"utilities") || eq(k,"parser") || eq(k,"api")
                 }) {
                 *cat = "game-development".into();
             }
@@ -1956,7 +1956,7 @@ impl KitchenSink {
                 *cat = "science::math".to_string();
             }
             if cat == "science" || cat == "algorithms" {
-                let is_nn = |k: &String| eq(k,"neural-network") || eq(k,"machine-learning") || eq(k,"neuralnetworks") || eq(k,"neuralnetwork") || eq(k,"tensorflow") || eq(k,"deep-learning");
+                let is_nn = |k: &String| eq(k,"neural-network") || eq(k,"machine-learning") || eq(k,"neuralnetworks") || eq(k,"tensorflow") || eq(k,"deep-learning");
                 let is_math = |k: &String| {
                     k == "math" || eq(k,"calculus") || eq(k,"algebra") || eq(k,"linear-algebra") || eq(k,"mathematics") || eq(k,"maths") || eq(k,"number-theory")
                 };
@@ -2107,7 +2107,7 @@ impl KitchenSink {
         let mut warnings = HashSet::new();
 
         // We show github link prominently, so if homepage = github, that's nothing new
-        let homepage_is_repo = Self::is_same_url(package.homepage(), package.repository());
+        let homepage_is_repo = Self::is_similar_url(package.homepage(), package.repository());
         let homepage_is_canonical_repo = maybe_repo
             .and_then(|repo| {
                 package.homepage()
@@ -2122,9 +2122,9 @@ impl KitchenSink {
             package.set_homepage(None::<String>);
         }
 
-        if Self::is_same_url(package.documentation(), package.homepage()) ||
-           Self::is_same_url(package.documentation(), package.repository()) ||
-           maybe_repo.map_or(false, |repo| Self::is_same_url(Some(&*repo.canonical_http_url("", None)), package.documentation())) {
+        if Self::is_similar_url(package.documentation(), package.homepage()) ||
+           Self::is_similar_url(package.documentation(), package.repository()) ||
+           maybe_repo.map_or(false, |repo| Self::is_similar_url(Some(&*repo.canonical_http_url("", None)), package.documentation())) {
             package.set_documentation(None);
         }
 
@@ -2195,10 +2195,13 @@ impl KitchenSink {
         watch("builds", self.docs_rs.builds(name, ver)).await.unwrap_or(true) // fail open
     }
 
-    fn is_same_url(a: Option<&str>, b: Option<&str>) -> bool {
+    fn is_similar_url(a: Option<&str>, b: Option<&str>) -> bool {
         fn trim(s: &str) -> &str {
             let s = s.trim_start_matches("http://").trim_start_matches("https://");
-            s.split('#').next().unwrap().trim_end_matches("/index.html").trim_end_matches('/')
+            s.split('#').next().unwrap()
+                .trim_end_matches(".html")
+                .trim_end_matches("/index")
+                .trim_end_matches('/')
         }
 
         match (a, b) {
@@ -3158,9 +3161,9 @@ impl KitchenSink {
         first_capital.extend(ch.next().unwrap().to_uppercase());
         first_capital.extend(ch.map(|c| if c == '_' { ' ' } else { c }));
 
-        let mut words = HashMap::with_capacity(100);
-        let lcname = name.as_ascii_lowercase(); let lcname = &*lcname;
-        let shouty = name.as_ascii_uppercase(); let shouty = &*shouty;
+        let mut words = HashMap::with_capacity(30);
+        let lcname = &*name.as_ascii_lowercase();
+        let shouty = &*name.as_ascii_uppercase();
         for s in source_sentences {
             for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && crate_name_fuzzy_eq(w, lcname)) {
                 let mut points = 2;
@@ -3176,7 +3179,7 @@ impl KitchenSink {
                     *count += points;
                     continue;
                 }
-                words.insert(s.to_string(), points);
+                words.insert(s.trim_matches(['-','_']).to_string(), points);
             }
         }
 
