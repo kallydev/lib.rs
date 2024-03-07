@@ -2190,9 +2190,10 @@ impl actix_web::ResponseError for ServerError {
 
     #[cold]
     fn error_response(&self) -> HttpResponse<BoxBody> {
-        let (mut res, title, headline) = if self.err.downcast_ref::<WorkInProgressError>().is_some() {
+        let (mut res, title, headline) = if let Some(wip) = self.err.downcast_ref::<WorkInProgressError>() {
             let mut r = HttpResponse::Accepted(); // CDN shows error page for gateway timeout
-            r.insert_header((header::REFRESH, "4"));
+            let jobs = wip.0;
+            r.insert_header((header::REFRESH, jobs.to_string()));
             r.insert_header((header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"));
             r.insert_header(("X-Robots-Tag", "noindex, nofollow"));
             (r, "Please wait…", "Loading…")
