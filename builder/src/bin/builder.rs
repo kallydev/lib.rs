@@ -18,8 +18,8 @@ use std::io::BufReader;
 use std::io::Write;
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 5; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 2;
+const CONCURRENCY: usize = 6; // builds in parallel
+const MAX_OLD_VERSIONS: usize = 5;
 
 const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
@@ -270,7 +270,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
     let mut rng = rand::thread_rng();
 
     let popularity_factor = crates.crate_ranking_for_builder(origin).await.unwrap_or(0.3);
-    if popularity_factor < rng.gen_range(0.2..0.45) {
+    if popularity_factor < rng.gen_range(0.05..0.4) {
         return Ok(vec![]);
     }
 
@@ -300,7 +300,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             let oldest_ok = compat.oldest_ok().unwrap_or(999);
             let newest_bad = compat.newest_bad().unwrap_or(0).max(19); // we don't test rust < 19
             let oldest_ok_certain = compat.oldest_ok_certain().unwrap_or(999);
-            let newest_bad_certain = compat.newest_bad_likely().unwrap_or(0).max(19); // we don't test rust < 19
+            let newest_bad_certain = compat.newest_bad_likely().unwrap_or(0).max(25); // we don't test rust < 25
             let gap = u32::from(oldest_ok.saturating_sub(newest_bad)); // unknown version gap
             let gap_certain = u32::from(oldest_ok_certain.saturating_sub(newest_bad_certain)); // unknown version gap
             let score = rng.gen_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
@@ -317,8 +317,9 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
                 + if oldest_ok  > 47 { 2 } else { 0 }
                 + if oldest_ok  > 50 { 5 } else { 0 }
                 + if oldest_ok  > 55 { 8 } else { 0 }
+                + if oldest_ok  > 65 { 8 } else { 0 }
                 + if newest_bad_certain <= 55 { 5 } else { 0 } // check post latest edition
-                + if version.pre.is_empty() { 15 } else { 0 } // don't waste time testing alphas
+                + if version.pre.is_empty() { 20 } else { 0 } // don't waste time testing alphas
                 + if idx == 0 { 10 } else { 0 } // prefer latest
                 + 5u32.saturating_sub(idx as u32); // prefer newer
 
@@ -441,6 +442,10 @@ fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> 
     for &p in &["git","registry","target","job_inputs"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::create_dir_all(p);
+    }
+    for &p in &["registry/src","registry/cache"] {
+        let p = Path::new(TEMP_JUNK_DIR).join(p);
+        let _ = std::fs::remove_dir_all(p);
     }
     // let _ = Command::new("chmod").arg("-R").arg("a+rwX").arg(TEMP_JUNK_DIR).status()?;
     // let _ = Command::new("chown").arg("-R").arg("4321:4321").arg(TEMP_JUNK_DIR).status()?;
@@ -578,8 +583,8 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         .arg("-e").arg("CARGO_INCREMENTAL=0")
         .arg("-e").arg("CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git") // sparse duplicates data
         .arg("-e").arg("CARGO_UNSTABLE_BINDEPS=true")
-        .arg("-e").arg("CARGO_BUILD_JOBS=2") // Not CONCURRENCY, because multiple builds run at the same time
-        .arg("-m3000m")
+        .arg("-e").arg("CARGO_BUILD_JOBS=3") // Not CONCURRENCY, because multiple builds run at the same time
+        .arg("-m3500m")
         .arg("--oom-score-adj=-700")
         .arg(format!("--cpus={CONCURRENCY}"))
         .stdin(Stdio::null())

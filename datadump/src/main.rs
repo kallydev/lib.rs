@@ -200,6 +200,7 @@ async fn main() {
                         "reserved_crate_names.csv" | // not publishing any
                         "version_authors.csv" | // is in index
                         "badges.csv" | // got from cargo.tomls
+                        "crate_downloads.csv" | // version downloads is better
                         "crates_categories.csv" | // got better data than this
                         "crates_keywords.csv" | "keywords.csv" | // got better data than this
                         "categories.csv" | // got my own categories
