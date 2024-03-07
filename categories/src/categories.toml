@@ -33,7 +33,7 @@ Making your creations usable by as many people as possible. \
 """
 title = "a11y"
 short-description = "Assistive technologies"
-preference = 1.5
+preference = 1.2
 
 # [aerospace]
 # name = "Aerospace"
@@ -126,7 +126,7 @@ Crates to help with the process of confirming identities.\
 short-description = """
 Help with the process of confirming identities."""
 obvious-keywords = ["authentication", "auth", "authorization"]
-preference = 1.1
+preference = 1.13
 
 [caching]
 name = "Caching"
@@ -138,7 +138,7 @@ the results.\
 short-description = """
 Store the results of previous computations."""
 obvious-keywords = ["cache", "caching"]
-preference = 1.1
+preference = 1.11
 
 [compilers]
 name = "Programming languages"
@@ -147,7 +147,7 @@ Tools for programming languages: compilers, interpreters, transpilers, and virtu
 """
 short-description = "Compilers"
 title = "Rust-lang"
-preference = 0.4
+preference = 0.7
 obvious-keywords = ["language", "programming-language"]
 
 [command-line-interface]
@@ -199,7 +199,7 @@ Crates to facilitate configuration management for applications.\
 short-description = """
 Configuration management for applications."""
 obvious-keywords = ["config", "configuration"]
-preference = 1.2
+preference = 1.17
 
 [concurrency]
 name = "Concurrency"
@@ -282,7 +282,7 @@ dimension.\
 """
 short-description = """
 Dealing with the fourth dimension."""
-preference = 1.1
+preference = 1.08
 
 [development-tools]
 name = "Development tools"
@@ -327,7 +327,7 @@ logging, tracing, or assertions.\
 """
 short-description = """
 Figure out what is going on with your code via logging, tracing, or assertions."""
-preference = 1
+preference = 1.01
 
 [development-tools.categories.ffi]
 name = "FFI"
@@ -351,7 +351,7 @@ short-description = """
 Extend Rust language with procedural macros.
 """
 obvious-keywords = ["proc-macro", "macro", "macros"]
-preference = 1
+preference = 0.98
 
 [development-tools.categories.profiling]
 name = "Profiling"
@@ -362,7 +362,7 @@ Crates to help you figure out the performance of your code.\
 short-description = """
 Figure out the performance of your code."""
 obvious-keywords = ["profiling", "profiler", "performance", "perf"]
-preference = 1.1
+preference = 1.09
 
 [development-tools.categories.testing]
 name = "Testing"
@@ -373,7 +373,7 @@ Crates to help you verify the correctness of your code.\
 short-description = """
 Verify the correctness of your code."""
 obvious-keywords = ["testing", "test", "tests"]
-preference = 0.95
+preference = 0.93
 
 [email]
 name = "Email"
@@ -384,7 +384,7 @@ Crates to help with Sending, receiving, formatting, and parsing email.\
 short-description = """
 Sending, receiving, formatting, and parsing email."""
 obvious-keywords = ["email", "mail", "e-mail"]
-preference = 1.2
+preference = 1.16
 
 [embedded]
 name = "Embedded development"
@@ -447,7 +447,7 @@ Crates for dealing with files and filesystems.\
 short-description = """
 Crates for dealing with files and filesystems."""
 obvious-keywords = ["filesystem", "file", "fs", "directory"]
-preference = 1.15
+preference = 1.13
 
 # [game-engines]
 # name = "Game engines"
@@ -532,7 +532,7 @@ languages and regions. Including localization (L10n) software.\
 short-description = """
 and localization (l10n). Develop software for various languages and regions."""
 obvious-keywords = ["localization", "i18n", "internationalization", "l10n", "text"]
-preference = 1.1
+preference = 1.11
 
 # merged into internationalization
 # [localization]
@@ -555,7 +555,7 @@ reference counting, or interfaces to foreign memory managers.\
 short-description = """
 Allocation, memory mapping, garbage collection, reference counting, or interfaces to foreign memory managers."""
 obvious-keywords = ["memory", "memory-allocator", "memory-management"]
-preference = 1.1
+preference = 1.11
 
 [multimedia]
 name = "Multimedia"
@@ -591,7 +591,7 @@ short-description = """
 Record, output, or process video.
 """
 obvious-keywords = ["video"]
-preference = 1.2
+preference = 1.18
 
 [multimedia.categories.images]
 name = "Images"
@@ -629,7 +629,7 @@ short-description = """
 Network protocols such as FTP, HTTP, or SSH, or lower-level TCP or UDP."""
 siblings = ["authentication", "email"]
 obvious-keywords = ["network", "networking"]
-preference = 1.1
+preference = 1.09
 
 [no-std]
 name = "No standard library"
@@ -782,7 +782,7 @@ biology, machine learning, geoscience, and other scientific fields.\
 """
 short-description = """
 Solving problems involving math, physics, and other scientific fields."""
-preference = 0.92
+preference = 0.93
 obvious-keywords = ["science"]
 
 
@@ -803,7 +803,7 @@ short-description = "Robotics and vehicle engineering"
 siblings = ["embedded"]
 description = """
 Crates related to robotics. Build firmware for robots, drones, and autonomous machines."""
-preference = 0.5
+preference = 0.8
 obvious-keywords = ["robotics", "robot", "robotics-programming"]
 
 [science.categories.math]
@@ -816,7 +816,7 @@ Crates related to solving mathematical problems.\
 short-description = """
 Solving problems involving math and logic."""
 obvious-keywords = ["math", "maths", "mathematics", "science"]
-preference = 1.1
+preference = 1.11
 
 [science.categories.ml]
 # fake
@@ -891,7 +891,7 @@ short-description = """
 Deal with the complexities of human language when expressed in textual form."""
 siblings = ["value-formatting", "template-engine"]
 obvious-keywords = ["text", "processing", "string", "text-processing"]
-preference = 1.15
+preference = 1.1
 
 [value-formatting]
 name = "Value formatting"
@@ -921,7 +921,7 @@ Ways to view data, such as plotting or graphing.\
 short-description = """
 Ways to view data, such as plotting or graphing."""
 obvious-keywords = ["visualization"]
-preference = 1
+preference = 1.05
 
 [wasm]
 name = "WebAssembly"
