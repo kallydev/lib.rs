@@ -91,8 +91,8 @@ impl<'a> HomePage<'a> {
         let recents = Box::pin(self.crates.notable_recently_updated_crates(60, rend)).await?;
         Ok(futures::stream::iter(recents)
             .map(move |(o, _)| async move {
-                let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_async(&o)).ok()?;
-                let deadline = Instant::now() + Duration::from_secs(5);
+                let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o)).ok()?;
+                let deadline = Instant::now() + Duration::from_secs(3);
                 let authors = self.crates.crate_owners_and_contributors(&v, deadline).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
