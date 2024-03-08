@@ -27,6 +27,7 @@ use render_readme::Links;
 use render_readme::LinksContext;
 use render_readme::Renderer;
 use repo_url::Repo;
+use rich_crate::Dependency;
 use search_index::IndexerData;
 use search_index::{CrateSearchIndex, Indexer};
 use simple_cache::TempCache;
@@ -474,6 +475,9 @@ impl Reindexer {
 
         // outdated dev deps don't matter
         let dependency_freshness = join_all(runtime.chain(build).filter_map(move |(dep_key, dep, target_specific)| {
+                if let Dependency::Inherited(_) = dep {
+                    return None;
+                }
                 if !dep.is_crates_io() {
                     return None;
                 }
