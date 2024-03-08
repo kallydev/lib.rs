@@ -176,7 +176,7 @@ fn remove_bot_traffic_noise(dl_per_version: &mut PerVersionDownloads) {
 
     // use 2-week buckets to smooth out sparse data
     for (_, days) in dl_per_version {
-        for (dls, (minmax, unique_ver_cnt)) in days.0.chunks_mut(14).zip(per_version_minmax.chunks_exact(2).zip(per_version_count.chunks_exact(2))) {
+        for (dls, (minmax, unique_ver_cnt)) in days.0.chunks_mut(7).zip(per_version_minmax.windows(2).zip(per_version_count.windows(2))) {
             let unique_ver_cnt = unique_ver_cnt[0].min(unique_ver_cnt[1]);
             // pick bigger baseline of the 2-week period,
             // because there's clear noise floor in monthly stats,
