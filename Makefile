@@ -17,7 +17,7 @@ backup_data:
 backup:
 	rm -f data/*-shm data/*-wal
 	rsync -Praz librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude=*-shm --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='*.csv' --exclude=data
-	rsync -Praz librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude=*-shm --exclude='*.mpbr' --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='*.csv' --exclude=data
+	rsync -Pra librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude=*-shm --exclude='*.mpbr' --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='*.csv' --exclude=data
 	cd data/index && git fetch && git reset --hard origin/master
 
 $(CACHE_FILES):
