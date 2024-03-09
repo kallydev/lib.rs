@@ -670,9 +670,9 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn crate_blocklist_actions<'a>(&'a self, k: &RichCrate) -> (bool, Vec<ABlockAction<'a>>) {
-        let owners = self.crate_owners(k.origin(), CrateOwners::All).await.map_err(|e| {
-            warn!("can't check owners of {:?}: {e}", k.origin());
+    pub async fn crate_blocklist_actions<'a>(&'a self, origin: &Origin) -> (bool, Vec<ABlockAction<'a>>) {
+        let owners = self.crate_owners(origin, CrateOwners::All).await.inspect_err(|e| {
+            warn!("can't check owners of {origin:?}: {e}");
         }).unwrap_or_default();
         self.ablocklist.actions_for_owners(&owners)
     }
@@ -2454,8 +2454,10 @@ impl KitchenSink {
 
                 for (i, o) in in_repo.iter().enumerate() {
                     let rank = self.crate_db.crate_rank(&o).await.unwrap_or(0.) as f32;
-                    if rank > 0. {
+                    if rank > 0.2 {
                         *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+                    } else if rank != 0. {
+                        scored.remove(o);
                     }
                 }
             }
@@ -2463,7 +2465,11 @@ impl KitchenSink {
 
         for (i, o) in replacements.iter().enumerate() {
             let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
-            *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+            if rank > 0.2 {
+                *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+            } else if rank != 0. {
+                scored.remove(o);
+            }
         }
 
         let other_related_scale = other_related.get(0).map(|&(_, s)| s).unwrap_or(0.).max(1.);
@@ -2496,7 +2502,19 @@ impl KitchenSink {
             }
         }
 
-        let see_also = see_also.into_iter().take(11).map(|(o, _)| o).collect();
+        let see_also = futures::stream::iter(see_also.into_iter().take(11).map(|(o, _)| o))
+            .filter_map(|o| async move {
+                let (block, _) = self.crate_blocklist_actions(&o).await;
+                if block { None } else { Some(o) }
+            })
+            .collect().await;
+
+        let same_namespace = futures::stream::iter(same_namespace)
+            .filter_map(|k| async move {
+                let (block, _) = self.crate_blocklist_actions(&k.origin()).await;
+                if block { None } else { Some(k) }
+            })
+            .collect().await;
 
         Ok((see_also, same_namespace))
     }
@@ -2565,7 +2583,7 @@ impl KitchenSink {
         .filter(|(o, _)| o != krate.origin())
         .map(|(origin, ranking)| async move {
             let other = deadline("rel-ns", deadline_at, self.rich_crate_version_stale_is_ok(&origin)).await.kontext("See-also filter").ok()?;
-            if other.is_yanked() {
+            if other.is_yanked() || other.is_spam() || other.is_hidden() {
                 return None;
             }
             Box::pin(self.are_namespace_related(krate, &other)).await.ok()?.map(|related| (other, ranking * related))

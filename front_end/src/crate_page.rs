@@ -184,7 +184,7 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%A", kitchen_sink.has_verified_repository_link(ver)),
             blocking::awatch("%M", kitchen_sink.crate_manifest(ver.origin())),
         )?;
-        let (all_owners_match, blocklist_actions) = blocking::awatch("%F", kitchen_sink.crate_blocklist_actions(all)).await;
+        let (all_owners_match, blocklist_actions) = blocking::awatch("%F", kitchen_sink.crate_blocklist_actions(all.origin())).await;
 
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 

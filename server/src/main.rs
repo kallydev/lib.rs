@@ -1720,7 +1720,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
 async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool, RichCrate, ArcRichCrateVersion), KitchenSinkErr> {
     let ((bans, all), ver) = futures::try_join!(async move {
         let all = crates.rich_crate_async(origin).await?;
-        Ok((crates.crate_blocklist_actions(&all).await, all))
+        Ok((crates.crate_blocklist_actions(all.origin()).await, all))
     }, crates.rich_crate_version_async(origin))?;
 
     let (matches, actions) = bans;

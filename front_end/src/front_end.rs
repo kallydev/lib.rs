@@ -267,16 +267,11 @@ pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], ve
 }
 
 async fn get_new_trending_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(ArcRichCrateVersion, RichCrate), KitchenSinkErr> {
-    let a = async {
-        let krate = kitchen_sink.rich_crate_async(origin).await?;
-        if kitchen_sink.crate_blocklist_actions(&krate).await.0 {
-            // it's either spam or the author doesn't want to be on the site, so skip it entirely
-            return Err(KitchenSinkErr::Blocklisted);
-        }
-        Ok(krate)
-    };
-    let b = kitchen_sink.rich_crate_version_async(origin);
-    let (a, b) = futures::try_join!(a, b)?;
+    if kitchen_sink.crate_blocklist_actions(origin).await.0 {
+        // it's either spam or the author doesn't want to be on the site, so skip it entirely
+        return Err(KitchenSinkErr::Blocklisted);
+    }
+    let (a, b) = futures::try_join!(kitchen_sink.rich_crate_async(origin), kitchen_sink.rich_crate_version_async(origin))?;
     Ok((b, a))
 }
 

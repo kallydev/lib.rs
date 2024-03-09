@@ -366,7 +366,7 @@ impl Reindexer {
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
-            crates.crate_blocklist_actions(all),
+            crates.crate_blocklist_actions(all.origin()),
             crates.is_sub_component(k),
             crates.vets_for_crate(origin),
             blocking::awatch("score-manifest", crates.crate_manifest(origin)),
