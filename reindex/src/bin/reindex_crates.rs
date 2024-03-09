@@ -183,7 +183,7 @@ async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterat
             info!("flushing caches");
             r.crates.cleanup(); // reduce mem usage, write stuff to disk
         }
-        match run_timeout(&format!("rc-{origin:?}"), 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx)))).await {
+        match run_timeout(&format!("rc-{origin:?}"), 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx, search_only)))).await {
             Ok(v) => {
                 if repos && !v.is_spam() {
                     for repo in r.repositories_for_crate(&v).await {
@@ -231,7 +231,7 @@ impl Reindexer {
         }).take(3).collect()
     }
 
-async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>) -> Result<ArcRichCrateVersion, anyhow::Error> {
+async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender: &mut mpsc::Sender<SearchIndexDataTmp>, search_only: bool) -> Result<ArcRichCrateVersion, anyhow::Error> {
     let crates = &self.crates;
     let (k, v) = futures::try_join!(
         run_timeout("rca", 31, Box::pin(is_send(crates.rich_crate_async(origin)))),
@@ -250,7 +250,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
             search_sender.send((v.clone(), downloads_per_month, extra_auto_keywords, score)).await
                 .map_err(|e| {stop();e})
         })),
-        run_timeout("ic", 50, Box::pin(crates.index_crate(&k, score)))
+        run_timeout("ic", 50, Box::pin(async move { if !search_only { crates.index_crate(&k, score).await } else {Ok(())} }))
     );
     index_res?;
     Ok(v)
