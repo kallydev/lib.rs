@@ -7,6 +7,7 @@ use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
 use search_index::CrateSearchIndex;
+use util::smol_fmt;
 use std::cmp::Reverse;
 use util::SmolStr;
 
@@ -40,6 +41,7 @@ async fn main() -> Result<(), anyhow::Error> {
         return Ok(());
     }
 
+    normalize_flip(&synon, all_kw);
     normalize_dashes(&synon, all_kw.keys().map(|k| k.as_str()));
     normalize_plural(&synon, all_kw);
     Ok(())
@@ -99,6 +101,27 @@ fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a s
         if let Some(undashed) = most_popular.get(k).copied() {
             if k != undashed && synon.get(k).is_none() && synon.get(undashed).is_none() {
                 println!("{k},{undashed},4");
+            }
+        }
+    }
+}
+
+fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+    for (k, &kw) in all_kw {
+        if let Some((a,b)) = k.split_once('-') {
+            let flipped = smol_fmt!("{b}-{a}");
+            if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
+                if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
+                    println!("{k},{flipped},5");
+                }
+            }
+            if let Some((c,d)) = a.split_once('-') {
+                let flipped = smol_fmt!("{b}-{d}-{c}");
+                if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
+                    if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
+                        println!("{k},{flipped},5");
+                    }
+                }
             }
         }
     }
