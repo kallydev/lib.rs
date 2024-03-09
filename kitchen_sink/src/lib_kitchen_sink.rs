@@ -2384,8 +2384,8 @@ impl KitchenSink {
         let Origin::CratesIo(crate_lowercase) = origin else { return Ok(None) };
 
         let mut lost_popularity = false;
-        let (matches_latest, mut pop) = if is_deprecated_requirement(crate_lowercase, requirement) {
-            (false, 0.)
+        let (matches_latest, mut pop, is_deprecated) = if is_deprecated_requirement(crate_lowercase, requirement) {
+            (false, 0., true)
         } else {
             let index = self.index()?;
             let crates = index.crates_io_crates()?;
@@ -2393,9 +2393,9 @@ impl KitchenSink {
             match stats.version_popularity_raw(krate, requirement)? {
                 Some((m, pop)) => {
                     if is_bad_dependency(krate.name(), requirement) {
-                        (m, 0.)
+                        (m, 0., true)
                     } else {
-                        (m, pop)
+                        (m, pop, false)
                     }
                 },
                 None => return Ok(None),
@@ -2408,7 +2408,7 @@ impl KitchenSink {
             }
             pop *= s.former_glory as f32;
         }
-        let deprecated = if self.is_marked_deprecated(origin) {
+        let deprecated = if is_deprecated || self.is_marked_deprecated(origin) {
             pop *= 0.5;
             true
         } else {
