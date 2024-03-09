@@ -3859,6 +3859,7 @@ impl KitchenSink {
             || desc.starts_with("Internal helper library for")
             || desc.starts_with("Implementation detail for ")
             || desc.contains("Not intended for direct use")
+            || desc.contains("Don’t use this directly")
             || desc.contains("Please don't use this crate directly")
             || desc.contains("not intended for general use") {
             return true;
@@ -5229,13 +5230,15 @@ fn not_a_personal_login(login: &str) -> bool {
     }
     let login = login.as_ascii_lowercase();
     login.contains("release-automation") ||
-    login.ends_with("-buildbot") ||
+    login.contains("github-actions") ||
+    login.ends_with("buildbot") ||
     login.ends_with("wasmcloud-automation") ||
-    login.ends_with("-release-bot") ||
-    login.ends_with("-ci-runner") ||
-    login.ends_with("-github-automation") ||
-    login.ends_with("-cratesio-bot") ||
-    login.ends_with("-publish-bot") // could it always be -bot?
+    login.ends_with("release-bot") ||
+    login.ends_with("ci-runner") ||
+    login.ends_with("github-automation") ||
+    login.ends_with("cratesio-bot") ||
+    login.ends_with("servicebot") ||
+    login.ends_with("publish-bot") // could it always be -bot?
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo

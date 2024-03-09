@@ -457,7 +457,7 @@ pub(crate) fn limit_description_len<'c>(text: &'c str, len_min: usize, len_max: 
     let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',').find(|&word| {
         let word = &*word.as_ascii_lowercase();
         word != skip_word && !word.is_empty() && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
-        "provides" | "implementation" | "rust" | "to" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
+        "provides" | "implementation" | "rust" | "to" | "-" | "–" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
     });
     let text = first_ok_word.and_then(|first_ok_word| {
         let skip_len = (first_ok_word.as_ptr() as usize) - (text.as_ptr() as usize);

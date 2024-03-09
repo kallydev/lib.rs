@@ -39,8 +39,16 @@ const HECK_NO: &[&str] = &[
     "https://github.com/github.com/clbexchange/certified-token-list.git",
     "https://github.com/github.com/supercolony-net/openbrush-contracts.git",
     "https://github.com/paomianzuis/rust-numerical-library.git",
+    "https://github.com/hyperledger/indy-sdk.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
+    "https://github.com/microsoft/windows-rs.git",
+    "https://github.com/radialhuman/rust.git",
+    "https://github.com/iron-fish/ironfish.git",
+    "https://github.com/ramirezmike/not_snake_game.git",
+    "https://github.com/nervjs/taro.git",
+    "https://github.com/awslabs/aws-sdk-rust.git",
+    "https://github.com/vandenheuvel/relp.git",
     "https://github.com/yangkx-1024/mmkv.git",
     "https://github.com/mechiru/google-api-proto.git",
     "https://github.com/rust-lang/rust.git",

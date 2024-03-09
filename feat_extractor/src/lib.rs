@@ -42,17 +42,21 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "unwind", "skip", "expand", "buffer", "buf", "exhaustive", "open", "close", "fix", "enumerate", "extend", "extended", "unchecked",
     "const", "update", "full", "normal", "override", "type", "kind", "cmp", "issue", "null", "unknown", "list", "feature", "filter",
     "handle", "enabled", "maximum", "minimum", "refs", "parent", "child", "children", "hint", "forget", "underlying", "util", "utils",
-    "old", "remove", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
+    "old", "move", "insert", "apply", "all", "any", "newtype", "wrapper", "advanced", "call", "clone", "boolean", "returns", "recent",
     "internal", "private", "unwrap", "let", "wrong", "nested", "empty", "example", "start", "end", "nonexhaustive", "opts", "prelude",
     "default", "enabled", "rust", "after", "done", "partial-ord", "out", "pub", "structs", "struct", "usize", "extern", "assert",
     "equals", "two", "plus", "four", "options", "types", "last", "number", "selection", "writer", "int", "float", "base", "gets",
     "timeout", "curr", "prev", "rev", "spawn", "first", "off", "global", "and", "or", "not", "true", "false", "id", "op", "added",
-    "removed", "check", "multi", "derive", "lifetime", "state", "let", "mut", "self", "mode", "module", "func", "msrv", "mod", "res", "ok",
-    "apply", "idx", "x", "y", "z", "unchecked", "unsafe", "create", "println", "done",
+    "removed", "checks", "multi", "derive", "lifetime", "state", "let", "mut", "self", "mode", "module", "func", "msrv", "mod", "res", "ok",
+    "apply", "idx", "x", "y", "z", "unchecked", "unsafe", "create", "println", "done", "strongly", "replace", "internal", "best",
+    "check", "faster", "fast", "starting", "skip", "pre", "results", "config", "conf", "configure", "configuration", "getting", "access",
+    "disabled", "enabled", "assert_eq", "eq", "ne", "lt", "drop", "panicking", "std", "a", "essential", "extracts", "takes", "single",
+    "begin", "finish", "actual", "bufread", "destination", "source", "each", "downcast", "endpoint", "resolve", "params", "resource",
+    "ty", "inp", "cause", "reinterpret", "trait", "extra", "n", "ex", "sty",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
-    "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs",
+    "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs", "deref",
     "accidentally", "additional", "adds", "against", "all", "allow", "allows",
     "already", "also", "alternative", "always", "an", "and", "any", "appropriate",
     "arbitrary", "are", "as", "at", "available", "based", "be", "because", "been",
@@ -64,8 +68,8 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "have", "here", "if", "implementing", "implements", "in", "includes", "invalid",
     "including", "incurring", "installation", "interested", "into", "is", "it",
     "it's", "its", "itself", "just", "known", "large", "later", "library", "another",
-    "license", "lightweight", "like", "made", "main", "make", "makes", "many",
-    "may", "me", "means", "method", "minimal", "mit", "more", "mostly", "much",
+    "license", "lightweight", "like", "made", "main", "make", "makes", "many", "repeated",
+    "may", "me", "means", "method", "minimal", "mit", "more", "mostly", "much", "calls",
     "need", "needed", "never", "new", "no", "noop", "not", "of", "on", "one", "either",
     "only", "or", "other", "over", "plausible", "please", "possible", "program",
     "provides", "put", "readme", "release", "runs", "rust", "rust's", "same", "let",
@@ -75,16 +79,26 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "this", "those", "to", "todo", "too", "travis", "two", "under", "us", "unofficial",
     "usable", "use", "used", "useful", "using", "usage", "v1", "v2", "v3", "v4", "various",
     "very", "via", "want", "way", "well", "we'll", "what", "when", "where", "which",
-    "while", "will", "wip", "with", "without", "working", "works", "writing",
+    "while", "will", "wip", "with", "without", "working", "works", "writing", "essentials",
     "written", "yet", "you", "your", "build status", "meritbadge", "common", "during",
     "file was generated", "easy to use", "blazingly fast", "built with rust", "fixme",
     "visitor", "visit", "pure-rust", "evenly", "maybe", "off", "peculiar", "supported",
-    "within", "misc", "outside", "description", "github-issue", "wanted", "hence",
-    "needs", "created", "previous", "initialized", "prior", "won-t", "don-t",
+    "within", "misc", "outside", "description", "github-issue", "wanted", "hence", "undefined",
+    "needs", "created", "previous", "initialized", "prior", "won-t", "don-t", "msrv",
     "ambiguous", "matches", "rust-lang", "how", "however", "provided", "return", "most",
     "instead", "along", "consisting", "correctly", "vs", "few", "uses", "does", "hello",
     "dont", "doesnt", "thus", "super-easy", "would", "thanks", "our", "goes", "hello-world",
     "must", "cannot", "another", "unwrap", "thank", "yourself", "implementations", "was",
+    "resulting", "ok-res", "management", "synonym", "alternative", "unwraps", "changing",
+    "guaranteed", "similarly", "carefully", "whether", "magical", "refers", "terse", "nicer",
+    "skipped", "outcome", "visiting", "forces", "how", "we", "demand", "declaring", "advanced",
+    "exposing", "writes", "choice", "partially", "limitation", "simplification", "beyond",
+    "loading", "results", "doesnt","disabled", "pretty", "smaller", "enough", "purposes",
+    "doesn", "separate", "youll", "wont", "faster", "absence", "means", "potential", "building",
+    "wasnt", "whose", "essentially", "desired", "until", "originally", "around", "easier",
+    "being", "creating", "underlying", "seeking", "reduced", "popular", "public", "internal",
+    "external", "extern", "detailed", "resources", "about", "multiple", "crates", "special",
+    "successfully", "note", "implement", "convenience", "between", "internally",
     ].into_iter().collect());
 
 // drops boilerplate sections
@@ -694,8 +708,7 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
 }
 
 fn is_reserved_boilerplate_text(desc: &str) -> bool {
-    let desc = desc.trim_matches(|c: char| !c.is_ascii_alphabetic()).as_ascii_lowercase();
-    let desc = &*desc;
+    let desc = &*desc.trim_matches(|c: char| !c.is_ascii_alphabetic()).as_ascii_lowercase();
     let desc2 = desc.trim_start_matches("this crate ")
         .trim_start_matches("is being ")
         .trim_start_matches("is ")
@@ -715,12 +728,17 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc.starts_with("reserving this crate name for") ||
         desc.starts_with("contact me if you want this name") ||
         desc.starts_with("unused crate name") ||
+        desc.starts_with("short description of your package") ||
         desc.starts_with("unused. contact me") ||
+        desc.starts_with("fun game where you guess what number the computer has chosen") ||
         desc.starts_with("crate name not in use") ||
         desc.starts_with("if you want to use this crate name, please contact ") ||
         desc.contains("if you want this name, please contact me") ||
+        desc.contains("i consent to the transfer of this crate to the ") ||
         desc2.starts_with("reserved crate ") ||
         desc.contains("this crate is reserved ") ||
+        desc == "name available" ||
+        desc == "a library for modeling artistic concepts" ||
         desc2 == "reserved" ||
         desc2 == "crate name reserved" ||
         desc2.starts_with("reserved for future use") ||
