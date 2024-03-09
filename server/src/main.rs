@@ -636,7 +636,7 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
 async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     if stopped() {
         return Ok(HttpResponse::ServiceUnavailable()
-            .insert_header((header::REFRESH, "2"))
+            .insert_header((header::REFRESH, "5"))
             .insert_header((header::CACHE_CONTROL, "must-revalidate"))
             .content_type("text/plain;charset=UTF-8")
             .body("ERROR: lib.rs server is restarting, please try again in a second"));
@@ -1480,7 +1480,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         let cache_time = u64::from(cache_time); // TODO: read it from the cache file
         // rebuild in debug always
         let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 20 + 5));
-        let is_acceptable = allow_stale || (modified > (now - Duration::from_secs(3600 * 24 * 2 + cache_time * 8)));
+        let is_acceptable = allow_stale || (modified > (now - Duration::from_secs(3600 * 24 * 7 + cache_time * 8)));
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
@@ -1945,7 +1945,7 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
             h.insert_header((header::CDN_CACHE_CONTROL, format!("public, max-age={}, stale-while-revalidate={}, stale-if-error={err_max}", 600 + cache_time * 5, cache_time * 7)));
         }
     } else if refresh {
-        h.insert_header((header::REFRESH, "5"));
+        h.insert_header((header::REFRESH, "2"));
         h.insert_header((header::CACHE_CONTROL, "no-cache, s-maxage=4, must-revalidate"));
     }
     if let Some(l) = last_modified {
