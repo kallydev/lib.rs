@@ -4042,17 +4042,22 @@ impl KitchenSink {
     pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await.kontext("Can't get crate owners/contributors")?;
 
+        let owner_trust = self.crate_owners_trust(&owners).inspect_err(|e| warn!("owner trust fail: {e}")).unwrap_or_default();
+        let distrusted_owners = owner_trust.iter().any(|&t| t < 0.0001);
+
         let has_verified_repo = self.has_verified_repository_link(krate).await.kontext("Error checking if crate owner is the repository owner")?;
         let mut contributors_by_login = match krate.repository() {
             // Only get contributors from github if the crate has been found in the repo,
             // otherwise someone else's repo URL can be used to get fake contributor numbers
-            Some(crate_repo) if has_verified_repo => watch("contrib", self.contributors_from_repo(crate_repo, has_verified_repo)).await?,
+            Some(crate_repo) if !distrusted_owners && has_verified_repo => watch("contrib", self.contributors_from_repo(crate_repo, has_verified_repo)).await?,
             _ => HashMap::new(),
         };
 
         let mut authors = HashMap::default();
         let mut team_authors = Vec::new();
         for (i, author) in krate.authors().enumerate() {
+            if distrusted_owners { break; }
+
             let mut ca = CrateAuthor {
                 nth_author: Some(i),
                 contribution: 0.,
@@ -4113,10 +4118,8 @@ impl KitchenSink {
             }
         }
 
-        let owner_trust = self.crate_owners_trust(&owners).unwrap_or_default()
-            .into_iter().map(Some).chain(std::iter::repeat(None)); // zip needs this
-
         let mut borked_owners_github = false;
+        let owner_trust = owner_trust.into_iter().map(Some).chain(std::iter::repeat(None)); // zip needs this
         for (owner, trust) in owners.into_iter().zip(owner_trust) {
             let user = match self.owners_github(&owner).await {
                 Ok(u) => u,
@@ -4131,13 +4134,13 @@ impl KitchenSink {
                         nth_author: None,
                         contribution: 0.,
                         info: Some(Author {
-                            name: Some(owner.name().unwrap_or(&owner.crates_io_login).into()),
+                            name: Some(owner.crates_io_login.into()),
                             url: None,
                             email: None,
                         }),
                         github: None, // login was 404, so can't be trusted
                         not_a_person: false,
-                        trust: Some(0.),
+                        trust: None,
                     });
                     continue;
                 },
@@ -4381,7 +4384,15 @@ impl KitchenSink {
 
     /// 0-inf; 100 = pretty trusted; 10 = not nobody; 2 = median
     pub fn crate_owners_trust(&self, owners: &[CrateOwner]) -> KResult<Vec<f64>> {
-        self.user_db.trust_for_owners(owners).map_err(|e| KitchenSinkErr::UserDb(e.to_string())).kontext("Owner trust DB failed")
+        let mut t = self.user_db.trust_for_owners(owners).map_err(|e| KitchenSinkErr::UserDb(e.to_string())).kontext("Owner trust DB failed")?;
+        for (o, t) in owners.iter().zip(t.iter_mut()) {
+            if let Some(reason) = self.ablocklist.for_owner(o) {
+                if matches!(reason, ABlockReason::Banned(..) | ABlockReason::Distrust) {
+                    *t = 0.;
+                }
+            }
+        }
+        Ok(t)
     }
 
     #[cold]
@@ -5382,6 +5393,12 @@ impl CrateAuthor {
     #[must_use]
     #[inline(never)]
     pub fn name(&self) -> &str {
+        if self.trust.unwrap_or(1.) < 1. {
+            if let Some(ref gh) = self.github {
+                return &gh.login;
+            }
+        }
+
         if let Some(name) = self.github.as_ref().and_then(|g| g.name.as_deref()) {
             if !name.trim_start().is_empty() {
                 return name;

@@ -378,18 +378,19 @@ impl Reindexer {
         let package = manifest.package();
         let has_verified_repository_link = has_verified_repository_link?;
         let crev_reviews = crates.reviews_for_crate(origin);
+        let distrusted = blocklist_actions.iter().any(|b| b.untrusted());
         let ablocklist_banned = do_block && blocklist_actions.iter().any(|b| b.is_ban());
         let ablocklist_hidden = do_block && blocklist_actions.iter().any(|b| b.is_block());
         let ablocklist_redirect = do_block && blocklist_actions.iter().any(|b| b.is_redirect());
         let traction_stats = traction_stats?;
         let vet_reviews = vet_reviews?;
-        let has_vet_reviews = vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
-        let has_vet_trust = vet_reviews.iter().any(|r| r.is_wildcard_trust());
+        let has_vet_reviews = !distrusted && vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
+        let has_vet_trust = !distrusted && vet_reviews.iter().any(|r| r.is_wildcard_trust());
         let downloads_per_month_or_equivalent = downloads_per_month_or_equivalent?.unwrap_or(0) as u32;
         let advisories = crates.advisories_for_crate(origin)?;
         let semver: SemVer = k.version_semver()?;
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver).unwrap_or(false);
-        let has_crev_reviews = !crev_reviews.is_empty();
+        let has_crev_reviews = !distrusted && !crev_reviews.is_empty();
 
         let has_parent = crates.parent_crate_same_repo_unverified(k).await.is_some();
         let (contrib_info, owners, github_repo, downloads_per_month) = futures::try_join!(
@@ -559,7 +560,7 @@ impl Reindexer {
             is_deprecated: is_deprecated.is_some(),
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
-            is_squatspam: is_squatspam(k).is_some() || ablocklist_banned,
+            is_squatspam: ablocklist_banned || distrusted || is_squatspam(k).is_some(),
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_deadend: ablocklist_hidden || ablocklist_banned,

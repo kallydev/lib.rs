@@ -220,6 +220,10 @@ impl<'a> AuthorPage<'a> {
     }
 
     pub(crate) fn name(&self) -> Option<&str> {
+        if let Some(ABlockReason::Banned(..) | ABlockReason::Distrust) = self.blocklist_reason {
+            return None;
+        }
+
         let gh_name = self.aut.name();
         if !gh_name.eq_ignore_ascii_case(&self.aut.github.login) {
             return Some(gh_name);
