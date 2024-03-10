@@ -3140,6 +3140,9 @@ impl KitchenSink {
                 (res, 0)
             },
         };
+        if manifest.package.is_none() {
+            return Err(KitchenSinkErr::NotAPackage(origin.clone()));
+        }
         Ok((source_data, manifest, warnings, cache_key))
     }
 
@@ -3441,8 +3444,12 @@ impl KitchenSink {
 
     #[inline(never)]
     pub fn index_msrv_from_manifest(&self, origin: &Origin, manifest: &Manifest) -> KResult<RustcMinorVersion> {
-        let db = self.build_db()?;
+        if manifest.package.is_none() {
+            return Err(KitchenSinkErr::NotAPackage(origin.clone()));
+        }
+
         let package = manifest.package();
+        let db = self.build_db()?;
         let mut working_msrv = None;
 
         let (mut msrv, mut reason) = match package.edition() {
