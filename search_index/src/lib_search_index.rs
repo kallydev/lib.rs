@@ -841,8 +841,14 @@ struct KeywordTokenStream<'a> {
 }
 
 impl TokenStream for KeywordTokenStream<'_> {
-    fn token(&self) -> &Token { &self.tok }
-    fn token_mut(&mut self) -> &mut Token { &mut self.tok }
+    fn token(&self) -> &Token {
+        debug_assert!(self.tok.position < isize::MAX as _, "{:?}", self.src);
+        &self.tok
+    }
+    fn token_mut(&mut self) -> &mut Token {
+        debug_assert!(self.tok.position < isize::MAX as _, "{:?}", self.src);
+        &mut self.tok
+    }
     fn advance(&mut self) -> bool {
         while let Some(kw) = self.src.next() {
             if kw.is_empty() {
@@ -862,7 +868,7 @@ impl TokenStream for KeywordTokenStream<'_> {
 
             self.tok.offset_from = if self.tok.offset_to != 0 { self.tok.offset_to + 1 } else { 0 };
             self.tok.offset_to = self.tok.offset_from + kw.len();
-            self.tok.position = self.tok.position.wrapping_add(self.tok.position);
+            self.tok.position = self.tok.position.wrapping_add(1);
             self.tok.text = text;
             return true;
         }
