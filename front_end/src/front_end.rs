@@ -24,7 +24,10 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
+use itertools::FoldWhile;
+use itertools::Itertools;
 use kitchen_sink::ArcRichCrateVersion;
+use kitchen_sink::CrateAuthor;
 use kitchen_sink::SortOrder;
 use log::warn;
 use futures::future::join_all;
@@ -95,6 +98,10 @@ pub struct Page {
     #[allow(dead_code)]
     critical_css_dev_url: Option<&'static str>,
     local_css_data: Option<&'static str>,
+
+    // Item URL + image variant
+    og_image: Option<(String, &'static str)>,
+    og_section: Option<String>,
 
     /// for libs.rs redir
     absolute_urls: bool,
@@ -350,6 +357,97 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         }, &trending, &updated, &urler, renderer)
     })?;
     Ok(())
+}
+
+pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &[CrateAuthor]) -> Result<(), anyhow::Error> {
+    let name = krate.short_name();
+    let mut line_width = 30;
+
+    let mut byline = String::new();
+    for owner in owners {
+        if byline.len() > 25 {
+            break;
+        }
+        if !byline.is_empty() {
+            byline.push_str(", ");
+        }
+        byline.push_str(owner.trusted_name());
+    }
+    let byline = &*limit_text_len(&byline, 25, 30);
+
+    let desc = krate.description().unwrap_or_default();
+    let mut paren_open = false;
+    let d_len = desc.split_inclusive(". ").fold_while(0, |len, item| {
+        let must_close = paren_open;
+        if item.contains(')') { paren_open = false; }
+        else if item.contains('(') { paren_open = true; }
+        let next_len = item.len();
+        if !must_close && len > 0 && len + next_len > line_width*3 { FoldWhile::Done(len) } else { FoldWhile::Continue(len + next_len) }
+    }).into_inner();
+    let desc = desc[..d_len].trim_end();
+
+    let mut desc_lines;
+    let mut actual_desc;
+    loop {
+        actual_desc = if desc.len() > line_width * 2 {
+            limit_description_len(desc, (line_width * 3).min(90), (line_width * 4 + 10).min(100), name)
+        } else {
+            desc.into()
+        };
+
+        desc_lines = visual_wrap_lines(&actual_desc, line_width);
+        if desc_lines.len() <= 3 {
+            break;
+        }
+        line_width = line_width + line_width/2;
+    }
+    let mut main_font_size = 148;
+    if name.len() > 11 {
+        main_font_size = (main_font_size as usize * 11 / name.len()) as u32;
+    }
+
+    let desc_font_size = (40 * 12 * 4 / (desc_lines.len() as u32 * 12 + 16)).min(48);
+
+    templates::preview_xml(out, name, &desc_lines, &byline, main_font_size, desc_font_size)?;
+    Ok(())
+}
+
+fn visual_wrap_lines<'a>(text: &'a str, line_width: usize) -> Vec<&str> {
+    let word_sizes: Vec<_> = text.split_inclusive(|c: char| c.is_whitespace() || c == '-' || c == '/' || c == '_').map(|s| {
+        let visual_len = if s.trim_start().is_empty() { 0 } else { s.chars().map(|c| match c {
+            'i'|'l'|'.'|',' => 122,
+            't'|'f'|'j' => 175,
+            'm'|'w'|'…' => 444,
+            ' '|'\n' => 200,
+            _ => 240,
+        }).sum::<usize>() };
+        (visual_len, s.len())
+    }).collect();
+    let total_len = word_sizes.iter().map(|&(l, ..)| l).sum::<usize>();
+    let line_width = 240 * line_width;
+    if total_len < line_width {
+        return vec![text];
+    }
+
+    let mut lines = Vec::with_capacity(4);
+
+    let mut current_width = 0;
+    let mut bytes_end = 0;
+    let mut bytes_start = 0;
+    let mut word_sizes = word_sizes.iter().copied();
+    while let Some((w, b)) = word_sizes.next() {
+        if current_width > 0 && current_width + w > line_width {
+            lines.push(text[bytes_start..bytes_end].trim_end());
+            bytes_start = bytes_end;
+            current_width = 0;
+        }
+        current_width += w;
+        bytes_end += b;
+    }
+    if current_width > 0 {
+        lines.push(text[bytes_start..].trim_end());
+    }
+    lines
 }
 
 pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {

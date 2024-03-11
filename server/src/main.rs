@@ -15,6 +15,7 @@ use arc_swap::ArcSwap;
 use cap::Cap;
 use futures::future::try_join_all;
 use kitchen_sink::SortOrder;
+use svg_render::SvgRenderer;
 use crate::cdn::Cdn;
 use categories::CATEGORIES;
 use categories::Category;
@@ -470,6 +471,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/dash", web::get().to(handle_maintainer_form))
             .route("/users/{author}", web::get().to(handle_author_redirect))
             .route("/install/{crate:.*}", web::get().to(handle_install))
+            .route("/og/{kind}/{crate}.svg", web::get().to(handle_og_svg))
+            .route("/og/{kind}/{crate}.png", web::get().to(handle_og_png))
             .route("/compat/{crate:.*}", web::get().to(handle_compat))
             .route("/debug/{crate:.*}", web::get().to(handle_debug))
             .route("/_status", web::get().to(handle_status))
@@ -968,6 +971,51 @@ fn get_origin_from_subpath(q: &actix_web::dev::Path<Url>) -> Option<Origin> {
             }
         },
     }
+}
+
+static SVG_RENDER: Lazy<SvgRenderer> = Lazy::new(SvgRenderer::new);
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_og_png(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let svg = make_og_svg(req).await?;
+    let png = SVG_RENDER.render_to_png(std::str::from_utf8(&svg).context("SVG parsing failed")?)?;
+    Ok(HttpResponse::Ok()
+        .content_type("image/png")
+        .insert_header((header::CACHE_CONTROL, "max-age=7200"))
+        .no_chunking(png.len() as u64)
+        .body(png))
+}
+
+
+#[tracing::instrument(level = "debug", skip_all)]
+async fn handle_og_svg(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+    let svg = make_og_svg(req).await?;
+    Ok(HttpResponse::Ok()
+        .content_type("image/svg+xml;charset=UTF-8")
+        .insert_header((header::CACHE_CONTROL, "max-age=3600"))
+        .no_chunking(svg.len() as u64)
+        .body(svg))
+}
+
+async fn make_og_svg(req: HttpRequest) -> Result<Vec<u8>, ServerError> {
+    let state: &AServerState = req.app_data().expect("appdata");
+    let crate_name = req.match_info().query("crate");
+    let origin = Origin::try_from_crates_io_name(crate_name).context("bad crate name")?;
+    let crates = state.crates.load();
+    let svg = rt_run_timeout(&state.rt, "preview", 15, async move {
+        let k = crates.rich_crate_version_stale_is_ok(&origin).await?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let (mut owners, passive_owners, _) = crates.crate_owners_and_contributors(&k, deadline.into()).await.unwrap_or_default();
+        owners.retain(|a| a.owner);
+        if owners.is_empty() {
+            owners = passive_owners;
+        }
+
+        let mut svg = Vec::with_capacity(2048);
+        front_end::render_svg_preview(&mut svg, &k, &owners)?;
+        Ok(svg)
+    }).await?;
+    Ok(svg)
 }
 
 #[tracing::instrument(level = "debug", skip_all)]

@@ -302,6 +302,8 @@ impl<'a> CratePage<'a> {
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
             noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_must_remove_data,
             search_meta: false,
+            og_section: self.ver.category_slugs().get(0).map(|c| c.to_string()),
+            og_image: (self.ver.origin().is_crates_io() && self.ver.description().map_or(false, |d| d.is_ascii())).then(|| (self.ver.short_name().to_string(), "c")),
             author,
             ..Default::default()
         }

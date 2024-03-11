@@ -30,6 +30,7 @@ members = [
 "synscrape",
 "ranking",
 "server",
+"svg_render",
 "tarball",
 "feat_extractor",
 "deps_index",

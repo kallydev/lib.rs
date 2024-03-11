@@ -1,6 +1,6 @@
 [package]
 name = "crates-server"
-version = "1.70.0"
+version = "1.71.4"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 description = "Crates.rs web server"
@@ -35,6 +35,7 @@ log = "0.4.17"
 render_readme = { path = "../render_readme" }
 search_index = { path = "../search_index" }
 blocking = { path = "../blocking" }
+svg_render = { path = "../svg_render" }
 repo_url = { path = "../repo_url" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 front_end = { path = "../front_end", version = "0.4" }
