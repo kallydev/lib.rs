@@ -81,6 +81,7 @@ fn run() -> anyhow::Result<()> {
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
     if everything {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
+        rt.block_on(crates.crate_db.update_keyword_precision())?;
     }
     let r = Arc::new(Reindexer { crates, deblist });
     let mut indexer = Indexer::new(CrateSearchIndex::new(r.crates.main_data_dir()).expect("init search")).expect("init search indexer");

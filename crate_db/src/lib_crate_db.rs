@@ -719,16 +719,32 @@ impl CrateDb {
 
         self.with_read("allkw", |conn| {
             self.all_explicit_keywords_cache.get_or_try_init(move || {
-                let mut query = conn.prepare_cached("SELECT k.keyword, count(*) as cnt
-                    FROM keywords k JOIN crate_keywords ck ON (ck.keyword_id = k.id)
+                let mut query = conn.prepare_cached("SELECT
+                        k.keyword,
+                        count(*) as cnt,
+                        k.precision * sum(ck.weight) as w
+                    FROM keywords k
+                    JOIN crate_keywords ck ON (ck.keyword_id = k.id)
                     WHERE k.visible
                     GROUP BY k.id
                     HAVING count(*) > 4
-                    ORDER BY sum(ck.weight)*count(*) DESC
+                    ORDER BY 3 DESC
                     LIMIT 25000
                 ").map_err(|e| Error::Db(e, "akw"))?;
+                let mut max_cnt = 0;
+                let mut max_w = 0.;
                 let res = query.query_map([], |row| {
-                    Ok((SmolStr::from(row.get_ref(0)?.as_str()?), row.get_ref(1)?.as_i64()? as u32))
+                    let k = SmolStr::from(row.get_ref(0)?.as_str()?);
+                    let cnt = row.get_ref(1)?.as_i64()? as u32;
+                    let w = row.get_ref(2)?.as_f64()?;
+
+                    if w > max_w { max_w = w; }
+                    if cnt > max_cnt { max_cnt = cnt; }
+
+                    // use weight, but scale it to count for simplicity
+                    let cnt = (w * max_cnt as f64 / max_w) as u32;
+
+                    Ok((k, cnt))
                 })?;
                 Ok(res.collect::<Result<_,_>>()?)
             })
@@ -779,17 +795,18 @@ impl CrateDb {
         let origin = origin.to_str();
         self.with_read("related_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
-                SELECT sum(k2.weight * k1.weight) as w, c2.origin, c2.ranking
+                SELECT sum(k2.weight * k1.weight * kk.precision) as w, c2.origin, c2.ranking
                 FROM crates c1
                 JOIN crate_keywords k1 on k1.crate_id = c1.id
                 JOIN crate_keywords k2 on k1.keyword_id = k2.keyword_id
+                JOIN keywords kk on k1.keyword_id = kk.id
                 JOIN crates c2 on k2.crate_id = c2.id
                 WHERE c1.origin = ?1
                 AND k2.crate_id != c1.id
                 AND c2.recent_downloads > ?2
                 AND c2.ranking > 0.01
                 GROUP by k2.crate_id
-                HAVING w > 200
+                HAVING w > 1
                 ORDER by 1 desc
                 LIMIT 15
             "#).map_err(|e| Error::Db(e, "rel"))?;
@@ -997,8 +1014,6 @@ impl CrateDb {
         }).await
     }
 
-
-
     /// Crates overdue for an update
     pub async fn crates_to_reindex(&self, limit: u32) -> FResult<Vec<Origin>> {
         self.with_read("crates_to_reindex", |conn| {
@@ -1009,6 +1024,29 @@ impl CrateDb {
                 Ok(Origin::from_str(s))
             })?.filter_map(|r| r.map_err(|e| error!("reindx: {}", e)).ok());
             Ok(q.collect())
+        }).await
+    }
+
+    pub async fn update_keyword_precision(&self) -> FResult<()> {
+        self.with_write("precupd", |conn| {
+            conn.execute("
+                UPDATE keywords
+                SET precision = f.precision
+                FROM (
+                    SELECT (1.0+max(w))/(avg(w)*count(*)/50) as precision, id from (
+                        select sum(1.0 + ck.weight * c.relevance_weight) as w, k.id, c.slug
+                            from crate_keywords ck
+                            join categories c on c.crate_id = ck.crate_id
+                            join keywords k on k.id = ck.keyword_id
+                            and c.relevance_weight > 0.1
+                            group by ck.keyword_id, c.slug
+                             having count(*) > 2
+                        ) as inner
+                        group by inner.id
+                        having count(*) > 1
+                    ) as f
+                where keywords.id = f.id", [])?;
+            Ok(())
         }).await
     }
 

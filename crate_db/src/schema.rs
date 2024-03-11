@@ -26,7 +26,8 @@ impl CrateDb {
             CREATE TABLE IF NOT EXISTS keywords (
                 id              INTEGER PRIMARY KEY,
                 keyword         TEXT NOT NULL UNIQUE,
-                visible         INTEGER NOT NULL
+                visible         INTEGER NOT NULL,
+                precision       FLOAT NOT NULL DEFAULT 1.
             );
             CREATE TABLE IF NOT EXISTS crate_keywords (
                 crate_id        INTEGER NOT NULL,
