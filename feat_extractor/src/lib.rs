@@ -952,7 +952,7 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
     let mut all_phrases: Vec<_> = all_phrases.into_iter().map(|(text, kw)| {
         let mut text = Cow::Borrowed(if kw.sources.contains(Sources::KEYWORDS) { text } else { trim_sentence_intro(text) });
         if text.contains("://") {
-            text = text.replace("http://", " ").replace("https://", " ").into();
+            text = text.replace("http://", " ").replace("https://", " ").replace("index.html", "").into();
         }
         if text.contains('’') {
             text = text.replace('’', "'").into();
@@ -1127,9 +1127,14 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
         if !dupes.insert(Cow::Borrowed(name)) {
             kw.visible = false;
         }
-        let replaced = inp.tag_synonyms.normalize(&name, 1);
-        if replaced != name && !dupes.insert(Cow::Borrowed(replaced)) {
-            kw.visible = false;
+        if let Some((replaced, _)) = inp.tag_synonyms.get(&name) {
+            if !dupes.insert(Cow::Borrowed(replaced)) {
+                kw.visible = false;
+            }
+            let replaced2 = inp.tag_synonyms.normalize(&replaced, 1);
+            if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) {
+                kw.visible = false;
+            }
         }
 
         // derived will be the same keywords but joined
@@ -1137,6 +1142,7 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
             num_original_visible_keywords += 1;
         }
     });
+    drop(dupes);
 
     // Original keywords were good enough to keep
     if num_original_visible_keywords > 2 {
@@ -1146,17 +1152,22 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
                 kw.visible = false;
             }
         });
-    } else {
-        // Make at least 3 visible keywords
-        let visible_cnt = all.iter().filter(|(_, kw)| kw.visible).take(3).count();
-        if visible_cnt < 3 {
-            all.iter_mut().filter(|(_, kw)| !kw.visible && kw.sources.visible()).take(3-visible_cnt).for_each(|(w, kw)| {
+    }
+
+    // Make at least 3 visible keywords
+    let visible_cnt = all.iter().filter(|(_, kw)| kw.visible).take(3).count();
+    if visible_cnt < 3 {
+        let mut dupes = HashSet::default();
+        all.iter_mut()
+            .filter(move |(k, kw)| {
+                let novel = dupes.insert(SmolStr::from(inp.tag_synonyms.normalize(&k, 1)));
+                kw.visible || (novel && kw.sources.visible())
+            })
+            .take(3).for_each(|(w, kw)| {
                 debug!("Added '{w}' {kw:?} fallback to visible keywords");
                 kw.visible = true;
             });
-        }
     }
-
 
     // the highest score can be far above others, so prefer to saturate than drop others
     let norm = all.get(0).map(|(_, kw)| kw.combined_score()).unwrap_or(1.);
