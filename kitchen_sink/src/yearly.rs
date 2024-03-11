@@ -77,6 +77,7 @@ impl AllDownloads {
         let mut t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl set");
         let cache = self.get_cache(&mut t, year)?;
         cache.set(crate_name, v)?;
+        let _ = self.total_year_downloads(year);
         Ok(())
     }
 
