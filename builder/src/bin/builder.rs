@@ -12,11 +12,11 @@ use util::pick_top_n_unstable_by;
 use std::io::{BufRead, BufReader, Write};
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 6; // builds in parallel
-const MAX_OLD_VERSIONS: usize = 5;
+const CONCURRENCY: usize = 7; // builds in parallel
+const MAX_OLD_VERSIONS: usize = 2;
 
 const DOCKER_NAME: &str = "rustesting2";
-const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 72;
+const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 76;
 const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
@@ -26,7 +26,7 @@ RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
 USER rustyuser
 WORKDIR /home/rustyuser
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.72.0 --verbose
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.76.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
 "#; // must have newline!
@@ -34,20 +34,24 @@ RUN rustup set profile minimal
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    35+2,
-    40+2,
-    45+2,
-    50+2,
-    55+2,
-    56+2,
-    58+2,
-    60+2,
-    62+2,
-    66+2,
-    68+2,
-    69+2,
-    73+2,
-    64+2,
+    35+3,
+    40+3,
+    45+3,
+    50+3,
+    55+3,
+    56+3,
+    58+3,
+    60+3,
+    62+3,
+    64+3,
+    66+3,
+    67+3,
+    68+3,
+    69+3,
+    70+3,
+    71+3,
+    72+3,
+    73+3,
 ];
 
 use crate_db::builddb::*;
@@ -302,7 +306,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             let gap = u32::from(oldest_ok.saturating_sub(newest_bad)); // unknown version gap
             let gap_certain = u32::from(oldest_ok_certain.saturating_sub(newest_bad_certain)); // unknown version gap
             let score = rng.gen_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
-                + gap_certain.min(10)
+                + gap_certain.min(20)
                 + if gap > 4 { gap * 2 } else { gap }
                 + if gap > 10 { gap } else { 0 }
                 + if !has_ever_built && has_failed && has_anything_built_ok_yet { 15 } else { 0 } // unusable data? try fixing first
@@ -347,7 +351,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         pick_top_n_unstable_by(&mut candidates, 6, |a, b| b.score.cmp(&a.score).then(b.version.cmp(&a.version)));
     } else {
         candidates.shuffle(&mut rng); // dunno which versions will build
-        candidates.truncate(3); // don't waste time on broken crates
+        candidates.truncate(5); // don't waste time on broken crates
     }
 
     try_join_all(candidates.iter_mut().take(1).map(|c| async move {
@@ -551,7 +555,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
             {{
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +"$rustver" -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
-                timeout 90 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
+                RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
                 local rustfetchver="$rustver"
                 if [ "$rustver" == "1.20.0" ]; then
@@ -562,7 +566,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
                 rm -f Cargo.lock
                 export DOCS_RS=1
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +"$rustfetchver" -Z no-index-update -Z minimal-versions generate-lockfile;
-                timeout 40 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>>"$stderrfile";
+                RUSTC_BOOTSTRAP=1 timeout 40 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>>"$stderrfile";
             }}
         }}
         for job in {jobs}; do
