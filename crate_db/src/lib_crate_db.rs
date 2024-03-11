@@ -1,6 +1,6 @@
 use ahash::HashMap;
 use chrono::prelude::*;
-use log::{trace, debug, info, warn, error};
+use log::{debug, info, warn, error};
 use once_cell::sync::OnceCell;
 use rich_crate::CrateOwner;
 use rich_crate::CrateVersionSourceData;
@@ -348,7 +348,6 @@ impl CrateDb {
         };
         let threshold = if had_explicit_categories {0.001} else if is_important_ish {0.1} else {0.25};
 
-        trace!("{:?} categories (had={had_explicit_categories}) from {} keywords; candidates {candidates:?}", c.origin, keywords.len());
         let categories = categories::adjusted_relevance(candidates, keywords, threshold, had_explicit_categories);
 
         debug!("{:?} picked categories {categories:?} (thr={threshold} had={had_explicit_categories})", c.origin);
@@ -1162,6 +1161,10 @@ impl KeywordInsert {
         if word.is_empty() {
             return;
         }
+        if weight > 1. {
+            warn!("Keyword {word} {visible} weight = {weight} > 1");
+        }
+        let weight = weight.min(1.);
         let k = self.keywords.entry(word).or_insert((weight, visible));
         if k.0 < weight {k.0 = weight}
         if visible {k.1 = visible}

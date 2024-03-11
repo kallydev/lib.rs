@@ -2345,13 +2345,13 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     let max_score = candidates.values().copied()
         .max_by(f64::total_cmp)
         .unwrap_or(0.);
+    let normalize = max_score.max(1.);
 
     // if guessing categories, pick more than one only if they're close to a tie
     // if it had multiple categories, basically just sort them
     let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.4 } else { 0.913 });
 
     let mut already_has = HashSet::<&str>::with_capacity(candidates.len());
-
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)
         .filter(|(k, _)| {
@@ -2367,7 +2367,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             }
             true
         })
-        .map(|(k, v)| (v, k))
+        .map(|(k, v)| ((v / normalize).min(1.), k))
         .collect();
     sort_top_n_unstable_by(&mut res, 5, |a, b| b.0.total_cmp(&a.0));
 
