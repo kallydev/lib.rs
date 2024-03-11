@@ -252,7 +252,10 @@ pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSour
                 texts.push((if item.is_test || is_test_module { 1 } else { 2 * weight }, doc));
             }
         }
-        *names.entry(m.file_stem).or_insert(1) *= 2;
+        let val = names.entry(m.file_stem).or_insert(1);
+        if *val < 1<<16 {
+            *val *= 2;
+        }
         if names.len() > 10000 {
             break;
         }
