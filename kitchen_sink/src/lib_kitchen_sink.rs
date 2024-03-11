@@ -4148,7 +4148,7 @@ impl KitchenSink {
                         nth_author: None,
                         contribution: 0.,
                         info: Some(Author {
-                            name: Some(owner.crates_io_login.into()),
+                            name: Some(owner.github_login().or_else(|| owner.name()).unwrap_or(&owner.crates_io_login).into()),
                             url: None,
                             email: None,
                         }),
@@ -5395,7 +5395,7 @@ impl CrateAuthor {
             if let Some(created) = gh.created_at.as_deref().and_then(|d| DateTime::parse_from_rfc3339(d).ok()) {
                 let created = created.with_timezone(&Utc).date_naive();
                 let today = Utc::now().date_naive();
-                if today.signed_duration_since(created).num_days() > 365*2 {
+                if today.signed_duration_since(created).num_days() > 365*3 {
                     return chosen_name;
                 }
             }
