@@ -539,9 +539,9 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     let path_capitalized = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars)
         .map(|c| if c == '-' {' '} else {c}).collect();
     let crates = state.crates.load();
-    let index = crates.index().map_err(anyhow::Error::from)?;
-    let crate_num = index.crates_io_crates().map_err(|e| anyhow!("Ooops: {e}"))?.len();
-    let total_crate_num = index.number_of_all_crates().map_err(|e| anyhow!("Ooops: {e}"))?;
+    let index = crates.index().context("crates index")?;
+    let crate_num = index.crates_io_crates().context("crates index")?.len();
+    let total_crate_num = index.number_of_all_crates().context("crates index")?;
 
     let md = fs::read_to_string(md_path).context("reading static page")?
         .replace("$CRATE_NUM", &Numeric::english().format_int(crate_num))
@@ -872,7 +872,7 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
                     crates.rich_crate_version_async(&o).await?
                 },
             };
-            let r = k.repository().ok_or(anyhow!("no repo"))?;
+            let r = k.repository().context("no repo")?;
 
             let mut url = r.canonical_git_url();
             url.truncate(url.trim_end_matches('/').len());
@@ -1293,7 +1293,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::Data<ServerState>) -> Result<web::Json<HashMap<String, u32>>, ServerError> {
-    let origin = Origin::try_from_crates_io_name(&crate_name).ok_or_else(|| anyhow!("bad crate name"))?;
+    let origin = Origin::try_from_crates_io_name(&crate_name).context("bad crate name")?;
     let dl = rt_run_timeout(&state.clone().rt, "api dl", 30, async move {
         let kitchen_sink = state.crates.load();
         kitchen_sink.recent_downloads_by_version(&origin).await.map_err(anyhow::Error::from)
@@ -2070,7 +2070,7 @@ where
     let fut = tokio::time::timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
     let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
     let timeout = fut.map(move |res| {
-        res.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
+        res.with_context(|| format!("{} timed out after >{}s", label, secs))?
     });
     Box::pin(timeout)
 }
@@ -2088,7 +2088,7 @@ where
     let task = rt.spawn(fut);
 
     Box::pin(SpawnAbortOnDrop(task).map(move |res| -> Result<T, anyhow::Error> {
-        res?.map_err(|_| anyhow!("{} timed out after >{}s", label, secs))?
+        res?.with_context(|| format!("{} timed out after >{}s", label, secs))?
     }).instrument(tracing::debug_span!("a", label)))
 }
 
@@ -2106,7 +2106,7 @@ where
     let task = rt.spawn(fut);
 
     task.map(move |res| -> Result<T, anyhow::Error> {
-        res?.map_err(|_| anyhow!("{label} timed out after >{secs}s"))?
+        res?.with_context(|| format!("{label} timed out after >{secs}s"))?
     }).instrument(tracing::debug_span!("b", label))
 }
 
