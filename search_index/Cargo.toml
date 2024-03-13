@@ -23,6 +23,8 @@ levenshtein_automata = "0.2.1"
 unicase = "2.6.0"
 log = "0.4.20"
 deunicode = "1.4.2"
+rust-stemmers = "1.2.0"
+once_cell = "1.19.0"
 
 [lints]
 workspace = true

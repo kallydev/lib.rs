@@ -3,6 +3,9 @@ use ahash::HashMap;
 use ahash::HashMapExt;
 use ahash::HashSet;
 use ahash::HashSetExt;
+use tantivy::tokenizer::SimpleTokenizer;
+use tantivy::tokenizer::TextAnalyzer;
+use crate::stemmer::CustomNormalizer;
 use categories::Synonyms;
 use itertools::Itertools;
 use levenshtein_automata::Distance;
@@ -30,6 +33,8 @@ use util::crate_name_fuzzy_eq;
 use util::CowAscii;
 use util::SmolStr;
 use log::{warn, error};
+
+mod stemmer;
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
@@ -99,13 +104,17 @@ impl CrateSearchIndex {
         let synonyms = Arc::new(Synonyms::new(data_dir)?);
 
         let dir_name = std::env::var_os("TANTIVY_INDEX_DIR");
-        let index_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy22".as_ref()));
+        let index_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy21s".as_ref()));
 
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
         }
         let tantivy_index = Index::open_in_dir(index_dir)?;
         tantivy_index.tokenizers().register("keywords", KewordTokenizer(synonyms.clone()));
+        tantivy_index.tokenizers().register("librs_stem",
+                TextAnalyzer::builder(SimpleTokenizer::default())
+                    .filter(CustomNormalizer::new(synonyms.clone()))
+                    .build());
         let schema = tantivy_index.schema();
 
         Ok(Self {
@@ -128,8 +137,6 @@ impl CrateSearchIndex {
 
         let mut schema_builder = SchemaBuilder::default();
 
-        let origin_pkey = schema_builder.add_text_field("origin", STRING | STORED);
-        let crate_name_field = schema_builder.add_text_field("crate_name", STRING | STORED);
         let keyword_field_indexing = TextFieldIndexing::default()
             .set_tokenizer("keywords")
             .set_fieldnorms(false)
@@ -137,12 +144,18 @@ impl CrateSearchIndex {
         let keyword_options = TextOptions::default()
             .set_indexing_options(keyword_field_indexing)
             .set_stored();
-        let keywords_field = schema_builder.add_text_field("keywords", keyword_options);
-        let description_field = schema_builder.add_text_field("description", TEXT | STORED);
-        let text_field_indexing = TextFieldIndexing::default().set_tokenizer("en_stem").set_index_option(IndexRecordOption::WithFreqs);
+        let text_field_indexing = TextFieldIndexing::default()
+            .set_fieldnorms(true)
+            .set_tokenizer("librs_stem")
+            .set_index_option(IndexRecordOption::WithFreqs);
         let text_options = TextOptions::default().set_indexing_options(text_field_indexing);
-        let readme_field = schema_builder.add_text_field("readme", text_options.clone());
-        let extra_field = schema_builder.add_text_field("extra", TEXT);
+
+        let origin_pkey = schema_builder.add_text_field("origin", STRING | STORED);
+        let crate_name_field = schema_builder.add_text_field("crate_name", STRING | STORED);
+        let keywords_field = schema_builder.add_text_field("keywords", keyword_options.clone());
+        let extra_field = schema_builder.add_text_field("extra", keyword_options);
+        let description_field = schema_builder.add_text_field("description", text_options.clone() | STORED);
+        let readme_field = schema_builder.add_text_field("readme", text_options);
         let crate_version = schema_builder.add_text_field("crate_version", STORED);
         let monthly_downloads = schema_builder.add_u64_field("monthly_downloads", STORED);
         let crate_score = schema_builder.add_f64_field("crate_score", STORED | FAST);
