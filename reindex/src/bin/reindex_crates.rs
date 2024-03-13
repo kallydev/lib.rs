@@ -66,9 +66,11 @@ fn run() -> anyhow::Result<()> {
 
     let everything = options.iter().any(|a| a == "--all");
     let search_only = options.iter().any(|a| a == "--search");
-    let specific: Vec<_> = crate_filters.into_iter().map(|name| {
+    let use_filter = options.iter().any(|a| a == "--filter");
+    let specific: Vec<_> = if everything || use_filter { vec![] } else { crate_filters.iter().map(|name| {
         Origin::try_from_crates_io_name(&name).unwrap_or_else(|| Origin::from_str(name))
-    }).collect();
+    }).collect() };
+    let filters = if everything || search_only { crate_filters } else { vec![] };
 
     let repos = !everything && !search_only && specific.len() < 20;
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -79,7 +81,7 @@ fn run() -> anyhow::Result<()> {
 
     let crates = rt.block_on(kitchen_sink::KitchenSink::new_default())?;
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
-    if everything {
+    if everything && !search_only && filters.is_empty() {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
         rt.block_on(crates.crate_db.update_keyword_precision())?;
     }
@@ -136,17 +138,30 @@ fn run() -> anyhow::Result<()> {
         }
     }));
 
+    let filter = move |c: &Origin| {
+        if filters.is_empty() {
+            return true;
+        }
+        let name = c.package_name_icase();
+        if let [only] = &filters[..] {
+            name.contains(only)
+        } else  {
+            filters.iter().any(|p| p == name)
+        }
+    };
+
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
-        Box::new(specific.into_iter())
+        Box::new(specific.into_iter().filter(filter))
     } else if everything || search_only {
-        let mut urgent = rt.block_on(r.crates.crates_to_reindex(2000))?
-            .into_iter().collect::<Vec<_>>();
+        let mut urgent = if use_filter { vec![] } else { rt.block_on(r.crates.crates_to_reindex(2000))?
+            .into_iter().filter(&filter).collect::<Vec<_>>() };
         urgent.shuffle(&mut thread_rng());
         let mut all = r.crates.index()?.all_crates()?;
+        all.retain(filter);
         all.shuffle(&mut thread_rng());
         Box::new(urgent.into_iter().chain(all))
     } else {
-        Box::new(rt.block_on(r.crates.crates_to_reindex(500))?.into_iter())
+        Box::new(rt.block_on(r.crates.crates_to_reindex(500))?.into_iter().filter(filter))
     };
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
