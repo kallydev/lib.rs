@@ -175,51 +175,57 @@ fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn main_indexing_loop(ref r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
-    let renderer = &Renderer::new(None);
-    let seen_repos = &Mutex::new(HashSet::new());
-    let repo_concurrency = &tokio::sync::Semaphore::new(4);
+async fn main_indexing_loop(r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
+    let renderer = Arc::new(Renderer::new(None));
+    let seen_repos = Arc::new(Mutex::new(HashSet::new()));
+    let repo_concurrency = Arc::new(tokio::sync::Semaphore::new(4));
     futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(8, move |(i, origin)| {
         let mut tx = tx.clone();
+        let r = Arc::clone(&r);
+        let renderer = Arc::clone(&renderer);
+        let seen_repos = Arc::clone(&seen_repos);
+        let repo_concurrency = Arc::clone(&repo_concurrency);
         async move {
-        if stopped() {return;}
-        println!("{i}…");
-        if !search_only {
-            match run_timeout(&format!("hv-{origin:?}"), 62, Box::pin(r.crates.index_crate_highest_version(&origin, skip_heavy_indexing))).await {
-                Ok(()) => {},
-                err => {
-                    print_res(err);
-                    if skip_heavy_indexing { return; }
-                    // on hourly updates, try to continue and update score, search, etc.
-                },
-            }
-        }
-        if stopped() {return;}
-        if i%3000 == 0 {
-            info!("flushing caches");
-            r.crates.cleanup(); // reduce mem usage, write stuff to disk
-        }
-        match run_timeout(&format!("rc-{origin:?}"), 59, Box::pin(is_send(r.index_crate(&origin, renderer, &mut tx, search_only)))).await {
-            Ok(v) => {
-                if repos && !v.is_spam() {
-                    for repo in r.repositories_for_crate(&v).await {
-                        {
-                            let mut s = seen_repos.lock();
-                            let url = repo.canonical_git_url();
-                            if s.contains(&*url) {
-                                continue;
-                            }
-                            println!("Indexing repo of {}: {url}", v.short_name());
-                            s.insert(url);
-                        }
-                        let _finished = repo_concurrency.acquire().await;
-                        if stopped() {return;}
-                        print_res(run_timeout(&format!("rep-{repo:?}"), 500, Box::pin(r.crates.index_repo(&repo, v.version()))).await);
-                    }
+        tokio::spawn(async move {
+            if stopped() {return;}
+            println!("{i}…");
+            if !search_only {
+                match run_timeout(&format!("hv-{origin:?}"), 62, Box::pin(r.crates.index_crate_highest_version(&origin, skip_heavy_indexing))).await {
+                    Ok(()) => {},
+                    err => {
+                        print_res(err);
+                        if skip_heavy_indexing { return; }
+                        // on hourly updates, try to continue and update score, search, etc.
+                    },
                 }
-            },
-            err => print_res(err),
-        }
+            }
+            if stopped() {return;}
+            if i%3000 == 0 {
+                info!("flushing caches");
+                r.crates.cleanup(); // reduce mem usage, write stuff to disk
+            }
+            match run_timeout(&format!("rc-{origin:?}"), 59, Box::pin(is_send(r.index_crate(&origin, &renderer, &mut tx, search_only)))).await {
+                Ok(v) => {
+                    if repos && !v.is_spam() {
+                        for repo in r.repositories_for_crate(&v).await {
+                            {
+                                let mut s = seen_repos.lock();
+                                let url = repo.canonical_git_url();
+                                if s.contains(&*url) {
+                                    continue;
+                                }
+                                println!("Indexing repo of {}: {url}", v.short_name());
+                                s.insert(url);
+                            }
+                            let _finished = repo_concurrency.acquire().await;
+                            if stopped() {return;}
+                            print_res(run_timeout(&format!("rep-{repo:?}"), 500, Box::pin(r.crates.index_repo(&repo, v.version()))).await);
+                        }
+                    }
+                },
+                err => print_res(err),
+            }
+        }).await.unwrap()
     }}).await;
 }
 
