@@ -3007,7 +3007,7 @@ impl KitchenSink {
         readme_sections.append(&mut lib_text);
 
 
-        let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::keywords_from_phrases(&KeywordsInputs {
+        let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::auto_keywords_for_package(&KeywordsInputs {
             manifest: &manifest,
             readme_by_section: &readme_sections,
             github_description: source_data.github_description.as_deref(),

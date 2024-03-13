@@ -836,7 +836,7 @@ impl Weight {
             if self.sources.contains(Sources::DESCRIPTION) { 7 } else { 0 } +
             if self.sources.contains(Sources::README) { 2 } else { -2 } +
             if self.sources.contains(Sources::IDENTS) { 2 } else { 0 } +
-            if self.sources.contains(Sources::DOCS) { 2 } else { 0 } +
+            if self.sources.contains(Sources::DOCS) { 1 } else { 0 } +
             if self.sources.contains(Sources::REPO_META) { 4 } else { 0 } +
             if self.sources.contains(Sources::GUESS) { 5 } else { 0 } +
             if self.sources.contains(Sources::DERIVED) { -1 } else { 0 } +
@@ -910,7 +910,7 @@ pub struct KeywordsInputs<'a> {
 }
 
 /// Visible and invisible, with weights
-pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
+pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
     let package = inp.manifest.package();
     let mut all_phrases = filter_sections_by_relevance(package.name(), inp.readme_by_section);
 
@@ -935,37 +935,13 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
         all_phrases.push((s, Weight::new(inp.repo_relevance, true, Sources::REPO_META)));
     }
 
-    let max_doc_weight = inp.text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
-    for (w, text) in &inp.text_from_source_code.doc {
-        let w = *w as f32 / max_doc_weight;
-        let mut seen_lines = HashSet::default();
-        for (i, line) in text.lines().enumerate() {
-            let line = line.trim_start();
-            if line.is_empty() { continue; }
-            let w2 = 1. - (i as f32 / 100.).min(0.15);
-            if seen_lines.insert(line) {
-                all_phrases.push((line, Weight::new(w * w2 * 0.39, false, Sources::DOCS)));
-            }
-        }
-    }
+    let mut all_phrases = clean_phrases(all_phrases);
 
-    let mut all_phrases: Vec<_> = all_phrases.into_iter().map(|(text, kw)| {
-        let mut text = Cow::Borrowed(if kw.sources.contains(Sources::KEYWORDS) { text } else { trim_sentence_intro(text) });
-        if text.contains("://") {
-            text = text.replace("http://", " ").replace("https://", " ").replace("index.html", "").into();
-        }
-        if text.contains('’') {
-            text = text.replace('’', "'").into();
-        }
-        if text.contains("programming language") {
-            text = text
-                .replace("rust programming language", "Rust")
-                .replace("Rust programming language", "Rust").into();
-        }
-        (text, kw)
-    }).collect();
+    // add as a phrase to enable combining of adjacent keywords
+    all_phrases.push((package.keywords().join(" ").into(), Weight::new(1.0, true, Sources::KEYWORDS)));
 
-    let mut existing_keywords = KeywordBag::new();
+    // start collecting actual keywords
+    let mut existing_keywords = keywords_from_doc_idents(&inp.text_from_source_code, inp.all_keywords, inp.tag_synonyms);
 
     if let Some(links) = package.links() {
         existing_keywords.insert(normalize_keyword(links), Weight::new(0.9, true, Sources::DESCRIPTION));
@@ -973,15 +949,6 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
             existing_keywords.insert(normalize_keyword(lib), Weight::new(0.9, false, Sources::DESCRIPTION));
         }
     }
-
-    let ident_max = 0.8 * inp.text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
-    inp.text_from_source_code.idents.iter().for_each(|(w, k)| {
-        let weight = (*w as f32 / ident_max).sqrt() * if k.contains('-') { 1. } else { 0.75 };
-        existing_keywords.insert(k.as_str(), Weight::new(weight, false, Sources::IDENTS));
-    });
-
-    // add as a phrase to enable combining of adjacent keywords
-    all_phrases.push((package.keywords().join(" ").into(), Weight::new(1.0, true, Sources::KEYWORDS)));
 
     // but also explicitly add them word by word
     let must_keep_keywords: Vec<_> = package.keywords().iter().map(|k| {
@@ -993,7 +960,7 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
         k
     }).collect();
     for k in &must_keep_keywords {
-        existing_keywords.insert(k.as_str(), Weight::new(2., true, Sources::KEYWORDS));
+        existing_keywords.insert(k.as_str(), Weight::new(3., true, Sources::KEYWORDS));
     }
 
     for k in inp.github_keywords.unwrap_or_default() {
@@ -1192,6 +1159,63 @@ pub fn keywords_from_phrases(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<
 
     debug!("auto_keywords fin {out_visible:?} + {out_invisible:?}");
     (out_visible, out_invisible)
+}
+
+fn keywords_from_doc_idents<'a>(text_from_source_code: &'a TextFromSourceCode, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms) -> KeywordBag {
+    let mut doc_phrases = Vec::new();
+
+    let max_doc_weight = text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
+    for (w, text) in &text_from_source_code.doc {
+        let w = *w as f32 / max_doc_weight;
+        let mut seen_lines = HashSet::default();
+        for (i, line) in text.lines().enumerate() {
+            let line = line.trim_start();
+            if line.is_empty() { continue; }
+            let w2 = 1. - (i as f32 / 100.).min(0.15);
+            if seen_lines.insert(line) {
+                doc_phrases.push((line, Weight::new(w * w2 * 0.39, false, Sources::DOCS)));
+            }
+        }
+    }
+
+    let doc_phrases = clean_phrases(doc_phrases);
+    let mut doc_keywords = combined_keywords(&doc_phrases, KeywordBag::new(), all_keywords, tag_synonyms);
+
+    // normalize weight, because doc can be very long and add up to very dominating keywords
+    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a,b| b.total_cmp(a)).unwrap_or(1.).max(1.);
+    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 1./max_weight);
+
+    let ident_max = 0.8 * text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
+    text_from_source_code.idents.iter().for_each(|(w, k)| {
+        let weight = (*w as f32 / ident_max).sqrt() * if k.contains('-') { 1. } else { 0.75 };
+        doc_keywords.insert(k.as_str(), Weight::new(weight, false, Sources::IDENTS));
+    });
+
+    // normalize again, because idents can be repetitive too,
+    // and now clamp to 0.5 max weight, because other sources should be able to have higher weight than these
+    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a,b| b.total_cmp(a)).unwrap_or(1.).max(1.);
+    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 0.5 * 1./max_weight);
+
+    debug!("auto_keywords from docs/idents {doc_keywords:?}");
+    doc_keywords
+}
+
+fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)> {
+    all_phrases.into_iter().map(|(text, kw)| {
+        let mut text = Cow::Borrowed(if kw.sources.contains(Sources::KEYWORDS) { text } else { trim_sentence_intro(text) });
+        if text.contains("://") {
+            text = text.replace("http://", " ").replace("https://", " ").replace("index.html", "").into();
+        }
+        if text.contains('’') {
+            text = text.replace('’', "'").into();
+        }
+        if text.contains("programming language") {
+            text = text
+                .replace("rust programming language", "Rust")
+                .replace("Rust programming language", "Rust").into();
+        }
+        (text, kw)
+    }).collect()
 }
 
 // Remove "this is a …"
