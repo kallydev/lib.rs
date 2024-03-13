@@ -7,7 +7,7 @@ use toml_edit::Table;
 use serde::{Serialize, Deserialize};
 use itertools::Itertools;
 use toml_edit::Item;
-use toml_edit::Document;
+use toml_edit::DocumentMut;
 use util::SmolStr;
 use log::debug;
 
@@ -36,7 +36,7 @@ static LOOKS_LIKE_LIST: Lazy<Regex> = Lazy::new(|| Regex::new(r#"^(?:,\s*)?(?:\[
 
 impl DetailedFeatures {
     pub fn from_toml(data: &str) -> Result<Self, toml_edit::TomlError> {
-        let doc = data.parse::<Document>()?;
+        let doc = data.parse::<DocumentMut>()?;
         let mut features = Vec::new();
 
         if let Some(Item::Table(f)) = doc.get("features") {

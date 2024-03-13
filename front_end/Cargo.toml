@@ -34,7 +34,7 @@ url = "2.1.0"
 parking_lot = "0.12.0"
 unicase = "2.6.0"
 either = "1.5.3"
-heck = "0.4.0"
+heck.workspace = true
 tokio = { workspace = true }
 futures = "0.3.4"
 chrono-humanize = "0.2.1"
