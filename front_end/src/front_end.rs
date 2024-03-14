@@ -547,7 +547,7 @@ pub fn render_static_trusted_html(out: &mut Vec<u8>, title: String, html: String
 #[must_use]
 pub(crate) fn limit_description_len<'c>(text: &'c str, len_min: usize, len_max: usize, skip_word: &str) -> Cow<'c, str> {
     // skip over intros like "this is a yet another easy-to-use rust library that helps make…"
-    let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',').find(|&word| {
+    let first_ok_word = text.split(|c: char| c.is_ascii_whitespace() || c == ',' || c == ':').find(|&word| {
         let word = &*word.as_ascii_lowercase();
         word != skip_word && !word.is_empty() && !matches!(word, "a" | "an" | "the" | "it" | "this" | "is" | "simple" | "use" | "library" | "crate" | "rusty" | "which" |
         "provides" | "implementation" | "rust" | "to" | "-" | "–" | "of" | "for" | "helps" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities" | "tool")
