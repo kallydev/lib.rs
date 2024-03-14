@@ -60,14 +60,14 @@ impl AllDownloads {
     }
 
     /// Crates.io crate name
-    pub fn get_crate_year_raw(&self, crate_name: &str, year: u16) -> Result<Option<PerVersionDownloads>, simple_cache::Error> {
+    pub fn get_crate_year_raw(&self, crate_name: &str, year: u16) -> Result<Option<PerVersionDownloads>, Error> {
         let mut t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl");
         let cache = self.get_cache(&mut t, year)?;
         cache.get(crate_name)
     }
 
     /// Remove noise floor. There is a lot of constant downloads from mirrors and bots.
-    pub fn get_crate_year_no_bots(&self, crate_name: &str, year: u16) -> Result<Option<PerVersionDownloads>, simple_cache::Error> {
+    pub fn get_crate_year_no_bots(&self, crate_name: &str, year: u16) -> Result<Option<PerVersionDownloads>, Error> {
         Ok(self.get_crate_year_raw(crate_name, year)?.map(|mut data| {
             remove_bot_traffic_noise(&mut data);
             data
@@ -80,18 +80,18 @@ impl AllDownloads {
         Ok(())
     }
 
-    pub fn for_each_in_year(&self, year: u16, cb: impl FnMut(&Box<str>, PerVersionDownloads)) -> Result<(), simple_cache::Error> {
+    pub fn for_each_in_year(&self, year: u16, cb: impl FnMut(&Box<str>, PerVersionDownloads)) -> Result<(), Error> {
         let y = self.get_full_year(year)?;
         y.for_each(cb)
     }
 
-    fn get_full_year(&self, year: u16) -> Result<Arc<TempCache<PerVersionDownloads>>, simple_cache::Error> {
+    fn get_full_year(&self, year: u16) -> Result<Arc<TempCache<PerVersionDownloads>>, Error> {
         let mut t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl (full)");
         let cache = self.get_cache(&mut t, year)?;
         Ok(Arc::clone(cache))
     }
 
-    pub fn total_year_downloads(&self, year: u16) -> Result<[u64; 366], simple_cache::Error> {
+    pub fn total_year_downloads(&self, year: u16) -> Result<[u64; 366], Error> {
         if let Some(res) = self.sum_cache.get(&year)? {
             return Ok(res.0);
         }
@@ -112,7 +112,7 @@ impl AllDownloads {
         Ok(summed_days)
     }
 
-    pub fn save(&self) -> Result<(), simple_cache::Error> {
+    pub fn save(&self) -> Result<(), Error> {
         self.sum_cache.save()?;
         let t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl (save)");
         for y in t.values() {
@@ -121,7 +121,7 @@ impl AllDownloads {
         Ok(())
     }
 
-    pub fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, remove_sudden_peaks: bool) -> Result<[u32; 366], simple_cache::Error> {
+    pub fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, remove_sudden_peaks: bool) -> Result<[u32; 366], Error> {
         let curr_year_data = self.get_crate_year_no_bots(crate_name, curr_year)?.unwrap_or_default();
         let mut summed_days = [0; 366];
 
