@@ -498,9 +498,9 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
     }
 
     let today = MiniDate::new(date_of_file.date_naive());
-    for (dep_crate_id, uses) in deps_changes {
+    deps_changes.par_iter().try_for_each(move |(dep_crate_id, uses)| {
         let mut by_day = HashMap::with_capacity(uses.len() * 2);
-        for DepUse {start_date, end_date, expired, by_crate_id} in uses {
+        for &DepUse {start_date, end_date, expired, by_crate_id} in uses {
             let start_use = by_day.entry(start_date).or_insert_with(DepChangeAggregator::default);
             start_use.added += 1;
             // owners are supposed to add up to 1, so that a one crate with lots of owners doesn't create lots of users, only one "user"
@@ -543,8 +543,8 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 
         let name = crates.get(&dep_crate_id).expect("bork crate");
         let origin = Origin::from_crates_io_name(name);
-        ksink.index_dependers_liveness_ranges(&origin, deps_by_day)?;
-    }
+        ksink.index_dependers_liveness_ranges(&origin, deps_by_day)
+    })?;
     Ok(())
 }
 

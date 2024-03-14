@@ -237,9 +237,22 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     #[track_caller]
     pub fn for_each(&self, mut cb: impl FnMut(&K, T)) -> Result<(), Error> {
-        blocking::block_in_place("fore", || {
+        blocking::block_in_place("kv-foreach", || {
             let kw = self.lock_for_read()?;
             kw.data.as_ref().unwrap().iter().try_for_each(|(k, v)| {
+                let v = Self::unbr(&v.compressed)?;
+                cb(k, v);
+                Ok(())
+            })
+        })
+    }
+
+    #[track_caller]
+    pub fn par_for_each(&self, cb: impl Fn(&K, T) + Sync) -> Result<(), Error> where K: Send + Sync, T: Send + Sync {
+        blocking::block_in_place("kv-par-foreach", || {
+            let kw = self.lock_for_read()?;
+            use rayon::prelude::*;
+            kw.data.as_ref().unwrap().par_iter().try_for_each(|(k, v)| {
                 let v = Self::unbr(&v.compressed)?;
                 cb(k, v);
                 Ok(())

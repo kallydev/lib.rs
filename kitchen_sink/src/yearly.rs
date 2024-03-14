@@ -95,10 +95,11 @@ impl AllDownloads {
         if let Some(res) = self.sum_cache.get(&year)? {
             return Ok(res.0);
         }
-        let mut summed_days = [0u64; 366];
+        let summed_days = Mutex::new([0u64; 366]);
         if let Ok(year) = self.get_full_year(year) {
-            year.for_each(|_, mut crate_year| {
+            year.par_for_each(|_, mut crate_year| {
                 remove_bot_traffic_noise(&mut crate_year);
+                let summed_days = &mut *summed_days.lock();
                 for (_, days) in crate_year {
                     for (sd, vd) in summed_days.iter_mut().zip(days.0.iter().copied()) {
                         *sd += u64::from(vd);
@@ -106,6 +107,7 @@ impl AllDownloads {
                 }
             })?;
         }
+        let summed_days = summed_days.into_inner();
         self.sum_cache.set(year, AnnualDownloads(summed_days))?;
         Ok(summed_days)
     }

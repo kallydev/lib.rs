@@ -1,5 +1,5 @@
 [package]
-version = "0.7.13"
+version = "0.7.20"
 edition = "2021"
 name = "simple_cache"
 authors = ["Kornel <kornel@geekhood.net>"]
@@ -23,6 +23,7 @@ brotli = "3.3.0"
 tokio = { workspace = true }
 log = "0.4.14"
 tracing = "0.1.33"
+rayon = "1.9.0"
 
 [lints]
 workspace = true
