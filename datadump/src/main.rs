@@ -325,6 +325,7 @@ fn index_downloads(crates: &CratesMap, versions: &VersionsMap, downloads: &Versi
             eprintln!("Bad crate? {crate_id} {name}");
         }
     }
+    ksink.post_index_crate_downloads();
 }
 
 const EXAMPLES_PER_BUCKET: usize = 5;

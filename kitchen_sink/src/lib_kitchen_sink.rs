@@ -2831,6 +2831,9 @@ impl KitchenSink {
         self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin(), true).await?).await?;
         Ok(())
     }
+    pub fn post_index_crate_downloads(&self) {
+        let _ = self.yearly.recalc_current_year().inspect_err(|e| error!("index: {e}"));
+    }
 
     #[inline(never)]
     pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(NaiveDate, u32, bool)]>) -> KResult<()> {

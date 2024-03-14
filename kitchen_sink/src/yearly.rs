@@ -1,3 +1,4 @@
+use chrono::{Datelike, Utc};
 use ahash::HashMapExt;
 use util::PushInCapacity;
 use crate::MiniVer;
@@ -11,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use serde::{Serialize, Deserialize};
+pub use simple_cache::Error;
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]
@@ -72,12 +74,9 @@ impl AllDownloads {
         }))
     }
 
-    pub fn set_crate_year_raw(&self, crate_name: &str, year: u16, v: &PerVersionDownloads) -> Result<(), simple_cache::Error> {
-        self.sum_cache.delete(&year)?;
-        let mut t = self.by_year.try_lock_for(Duration::from_secs(3)).expect("deadlock in dl set");
-        let cache = self.get_cache(&mut t, year)?;
-        cache.set(crate_name, v)?;
-        let _ = self.total_year_downloads(year);
+    pub fn set_crate_year_raw(&self, crate_name: &str, year: u16, v: &PerVersionDownloads) -> Result<(), Error> {
+        let mut t = self.by_year.try_lock_for(Duration::from_secs(13)).expect("deadlock in dl set");
+        self.get_cache(&mut t, year)?.set(crate_name, v)?;
         Ok(())
     }
 
@@ -143,6 +142,13 @@ impl AllDownloads {
             }
         }
         Ok(summed_days)
+    }
+
+    pub(crate) fn recalc_current_year(&self) -> Result<(), Error> {
+        let year = Utc::now().year() as u16;
+        self.sum_cache.delete(&year)?;
+        self.total_year_downloads(year)?;
+        Ok(())
     }
 }
 
