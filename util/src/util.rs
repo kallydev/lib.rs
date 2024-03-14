@@ -20,6 +20,32 @@ pub trait CowAscii {
     fn as_ascii_normalized<F>(&self, normalize: F) -> Cow<'_, str> where F: Fn(u8) -> u8;
 }
 
+impl<'a> CowAscii for Cow<'a, str> {
+    #[inline]
+    fn as_ascii_lowercase(&self) -> Cow<'a, str> {
+        match (**self).as_ascii_lowercase() {
+            Cow::Borrowed(_) => self.clone(),
+            Cow::Owned(o) => Cow::Owned(o),
+        }
+    }
+
+    #[inline]
+    fn as_ascii_uppercase(&self) -> Cow<'a, str> {
+        match (**self).as_ascii_uppercase() {
+            Cow::Borrowed(_) => self.clone(),
+            Cow::Owned(o) => Cow::Owned(o),
+        }
+    }
+
+    #[inline]
+    fn as_ascii_normalized<F>(&self, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8 {
+        match (**self).as_ascii_normalized(normalize) {
+            Cow::Borrowed(_) => self.clone(),
+            Cow::Owned(o) => Cow::Owned(o),
+        }
+    }
+}
+
 impl CowAscii for str {
     fn as_ascii_lowercase(&self) -> Cow<'_, str> {
         if self.bytes().any(|b| b.to_ascii_lowercase() != b) {
