@@ -950,6 +950,15 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         }
     }
 
+    for k in inp.manifest.features.keys() {
+        let k = k.trim_start_matches("use_").trim_start_matches("with_");
+        if KEYWORD_STOPWORDS.contains(k) || matches!(k, "full" | "rt" | "bin" | "serde1" | "core" | "zeroize" | "default-tls" | "capi" | "trace" | "bench" | "unstable" | "debug" | "std" | "tokio" | "static" | "dynamic" | "test" | "log" | "serialize" | "time" | "vendored" | "doc" | "docs" | "alloc" | "serde" | "arbitrary" |"testing" | "native-tls") {
+            continue;
+        }
+        let kw = Weight::new(0.2, false, Sources::IDENTS | Sources::DERIVED);
+        existing_keywords.insert(normalize_keyword(k), kw);
+    }
+
     // but also explicitly add them word by word
     let must_keep_keywords: Vec<_> = package.keywords().iter().map(|k| {
         let mut k = normalize_keyword(k);
