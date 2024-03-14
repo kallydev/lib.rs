@@ -714,7 +714,6 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     continue;
                 }
 
-
                 debug!("{}@{} > {}@{}: {} {} {}", top_level_crate_name, top_level_crate_ver, name, ver, level, desc.unwrap_or(""), reason);
 
                 if let Some(desc) = desc {
@@ -723,6 +722,10 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("file not found for module") ||
                         desc.starts_with("could not parse/generate dep") ||
                         desc.contains("No such file or directory") ||
+                        desc.contains("__lazy_static_internal") || // min-versions
+                        desc.contains("gcc::Config") || // min-versions
+                        desc.contains("non-Apple OS") ||
+                        desc.contains("non-Windows OS") ||
                         desc.contains(" in `winapi`") || // we can't test windows
                         desc.starts_with("error: could not parse/generate dep") ||
                         desc.starts_with("couldn't create a temp dir:") {
@@ -908,6 +911,9 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                        desc.starts_with("naming constants with `_` is unstable") ||
                        desc.starts_with("enum variants on type aliases are experimental") {
                         findings.crates.insert((Some(36), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("`let...else` statements are unstable") {
+                        findings.crates.insert((Some(63), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
                     }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||
