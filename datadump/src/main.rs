@@ -225,7 +225,6 @@ async fn main() {
 
                     if let (Some(crates), Some(versions)) = (&crates, &versions) {
                         if let Some(mut downloads) = downloads.take() {
-                            eprintln!("Despamming");
                             filter_download_spam(crates, versions, &mut downloads);
                             eprintln!("Indexing downloads for {} crates, {} dl-versions", versions.len(), downloads.len());
                             index_downloads(crates, versions, &downloads, &ksink);
@@ -256,7 +255,7 @@ async fn main() {
 
 // Cap spammed download data to ~prev week's max during incident period
 #[inline(never)]
-fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &mut VersionDownloads) {
+fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, downloads: &mut VersionDownloads) {
     // the downloads in the datadump aren't complete, so incidents can be fixed only when they're recent
     let earliest_date_available = downloads.values().flatten().map(|&(d, _, _)| d).min().unwrap();
     let incidents: Vec<_> = DOWNLOAD_SPAM_INCIDENTS.iter().filter_map(|&Incident {start,end,headroom,lookaround,names}| {
@@ -275,13 +274,14 @@ fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &
     if incidents.is_empty() {
         return;
     }
+    eprintln!("Despamming {} incidents", incidents.len());
     for (crate_id, name) in crates {
-        let versions = versions.get(crate_id).expect(name);
+        let crate_vers = versions_by_crate.get(crate_id).expect(name);
         for &Incident { start, end, headroom, lookaround, .. } in incidents.iter().filter(|i| i.names.is_empty() || i.names.contains(name.as_str())) {
             let min_date = start - chrono::Duration::days(lookaround.into());
             let max_date = end + chrono::Duration::days(lookaround.into());
 
-            for version_id in versions.iter().map(|row| row.id) {
+            for version_id in crate_vers.iter().map(|row| row.id) {
                 if let Some(dl) = downloads.get_mut(&version_id) {
                     let before = dl.iter().filter(|(day, _, _)| (*day >= min_date && *day < start) )
                         .map(|&(_, dl, _)| dl).max().unwrap_or(0);
@@ -291,10 +291,10 @@ fn filter_download_spam(crates: &CratesMap, versions: &VersionsMap, downloads: &
                     let expected = (before + after)/2;
 
                     dl.iter_mut()
-                        .filter(|(day, dl, _)| {
+                        .filter(move |(day, dl, _)| {
                             *dl > max_dl && *day >= start && *day <= end
                         })
-                        .for_each(|(_day, dl, ovr)| {
+                        .for_each(move |(_day, dl, ovr)| {
                             // eprintln!("cut {day} {dl} > {max_dl} to {expected} for {name} in {start}-{end} incident");
                             *dl = expected;
                             *ovr = true;

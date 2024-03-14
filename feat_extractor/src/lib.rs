@@ -1229,7 +1229,7 @@ fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)
 
 // Remove "this is a …"
 fn trim_sentence_intro(mut text: &str) -> &str {
-    while let Some((word, rest)) = text.split_once(|c: char| c.is_ascii_whitespace() || c == ',' || c == '.') {
+    while let Some((word, rest)) = text.split_once(|c: char| c.is_ascii_whitespace() || c == ',' || c == '.' || c == ':') {
         let word = word.trim_matches(|c: char| c.is_ascii_punctuation()).trim_end_matches("'s");
         if !word.is_empty() {
             let word = &*word.as_ascii_lowercase();
