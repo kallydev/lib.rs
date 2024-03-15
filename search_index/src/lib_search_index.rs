@@ -173,7 +173,7 @@ impl CrateSearchIndex {
     }
 
     #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
-        self.synonyms.normalize(kw, 4)
+        self.synonyms.normalize(kw, 2)
     }
 
     fn parse_query(&self, query_text: &str) -> Result<Box<dyn Query>, QueryParserError> {
@@ -284,7 +284,7 @@ impl CrateSearchIndex {
 
     /// Assume the query is garbage, and just show anything at all
     pub fn search_fallback(&self, query_text: &str, limit: usize) -> tantivy::Result<SearchResults> {
-        let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 4)).join(" ");
+        let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2)).join(" ");
         let results = self.search(&query_text, limit, true)?;
 
         let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") } else if query_text.contains(' ') { query_text.replace('-', " OR ") } else {
@@ -303,6 +303,9 @@ impl CrateSearchIndex {
     pub fn search(&self, query_text: &str, limit: usize, sort_by_query_relevance: bool) -> tantivy::Result<SearchResults> {
         let query_text = query_text.trim();
         let query = self.parse_query(query_text)?;
+
+        // keywords:"foo" query
+        let query_text = query_text.strip_prefix("keywords:").unwrap_or(query_text).trim_matches('"');
 
         let reader = self.tantivy_index.reader()?;
         let searcher = reader.searcher();
@@ -444,17 +447,17 @@ impl CrateSearchIndex {
     }
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
-    fn get_dividing_keywords<'a>(&self, docs: &'a [CrateFound], query_text: &str, limit: usize) -> DividingKeywordSet<'a> {
+    fn get_dividing_keywords<'a>(&'a self, docs: &'a [CrateFound], query_text: &str, limit: usize) -> DividingKeywordSet<'a> {
         let query_lower = query_text.as_ascii_lowercase();
-        let query_as_keyword = query_lower.replace(|c:char| { c == '_' || c == ' ' }, "-");
+        let query_as_keyword = query_lower.replace(['_', ' '], "-");
         // "foo bar" == "foo-bar"
         let query_rev = query_as_keyword.split('-').rev().join("-");
         let query_keywords: Vec<_> = query_text.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
             .chain([query_text, &query_lower, &query_as_keyword, &query_rev])
-            .map(|k| self.normalize_keyword(k))
+            .map(|k| self.synonyms.normalize(k, 1))
             .collect();
         
-        Self::dividing_keywords(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
+        self.dividing_keywords_inner(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
     }
 
     fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
@@ -495,19 +498,21 @@ impl CrateSearchIndex {
         let mut kw_dedupe = HashSet::new();
         for doc in docs {
             kw_dedupe.clear();
-            doc.keywords_normalized_s = doc.keywords_s.split(' ').filter_map(|k| {
-                let mut normalized = self.synonyms.normalize(k, 1);
-                // normalize very aggressively, because this is used for similarity grouping
-                // and SERP shouldn't display many redundant keywords
-                if normalized != k {
-                    normalized = self.synonyms.normalize(normalized, 1);
-                }
-                kw_dedupe.insert(normalized).then_some(normalized)
-            }).join(" ");
+            doc.keywords_normalized_s = doc.keywords_s.split(' ')
+                .map(|orig| {
+                    // normalize very aggressively, because this is used for similarity grouping
+                    // and SERP shouldn't display many redundant keywords
+                    self.synonyms.get(orig)
+                        .and_then(|(k,_)| self.synonyms.get(k))
+                        .map(|(k,_)| k)
+                        .unwrap_or(orig)
+                })
+                .filter(|&k| kw_dedupe.insert(k))
+                .join(" ");
         }
     }
 
-    fn dividing_keywords<'a>(results: &'a [CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<DividingKeywordSet<'a>> {
+    fn dividing_keywords_inner<'a>(&'a self, results: &'a [CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<DividingKeywordSet<'a>> {
         // divide keyword popularity by its global popularity tf-idf, because everything gets api, linux, cargo, parser
         // bonus if keyword pair exists
         let mut dupes = HashSet::with_capacity(results.len());
@@ -528,11 +533,11 @@ impl CrateSearchIndex {
         drop(dupes);
 
         // api/cli are boring and generic
-        let d1 = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["api", "cli"]);
+        let d1 = self.popular_dividing_keyword(&keyword_sets, query_as_keyword, &["api", "cli"]);
         let too_common = d1.too_common;
         let most_common = d1.dividing?;
         // The most common co-occurrence may be a synonym, so skip it for now
-        let second_most_common = Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &[most_common]).dividing?;
+        let second_most_common = self.popular_dividing_keyword(&keyword_sets, query_as_keyword, &[most_common]).dividing?;
 
         let mut dividing_keywords = Vec::<&'a str>::with_capacity(10);
         let mut next_keyword = second_most_common;
@@ -547,7 +552,7 @@ impl CrateSearchIndex {
             if keyword_sets.iter().filter(|&(_, w)| *w > 0).count() < 25 {
                 break;
             }
-            next_keyword = match Self::popular_dividing_keyword(&keyword_sets, query_as_keyword, &["reserved", next_keyword]).dividing {
+            next_keyword = match self.popular_dividing_keyword(&keyword_sets, query_as_keyword, &["reserved", next_keyword]).dividing {
                 None => break,
                 Some(another) => another,
             };
@@ -559,7 +564,7 @@ impl CrateSearchIndex {
     }
 
     /// Find a keyword that splits the set into two distinctive groups
-    fn popular_dividing_keyword<'a>(keyword_sets: &[(HashSet<&'a str>, i32)], query_keyword: &str, ignore_keywords: &[&str]) -> DividingKeywords<'a> {
+    fn popular_dividing_keyword<'a>(&'a self, keyword_sets: &[(HashSet<&'a str>, i32)], query_keyword: &str, ignore_keywords: &[&str]) -> DividingKeywords<'a> {
         if keyword_sets.len() < 25 {
             return Default::default(); // too few results will give odd niche keywords
         }
@@ -573,13 +578,13 @@ impl CrateSearchIndex {
                 n.1 += w;
                 if w > 0 {
                     // for a query like "http" make "http-client" count as "client" too
-                    if let Some(rest) = k.strip_prefix(prefix) {
+                    if let Some(rest) = k.strip_prefix(prefix).map(|k| self.synonyms.normalize(k, 1)) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
                             n.1 += w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
                         }
-                    } else if let Some(rest) = k.strip_suffix(&suffix) {
+                    } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1)) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
@@ -894,7 +899,7 @@ impl TokenStream for KeywordTokenStream<'_> {
                 self.tok.offset_to += 1;
                 continue;
             }
-            let kw = self.syn.normalize(kw, 5);
+            let kw = self.syn.normalize(kw, 4);
             let mut text: String = kw
                 .trim_matches(|c: char| c.is_ascii_punctuation())
                 .chars()
