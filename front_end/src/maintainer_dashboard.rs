@@ -1,35 +1,19 @@
-use ahash::HashMap;
-use ahash::HashSet;
-use ahash::HashSetExt;
-use kitchen_sink::Kontext;
-use util::pick_top_n_unstable_by;
-use crate::Page;
 use crate::urler::Urler;
+use crate::Page;
+use ahash::{HashMap, HashSet, HashSetExt};
 use futures::stream::StreamExt;
 use futures::Stream;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CError;
-use kitchen_sink::CrateOwnerRow;
-use kitchen_sink::CResult;
-use kitchen_sink::Edition;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::MaintenanceStatus;
-use kitchen_sink::Origin;
-use kitchen_sink::RendCtx;
-use kitchen_sink::RichAuthor;
-use kitchen_sink::RichCrate;
-use kitchen_sink::SemVer;
-use kitchen_sink::UserType;
-use kitchen_sink::VersionReq;
-use kitchen_sink::Warning;
+use itertools::Itertools;
+use kitchen_sink::{
+    ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning
+};
 use log::{debug, warn};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
-use itertools::Itertools;
+use util::pick_top_n_unstable_by;
 
 /// For `maintainer_dashboard.rs.html`
 pub struct MaintainerDashboard<'a> {
@@ -79,7 +63,7 @@ impl<'a> MaintainerDashboard<'a> {
             warnings.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
             if warnings.len() >= 20 {
                 // don't merge junk with top crates
-                let half = warnings.len()/2;
+                let half = warnings.len() / 2;
                 let mut junk = warnings.split_off(half);
                 Self::make_common_groups(&mut warnings);
                 Self::make_common_groups(&mut junk);
@@ -104,7 +88,7 @@ impl<'a> MaintainerDashboard<'a> {
         }
 
         warnings.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-        let split_point = warnings.len()/8;
+        let split_point = warnings.len() / 8;
         let (top, rest) = warnings.split_at_mut(split_point);
         sort_by_severity(top);
         sort_by_severity(rest);
@@ -174,8 +158,8 @@ impl<'a> MaintainerDashboard<'a> {
                 common.entry((w.title.clone(), w.desc.clone())).or_insert((0, Vec::new(), None, 0f32)).0 += if warnings.len() == 1 { 2 } else { 1 };
             }
         }
-        common.retain(|_, (num, _, _, _)| *num >= 3);
-        if common.is_empty() || common.len() > warnings.len()/2 {
+        common.retain(|_, (num, ..)| *num >= 3);
+        if common.is_empty() || common.len() > warnings.len() / 2 {
             return;
         }
         warnings.retain_mut(|(rank, origins, warnings)| {
@@ -454,7 +438,7 @@ async fn latest_version_matching_requirement(req: &str, deadline: Instant, kitch
     None
 }
 
-fn comma_list(items: impl Iterator<Item=impl std::fmt::Display>) -> String {
+fn comma_list(items: impl Iterator<Item = impl std::fmt::Display>) -> String {
     let mut res = items.take(5).map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
     if res.is_empty() {
         res.push('…');

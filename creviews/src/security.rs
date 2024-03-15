@@ -1,7 +1,8 @@
-pub use rustsec::{Advisory, Error, advisory::Severity};
+pub use rustsec::advisory::Severity;
 use rustsec::database::Query;
 use rustsec::repository::git::DEFAULT_URL;
-use rustsec::{Database, Repository, Collection};
+pub use rustsec::{Advisory, Error};
+use rustsec::{Collection, Database, Repository};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,7 +18,7 @@ impl RustSec {
         Ok(Self { path, db })
     }
 
-    pub fn update(&mut self) ->  Result<(), Error> {
+    pub fn update(&mut self) -> Result<(), Error> {
         self.db = Self::db_at_path(&self.path)?;
         if self.advisories_for_crate("libwebp-sys2").is_empty() {
             return Err(Error::new(rustsec::ErrorKind::Registry, &"rustsec repo missing expected advisory"));

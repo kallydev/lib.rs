@@ -1,14 +1,11 @@
-use std::sync::Mutex;
-use std::sync::MutexGuard;
-use std::sync::{Arc, Weak};
+use log::{debug, error};
 use rusqlite::Connection;
-use std::marker::PhantomData;
-use std::path::Path;
-use std::time::Duration;
-use log::error;
-use log::debug;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
+use std::marker::PhantomData;
+use std::path::Path;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -125,6 +122,7 @@ impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
 
 impl<T: DeserializeOwned + Serialize + Clone> Iterator for EventBatch<'_, T> {
     type Item = Result<T>;
+
     fn next(&mut self) -> Option<Self::Item> {
         let (k, v) = self.events.pop()?;
         self.ack = Some(k);
@@ -154,9 +152,11 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
         let db_arc = self.db.upgrade().ok_or(Error::Gone)?;
         let events = {
             let db = db_arc.db()?;
-            let mut q = db.prepare_cached("SELECT e.id, e.data
+            let mut q = db.prepare_cached(
+                "SELECT e.id, e.data
                 FROM events e WHERE e.id > (SELECT last_event_id FROM subscribers WHERE name = ?1)
-                ORDER BY e.id LIMIT ?")?;
+                ORDER BY e.id LIMIT ?",
+            )?;
             let mut events = q.query_map((&self.name, batch_size), |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<Vec<_>, _>>()?;
             events.reverse(); // batch iterator pops them!
             events

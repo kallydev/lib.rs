@@ -1,16 +1,12 @@
-use std::borrow::Cow;
-use log::warn;
+use ahash::{HashMap, HashMapExt};
 use heck::AsKebabCase;
-use ahash::HashMapExt;
-use ahash::HashMap;
-use util::smol_fmt;
+use itertools::Itertools;
+use log::warn;
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::path::Path;
-use std::io;
-use std::fs;
-use util::SmolStr;
-use itertools::Itertools;
-
+use std::{fs, io};
+use util::{smol_fmt, SmolStr};
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -47,7 +43,8 @@ impl Synonyms {
     }
 
     #[inline]
-    #[must_use] pub fn get(&self, keyword: &str) -> Option<(&str, f32)> {
+    #[must_use]
+    pub fn get(&self, keyword: &str) -> Option<(&str, f32)> {
         let (tag, votes) = self.mapping.get(keyword)?;
         let relevance = (f32::from(*votes) / 5. + 0.1).min(1.);
         Some((tag, relevance))
@@ -56,14 +53,15 @@ impl Synonyms {
     fn get_matching(&self, keyword: &str, min_votes: u8) -> Option<&str> {
         let (tag, votes) = self.mapping.get(keyword)?;
         if *votes >= min_votes {
-            return Some(tag)
+            return Some(tag);
         }
         None
     }
 
-    #[must_use] pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
+    #[must_use]
+    pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
         if let Some(alt) = self.get_matching(keyword, 2.max(min_votes).min(5)) {
-            if let Some(alt2) = self.get_matching(alt, 4.max(min_votes+1).min(5)) {
+            if let Some(alt2) = self.get_matching(alt, 4.max(min_votes + 1).min(5)) {
                 return alt2;
             }
             return alt;

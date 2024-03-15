@@ -1,15 +1,12 @@
 use std::path::PathBuf;
 
-use util::PushString;
+use itertools::Itertools;
+use log::debug;
 use once_cell::sync::Lazy;
 use regex::Regex;
-use toml_edit::Table;
-use serde::{Serialize, Deserialize};
-use itertools::Itertools;
-use toml_edit::Item;
-use toml_edit::DocumentMut;
-use util::SmolStr;
-use log::debug;
+use serde::{Deserialize, Serialize};
+use toml_edit::{DocumentMut, Item, Table};
+use util::{PushString, SmolStr};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(debug_assertions, derive(PartialEq))]
@@ -96,7 +93,6 @@ impl DetailedFeatures {
         }
     }
 
-
     #[inline(never)]
     fn decor_to_comment(decor: Option<&toml_edit::RawString>, is_prefix: bool, is_dep: bool, comment: &mut String) {
         let mut decor = decor.and_then(|s| s.as_str()).map(str::trim).unwrap_or_default();
@@ -168,7 +164,8 @@ impl DetailedFeatures {
     }
 }
 
-#[must_use] pub fn is_no_std_keyword(c: &str) -> bool {
+#[must_use]
+pub fn is_no_std_keyword(c: &str) -> bool {
     if c == "nostd" {
         return true;
     }

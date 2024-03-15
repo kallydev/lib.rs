@@ -1,8 +1,7 @@
-use tokio::sync::SemaphorePermit;
-use std::panic::RefUnwindSafe;
-use std::panic::UnwindSafe;
-use std::time::Duration;
 use reqwest::header::HeaderMap;
+use std::panic::{RefUnwindSafe, UnwindSafe};
+use std::time::Duration;
+use tokio::sync::SemaphorePermit;
 use tokio::time::timeout;
 
 #[derive(Debug)]
@@ -40,7 +39,8 @@ impl Fetcher {
         Self::new_with_headers(max_concurrent, HeaderMap::new())
     }
 
-    #[must_use] pub fn new_with_headers(max_concurrent: u16, default_headers: HeaderMap) -> Self {
+    #[must_use]
+    pub fn new_with_headers(max_concurrent: u16, default_headers: HeaderMap) -> Self {
         let client = reqwest::Client::builder()
             .default_headers(default_headers)
             .https_only(true)

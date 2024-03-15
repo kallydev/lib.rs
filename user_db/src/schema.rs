@@ -2,7 +2,6 @@ use crate::UserDb;
 use rusqlite::*;
 use std::path::Path;
 
-
 impl UserDb {
     pub(crate) fn db(path: &Path) -> Result<Connection> {
         let conn = Connection::open(path)?;
@@ -71,4 +70,3 @@ impl UserDb {
         Ok(conn)
     }
 }
-

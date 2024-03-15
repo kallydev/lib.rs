@@ -1,9 +1,8 @@
+use futures::Future;
 use std::pin::Pin;
-use std::task::Context;
-use std::task::Poll;
 use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
-use futures::Future;
+use std::task::{Context, Poll};
 
 use crate::KitchenSinkErr;
 use std::process;
@@ -43,7 +42,6 @@ pub fn running() -> Result<(), KitchenSinkErr> {
         Err(KitchenSinkErr::Stopped)
     }
 }
-
 
 #[derive(Clone, Default)]
 pub(crate) struct Stop(Arc<AtomicU32>);

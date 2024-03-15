@@ -1,33 +1,19 @@
 #![allow(unused_imports)]
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
-use ahash::HashSetExt;
+use crate::{Page, Utc};
+use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use cargo_toml::MaintenanceStatus;
-use categories::CATEGORIES;
-use categories::Category;
-use categories::CategoryMap;
+use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::DateTime;
-use crate::Page;
-use crate::Utc;
 use futures::prelude::*;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CrateAuthor;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::RendCtx;
-use kitchen_sink::stopped;
+use kitchen_sink::{stopped, ArcRichCrateVersion, CrateAuthor, KitchenSink, RendCtx};
 use locale::Numeric;
-use rich_crate::Origin;
-use rich_crate::RichCrate;
-use rich_crate::RichCrateVersion;
+use log::error;
+use rich_crate::{Origin, RichCrate, RichCrateVersion};
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::Instant;
-use tokio::time::timeout;
-use tokio::time::timeout_at;
-use log::error;
+use tokio::time::{timeout, timeout_at, Instant};
 
 /// Editorialize the category list a little
 const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
@@ -163,7 +149,9 @@ impl<'a> HomePage<'a> {
                     continue;
                 }
 
-                if stopped() { return Vec::new(); }
+                if stopped() {
+                    return Vec::new();
+                }
                 // depth first - important!
                 let (sub, own_pop) = futures::join!(
                         self.make_all_categories(&cat.sub, seen, deadline, rend),
@@ -232,7 +220,7 @@ impl<'a> HomePage<'a> {
             }
 
             // move new category out of parent for the homepage, so that it's are sorted by its own popularity
-            if let Some(c) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::bio").unwrap())) {
+            if let Some(c) = ranked.get_mut("science").map(|(_, c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::bio").unwrap())) {
                 ranked.insert(c.cat.slug.as_str(), (c.dl * c.pop, c));
             }
             if let Some(c) = ranked.get_mut("science").map(|(_,c)| c.sub.remove(c.sub.iter().position(|c| c.cat.slug == "science::robotics").unwrap())) {

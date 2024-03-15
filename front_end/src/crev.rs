@@ -1,32 +1,17 @@
 use crate::crev::vet::VetVersionRef;
-use kitchen_sink::Advisory;
-pub use kitchen_sink::Rating;
-use ahash::HashMap;
-use ahash::HashSet;
-use ahash::HashSetExt;
-use manifest::IdentifiedBinFile;
-use render_readme::LinksContext;
-use unicase::Ascii;
-use crate::Page;
-use crate::templates;
 use crate::urler::Urler;
-use kitchen_sink::Author;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Level;
-use kitchen_sink::Origin;
-use kitchen_sink::Review;
-use kitchen_sink::SemVer;
-use kitchen_sink::vet::AuditSource;
-use kitchen_sink::vet::Review as VetReview;
-use kitchen_sink::vet;
-use render_readme::Links;
-use render_readme::Markup;
-use render_readme::Renderer;
+use crate::{templates, Page};
+use ahash::{HashMap, HashSet, HashSetExt};
+use kitchen_sink::vet::{AuditSource, Review as VetReview};
+pub use kitchen_sink::Rating;
+use kitchen_sink::{vet, Advisory, Author, KitchenSink, Level, Origin, Review, SemVer};
+use manifest::IdentifiedBinFile;
+use render_readme::{Links, LinksContext, Markup, Renderer};
 use rich_crate::RichCrateVersion;
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use unicase::Ascii;
 
 pub(crate) struct VetReviewEx<'a> {
     pub authors: Vec<(Option<String>, String)>,
@@ -34,7 +19,6 @@ pub(crate) struct VetReviewEx<'a> {
     pub semver: Option<SemVer>,
     pub r: &'a VetReview<'a>,
     pub fold: bool,
-
 }
 
 pub struct ReviewsPage<'a> {

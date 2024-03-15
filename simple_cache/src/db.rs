@@ -1,12 +1,11 @@
-use blocking::block_in_place;
-use brotli::BrotliCompress;
-use brotli::BrotliDecompress;
 use crate::error::Error;
+use blocking::block_in_place;
+use brotli::{BrotliCompress, BrotliDecompress};
 use fetcher::Fetcher;
+use rusqlite::types::ToSql;
 use rusqlite::Connection;
 use rusqlite::Error::SqliteFailure;
 use rusqlite::ErrorCode::DatabaseLocked;
-use rusqlite::types::ToSql;
 use std::path::Path;
 use std::sync::Arc;
 use std::thread;
@@ -58,7 +57,6 @@ impl SimpleFetchCache {
             Some(data)
         })
     }
-
 
     pub fn set_serialize<B: serde::Serialize + serde::de::DeserializeOwned>(&self, key: (&str, &str), value: &B) -> Result<(), Error> {
         self.cache.set_serialize(key, value)
@@ -122,7 +120,7 @@ impl SimpleCache {
 
     #[inline(never)]
     pub fn get(&self, key: (&str, &str)) -> Result<Option<Vec<u8>>, Error> {
-        let span = tracing::debug_span!("get", k=key.0, v=key.1);
+        let span = tracing::debug_span!("get", k = key.0, v = key.1);
         let _s = span.enter();
         Self::with_retries(&format!("get {key:?}"), || self.get_inner(key))
     }

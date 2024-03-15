@@ -1,11 +1,11 @@
 use ahash::HashMap;
+use log::{error, info, log, warn};
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::future::Future;
-use std::sync::{Mutex, Arc, Weak, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
-use log::{info, warn, log, error};
 
 type LockMap = HashMap<String, VecDeque<Weak<Instant>>>;
 static ACTIVE_WORK: Mutex<Option<LockMap>> = Mutex::new(None);
@@ -25,7 +25,7 @@ pub fn watch<F, R>(label: impl Display, cb: F) -> R where F: FnOnce() -> R {
 }
 
 pub fn closure<F, R>(label: impl Display, cb: F) -> impl FnOnce() -> R
-    where F: FnOnce() -> R {
+where F: FnOnce() -> R {
     let label = label.to_string();
     move || {
         let _guard = set(label);
@@ -111,7 +111,7 @@ fn spawn_watchdog() {
                             }
 
                             let text = if millis > 10000 {
-                                format!("blocking: {key} HAS BEEN RUNNING FOR {}s // {map_len}*{timers_len}", millis/1000)
+                                format!("blocking: {key} HAS BEEN RUNNING FOR {}s // {map_len}*{timers_len}", millis / 1000)
                             } else {
                                 format!("blocking: {key} has been running for {millis}ms // {map_len}*{timers_len}")
                             };

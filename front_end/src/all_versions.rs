@@ -1,24 +1,14 @@
-use util::CowAscii;
-use chrono::DateTime;
-use chrono::Utc;
-use kitchen_sink::CratesIndexVersion;
-use unicase::Ascii;
-use ahash::HashMapExt;
-use crate::Urler;
 use crate::reverse_dependencies::DownloadsBar;
-use crate::Page;
-use kitchen_sink::CrateOwners;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::KitchenSinkErr;
-use kitchen_sink::Origin;
-use kitchen_sink::Severity;
-use ahash::HashMap;
-use ahash::HashSet;
-use util::SmolStr;
+use crate::{Page, Urler};
+use ahash::{HashMap, HashMapExt, HashSet};
+use chrono::{DateTime, Utc};
+use kitchen_sink::{CrateOwners, CratesIndexVersion, KitchenSink, KitchenSinkErr, Origin, Severity};
 use log::debug;
 use rich_crate::{CrateOwner, RichCrate, RichCrateVersion};
 use semver::Version as SemVer;
 use std::mem;
+use unicase::Ascii;
+use util::{CowAscii, SmolStr};
 
 pub struct AllVersions<'a> {
     pub(crate) origin: Origin,
@@ -69,10 +59,10 @@ impl<'a> AllVersions<'a> {
         // Truncate to avoid excessively large crates. Newest are at the end.
         let mut ver_dates = all.versions();
         if ver_dates.len() > MAX_VERSIONS {
-            ver_dates = &ver_dates[ver_dates.len()-MAX_VERSIONS..];
+            ver_dates = &ver_dates[ver_dates.len() - MAX_VERSIONS..];
         }
         if all_versions.len() > MAX_VERSIONS {
-            all_versions = &all_versions[all_versions.len()-MAX_VERSIONS..];
+            all_versions = &all_versions[all_versions.len() - MAX_VERSIONS..];
         }
 
         let (changelog_url, downloads, all_owners, release_meta) = futures::join!(

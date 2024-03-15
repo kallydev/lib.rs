@@ -1,17 +1,13 @@
-use util::CowAscii;
 use ahash::HashMap;
-use github_info::User;
-use github_info::UserType;
+use github_info::{User, UserType};
 use log::info;
 use parking_lot::Mutex;
-use rich_crate::CrateOwner;
-use rich_crate::Origin;
-use rusqlite::OptionalExtension;
+use rich_crate::{CrateOwner, Origin};
 use rusqlite::types::ToSql;
-use rusqlite::{Connection, Error, Row, Transaction};
+use rusqlite::{Connection, Error, OptionalExtension, Row, Transaction};
 use std::path::Path;
 use std::time::SystemTime;
-use util::SmolStr;
+use util::{CowAscii, SmolStr};
 
 type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
 

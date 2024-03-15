@@ -1,21 +1,15 @@
-use util::pick_top_n_unstable_by;
+use ahash::{HashSet, HashSetExt};
+use futures::future::try_join_all;
+use log::{debug, error, info, warn};
+use parking_lot::Mutex;
+use rand::seq::SliceRandom;
+use rand::Rng;
 use std::collections::BTreeMap;
-use ahash::HashSet;
-use ahash::HashSetExt;
 use std::path::PathBuf;
 use std::time::Duration;
-use futures::future::try_join_all;
-use log::debug;
-use log::error;
-use log::info;
-use log::warn;
-use parking_lot::Mutex;
-use rand::Rng;
-use rand::seq::SliceRandom;
+use util::pick_top_n_unstable_by;
 
-use std::io::BufRead;
-use std::io::BufReader;
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::sync::Arc;
 
 const CONCURRENCY: usize = 6; // builds in parallel
@@ -63,8 +57,7 @@ use kitchen_sink::*;
 use parse::*;
 
 use std::path::Path;
-use std::process::Command;
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 struct ToCheck {
     score: u32,
@@ -118,13 +111,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
 
             // biggest gap, then latest ver; best at the end, because pops
-            candidates.sort_unstable_by(|a,b| a.score.cmp(&b.score).then(a.version.cmp(&b.version)));
+            candidates.sort_unstable_by(|a, b| a.score.cmp(&b.score).then(a.version.cmp(&b.version)));
 
             let mut available_rust_versions = RUST_VERSIONS.to_vec();
             available_rust_versions.shuffle(&mut rng);
 
-
-            let max_to_waste_trying = (candidates.len()/2).max(RUST_VERSIONS.len());
+            let max_to_waste_trying = (candidates.len() / 2).max(RUST_VERSIONS.len());
             let versions: Vec<_> = std::iter::from_fn(|| candidates.pop())
             .take(max_to_waste_trying)
             .filter_map(|x| {
@@ -246,7 +238,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
 
-
         match find_versions_to_build(all, &crates).await {
             Ok(vers) => {
                 s.send(vers).unwrap();
@@ -254,7 +245,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Err(e) => {
                 eprintln!("•• {}: {e}", all.name());
                 continue;
-            }
+            },
         }
     }
     drop(s);
@@ -336,8 +327,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         })
         .collect();
 
-
-    if candidates.is_empty()  {
+    if candidates.is_empty() {
         return Ok(vec![]);
     }
 
@@ -347,13 +337,13 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
 
     if has_anything_built_ok_yet {
         // biggest gap, then latest ver
-        pick_top_n_unstable_by(&mut candidates, 6, |a,b| b.score.cmp(&a.score).then(b.version.cmp(&a.version)));
+        pick_top_n_unstable_by(&mut candidates, 6, |a, b| b.score.cmp(&a.score).then(b.version.cmp(&a.version)));
     } else {
         candidates.shuffle(&mut rng); // dunno which versions will build
         candidates.truncate(3); // don't waste time on broken crates
     }
 
-    try_join_all(candidates.iter_mut().take(1).map(|c| { async move {
+    try_join_all(candidates.iter_mut().take(1).map(|c| async move {
         let meta = crates.crate_files_summary_from_crates_io_tarball(&c.crate_name, &c.version.to_string()).await?;
         let msrv = crates.index_msrv_from_manifest(&Origin::from_crates_io_name(&c.crate_name), &meta.manifest)?;
         if msrv > 1 {
@@ -363,13 +353,20 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             c.is_app = true;
         }
         Ok::<_, CError>(())
-    }})).await?;
+    }))
+    .await?;
 
     for c in &candidates {
-        println!("{crate_name} {}\t^{}\tinferred={}~{} checked={}~{}", c.version, c.score,
-            c.rustc_compat.oldest_ok().unwrap_or(0), c.rustc_compat.newest_bad().unwrap_or(0),
-            c.rustc_compat.oldest_ok_certain().unwrap_or(0), c.rustc_compat.newest_bad_likely().unwrap_or(0));
-        for (k,(v,r)) in c.rustc_compat.required_deps() {
+        println!(
+            "{crate_name} {}\t^{}\tinferred={}~{} checked={}~{}",
+            c.version,
+            c.score,
+            c.rustc_compat.oldest_ok().unwrap_or(0),
+            c.rustc_compat.newest_bad().unwrap_or(0),
+            c.rustc_compat.oldest_ok_certain().unwrap_or(0),
+            c.rustc_compat.newest_bad_likely().unwrap_or(0)
+        );
+        for (k, (v, r)) in c.rustc_compat.required_deps() {
             println!(" + {k}@{v} for r{r}");
         }
     }
@@ -396,7 +393,9 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
 
     // reuse tarballs cached by our crates-io client
     for c in versions {
-        let dest = Path::new(TEMP_JUNK_DIR).join("registry/cache/github.com-1ecc6299db9ec823").join(format!("{}-{}.crate", c.crate_name, c.version));
+        let dest = Path::new(TEMP_JUNK_DIR)
+            .join("registry/cache/github.com-1ecc6299db9ec823")
+            .join(format!("{}-{}.crate", c.crate_name, c.version));
         if !dest.exists() {
             let src = Path::new("/var/lib/crates-server/tarballs").join(format!("{}/{}.crate", c.crate_name, c.version));
             let _ = std::fs::hard_link(&src, &dest)
@@ -439,11 +438,11 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
 fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let _ = std::fs::create_dir_all(docker_root);
 
-    for &p in &["git","registry","target","job_inputs"] {
+    for &p in &["git", "registry", "target", "job_inputs"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::create_dir_all(p);
     }
-    for &p in &["registry/src","registry/cache"] {
+    for &p in &["registry/src", "registry/cache"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::remove_dir_all(p);
     }
@@ -494,16 +493,23 @@ fn job_inputs_dir(root: &Path, c: &CrateToRun) -> PathBuf {
 
 // versions is (rustc version, crate version)
 fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, String), Box<dyn std::error::Error>> {
-
     let job_inputs_root = Path::new(TEMP_JUNK_DIR).join("job_inputs");
     for c in versions {
         let dir = job_inputs_dir(&job_inputs_root, c);
         let _ = std::fs::create_dir(&dir);
 
-        let mut cargo_toml = format!("[package]\nname=\"_____\"\nversion=\"0.0.0\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"{}\"\n", c.crate_name, c.version);
+        let mut cargo_toml = format!(
+            "[package]\nname=\"_____\"\nversion=\"0.0.0\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"{}\"\n",
+            c.crate_name, c.version
+        );
         for (c, v) in &c.required_deps {
             use std::fmt::Write;
-            let _ = writeln!(&mut cargo_toml, "{c} = \"<= {v}, {}{}\"", if v.major == 0 {"0."} else {""}, if v.major == 0 { v.minor } else { v.major });
+            let _ = writeln!(
+                &mut cargo_toml,
+                "{c} = \"<= {v}, {}{}\"",
+                if v.major == 0 { "0." } else { "" },
+                if v.major == 0 { v.minor } else { v.major }
+            );
         }
         debug!("{}", cargo_toml);
         std::fs::write(dir.join("Cargo.toml"), cargo_toml)?;

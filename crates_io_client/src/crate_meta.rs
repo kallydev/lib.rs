@@ -1,7 +1,6 @@
-use chrono::DateTime;
-use chrono::Utc;
-use serde::{Deserialize, Serialize};
 use ahash::HashMap;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use util::SmolStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,8 +34,8 @@ pub struct CrateMetaBadgeAttr {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateMeta {
-    pub id: SmolStr,         // "cargo-deb",
-    pub name: SmolStr,       // "cargo-deb",
+    pub id: SmolStr,          // "cargo-deb",
+    pub name: SmolStr,        // "cargo-deb",
     pub updated_at: Box<str>, // "2018-04-26T00:57:41.867975+00:00",
     #[serde(default)]
     pub versions: Vec<usize>, // [90309, 89288, 87534, 86387, 82743, 82697, 81712, 81233, 79188, 76393, 69921, 65169, 64103, 62665, 62074, 61494, 61440, 61393, 61273, 61237, 61236],

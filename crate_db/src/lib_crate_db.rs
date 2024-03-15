@@ -1,28 +1,17 @@
 use ahash::HashMap;
 use chrono::prelude::*;
-use log::{debug, info, warn, error};
+use feat_extractor::stopwords::{COND_STOPWORDS, KEYWORD_STOPWORDS as STOPWORDS};
+use log::{debug, error, info, warn};
 use once_cell::sync::OnceCell;
-use rich_crate::CrateOwner;
-use rich_crate::CrateVersionSourceData;
-use rich_crate::Manifest;
-use rich_crate::ManifestExt;
-use rich_crate::Markup;
-use rich_crate::Origin;
-use rich_crate::Readme;
-use rich_crate::Repo;
-use rich_crate::RichCrate;
+use rich_crate::{CrateOwner, CrateVersionSourceData, Manifest, ManifestExt, Markup, Origin, Readme, Repo, RichCrate};
 use rusqlite::*;
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
-use tokio::sync::Mutex;
-use tokio::sync::MutexGuard;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::timeout;
-use util::CowAscii;
-use util::SmolStr;
-use feat_extractor::stopwords::KEYWORD_STOPWORDS as STOPWORDS;
-use feat_extractor::stopwords::COND_STOPWORDS;
+use util::{CowAscii, SmolStr};
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 

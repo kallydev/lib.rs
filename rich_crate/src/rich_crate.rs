@@ -1,9 +1,8 @@
 use crate::Origin;
-pub use crates_io_client::CrateOwner;
-pub use crates_io_client::OwnerKind;
-use util::SmolStr;
 use chrono::{DateTime, Utc};
-use serde::{Serialize, Deserialize};
+pub use crates_io_client::{CrateOwner, OwnerKind};
+use serde::{Deserialize, Serialize};
+use util::SmolStr;
 
 /// Struct representing all versions of the crate
 /// (metadata that is version-independent or for all versions).
@@ -83,7 +82,6 @@ impl DependerChangesMonthly {
         self.added_total - self.removed_total - self.expired_total
     }
 }
-
 
 #[derive(Debug, Copy, Clone)]
 pub struct TractionStats {

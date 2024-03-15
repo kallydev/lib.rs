@@ -1,5 +1,5 @@
-use serde::{Deserialize, Serialize};
 use ahash::HashMap;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 pub use synscrape;

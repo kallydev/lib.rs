@@ -1,25 +1,19 @@
-pub use git2::Oid;
-pub use git2::Repository;
-use cargo_toml::{Manifest, Package};
 use crate::iter::HistoryIter;
+use cargo_toml::{Manifest, Package};
 use git2::build::RepoBuilder;
-use git2::Commit;
-use git2::{Blob, ObjectType, Reference, Tree};
+use git2::{Blob, Commit, ObjectType, Reference, Tree};
+pub use git2::{Oid, Repository};
 use lazy_static::lazy_static;
-use log::{debug, warn, info, error};
+use log::{debug, error, info, warn};
 use render_readme::Markup;
 use repo_url::Repo;
-use std::collections::BTreeMap;
 use std::collections::hash_map::Entry::Vacant;
-use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::io;
-use std::path::Path;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::{fs, io};
 use util::PushString;
 
 #[derive(Debug, thiserror::Error)]
@@ -323,7 +317,7 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
                             inner_path: inner_dir_path.to_owned(),
                             tree: inner_tree.id(),
                             commit: commit_id,
-                            manifest: toml
+                            manifest: toml,
                         });
                     }
                 },

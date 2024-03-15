@@ -12,8 +12,8 @@ mod author_page;
 mod cat_page;
 mod crate_page;
 mod crev;
-mod features_page;
 mod download_graph;
+mod features_page;
 mod global_stats;
 mod home_page;
 mod install_page;
@@ -24,58 +24,36 @@ mod reverse_dependencies;
 mod search_page;
 mod urler;
 
-use itertools::FoldWhile;
-use itertools::Itertools;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CrateAuthor;
-use kitchen_sink::SortOrder;
-use log::warn;
-use futures::future::join_all;
-use std::sync::Arc;
-use blocking::block_in_place;
-use kitchen_sink::running;
+use crate::author_page::AuthorPage;
+use crate::crate_page::{Contributors, CratePage};
 pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
-use tokio::time::timeout_at;
-use ahash::HashSet;
-use ahash::HashSetExt;
+pub use crate::urler::Urler;
+use ahash::{HashSet, HashSetExt};
 use anyhow::Context;
+use blocking::{awatch, block_in_place};
 use categories::Category;
 use chrono::prelude::*;
-use crate::author_page::AuthorPage;
-use crate::crate_page::{Contributors, CratePage};
-pub use crate::urler::Urler;
+use futures::future::join_all;
 use futures::FutureExt;
-use kitchen_sink::CrateOwnerRow;
-use kitchen_sink::CrateOwners;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::KitchenSinkErr;
-use kitchen_sink::RendCtx;
-use kitchen_sink::Review;
-use kitchen_sink::RichAuthor;
+use itertools::{FoldWhile, Itertools};
 use kitchen_sink::vet::Review as VetReview;
-use log::error;
+use kitchen_sink::{
+    running, ArcRichCrateVersion, CrateAuthor, CrateOwnerRow, CrateOwners, KitchenSink, KitchenSinkErr, RendCtx, Review, RichAuthor, SortOrder
+};
+use log::{error, warn};
 use maintainer_dashboard::MaintainerDashboard;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Markup;
-use render_readme::Renderer;
-use rich_crate::Origin;
-use rich_crate::RichCrate;
-use rich_crate::RichCrateVersion;
-use util::SmolStr;
+use render_readme::{Links, LinksContext, Markup, Renderer};
+use rich_crate::{Origin, RichCrate, RichCrateVersion};
 use std::borrow::Cow;
-use std::io::BufWriter;
-use std::io::Write;
-use std::time::Duration;
-use std::time::Instant;
+use std::io::{BufWriter, Write};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::time::timeout_at;
 use url::Url;
 use urlencoding::Encoded;
-use util::CowAscii;
-use util::PushInCapacity;
-use util::PushString;
-use blocking::awatch;
+use util::{CowAscii, PushInCapacity, PushString, SmolStr};
 
 include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 
@@ -108,7 +86,8 @@ pub struct Page {
 }
 
 impl Page {
-    #[must_use] pub(crate) fn critical_css(&self) -> templates::Html<&'static str> {
+    #[must_use]
+    pub(crate) fn critical_css(&self) -> templates::Html<&'static str> {
         #[cfg(debug_assertions)]
         {
             if let Some(url) = self.critical_css_dev_url {

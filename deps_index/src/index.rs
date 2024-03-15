@@ -1,35 +1,29 @@
 use arc_swap::ArcSwap;
-use rich_crate::Manifest;
-use util::CowAscii;
-use parking_lot::RwLockReadGuard;
+pub use crates_index::{DependencyKind, Version};
 use dashmap::DashMap;
 use old_semver::SemVerError;
+use parking_lot::RwLockReadGuard;
 use rayon::prelude::*;
-pub use crates_index::DependencyKind;
-pub use crates_index::Version;
+use rich_crate::Manifest;
+use util::CowAscii;
 
-use util::PushInCapacity;
 use crate::deps_stats::DepsStats;
-use crate::DepsErr;
 use crate::index_of_git_crates::LocalGitCratesIndex;
+use crate::DepsErr;
+use ahash::{HashMap, HashSet};
 pub use crates_index::Crate;
 use crates_index::Dependency;
-use log::{debug, warn, info, error};
+use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};
+use log::{debug, error, info, warn};
 use parking_lot::RwLock;
 use rich_crate::Origin;
-use semver::Version as SemVer;
-use semver::VersionReq;
+use semver::{Version as SemVer, VersionReq};
 use serde::{Deserialize, Serialize};
-use util::SmolStr;
-use std::panic::RefUnwindSafe;
-use std::panic::UnwindSafe;
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-use std::time::Instant;
-use lasso::ThreadedRodeo as StringInterner;
-use lasso::Spur as Sym;
-use ahash::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 use triomphe::Arc;
+use util::{PushInCapacity, SmolStr};
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default, PartialOrd)]
 pub struct MiniVer {
@@ -41,14 +35,15 @@ pub struct MiniVer {
 }
 
 impl MiniVer {
-    #[must_use] pub fn to_semver(&self) -> SemVer {
+    #[must_use]
+    pub fn to_semver(&self) -> SemVer {
         if self.pre.is_empty() && self.build == 0 {
             return SemVer {
                 major: self.major.into(),
                 minor: self.minor.into(),
                 patch: self.patch.into(),
                 pre: semver::Prerelease::EMPTY,
-                build: semver::BuildMetadata::EMPTY
+                build: semver::BuildMetadata::EMPTY,
             };
         }
         old_semver::Version {
@@ -99,6 +94,7 @@ pub trait ICrate {
 
 impl ICrate for Crate {
     type Ver = Version;
+
     fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
         let latest = CratesIoIndexLookup::find_highest_crates_io_version(self, true);
         let dependencies = latest.dependencies();
@@ -136,19 +132,21 @@ impl<'a> Fudge<'a> {
     pub(crate) fn has_any_dev_deps(&self) -> bool {
         match *self {
             Fudge::CratesIo(d) => d.iter().any(|d| d.kind() == DependencyKind::Dev),
-            Fudge::Manifest(m) => !m.dev_dependencies.is_empty() || m.target.values().any(|t| !t.dev_dependencies.is_empty())
+            Fudge::Manifest(m) => !m.dev_dependencies.is_empty() || m.target.values().any(|t| !t.dev_dependencies.is_empty()),
         }
     }
 }
 
 impl IVersion for Manifest {
     type Features = std::collections::BTreeMap<String, Vec<String>>;
+
     fn name(&self) -> &str { self.package().name() }
+
     fn version(&self) -> &str { self.package().version() }
-    fn dependencies(&self) -> Fudge {
-        Fudge::Manifest(self)
-    }
-    fn features(&self) -> &Self::Features {&self.features}
+
+    fn dependencies(&self) -> Fudge { Fudge::Manifest(self) }
+
+    fn features(&self) -> &Self::Features { &self.features }
 }
 
 impl ICrate for Manifest {
@@ -255,8 +253,7 @@ impl CratesIoIndexLookup {
 
     pub fn lowest_version_matching_requirement_by_lowercase_name(&self, crate_name: &str, req: &str) -> Result<SemVer, DepsErr> {
         let krate = self.get_res(crate_name)?;
-        let min = self.iter_crates_versions_matching_requirement(krate, req)?
-            .min();
+        let min = self.iter_crates_versions_matching_requirement(krate, req)?.min();
         min.ok_or_else(|| DepsErr::NoVersionsMatched(crate_name.into()))
     }
 
@@ -393,8 +390,7 @@ impl Index {
 
     /// Changes when crates-io metadata changes (something is published or yanked)
     pub fn cache_key_for_crates_io_index_state(&self, name: &str) -> Result<u64, DepsErr> {
-        use std::hash::Hash;
-        use std::hash::Hasher;
+        use std::hash::{Hash, Hasher};
         let mut hasher = util::FxHasher::default();
 
         let l = self.crates_io_crates()?;

@@ -1,6 +1,5 @@
-use chrono::DateTime;
-use chrono::Utc;
 use crate::github_id_from_avatar_url;
+use chrono::{DateTime, Utc};
 use log::debug;
 use serde::{Deserialize, Serialize};
 use util::SmolStr;
@@ -93,7 +92,8 @@ impl CrateOwner {
         Some(self.invited_at?.with_timezone(&Utc))
     }
 
-    #[must_use] pub fn github_id(&self) -> Option<u32> {
+    #[must_use]
+    pub fn github_id(&self) -> Option<u32> {
         if let ok @ Some(_) = self.github_id {
             return ok;
         }
@@ -101,12 +101,11 @@ impl CrateOwner {
     }
 
     /// Be careful about case-insensitivity
-    #[must_use] pub fn github_login(&self) -> Option<&str> {
+    #[must_use]
+    pub fn github_login(&self) -> Option<&str> {
         match self.kind {
             OwnerKind::User => Some(&self.crates_io_login),
-            OwnerKind::Team => {
-                self.crates_io_login.strip_prefix("github:")?.split(':').next()
-            },
+            OwnerKind::Team => self.crates_io_login.strip_prefix("github:")?.split(':').next(),
         }
     }
 }

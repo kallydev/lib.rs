@@ -824,10 +824,13 @@ impl Weight {
         }
 
         self.sources |= other.sources;
-        if other.visible { self.visible = true; }
+        if other.visible {
+            self.visible = true;
+        }
     }
 
-    #[must_use] pub fn combined_score(&self) -> f32 {
+    #[must_use]
+    pub fn combined_score(&self) -> f32 {
         const MAX_SCORE: i8 = 15;
         let src_num = (self.sources & !Sources::DERIVED).bits().count_ones() as i8;
         let score =
@@ -1004,7 +1007,8 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
                 last_sources = kw.sources;
                 acc.clear();
             }
-            acc.push_str(if kw.visible {" . "} else {" ! "}); acc.push_str(text);
+            acc.push_str(if kw.visible { " . " } else { " ! " });
+            acc.push_str(text);
         }
         debug!("{last_sources:?}  {last_w:0.2}: {acc}");
     }
@@ -1140,7 +1144,8 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
                 let novel = dupes.insert(SmolStr::from(inp.tag_synonyms.normalize(k, 1)));
                 kw.visible || (novel && kw.sources.visible())
             })
-            .take(3).for_each(|(w, kw)| {
+            .take(3)
+            .for_each(|(w, kw)| {
                 debug!("Added '{w}' {kw:?} fallback to visible keywords");
                 kw.visible = true;
             });
@@ -1180,7 +1185,9 @@ fn keywords_from_doc_idents(text_from_source_code: &TextFromSourceCode, all_keyw
         let mut seen_lines = HashSet::default();
         for (i, line) in text.lines().enumerate() {
             let line = line.trim_start();
-            if line.is_empty() { continue; }
+            if line.is_empty() {
+                continue;
+            }
             let w2 = 1. - (i as f32 / 100.).min(0.15);
             if seen_lines.insert(line) {
                 doc_phrases.push((line, Weight::new(w * w2 * 0.39, false, Sources::DOCS)));
@@ -1192,8 +1199,8 @@ fn keywords_from_doc_idents(text_from_source_code: &TextFromSourceCode, all_keyw
     let mut doc_keywords = combined_keywords(&doc_phrases, KeywordBag::new(), all_keywords, tag_synonyms);
 
     // normalize weight, because doc can be very long and add up to very dominating keywords
-    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a,b| b.total_cmp(a)).unwrap_or(1.).max(1.);
-    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 1./max_weight);
+    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a, b| b.total_cmp(a)).unwrap_or(1.).max(1.);
+    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 1. / max_weight);
 
     let ident_max = 0.8 * text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
     text_from_source_code.idents.iter().for_each(|(w, k)| {
@@ -1203,8 +1210,8 @@ fn keywords_from_doc_idents(text_from_source_code: &TextFromSourceCode, all_keyw
 
     // normalize again, because idents can be repetitive too,
     // and now clamp to 0.5 max weight, because other sources should be able to have higher weight than these
-    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a,b| b.total_cmp(a)).unwrap_or(1.).max(1.);
-    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 0.5 * 1./max_weight);
+    let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight).max_by(|a, b| b.total_cmp(a)).unwrap_or(1.).max(1.);
+    doc_keywords.keywords.values_mut().for_each(move |kw| kw.weight *= 0.5 * 1. / max_weight);
 
     debug!("auto_keywords from docs/idents {doc_keywords:?}");
     doc_keywords

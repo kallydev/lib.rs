@@ -1,12 +1,10 @@
 pub use smartstring::alias::String as SmolStr;
 
-
 use std::hash::BuildHasherDefault;
 pub type FxHasherBuilder = BuildHasherDefault<rustc_hash::FxHasher>;
 pub use rustc_hash::FxHasher;
 pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxHasherBuilder>;
 pub type FxHashSet<V> = std::collections::HashSet<V, FxHasherBuilder>;
-
 
 mod push_in_cap;
 pub use push_in_cap::*;
@@ -54,6 +52,7 @@ impl CowAscii for str {
             self.into()
         }
     }
+
     fn as_ascii_uppercase(&self) -> Cow<'_, str> {
         if self.bytes().any(|b| b.to_ascii_uppercase() != b) {
             self.to_ascii_lowercase().into()
@@ -75,8 +74,8 @@ pub fn pick_top_n_unstable_by<T>(vec: &mut Vec<T>, top_n_count: usize, cmp: fn(&
 
 pub fn sort_top_n_unstable_by<T>(mut slice: &mut [T], top_n_count: usize, cmp: fn(&T, &T) -> std::cmp::Ordering) {
     if top_n_count > 0 {
-        if slice.len()/2 >= top_n_count {
-            let (unfinished_sort_before, _, _) = slice.select_nth_unstable_by(top_n_count, cmp);
+        if slice.len() / 2 >= top_n_count {
+            let (unfinished_sort_before, ..) = slice.select_nth_unstable_by(top_n_count, cmp);
             slice = unfinished_sort_before;
         }
         slice.sort_unstable_by(cmp);
@@ -106,7 +105,8 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
 }
 
 /// Compare letters case-insensitively and ignore separator char differences
-#[must_use] pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
+#[must_use]
+pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;
     }
@@ -120,7 +120,8 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
 }
 
 #[inline(always)]
-#[must_use] pub fn smol_fmt_write(args: Arguments) -> SmolStr {
+#[must_use]
+pub fn smol_fmt_write(args: Arguments) -> SmolStr {
     use std::fmt::Write;
     let mut s = SmolStr::new();
     let _ = s.write_fmt(args);

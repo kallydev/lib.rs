@@ -1,20 +1,15 @@
-pub use crev_data::Level;
-pub use crev_data::proof::Date;
-pub use crev_data::Rating;
-pub use crev_data::Version;
-use crev_data::Id;
 use crev_data::proof::content::CommonOps;
 use crev_data::proof::ContentExt;
-use crev_lib::ProofStore;
+pub use crev_data::proof::Date;
+use crev_data::Id;
+pub use crev_data::{Level, Rating, Version};
 pub use crev_lib::Error;
-use crev_lib::Local;
+use crev_lib::{Local, ProofStore};
 use crev_wot::ProofDB;
-use log::{debug, warn, error};
-use parking_lot::MappedRwLockReadGuard;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
-use std::time::Duration;
+use log::{debug, error, warn};
 pub use mini_vet as vet;
+use parking_lot::{MappedRwLockReadGuard, RwLock, RwLockReadGuard};
+use std::time::Duration;
 
 pub mod security;
 

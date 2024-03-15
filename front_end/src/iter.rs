@@ -1,4 +1,3 @@
-
 /// Trait to help insert commas, etc. in printed lists of iterated things
 pub trait IdentifyLast: Iterator + Sized {
     fn identify_last(self) -> LastIter<Self>;
@@ -86,7 +85,8 @@ impl<It> Iterator for CommaIter<It> where It: Iterator {
     }
 }
 
-#[test] fn iter() {
+#[test]
+fn iter() {
     let s: String = (1..=5).comma_list(true).map(|(sep, i)| format!("{sep}{i}")).collect();
     assert_eq!(s, "1, 2, 3, 4, and 5");
     let s: String = (1..=3).comma_list(false).map(|(sep, i)| format!("{sep}{i}")).collect();

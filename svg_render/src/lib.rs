@@ -2,16 +2,16 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
-use resvg::tiny_skia;
-use resvg::usvg;
 use resvg::usvg::fontdb;
+use resvg::{tiny_skia, usvg};
 
 pub struct SvgRenderer {
     fontdb: fontdb::Database,
 }
 
 impl SvgRenderer {
-    #[must_use] pub fn new() -> Self {
+    #[must_use]
+    pub fn new() -> Self {
         let mut fontdb = fontdb::Database::new();
         fontdb.load_system_fonts();
 
@@ -21,9 +21,7 @@ impl SvgRenderer {
         // fontdb.set_fantasy_family(take_or(args.fantasy_family.take(), "Impact"));
         // fontdb.set_monospace_family(take_or(args.monospace_family.take(), "Courier New"));
         // load_fonts(&mut args, &mut fontdb);
-        Self {
-            fontdb
-        }
+        Self { fontdb }
     }
 
     pub fn render_to_png(&self, svg_string: &str) -> Result<Vec<u8>, anyhow::Error> {

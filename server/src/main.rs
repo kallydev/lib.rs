@@ -1,67 +1,45 @@
-use blocking::block_in_place;
+use crate::cdn::Cdn;
+use crate::writer::writer;
 use actix_web::body::BoxBody;
 use actix_web::dev::Url;
 use actix_web::guard::fn_guard;
 use actix_web::http::header::HeaderValue;
-use actix_web::http::header;
-use actix_web::http::StatusCode;
-use actix_web::HttpResponse;
-use actix_web::middleware;
-use actix_web::{web, App, HttpRequest, HttpServer};
-use ahash::HashMap;
-use ahash::HashMapExt;
+use actix_web::http::{header, StatusCode};
+use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
+use ahash::{HashMap, HashMapExt};
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
+use blocking::block_in_place;
 use cap::Cap;
-use futures::future::try_join_all;
-use kitchen_sink::SortOrder;
-use svg_render::SvgRenderer;
-use crate::cdn::Cdn;
-use categories::CATEGORIES;
-use categories::Category;
+use categories::{Category, CATEGORIES};
 use chrono::prelude::*;
-use kitchen_sink::KitchenSinkErr;
-use tracing::Instrument;
-use crate::writer::writer;
-use futures::future::Future;
-use futures::future::FutureExt;
-use kitchen_sink::ArcRichCrateVersion;
+use futures::future::{try_join_all, Future, FutureExt};
 use kitchen_sink::filter::ImageOptimAPIFilter;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Origin;
-use kitchen_sink::RendCtx;
-use kitchen_sink::RichCrate;
-use kitchen_sink::running;
-use kitchen_sink::SpawnAbortOnDrop;
-use kitchen_sink::stop;
-use kitchen_sink::stopped;
+use kitchen_sink::{running, stop, stopped, ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop};
 use locale::Numeric;
-use log::{debug, info, warn, error};
+use log::{debug, error, info, warn};
 use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::CrateSearchIndex;
-use std::env;
-use std::fs;
-use std::io;
+use std::borrow::Cow;
 use std::panic::catch_unwind;
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use std::borrow::Cow;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
+use std::{env, fs, io};
+use svg_render::SvgRenderer;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
-use urlencoding::decode;
-use urlencoding::Encoded;
+use tracing::Instrument;
+use urlencoding::{decode, Encoded};
 use util::CowAscii;
 
-mod writer;
 mod cdn;
+mod writer;
 
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
@@ -249,7 +227,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                         Ok::<_, anyhow::Error>(())
                     })).await;
                     if (batch_res.is_ok() || batch_size == 1) && batch.ack().is_ok() {
-                        batch_size = (10 + batch_size)/2;
+                        batch_size = (10 + batch_size) / 2;
                     } else {
                         batch_size = 1;
                     }
@@ -310,7 +288,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
                 let should_do_full_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
-                    info!("HUP! peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
+                    info!("HUP! peak mem was {}MB", ALLOCATOR.max_allocated() / 1_000_000);
                     true
                 } else if last_full_reload.elapsed() > Duration::from_secs(3 * 3600) {
                     info!("Reloading state on a timer (3h)");
@@ -371,12 +349,12 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 }
 
                 if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
-                    warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated()/1_000_000);
+                    warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated() / 1_000_000);
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
                     blocking::block_in_place("mem-clean", || state.crates.load().cleanup());
                     if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                         blocking::dump_all();
-                        error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated()/1_000_000);
+                        error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated() / 1_000_000);
                         std::process::exit(8);
                     }
                 }
@@ -701,16 +679,16 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             if let Some(k) = crate_maybe {
                 // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
                 let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
-                return Ok((Some((k, is_good)), None, None, false))
+                return Ok((Some((k, is_good)), None, None, false));
             }
 
             if crates.is_it_a_keyword(&inverted_hyphens).await {
-                return Ok((None, Some(inverted_hyphens), None, false))
+                return Ok((None, Some(inverted_hyphens), None, false));
             }
 
             if let Ok(author) = crates.author_by_login(candidate_name).await {
                 if let Ok(rows) = crates.all_crates_of_author(&author).await {
-                    return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty()), false))
+                    return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty()), false));
                 }
             }
         }
@@ -850,14 +828,12 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
-
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("rest");
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/{rest}"))).finish()
 }
-
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
@@ -986,7 +962,6 @@ async fn handle_og_png(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(png))
 }
 
-
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_og_svg(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let svg = make_og_svg(req).await?;
@@ -1079,7 +1054,7 @@ mem: {}MB",
 async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state2: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = get_origin_from_subpath(req.match_info()) else {
-        return render_404_page(state2, req.path().trim_start_matches("/install"), "crate").await
+        return render_404_page(state2, req.path().trim_start_matches("/install"), "crate").await;
     };
 
     let state = state2.clone();
@@ -1191,7 +1166,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             }
             debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
-        }
+        },
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
@@ -1243,9 +1218,9 @@ fn cache_file_name_for_origin(origin: &Origin) -> String {
         },
         Origin::GitHub(r) | Origin::GitLab(r) => {
             assert!(!r.package.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
-            let slug = if let Origin::GitHub {..} = origin { "gh" } else { "lab" };
+            let slug = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
             format!("{slug},{},{},{}.html", r.repo.owner, r.repo.repo, r.package)
-        }
+        },
     }
 }
 
@@ -1265,7 +1240,6 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         Box::pin(render_crate_page(state.clone(), origin, cache_time))
     }, purge).await?))
 }
-
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1493,7 +1467,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<
     }
 
     let trailer_pos = page_cached.len() - 8; // The worst data format :)
-    let is_awful_format = page_cached[trailer_pos .. trailer_pos + 4] == CACHE_MAGIC_TAG[..];
+    let is_awful_format = page_cached[trailer_pos..trailer_pos + 4] == CACHE_MAGIC_TAG[..];
 
     if !is_awful_format {
         Ok(rmp_serde::from_slice::<CachedPage>(&page_cached).map_err(|e| {
@@ -1632,11 +1606,10 @@ impl Rendered {
             return Ok(());
         }
         let body = match &mut self.page {
-            Page::Html(_, body) |
-            Page::Feed(_, body) => body,
+            Page::Html(_, body) | Page::Feed(_, body) => body,
             Page::Redirect(..) => return Ok(()),
         };
-        let mut out = Vec::with_capacity(body.len()/6 + 1000);
+        let mut out = Vec::with_capacity(body.len() / 6 + 1000);
         let mut params = brotli::enc::BrotliEncoderParams::default();
         params.quality = 11;
         params.size_hint = body.len();
@@ -1741,7 +1714,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                     Err(e) => {
                         should_purge_now = false;
                         error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
-                    }
+                    },
                 }
             } else {
                 should_purge_now = false;
@@ -2267,12 +2240,12 @@ impl actix_web::ResponseError for ServerError {
 #[inline(never)]
 fn minify_html(page: &mut Vec<u8>) {
     blocking::watch("minify", || {
-    let mut m = html_minifier::HTMLMinifier::new();
-    // digest wants bytes anyway
-    if let Ok(()) = m.digest(&page) {
-        let out = m.get_html();
-        page.clear();
-        page.extend_from_slice(out);
-    }
+        let mut m = html_minifier::HTMLMinifier::new();
+        // digest wants bytes anyway
+        if let Ok(()) = m.digest(&page) {
+            let out = m.get_html();
+            page.clear();
+            page.extend_from_slice(out);
+        }
     });
 }

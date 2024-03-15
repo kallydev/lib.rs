@@ -1,18 +1,16 @@
-use util::{CowAscii, SmolStr};
-use std::sync::Arc;
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::Duration;
+use github_v3::{StatusCode, StreamExt};
+use log::{info, warn};
 use repo_url::SimpleRepo;
+use serde::{Deserialize, Serialize};
 use simple_cache::TempCache;
+use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
-use github_v3::StatusCode;
-use serde::{Deserialize, Serialize};
-use log::{warn, info};
-use github_v3::StreamExt;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::sync::Mutex as AsyncMutex;
+use util::{CowAscii, SmolStr};
 
 mod model;
 pub use crate::model::*;
@@ -52,7 +50,8 @@ quick_error! {
 }
 
 impl Error {
-    #[must_use] pub fn context(self, ctx: &'static str) -> Self {
+    #[must_use]
+    pub fn context(self, ctx: &'static str) -> Self {
         match self {
             Error::Json(e, _) => Error::Json(e, Some(ctx)),
             as_is => as_is,

@@ -1,38 +1,19 @@
-use std::sync::Arc;
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
-use ahash::HashSetExt;
-use tantivy::tokenizer::SimpleTokenizer;
-use tantivy::tokenizer::TextAnalyzer;
 use crate::stemmer::CustomNormalizer;
+use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use categories::Synonyms;
 use itertools::Itertools;
-use levenshtein_automata::Distance;
-use levenshtein_automata::LevenshteinAutomatonBuilder;
-use log::debug;
+use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
+use log::{debug, error, info, warn};
 use rich_crate::Origin;
-use tantivy::tokenizer::Token;
-use tantivy::tokenizer::TokenStream;
-use tantivy::tokenizer::Tokenizer;
-use util::pick_top_n_unstable_by;
-use util::smol_fmt;
-use std::{fs, path::Path};
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
 use tantivy::collector::TopDocs;
-use tantivy::query::FuzzyTermQuery;
-use tantivy::query::MoreLikeThisQuery;
-use tantivy::query::Query;
-use tantivy::query::QueryParser;
-use tantivy::query::QueryParserError;
-use tantivy::query::TermQuery;
+use tantivy::query::{FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, QueryParserError, TermQuery};
 use tantivy::schema::*;
-use tantivy::SegmentReader;
-use tantivy::TantivyError;
-use tantivy::{Index, IndexWriter};
-use util::crate_name_fuzzy_eq;
-use util::CowAscii;
-use util::SmolStr;
-use log::{warn, info, error};
+use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
+use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
+use util::{crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, CowAscii, SmolStr};
 
 mod stemmer;
 
@@ -324,7 +305,6 @@ impl CrateSearchIndex {
         sort_results_and_discard_irrelevant(&mut docs);
 
         self.normalize_keywords(&mut docs);
-
         let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
         let mut keywords: Vec<_> = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
 
@@ -354,9 +334,12 @@ impl CrateSearchIndex {
                         d.score *= 0.5;
                     }
                 }
+
                 self.normalize_keywords(&mut more_docs);
-                docs.append(&mut more_docs);
+
+                docs.append(&mut more_docs); drop(more_docs);
                 sort_results_and_discard_irrelevant(&mut docs);
+
                 let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
                 keywords = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
             }
@@ -441,7 +424,7 @@ impl CrateSearchIndex {
                 dym_scores.push((score / f32::from(dist), word));
             }
         }
-        pick_top_n_unstable_by(&mut dym_scores, 3, |a,b| b.0.total_cmp(&a.0));
+        pick_top_n_unstable_by(&mut dym_scores, 3, |a, b| b.0.total_cmp(&a.0));
 
         Ok(dym_scores.into_iter().map(|(_, w)| w.into_inner().into()).collect())
     }
@@ -556,10 +539,7 @@ impl CrateSearchIndex {
                 Some(another) => another,
             };
         }
-        Some(DividingKeywordSet {
-            dividing: dividing_keywords,
-            too_common,
-        })
+        Some(DividingKeywordSet { dividing: dividing_keywords, too_common })
     }
 
     /// Find a keyword that splits the set into two distinctive groups
@@ -614,10 +594,7 @@ impl CrateSearchIndex {
             .max_by_key(|&(_, (pop, weight))| if pop >= 10 && pop <= good_pop { weight * 2 } else { weight })
             .map(|(k, _)| k);
 
-        DividingKeywords {
-            dividing,
-            too_common: too_common_word,
-        }
+        DividingKeywords { dividing, too_common: too_common_word }
     }
 }
 
@@ -650,7 +627,7 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
         let max_ranking_in_top = better_half.iter().map(|c| c.crate_base_score).max_by(f32::total_cmp).unwrap_or(0.);
         // always include crates well-known enough that users expect to see them,
         // unless their score is so low they're deprecated/obsolete.
-        let high_downloads = (max_downloads_in_top * 9/10).max(100_000);
+        let high_downloads = (max_downloads_in_top * 9 / 10).max(100_000);
         let high_rank_score = (max_ranking_in_top * 0.97).max(0.55);
         interesting_crate_indices.extend(better_half.iter().enumerate().skip(3)
             .filter(|(_, c)| c.crate_base_score >= high_rank_score)
@@ -729,7 +706,7 @@ fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, quer
 
     // if the query is specific and contains _-,
     // it's more likely a crate name search than a keyword search
-    let query_is_specific = query_text.contains(['-','_']) || query_text.len() > 15;
+    let query_is_specific = query_text.contains(['-', '_']) || query_text.len() > 15;
 
     let mut boosted_matches = 0;
     for doc in docs.iter_mut() {
@@ -873,7 +850,6 @@ impl Indexer {
     }
 }
 
-
 #[derive(Clone)]
 struct KewordTokenizer(Arc<Synonyms>);
 
@@ -888,10 +864,12 @@ impl TokenStream for KeywordTokenStream<'_> {
         debug_assert!(self.tok.position < isize::MAX as _, "{:?}", self.src);
         &self.tok
     }
+
     fn token_mut(&mut self) -> &mut Token {
         debug_assert!(self.tok.position < isize::MAX as _, "{:?}", self.src);
         &mut self.tok
     }
+
     fn advance(&mut self) -> bool {
         for kw in self.src.by_ref() {
             if kw.is_empty() {
@@ -921,6 +899,7 @@ impl TokenStream for KeywordTokenStream<'_> {
 
 impl Tokenizer for KewordTokenizer {
     type TokenStream<'a> = KeywordTokenStream<'a>;
+
     fn token_stream<'a>(&'a mut self, src: &'a str) -> Self::TokenStream<'a> {
         KeywordTokenStream {
             tok: Token {

@@ -1,22 +1,14 @@
-use ahash::HashSet;
-use ahash::HashSetExt;
+use crate::{templates, Page};
+use ahash::{HashSet, HashSetExt};
 use anyhow::Error;
-use categories::CATEGORIES;
-use categories::Category;
-use kitchen_sink::SortOrder;
-use crate::Page;
-use crate::templates;
+use categories::{Category, CATEGORIES};
 use futures::stream::StreamExt;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::MaintenanceStatus;
-use kitchen_sink::RendCtx;
+use kitchen_sink::{ArcRichCrateVersion, KitchenSink, MaintenanceStatus, RendCtx, SortOrder};
 use log::error;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
-use tokio::time::Instant;
-use tokio::time::timeout_at;
+use tokio::time::{timeout_at, Instant};
 use util::SmolStr;
 
 /// Data for category page template

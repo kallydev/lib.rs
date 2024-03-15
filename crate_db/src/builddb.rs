@@ -1,16 +1,13 @@
-use parse_cfg::Target;
+use ahash::{HashMap, HashMapExt};
+use log::{error, info};
 use once_cell::sync::Lazy;
-use ahash::HashMap;
-use ahash::HashMapExt;
-use log::{info, error};
 use parking_lot::Mutex;
+use parse_cfg::Target;
 use rich_crate::Origin;
 use rusqlite::*;
 use semver::Version as SemVer;
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
-use std::panic::RefUnwindSafe;
-use std::panic::UnwindSafe;
+use std::collections::{BTreeMap, BTreeSet};
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::Path;
 
 
@@ -142,36 +139,27 @@ impl CompatRanges {
         }
     }
 
-    #[must_use] pub fn oldest_ok(&self) -> Option<RustcMinorVersion> {
-        self.ok.keys().copied().next()
-    }
+    #[must_use]
+    pub fn oldest_ok(&self) -> Option<RustcMinorVersion> { self.ok.keys().copied().next() }
 
-    #[must_use] pub fn newest_bad(&self) -> Option<RustcMinorVersion> {
-        self.bad.keys().rev().copied().next()
-    }
+    #[must_use]
+    pub fn newest_bad(&self) -> Option<RustcMinorVersion> { self.bad.keys().rev().copied().next() }
 
-    #[must_use] pub fn newest_bad_compat(&self) -> Option<(RustcMinorVersion, Compat)> {
-        self.bad.iter().rev().map(|(&c, v)| (c, v.0)).next()
-    }
+    #[must_use]
+    pub fn newest_bad_compat(&self) -> Option<(RustcMinorVersion, Compat)> { self.bad.iter().rev().map(|(&c, v)| (c, v.0)).next() }
 
-    pub fn remove_uncertain_self_failures(&mut self) {
-        self.bad.retain(|_, c| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::BrokenDeps);
-    }
+    pub fn remove_uncertain_self_failures(&mut self) { self.bad.retain(|_, c| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::BrokenDeps); }
 
     pub fn normalize(&mut self) {
         // First delete false positives. Cargo has this problem that it fails open when
         // it's too old to even recognize new unstable features. Non-contiguous MSRV ranges would be confusing,
         // so we simplify it to first stable version that does support the feature.
         if let Some(newest_bad) = self.newest_bad_certain() {
-            self.ok.retain(|&ok_ver, _| {
-                ok_ver > newest_bad
-            });
+            self.ok.retain(|&ok_ver, _| ok_ver > newest_bad);
         }
         // Then remove all spurious failures
         if let Some(oldest_ok) = self.oldest_ok() {
-            self.bad.retain(|&bad_ver, _| {
-                bad_ver < oldest_ok
-            });
+            self.bad.retain(|&bad_ver, _| bad_ver < oldest_ok);
         }
     }
 
@@ -233,7 +221,8 @@ pub enum Compat {
 impl Compat {
     #[allow(clippy::should_implement_trait)]
     #[track_caller]
-    #[must_use] pub fn from_str(s: &str) -> Self {
+    #[must_use]
+    pub fn from_str(s: &str) -> Self {
         match s {
             "Y" => Compat::VerifiedWorks,
             "y" => Compat::ProbablyWorks,
@@ -262,14 +251,13 @@ impl Compat {
         }
     }
 
-    #[must_use] pub fn is_better(&self, other: &Compat) -> bool {
-        (self.successful() && !other.successful()) ||
-            (self.successful() == other.successful() && self.certainity() > other.certainity())
+    #[must_use]
+    pub fn is_better(&self, other: &Compat) -> bool {
+        (self.successful() && !other.successful()) || (self.successful() == other.successful() && self.certainity() > other.certainity())
     }
 
-    #[must_use] pub fn as_char(self) -> char {
-        self as u8 as char
-    }
+    #[must_use]
+    pub fn as_char(self) -> char { self as u8 as char }
 }
 
 impl BuildDb {
@@ -404,7 +392,7 @@ impl BuildDb {
                 _ => {
                     prev = c.oldest_ok_certain().zip(Some(ver));
                     changes_left = 8;
-                }
+                },
             }
         }
     }

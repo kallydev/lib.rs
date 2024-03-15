@@ -1,32 +1,16 @@
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
+use crate::{url_domain, Page};
+use ahash::{HashMap, HashMapExt, HashSet};
 use chrono::prelude::*;
-use util::pick_top_n_unstable_by;
-use util::sort_top_n_unstable_by;
-use crate::Page;
-use crate::url_domain;
 use futures::stream::StreamExt;
-use kitchen_sink::ABlockReason;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CrateOwner;
-use kitchen_sink::CrateOwnerRow;
-use kitchen_sink::CrateOwners;
-use kitchen_sink::CResult;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Org;
-use kitchen_sink::OwnerKind;
-use kitchen_sink::RichAuthor;
-use kitchen_sink::Rustacean;
-use kitchen_sink::SocialAccount;
-use kitchen_sink::UserType;
+use kitchen_sink::{
+    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners, KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, SocialAccount, UserType
+};
 use log::error;
 use rich_crate::MaintenanceStatus;
-use util::SmolStr;
 use std::borrow::Cow;
-use std::cmp::Ordering;
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use url::Url;
+use util::{pick_top_n_unstable_by, sort_top_n_unstable_by, SmolStr};
 
 pub struct OwnedCrate {
     pub(crate) krate: ArcRichCrateVersion,
@@ -154,7 +138,7 @@ impl<'a> AuthorPage<'a> {
         if !keywords.is_empty() {
             let num_keywords = (1 + founder_total / 2 + member_total / 3).clamp(2, 7);
             let cmp = |a: &(&str, f32), b: &(&str, f32)| b.1.total_cmp(&a.1).then_with(move || a.0.cmp(b.0));
-            sort_top_n_unstable_by(&mut keywords, num_keywords*2, cmp);
+            sort_top_n_unstable_by(&mut keywords, num_keywords * 2, cmp);
 
             if keywords.len() > num_keywords {
                 // avoid ["foo-bar", "foo", "bar"]
@@ -215,8 +199,9 @@ impl<'a> AuthorPage<'a> {
                 })
             })
             .buffered(8)
-            .filter_map(|f| async move {f})
-            .collect().await
+            .filter_map(|f| async move { f })
+            .collect()
+            .await
     }
 
     pub(crate) fn name(&self) -> Option<&str> {

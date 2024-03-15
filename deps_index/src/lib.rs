@@ -3,13 +3,12 @@
 mod index;
 pub use index::*;
 use rich_crate::Origin;
-use triomphe::Arc;
 use std::path::PathBuf;
+use triomphe::Arc;
 
 mod deps_stats;
 mod index_of_git_crates;
-pub use crates_index::Crate as CratesIndexCrate;
-pub use crates_index::Version as CratesIndexVersion;
+pub use crates_index::{Crate as CratesIndexCrate, Version as CratesIndexVersion};
 pub use deps_stats::*;
 
 #[derive(Debug, Clone, thiserror::Error)]

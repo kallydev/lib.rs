@@ -1,9 +1,7 @@
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Origin;
+use kitchen_sink::{KitchenSink, Origin};
 use repo_url::Repo;
 use std::io;
-use std::io::BufRead;
-use std::io::Write;
+use std::io::{BufRead, Write};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

@@ -1,27 +1,16 @@
-use std::cmp::Reverse;
-use ahash::HashMap;
-use ahash::HashMapExt;
+use crate::{templates, Page, Urler};
+use ahash::{HashMap, HashMapExt};
 use blocking::block_in_place;
-use categories::CATEGORIES;
-use categories::Category;
-use categories::CategoryMap;
+use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;
 use futures::TryFutureExt;
-use kitchen_sink::DepsStats;
-use crate::Page;
-use crate::templates;
-use crate::Urler;
-use kitchen_sink::CompatByCrateVersion;
-use kitchen_sink::CrateOwnerStat;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Origin;
-use kitchen_sink::RendCtx;
+use kitchen_sink::{CompatByCrateVersion, CrateOwnerStat, DepsStats, KitchenSink, Origin, RendCtx};
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
 use rand::seq::SliceRandom;
 use render_readme::Renderer;
-use util::smol_fmt;
-use util::SmolStr;
+use std::cmp::Reverse;
+use util::{smol_fmt, SmolStr};
 
 #[derive(Debug)]
 pub struct GlobalStats {
@@ -64,7 +53,8 @@ impl GlobalStats {
         format!("{:.1}×", val.0 as f64 / val.1 as f64)
     }
 
-    #[must_use] pub(crate) fn dl_ratio_up(&self) -> bool {
+    #[must_use]
+    pub(crate) fn dl_ratio_up(&self) -> bool {
         let r1 = self.dl_per_day_this_year.0 as f64 / self.dl_per_day_this_year.1 as f64;
         let r2 = self.dl_per_day_last_year.0 as f64 / self.dl_per_day_last_year.1 as f64;
         r1 > r2
@@ -136,17 +126,20 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let rustc_usage = kitchen_sink.get_rust_usage_crates_io_stats().map(make_rustc_usage_chart);
     let dl = block_in_place("dl-total", || downloads_over_time(start, end, kitchen_sink))?;
 
-    assert!(dl.len() >= 52*2);
-    let this_year = &dl[dl.len()-52..];
-    let last_year = &dl[dl.len()-52*2..dl.len()-52];
+    assert!(dl.len() >= 52 * 2);
+    let this_year = &dl[dl.len() - 52..];
+    let last_year = &dl[dl.len() - 52 * 2..dl.len() - 52];
 
     fn sum2(s: &[(u64, u64)]) -> (u64, u64) {
         let mut a_sum = 0;
         let mut b_sum = 0;
-        for &(a, b) in s { a_sum += a; b_sum += b; }
+        for &(a, b) in s {
+            a_sum += a;
+            b_sum += b;
+        }
         (a_sum, b_sum)
     }
-    let max_daily_downloads_rate = this_year.iter().map(move |(d, e)| (d/5).max(e/2)).max().unwrap_or(0) as u32;
+    let max_daily_downloads_rate = this_year.iter().map(move |(d, e)| (d / 5).max(e / 2)).max().unwrap_or(0) as u32;
     let downloads_this_year = sum2(this_year);
     let downloads_last_year = sum2(last_year);
     let max_downloads_per_week = dl.iter().map(|(a, b)| a + b).max().unwrap_or(0);
@@ -172,7 +165,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         0..=1 => "≤1 week".to_string(),
         2..=4 => format!("≤{n} weeks"),
         5 => "≤1 month".to_string(),
-        6..=51 => format!("≤{} months", (f64::from(n) / (365./12./7.)).round()),
+        6..=51 => format!("≤{} months", (f64::from(n) / (365. / 12. / 7.)).round()),
         52 => "≤1 year".to_string(),
         _ => format!("≤{} years", (f64::from(n) / 52.).round()),
     };
@@ -200,7 +193,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         // vsm(deps_stats, "System dirs", &["directories", "dirs", "directories-next", "dirs-next"]).unwrap(),
     ];
 
-    let start_week_offset = start.ordinal0()/7;
+    let start_week_offset = start.ordinal0() / 7;
     let total_crate_num = index.number_of_all_crates()? as u32;
     let mut tmp_sum = 0;
     let stats = GlobalStats {
@@ -258,7 +251,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
 }
 
 fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32)> {
-    data.sort_unstable_by(|a,b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    data.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
 
     let mut out: Vec<_> = data.into_iter().map(|(ver, is_nightly, cnt)| {
         (ver, is_nightly, cnt, 0, 0)
@@ -273,7 +266,7 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     }
 
     // x-nightly is older than x-stable
-    out.sort_unstable_by(|a,b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    out.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
 
     let mut sum = 0;
     for (_, _, cnt, running_total, _) in &mut out {
@@ -284,7 +277,7 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     let sum_scale = 100. / sum as f64;
     out.into_iter()
         .filter(|&(_, nightly, ..)| !nightly)
-        .filter(|&(ver, ..)| ver >= 65 || ver%5 == 0)
+        .filter(|&(ver, ..)| ver >= 65 || ver % 5 == 0)
         .filter(|&(.., total, _)| (total as f64) < (sum as f64 * 0.999))
         .map(move |(ver, _, _, total, total_nightly)| {
             let stable = total as f64 * sum_scale;
@@ -329,7 +322,6 @@ impl Vs {
         PAL[n % PAL.len()]
     }
 }
-
 
 #[allow(unused)]
 #[derive(Debug)]
@@ -438,7 +430,7 @@ impl Compat {
 
 fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version: u16) -> Result<Vec<Compat>, anyhow::Error> {
     // (ok, maybe, not), [0] is unused
-    let mut rustc_versions = vec![Compat::default(); (max_rust_version+1) as usize];
+    let mut rustc_versions = vec![Compat::default(); (max_rust_version + 1) as usize];
 
     for c in compat.values() {
         // can't compile at all
@@ -718,7 +710,7 @@ fn postprocess_treebox_items(items: &mut [TreeBox]) {
         let c = [
             (c[0] as f32 * x + (1. - x) * 200.) as u8,
             (c[1] as f32 * x + (1. - x) * 100.) as u8,
-            (c[2] as f32 * x + (1. - x) * 200.) as u8
+            (c[2] as f32 * x + (1. - x) * 200.) as u8,
         ];
         let mut l = lab::Lab::from_rgb(&c);
         l.l = (l.l + 90.) * 0.5; // fix my bad palette
@@ -756,7 +748,7 @@ fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start:
     let mut sum = 0;
     for o in all_owners {
         // account creation history
-        let (y,m,_d) = o.created_at;
+        let (y, m, _d) = o.created_at;
         if y < 2015 || (y == 2015 && m < 5) {
             sum += 1;
             continue;
@@ -827,8 +819,13 @@ pub struct Bucket {
 }
 
 impl Bucket {
-    #[must_use] pub(crate) fn new(threshold: u32) -> Self {
-        Self { threshold, count: 0, examples: Vec::with_capacity(BUCKET_MAX_EXAMPLES) }
+    #[must_use]
+    pub(crate) fn new(threshold: u32) -> Self {
+        Self {
+            threshold,
+            count: 0,
+            examples: Vec::with_capacity(BUCKET_MAX_EXAMPLES),
+        }
     }
 }
 

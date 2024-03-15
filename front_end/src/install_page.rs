@@ -1,16 +1,9 @@
-use crate::make_link_fixer;
-use crate::Page;
-use crate::templates;
+use crate::{make_link_fixer, templates, Page};
 use kitchen_sink::KitchenSink;
 use log::warn;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Renderer;
-use rich_crate::Origin;
-use rich_crate::Readme;
-use rich_crate::RichCrateVersion;
-use std::time::Duration;
-use std::time::Instant;
+use render_readme::{Links, LinksContext, Renderer};
+use rich_crate::{Origin, Readme, RichCrateVersion};
+use std::time::{Duration, Instant};
 
 pub struct InstallPage<'a> {
     pub is_dev: bool,

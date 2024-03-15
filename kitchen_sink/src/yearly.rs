@@ -1,31 +1,24 @@
-use chrono::{Datelike, Utc};
-use ahash::HashMapExt;
-use util::PushInCapacity;
 use crate::MiniVer;
+use ahash::{HashMap, HashMapExt};
+use chrono::{Datelike, Utc};
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use serde_big_array::BigArray;
+pub use simple_cache::Error;
 use simple_cache::TempCache;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::{RefUnwindSafe, UnwindSafe};
-use ahash::HashMap;
-use serde_big_array::BigArray;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use serde::{Serialize, Deserialize};
-pub use simple_cache::Error;
+use util::PushInCapacity;
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]
-pub struct DailyDownloads(
-    #[serde(with = "BigArray")]
-    pub [u32; 366]
-);
+pub struct DailyDownloads(#[serde(with = "BigArray")] pub [u32; 366]);
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct AnnualDownloads(
-    #[serde(with = "BigArray")]
-    pub [u64; 366]
-);
+pub struct AnnualDownloads(#[serde(with = "BigArray")] pub [u64; 366]);
 
 type PerVersionDownloads = HashMap<MiniVer, DailyDownloads>;
 type ByYearCache = HashMap<u16, Arc<TempCache<PerVersionDownloads>>>;
@@ -139,7 +132,7 @@ impl AllDownloads {
                     *day = (*day).min(moving_max * 3 / 2 + 100);
                     moving_max = *day;
                 } else {
-                    moving_max = moving_max * 7/8;
+                    moving_max = moving_max * 7 / 8;
                 }
             }
         }
@@ -176,7 +169,7 @@ fn remove_bot_traffic_noise(dl_per_version: &mut PerVersionDownloads) {
 
         version_dls.sort_unstable();
         // 16th %-ile or max 100 non-junk versions in use
-        let sample_min_from = version_dls.len().saturating_sub(100).max(version_dls.len()/6);
+        let sample_min_from = version_dls.len().saturating_sub(100).max(version_dls.len() / 6);
         *v_min = version_dls[sample_min_from];
         *v_max = version_dls.last().copied().unwrap_or(0);
 
@@ -204,9 +197,9 @@ fn remove_bot_traffic_noise(dl_per_version: &mut PerVersionDownloads) {
 
             // take minimum downloads of any version, especially if there are many versions
             // and use it as a noise floor for all versions
-            let noise_floor = (u32::from(dl_min).min((100 + u32::from(dl_max))/4) / 5_u32.saturating_sub(unique_ver_cnt.into()).max(1)).max(25);
+            let noise_floor = (u32::from(dl_min).min((100 + u32::from(dl_max)) / 4) / 5_u32.saturating_sub(unique_ver_cnt.into()).max(1)).max(25);
             let keep = dl_sum.saturating_sub(noise_floor.into());
-            let round = (dl_sum - keep)/2;
+            let round = (dl_sum - keep) / 2;
             for daily in &mut *dls {
                 let rescaled = ((u64::from(*daily) * keep + round) / dl_sum) as u32;
                 debug_assert!(rescaled <= *daily);

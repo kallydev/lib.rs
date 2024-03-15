@@ -1,28 +1,19 @@
-pub use cargo_toml::Dependency;
-pub use cargo_toml::{DepsSet, Resolver, FeatureSet, MaintenanceStatus, TargetDepsSet};
-pub use manifest::Detail;
-pub use manifest::DetailedFeatures;
-pub use parse_cfg::{Cfg, Target};
+use crate::{Author, Markup, Origin, Readme, SmolStr};
 use ahash::HashMap;
+pub use cargo_toml::{Dependency, DepsSet, FeatureSet, MaintenanceStatus, Resolver, TargetDepsSet};
 use cargo_toml::{Manifest, OptionalFile};
-use crate::Author;
-use crate::Markup;
-use crate::Origin;
-use crate::Readme;
-use crate::SmolStr;
 use either::Either;
-use manifest::IdentifiedBinFile;
-use manifest::{is_no_std_feature, is_no_std_keyword};
+use manifest::{is_no_std_feature, is_no_std_keyword, IdentifiedBinFile};
+pub use manifest::{Detail, DetailedFeatures};
+pub use parse_cfg::{Cfg, Target};
 use repo_url::Repo;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::iter::FusedIterator;
-use udedokei::synscrape::FeaturesEnableItems;
-use udedokei::synscrape::TextFromSourceCode;
-use util::{PushString, CowAscii};
+use udedokei::synscrape::{FeaturesEnableItems, TextFromSourceCode};
+use util::{CowAscii, PushString};
 
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
@@ -157,7 +148,8 @@ impl RichCrateVersion {
     }
 
     /// Only explicitly-specified authors
-    #[must_use] pub fn authors(&self) -> impl FusedIterator<Item = Author> + '_ {
+    #[must_use]
+    pub fn authors(&self) -> impl FusedIterator<Item = Author> + '_ {
         match self.package_authors.as_slice() {
             [one] => Either::Left(one.split(',')), // common mistake to use comma-separated string
             rest => Either::Right(rest.iter().map(|s| s.as_str())),
@@ -173,14 +165,15 @@ impl RichCrateVersion {
     pub fn file_in_http_repo_url(&self, file_name: &str) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("").trim_end_matches('/');
-            let file_rel_path = format!("{relpath}{}{file_name}", if !relpath.is_empty() {"/"} else {""});
+            let file_rel_path = format!("{relpath}{}{file_name}", if !relpath.is_empty() { "/" } else { "" });
 
             let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
             repo.canonical_http_url_sha1(&file_rel_path, sha1)
         })
     }
 
-    #[must_use] pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
+    #[must_use]
+    pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
             // URLs with sha1 are ugly, so use them only if we know the sha1 is valid.
@@ -197,7 +190,8 @@ impl RichCrateVersion {
         })
     }
 
-    #[must_use] pub fn repository_http_url_at_sha1(&self, sha1: &[u8; 20]) -> Option<String> {
+    #[must_use]
+    pub fn repository_http_url_at_sha1(&self, sha1: &[u8; 20]) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
             repo.canonical_http_url_sha1(relpath, Some(*sha1))
@@ -227,7 +221,8 @@ impl RichCrateVersion {
         self.derived.bin_file.as_deref()
     }
 
-    #[must_use] pub fn lib_file_markdown(&self) -> Option<Markup> {
+    #[must_use]
+    pub fn lib_file_markdown(&self) -> Option<Markup> {
         self.derived.lib_file.as_ref().and_then(|code| {
             let out = extract_doc_comments(code);
             if !out.trim_start().is_empty() {
@@ -343,7 +338,6 @@ pub trait ManifestExt {
 }
 
 impl ManifestExt for Manifest {
-
     fn license_name(&self) -> Option<&str> {
         self.package().license().map(|s| match s {
             "" => "(unspecified)",
@@ -424,13 +418,13 @@ impl ManifestExt for Manifest {
 
             for (dep_key, dep) in src.iter().take(MAX_DEPS) {
                 dest.entry(dep_key.as_str().into())
-                .and_modify(|d| {
-                    // otherwise don't add platform info to existing cross-platform deps
-                    if !d.only_for_targets.is_empty() {
-                        d.only_for_targets.push(target.clone());
-                    }
-                })
-                .or_insert_with(|| new_dep(dep_key, dep, Some(target.clone())));
+                    .and_modify(|d| {
+                        // otherwise don't add platform info to existing cross-platform deps
+                        if !d.only_for_targets.is_empty() {
+                            d.only_for_targets.push(target.clone());
+                        }
+                    })
+                    .or_insert_with(|| new_dep(dep_key, dep, Some(target.clone())));
             }
         }
 
@@ -515,7 +509,7 @@ impl ManifestExt for Manifest {
             // dev deps are completely unimportant, and omit for any excuse
             dev.remove(dep_key.as_str());
         }
-        for (dep_key, _) in &build {
+        for dep_key in build.keys() {
             dev.remove(dep_key.as_str());
         }
 
@@ -557,11 +551,11 @@ impl ManifestExt for Manifest {
                                 .or_insert_with(|| (w, dep.package.clone(), show_first));
                         });
                 });
-                group_counts.retain(|_, (c, _, _)| {
+                group_counts.retain(|_, (c, ..)| {
                     // too-big groups are not that useful, because items within groups don't get secondary grouping
-                    let limit = 30.min(2*deps.len() as u32);
+                    let limit = 30.min(2 * deps.len() as u32);
                     if *c > limit {
-                        *c -= (*c - limit)/2;
+                        *c -= (*c - limit) / 2;
                     }
                     *c > 4
                 });
@@ -580,10 +574,7 @@ impl ManifestExt for Manifest {
                         let show_first = use_enabled_by_default && dep.enabled_by_default && (dep.only_for_features.len() + dep.only_for_targets.len()) < 5;
                         (!show_first, dep.package.clone(), Reverse(!0), "")
                     });
-                (
-                    group_by,
-                    dep.user_alias.clone(),
-                )
+                (group_by, dep.user_alias.clone())
             });
             deps
         }
@@ -622,7 +613,8 @@ pub struct RichDep {
 }
 
 impl RichDep {
-    #[must_use] pub fn origin(&self) -> Origin {
+    #[must_use]
+    pub fn origin(&self) -> Origin {
         if let Some(repo) = self.dep.git().and_then(|git| Repo::new(git).ok()).and_then(|r| Origin::from_repo(&r, &self.package)) {
             repo
         } else {
@@ -707,7 +699,8 @@ pub struct CrateVersionSourceData {
     pub suspicious_binary_files: Vec<IdentifiedBinFile>,
 }
 
-#[must_use] pub fn extract_doc_comments(code: &str) -> String {
+#[must_use]
+pub fn extract_doc_comments(code: &str) -> String {
     let mut out = String::with_capacity(code.len() / 2);
     let mut is_in_block_mode = false;
     for l in code.lines() {

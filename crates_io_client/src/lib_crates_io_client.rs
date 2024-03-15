@@ -1,18 +1,16 @@
-use std::time::Duration;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 pub use simple_cache::Error;
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use fetcher::Fetcher;
-use simple_cache::SimpleFetchCache;
-use simple_cache::TempCacheJson;
+use simple_cache::{SimpleFetchCache, TempCacheJson};
 
 use std::path::Path;
-use urlencoding::Encoded;
-use urlencoding::encode;
+use urlencoding::{encode, Encoded};
 mod crate_deps;
 mod crate_meta;
 mod crate_owners;
@@ -44,8 +42,8 @@ impl CratesIoClient {
         let fetcher = Arc::new(Fetcher::new(4));
         Ok(Self {
             metacache: SimpleFetchCache::new(cache_base_path.join("cratesiometadb.bin"), fetcher.clone(), true)?,
-            ownerscache1: TempCacheJson::new(cache_base_path.join("cratesioowners1.bin"), fetcher.clone(), Duration::from_secs(3600*24*14))?,
-            ownerscache2: TempCacheJson::new(cache_base_path.join("cratesioowners2.bin"), fetcher.clone(), Duration::from_secs(3600*24*15))?,
+            ownerscache1: TempCacheJson::new(cache_base_path.join("cratesioowners1.bin"), fetcher.clone(), Duration::from_secs(3600 * 24 * 14))?,
+            ownerscache2: TempCacheJson::new(cache_base_path.join("cratesioowners2.bin"), fetcher.clone(), Duration::from_secs(3600 * 24 * 15))?,
             readmes: SimpleFetchCache::new(cache_base_path.join("readmes.db"), fetcher.clone(), false)?,
             tarballs_path: cache_base_path.join("tarballs"),
             fetcher,

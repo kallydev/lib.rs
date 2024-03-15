@@ -1,17 +1,13 @@
-pub use futures::StreamExt;
-pub use reqwest::header::HeaderMap;
-pub use reqwest::header::HeaderValue;
-pub use reqwest::StatusCode;
-pub use reqwest::Url;
 use futures::Stream;
-use reqwest::header::ACCEPT;
-use reqwest::header::AUTHORIZATION;
+pub use futures::StreamExt;
+pub use reqwest::header::{HeaderMap, HeaderValue};
+use reqwest::header::{ACCEPT, AUTHORIZATION};
+pub use reqwest::{StatusCode, Url};
 use serde::de::DeserializeOwned;
-use std::panic::RefUnwindSafe;
-use std::panic::UnwindSafe;
-use std::sync::Arc;
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::SeqCst;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 /// Response from the API
@@ -86,7 +82,8 @@ impl Builder {
     /// Panics if query string has been added.
     ///
     /// It's appended raw, so must be URL-safe.
-    #[must_use] pub fn path(mut self, url_part: &'static str) -> Self {
+    #[must_use]
+    pub fn path(mut self, url_part: &'static str) -> Self {
         debug_assert_eq!(url_part, url_part.trim_matches('/'));
         assert!(!self.query_string_started);
 
@@ -99,7 +96,8 @@ impl Builder {
     /// or after a call to `query()`, starts adding fragments to the query string with no delimiters.
     ///
     /// The arg is URL-escaped, so it's safe to use any user-supplied data.
-    #[must_use] pub fn arg(mut self, arg: &str) -> Self {
+    #[must_use]
+    pub fn arg(mut self, arg: &str) -> Self {
         if !self.query_string_started {
             self.url.push('/');
         }
@@ -114,7 +112,8 @@ impl Builder {
     /// # github_v3::Client::new(None)
     /// .get().path("search/users").query("q=").arg("somestring");
     /// ```
-    #[must_use] pub fn query(mut self, query_string: &str) -> Self {
+    #[must_use]
+    pub fn query(mut self, query_string: &str) -> Self {
         debug_assert!(!query_string.starts_with('?'));
         debug_assert!(!query_string.starts_with('&'));
         self.url.push(if self.query_string_started { '&' } else { '?' });
@@ -129,7 +128,7 @@ impl Builder {
         Ok(Response {
             client: self.client,
             config: self.config,
-            res
+            res,
         })
     }
 }
@@ -162,14 +161,15 @@ impl Client {
     }
 
     /// Takes API token for authenticated requests (make the token in GitHub settings)
-    #[must_use] pub fn new(token: Option<&str>) -> Self {
+    #[must_use]
+    pub fn new(token: Option<&str>) -> Self {
         let mut default_headers = HeaderMap::with_capacity(2);
         default_headers.insert(ACCEPT, HeaderValue::from_static("application/vnd.github.v3+json"));
         default_headers.insert("X-GitHub-Api-Version", HeaderValue::from_static("2022-11-28"));
 
         Self {
             config: ConfigInner {
-                authorization_header: token.and_then(|token| HeaderValue::from_str(&format!("token {token}")).ok())
+                authorization_header: token.and_then(|token| HeaderValue::from_str(&format!("token {token}")).ok()),
             },
             inner: Arc::new(ClientInner {
                 client: reqwest::Client::builder()
@@ -189,14 +189,15 @@ impl Client {
     pub fn with_authorization(&self, header: Option<&str>) -> Self {
         Self {
             config: ConfigInner {
-                authorization_header: header.and_then(|header| HeaderValue::from_str(header).ok())
+                authorization_header: header.and_then(|header| HeaderValue::from_str(header).ok()),
             },
             inner: self.inner.clone(),
         }
     }
 
     /// Make a new request to the API.
-    #[must_use] pub fn get(&self) -> Builder {
+    #[must_use]
+    pub fn get(&self) -> Builder {
         let mut url = String::with_capacity(100);
         url.push_str("https://api.github.com");
         Builder {
@@ -281,7 +282,8 @@ impl ClientInner {
 
     /// GitHub's `x-ratelimit-reset` header
     pub fn rate_limit_reset(headers: &HeaderMap) -> Option<SystemTime> {
-        headers.get("x-ratelimit-reset")
+        headers
+            .get("x-ratelimit-reset")
             .and_then(|s| s.to_str().ok())
             .and_then(|s| s.parse().ok())
             .map(|s| SystemTime::UNIX_EPOCH + Duration::from_secs(s))

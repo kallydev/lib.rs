@@ -1,6 +1,6 @@
+use crate::header::HeaderValue;
 use actix_web::http::header;
 use fetcher::Fetcher;
-use crate::header::HeaderValue;
 
 pub(crate) struct Cdn {
     fetcher: Fetcher,
@@ -32,9 +32,6 @@ impl Cdn {
     }
 }
 
-
-
-
 #[derive(serde::Serialize)]
 struct Purge<'a> {
     files: &'a [String],
@@ -61,8 +58,8 @@ struct CfMsg {
 
 #[cfg(test)]
 mod tests {
-    use std::env;
     use super::Cdn;
+    use std::env;
 
     #[tokio::test]
     async fn purge_test() {

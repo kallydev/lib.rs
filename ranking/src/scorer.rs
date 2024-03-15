@@ -54,7 +54,8 @@ impl Score {
     }
 
     /// Get total score
-    #[must_use] pub fn total(&self) -> f64 {
+    #[must_use]
+    pub fn total(&self) -> f64 {
         let sum = self.scores.iter().map(|&(v, limit, _)| v.max(0.).min(limit)).sum::<f64>();
         sum / self.total
     }

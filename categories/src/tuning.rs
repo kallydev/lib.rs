@@ -1,14 +1,11 @@
 #![allow(clippy::type_complexity)]
 
-use log::{trace, debug};
-use util::sort_top_n_unstable_by;
 use crate::CATEGORIES;
-use ahash::HashMap;
-use ahash::HashSet;
-use ahash::HashSetExt;
-use std::collections::BTreeMap;
+use ahash::{HashMap, HashSet, HashSetExt};
+use log::{debug, trace};
 use std::collections::hash_map::Entry;
-use util::SmolStr;
+use std::collections::BTreeMap;
+use util::{sort_top_n_unstable_by, SmolStr};
 
 /// If one is present, adjust score of a category
 ///
@@ -2420,14 +2417,14 @@ fn either_or_category(candidates: &mut HashMap<SmolStr, f64>, a_slug: &str, b_sl
 fn either_or_category_r(candidates: &mut HashMap<SmolStr, f64>, a_slug: &str, b_slug: &str, remove: bool) {
     if let (Some(a), Some(b)) = (candidates.get(a_slug).copied(), candidates.get(b_slug).copied()) {
         if a > b {
-            *candidates.get_mut(a_slug).unwrap() += b/2.;
+            *candidates.get_mut(a_slug).unwrap() += b / 2.;
             if remove {
                 candidates.remove(b_slug);
             } else {
                 *candidates.get_mut(b_slug).unwrap() *= 0.45;
             }
         } else {
-            *candidates.get_mut(b_slug).unwrap() += a/2.;
+            *candidates.get_mut(b_slug).unwrap() += a / 2.;
             if remove {
                 candidates.remove(a_slug);
             } else {

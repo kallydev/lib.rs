@@ -1,8 +1,7 @@
-use serde::Serialize;
-use serde::Deserialize;
-use util::CowAscii;
 pub use cargo_author::*;
+use serde::{Deserialize, Serialize};
 use std::fmt;
+use util::CowAscii;
 mod rich_crate;
 pub use crate::rich_crate::*;
 mod rich_crate_version;
@@ -10,11 +9,8 @@ pub use crate::rich_crate_version::*;
 use util::SmolStr;
 
 pub use cargo_toml::Manifest;
-pub use render_readme::Markup;
-pub use render_readme::Readme;
-pub use repo_url::Repo;
-pub use repo_url::SimpleRepo;
-pub use repo_url::RepoPackage;
+pub use render_readme::{Markup, Readme};
+pub use repo_url::{Repo, RepoPackage, SimpleRepo};
 
 /// URL-like identifier of location where crate has been published + normalized crate name
 #[derive(Clone, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
@@ -56,7 +52,8 @@ impl fmt::Debug for Origin {
 impl Origin {
     #[inline]
     #[track_caller]
-    #[must_use] pub fn from_crates_io_name(name: &str) -> Self {
+    #[must_use]
+    pub fn from_crates_io_name(name: &str) -> Self {
         match Self::try_from_crates_io_name(name) {
             Some(n) => n,
             None => panic!("bad crate name: '{name}'"),
@@ -64,7 +61,8 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
+    #[must_use]
+    pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
         if Self::is_valid_crate_name(name) {
             Some(Origin::CratesIo(name.as_ascii_lowercase().into()))
         } else {
@@ -88,7 +86,8 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn from_repo(r: &Repo, package: &str) -> Option<Self> {
+    #[must_use]
+    pub fn from_repo(r: &Repo, package: &str) -> Option<Self> {
         match r.host() {
             Repo::GitHub(r) => Some(Self::from_github(r.clone(), package)),
             Repo::GitLab(r) => Some(Self::from_gitlab(r.clone(), package)),
@@ -118,7 +117,8 @@ impl Origin {
         }
     }
 
-    #[must_use] pub fn to_str(&self) -> String {
+    #[must_use]
+    pub fn to_str(&self) -> String {
         match *self {
             Origin::CratesIo(ref s) => format!("crates.io:{s}"),
             Origin::GitHub(ref r) => format!("github:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
@@ -127,11 +127,11 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn package_name_icase(&self) -> &str {
+    #[must_use]
+    pub fn package_name_icase(&self) -> &str {
         match self {
             Origin::CratesIo(s) => s,
-            Origin::GitHub(r) |
-            Origin::GitLab(r) => &r.package,
+            Origin::GitHub(r) | Origin::GitLab(r) => &r.package,
         }
     }
 
@@ -141,7 +141,8 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn repo(&self) -> Option<(Repo, SmolStr)> {
+    #[must_use]
+    pub fn repo(&self) -> Option<(Repo, SmolStr)> {
         match self {
             Origin::CratesIo(_) => None,
             Origin::GitHub(r) => Some((Repo::GitHub(r.repo.clone()), SmolStr::from(&*r.package))),
@@ -150,16 +151,17 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn simple_repo(&self) -> Option<(&SimpleRepo, &str)> {
+    #[must_use]
+    pub fn simple_repo(&self) -> Option<(&SimpleRepo, &str)> {
         match self {
             Origin::CratesIo(_) => None,
-            Origin::GitHub(r) |
-            Origin::GitLab(r) => Some((&r.repo, &r.package)),
+            Origin::GitHub(r) | Origin::GitLab(r) => Some((&r.repo, &r.package)),
         }
     }
 
     #[inline]
-    #[must_use] pub fn into_repo(self) -> Option<(Repo, SmolStr)> {
+    #[must_use]
+    pub fn into_repo(self) -> Option<(Repo, SmolStr)> {
         match self {
             Origin::CratesIo(_) => None,
             Origin::GitHub(r) => Some((Repo::GitHub(r.repo), r.package)),

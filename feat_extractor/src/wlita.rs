@@ -1,5 +1,4 @@
-use regex::Regex;
-use regex::RegexBuilder;
+use regex::{Regex, RegexBuilder};
 use util::PushString;
 
 pub struct WLITA<'a> {

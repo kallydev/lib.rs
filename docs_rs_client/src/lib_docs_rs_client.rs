@@ -1,10 +1,10 @@
-use std::time::Duration;
 use fetcher::Fetcher;
 use serde::{Deserialize, Serialize};
 pub use simple_cache::Error;
 use simple_cache::TempCacheJson;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 pub struct DocsRsClient {
     cache: TempCacheJson<Option<BuildStatus>>,
@@ -18,7 +18,7 @@ pub struct BuildStatus {
 impl DocsRsClient {
     pub fn new(cache_path: impl AsRef<Path>) -> Result<Self, Error> {
         Ok(Self {
-            cache: TempCacheJson::new(cache_path.as_ref(), Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*31*3))?,
+            cache: TempCacheJson::new(cache_path.as_ref(), Arc::new(Fetcher::new(8)), Duration::from_secs(3600 * 24 * 31 * 3))?,
         })
     }
 

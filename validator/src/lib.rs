@@ -1,26 +1,14 @@
-use rich_crate::ManifestExt;
 use ahash::HashSet;
 use cargo_toml::Manifest;
-use chrono::DateTime;
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
 use itertools::Itertools;
-use kitchen_sink::CrateVersion;
-use kitchen_sink::CResult;
-use kitchen_sink::DepsStats;
-use kitchen_sink::Edition;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::MaintenanceStatus;
-use kitchen_sink::RichCrate;
-use kitchen_sink::RichCrateVersion;
-use kitchen_sink::RichDep;
-use kitchen_sink::VersionReq;
-use kitchen_sink::Warning;
-use semver::Op;
-use semver::Version as SemVer;
+use kitchen_sink::{CResult, CrateVersion, DepsStats, Edition, KitchenSink, MaintenanceStatus, RichCrate, RichCrateVersion, RichDep, VersionReq, Warning};
+use log::error;
+use rich_crate::ManifestExt;
+use semver::{Op, Version as SemVer};
 use std::collections::BTreeSet;
 use util::SmolStr;
-use log::error;
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
@@ -111,14 +99,14 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
             let days_since = now.signed_duration_since(*reldate).num_days() as u32;
             let stale_after = (5*466).min(if k.is_nightly() { 6*31 } else { 36*31 } * if latest_unstable.is_some() { 2 } else { 1 } * maintenance_status_factor(k.maintenance())/3);
             if days_since > stale_after {
-               warnings.insert(Warning::StaleRelease(days_since, true, (days_since/stale_after).min(3) as u8));
+                warnings.insert(Warning::StaleRelease(days_since, true, (days_since / stale_after).min(3) as u8));
             }
         }
         if let Some((_, reldate)) = &latest_unstable {
             let days_since = now.signed_duration_since(*reldate).num_days() as u32;
             let stale_after = (366).min(if k.is_nightly() { 2*31 } else { 3*31 } * if latest_stable.is_some() { 1 } else { 3 } * maintenance_status_factor(k.maintenance())/3);
             if days_since > stale_after {
-               warnings.insert(Warning::StaleRelease(days_since, false, (days_since/stale_after).min(3) as u8));
+                warnings.insert(Warning::StaleRelease(days_since, false, (days_since / stale_after).min(3) as u8));
             }
         }
     }
@@ -251,7 +239,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
             },
             Err(err) => {
                 warnings.insert(Warning::BadRequirement(richdep.origin(), err.to_string().into()));
-            }
+            },
         }
     }
 }
@@ -278,7 +266,7 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                     warnings.insert(Warning::ObsoleteDependency(origin, "std::fs::read is in the standard library".into()));
                     continue;
                 },
-                _ => {}
+                _ => {},
             }
             if let Ok(Some(pop)) = c.version_popularity(&origin, &req, stats).await {
                 if pop.deprecated {
@@ -303,7 +291,6 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
         }
     }
 }
-
 
 fn uses_zero_semver_minor_versioning(name: &str) -> bool {
     // it is ironic that the new semver maintainer passionately hates semver feature rules.

@@ -6,15 +6,10 @@ mod scorer;
 pub use self::scorer::*;
 use cargo_toml::MaintenanceStatus;
 use chrono::prelude::*;
-use render_readme::Handle;
-use render_readme::NodeData;
-use rich_crate::Author;
-use rich_crate::CrateOwner;
-use rich_crate::OwnerKind;
-use rich_crate::CrateVersion;
-use rich_crate::TractionStats;
-use semver::Version as SemVer;
 use itertools::Itertools;
+use render_readme::{Handle, NodeData};
+use rich_crate::{Author, CrateOwner, CrateVersion, OwnerKind, TractionStats};
+use semver::Version as SemVer;
 #[cfg(test)]
 use std::time::{Duration, Instant};
 
@@ -339,7 +334,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     s
 }
 
-#[must_use] pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
+#[must_use]
+pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
     let mut score = Score::new();
 
     score.group("Cargo.toml", 2, cargo_toml_score(cr));
@@ -351,14 +347,15 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     score
 }
 
-#[must_use] pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
+#[must_use]
+pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     let mut score = Score::new();
     // if it's bin+lib, treat it as a lib.
     let is_app_only = cr.is_app && cr.number_of_direct_reverse_deps == 0;
 
     let growth = cr.traction_stats.map_or(1., |t| t.growth);
     if !is_app_only {
-        score.frac("Growth", 2, (growth-1.).clamp(0., 1.));
+        score.frac("Growth", 2, (growth - 1.).clamp(0., 1.));
     }
 
     let active_users = if let Some(t) = cr.traction_stats {
@@ -427,8 +424,8 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     if crate_age < 30 {
         // give very very new crates a chance to show up
         score.has("Brand new", 5, true);
-    } else if latest_release_age > 356*5 {
-        score.score_f("Old crates must have users", 20., ((active_users/10. + f64::from(cr.downloads_per_month) / 200_000.) - 1.).max(0.));
+    } else if latest_release_age > 356 * 5 {
+        score.score_f("Old crates must have users", 20., ((active_users / 10. + f64::from(cr.downloads_per_month) / 200_000.) - 1.).max(0.));
     }
 
     let has_any_traction = active_users > 1. || (f64::from(cr.downloads_per_month) * freshness_score) > 1200.;
@@ -448,7 +445,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
 
     debug_assert_eq!(cr.owners.len(), cr.owner_trust.len());
     // Newly-published crates can ride on their author's reputation (or be treated with suspicion if comes out of nowhere)
-    let reputation_importance = (2. + 5.*365. / ( 365. + crate_age as f64)) as u32;
+    let reputation_importance = (2. + 5. * 365. / (365. + crate_age as f64)) as u32;
     // your best owner is your endorsement
     let trust_from_owners = cr.owner_trust.iter().zip(cr.owners).filter_map(|(&t, o)| {
         if o.github_id.is_none() || o.contributor_only { None } else { Some(t) }
@@ -479,7 +476,7 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     }
 
     // If it's super popular, nothing else matters. Millions of crustaceans can't be wrong.
-    let bonus = ((downloads_cleaned - 1_000_000.) / ( 5_000_000. / 10. )).min(10.);
+    let bonus = ((downloads_cleaned - 1_000_000.) / (5_000_000. / 10.)).min(10.);
     if bonus > 0. {
         // this way less popular crates aren't penalized, it only marginalizes other scores
         score.score_f("Downloads bonus", bonus, bonus);
@@ -555,11 +552,11 @@ pub struct OverallScoreInputs {
         score *= if active_users <= 1 { 0.8 } else { 0.95 };
     }
 
-    if f.is_sub_component  {
+    if f.is_sub_component {
         score *= 0.8;
     }
 
-    if f.is_internal  {
+    if f.is_internal {
         score *= 0.6;
     }
 

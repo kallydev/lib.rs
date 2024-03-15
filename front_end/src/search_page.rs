@@ -1,13 +1,9 @@
-use ahash::HashMap;
-use ahash::HashMapExt;
-use crate::Page;
-use crate::templates;
-use crate::Urler;
+use crate::{templates, Page, Urler};
+use ahash::{HashMap, HashMapExt};
 use render_readme::Renderer;
 use search_index::SearchResults;
 use std::fmt::Write;
-use util::PushString;
-use util::SmolStr;
+use util::{PushString, SmolStr};
 
 pub enum SearchKind<'a> {
     Query(&'a str),
@@ -53,7 +49,8 @@ impl SearchPage<'_> {
         }
     }
 
-    #[must_use] pub(crate) fn search_also(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use]
+    pub(crate) fn search_also(&self) -> Option<impl Iterator<Item = (String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         };
@@ -65,7 +62,8 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub(crate) fn alternative_searches(&self) -> Option<impl Iterator<Item=(String, &str)>> {
+    #[must_use]
+    pub(crate) fn alternative_searches(&self) -> Option<impl Iterator<Item = (String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
         }.trim();
@@ -117,7 +115,8 @@ impl SearchPage<'_> {
         }).collect()
     }
 
-    #[must_use] pub(crate) fn page(&self) -> Page {
+    #[must_use]
+    pub(crate) fn page(&self) -> Page {
         let mut desc = String::with_capacity(300);
         match self.query {
             SearchKind::Query(_) => desc.push_str_in_cap("Found Rust crates: "),
@@ -148,7 +147,8 @@ impl SearchPage<'_> {
     /// It tries to guess which versions seem "unstable".
     ///
     /// TODO: Merge with the better version history analysis from the individual crate page.
-    #[must_use] pub(crate) fn version_class(&self, ver: &str) -> &str {
+    #[must_use]
+    pub(crate) fn version_class(&self, ver: &str) -> &str {
         let Ok(v) = semver::Version::parse(ver) else {
             return "unstable";
         };
@@ -165,7 +165,8 @@ impl SearchPage<'_> {
     /// Nicely rounded number of downloads
     ///
     /// To show that these numbers are just approximate.
-    #[must_use] pub(crate) fn downloads(&self, num: u64) -> (String, &str) {
+    #[must_use]
+    pub(crate) fn downloads(&self, num: u64) -> (String, &str) {
         match num {
             a @ 0..=99 => (format!("{a}"), ""),
             a @ 0..=500 => (format!("{}", a / 10 * 10), ""),
@@ -192,7 +193,7 @@ fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &
     // or where only spam is left
     let min_base_score = (0.9 * results.crates.get(0).map_or(0., |r| r.crate_base_score)).min(0.2);
     let num_good = results.crates.iter().take_while(|r| r.score >= min_score && r.crate_base_score > min_base_score).count();
-    let split_point = num_good.min(results.crates.len() * 9/10);
+    let split_point = num_good.min(results.crates.len() * 9 / 10);
     // when everything looks relevant, don't push feedback to the last line
     let (good_results, mut bad_results) = results.crates.split_at(split_point);
     // don't show a long tail of garbage if the results really are bad

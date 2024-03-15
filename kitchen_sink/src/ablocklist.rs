@@ -1,9 +1,8 @@
-use util::CowAscii;
 use crate::CrateOwner;
 use ahash::HashMap;
-use util::SmolStr;
-use std::path::Path;
 use std::io;
+use std::path::Path;
+use util::{CowAscii, SmolStr};
 
 #[derive(Debug, Clone)]
 pub enum ABlockReason {

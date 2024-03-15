@@ -1,5 +1,4 @@
-use util::CowAscii;
-use util::SmolStr;
+use util::{CowAscii, SmolStr};
 
 #[derive(Debug, Copy, Eq, PartialEq, Clone)]
 pub enum UserType {
@@ -8,11 +7,8 @@ pub enum UserType {
     Bot,
 }
 
-use serde::de;
 use serde::de::{Deserializer, Visitor};
-use serde::Deserialize;
-use serde::Serialize;
-use serde::Serializer;
+use serde::{de, Deserialize, Serialize, Serializer};
 use std::fmt;
 
 /// Case-insensitive enum
@@ -87,7 +83,8 @@ pub struct MinimalUser {
 }
 
 impl MinimalUser {
-    #[must_use] pub fn github_id(&self) -> Option<u32> {
+    #[must_use]
+    pub fn github_id(&self) -> Option<u32> {
         if self.id.is_some() {
             return self.id;
         }
@@ -182,9 +179,9 @@ pub struct GitHubRepo {
     pub pushed_at: Option<String>,
     pub homepage: Option<String>,
     #[serde(default)]
-    pub stargazers_count: u32,  // Stars
+    pub stargazers_count: u32, // Stars
     #[serde(default)]
-    pub forks_count: u32,       // Real number of forks
+    pub forks_count: u32, // Real number of forks
     #[serde(default)]
     pub subscribers_count: u32, // Real number of watches
     #[serde(default)]
@@ -205,7 +202,8 @@ pub struct GitHubRepo {
 }
 
 impl GitHubRepo {
-    #[must_use] pub fn html_url(&self) -> Option<String> {
+    #[must_use]
+    pub fn html_url(&self) -> Option<String> {
         if self.html_url.is_some() {
             return self.html_url.clone();
         }
@@ -216,7 +214,8 @@ impl GitHubRepo {
         Some(format!("https://github.com/{}/{}", owner.login, self.name))
     }
 
-    #[must_use] pub fn github_page_url(&self) -> Option<String> {
+    #[must_use]
+    pub fn github_page_url(&self) -> Option<String> {
         if self.has_pages {
             let owner = self.owner.as_ref()?;
             if owner.login.is_empty() {
@@ -242,9 +241,9 @@ pub struct GitHubRelease {
     pub tag_name: Option<SmolStr>, // "v1.0.0",
     // target_commitish: Option<String>, // "master",
     // name: Option<String>, // "v1.0.0",
-    pub body: Option<Box<str>>,         // "Description of the release",
-    pub draft: Option<bool>,          // false,
-    pub prerelease: Option<bool>,     // false,
+    pub body: Option<Box<str>>,        // "Description of the release",
+    pub draft: Option<bool>,           // false,
+    pub prerelease: Option<bool>,      // false,
     pub created_at: Option<SmolStr>,   // "2013-02-27T19:35:32Z",
     pub published_at: Option<SmolStr>, // "2013-02-27T19:35:32Z",
 }

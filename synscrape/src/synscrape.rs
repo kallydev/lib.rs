@@ -1,17 +1,12 @@
-use syn::ItemMacro;
-use syn::MacroDelimiter;
-use util::smol_fmt;
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
+use ahash::{HashMap, HashMapExt, HashSet};
 use log::{debug, warn};
 use parse_cfg::Cfg;
-use util::SmolStr;
+use serde::{Deserialize, Serialize};
 use syn::visit::Visit;
-use syn::{Expr, Attribute, Field, Ident, ItemConst, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, Meta, TraitItemFn, ItemEnum, ItemForeignMod};
-use syn::{File, ItemFn, Visibility};
-use util::PushString;
-use serde::{Serialize, Deserialize};
+use syn::{
+    Attribute, Expr, Field, File, Ident, ItemConst, ItemEnum, ItemFn, ItemForeignMod, ItemMacro, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, MacroDelimiter, Meta, TraitItemFn, Visibility
+};
+use util::{smol_fmt, PushString, SmolStr};
 
 #[derive(Debug, Clone)]
 pub enum ItemKind {
@@ -126,7 +121,7 @@ impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
                 syn::ForeignItem::Fn(i) => self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn),
                 syn::ForeignItem::Static(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Const),
                 syn::ForeignItem::Type(i) => self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Type),
-                _ => {}
+                _ => {},
             }
         }
     }
@@ -173,6 +168,7 @@ impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
         self.in_parent_name.pop();
         self.in_parent_vis.pop();
     }
+
     fn visit_item_trait(&mut self, i: &'ast ItemTrait) {
         self.scrape(&i.ident, &i.attrs, &i.vis, ItemKind::Trait);
         self.in_parent_vis.push(&i.vis);
@@ -209,13 +205,11 @@ impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
 
 pub type FeaturesEnableItems = HashMap<SmolStr, Vec<String>>;
 
-
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct TextFromSourceCode {
     pub idents: Vec<(u32, SmolStr)>,
     pub doc: Vec<(u32, String)>,
 }
-
 
 impl ModuleScrape {
     pub fn from_file(file_stem: &str, source: &str) -> Result<Self, syn::Error> {
@@ -230,8 +224,8 @@ impl ModuleScrape {
     }
 }
 
-
-#[must_use] pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
+#[must_use]
+pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
     let mut features_enable_by_feature = HashMap::new();
     let mut num_prefixes_by_feature = HashMap::new();
 

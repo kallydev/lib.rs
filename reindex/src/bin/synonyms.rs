@@ -1,15 +1,12 @@
 #![allow(dead_code)]
 
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
+use ahash::{HashMap, HashMapExt, HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
 use search_index::CrateSearchIndex;
-use util::smol_fmt;
 use std::cmp::Reverse;
-use util::SmolStr;
+use util::{smol_fmt, SmolStr};
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
@@ -55,8 +52,8 @@ fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIn
                 groups.insert(prefixed);
             } else if let Some((alias, _)) = synon.get(&prefixed) {
                 if alias.contains('-') && all_kw.contains_key(alias) {
-                   groups.insert(alias.into());
-               }
+                    groups.insert(alias.into());
+                }
             }
         };
 
@@ -108,14 +105,14 @@ fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a s
 
 fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
     for (k, &kw) in all_kw {
-        if let Some((a,b)) = k.split_once('-') {
+        if let Some((a, b)) = k.split_once('-') {
             let flipped = smol_fmt!("{b}-{a}");
             if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
                 if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
                     println!("{k},{flipped},5");
                 }
             }
-            if let Some((c,d)) = a.split_once('-') {
+            if let Some((c, d)) = a.split_once('-') {
                 let flipped = smol_fmt!("{b}-{d}-{c}");
                 if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
                     if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
@@ -157,7 +154,7 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
 }
 
 /// Most common + alterantive unrelated to most common
-fn top_other_keyword(index: &CrateSearchIndex, query:&str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
+fn top_other_keyword(index: &CrateSearchIndex, query: &str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
     let res = index.search(query, 300, true).ok()?.crates;
     if res.len() < 25 {
         return None; // noisy data?

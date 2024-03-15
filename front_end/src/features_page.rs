@@ -1,38 +1,20 @@
-
-use std::borrow::Cow;
-use ahash::HashMap;
-use ahash::HashSet;
-use cargo_toml::features::Kind;
+use crate::{base_urls_fallback, make_link_fixer, render_maybe_markdown_paragraph, templates, Page, Renderer, SmolStr, Urler};
+use ahash::{HashMap, HashSet};
+use cargo_toml::features::{Feature, Features, Kind, Resolver};
 use cargo_toml::Manifest;
 use rich_crate::Repo;
-use crate::base_urls_fallback;
-use cargo_toml::features::{Feature, Features, Resolver};
-use crate::make_link_fixer;
-use crate::Page;
-use crate::render_maybe_markdown_paragraph;
-use crate::Renderer;
-use crate::SmolStr;
-use crate::templates;
-use crate::Urler;
+use std::borrow::Cow;
 
-use kitchen_sink::Index;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::KitchenSinkErr;
-use kitchen_sink::CratesIndexVersion;
-use kitchen_sink::{Target, Cfg};
+use kitchen_sink::{Cfg, CratesIndexVersion, Index, KitchenSink, KitchenSinkErr, Target};
 use log::error;
 use manifest::is_no_std_feature;
 use render_readme::LinksContext;
-use rich_crate::DetailedFeatures;
-use rich_crate::Origin;
-use rich_crate::RichCrateVersion;
-use semver::Version as SemVer;
-use semver::VersionReq;
+use rich_crate::{DetailedFeatures, Origin, RichCrateVersion};
+use semver::{Version as SemVer, VersionReq};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
 use udedokei::synscrape::FeaturesEnableItems;
-
 
 pub type FeaturesPageBorrow<'a> = &'a FeaturesPage<'a>;
 
@@ -76,7 +58,6 @@ pub struct FeaturesPage<'a> {
     pub(crate) all_features_are_boring: usize,
     pub(crate) has_long_keys: bool,
 }
-
 
 #[derive(Debug)]
 pub(crate) struct DepMetaKindExtra<'a> {
@@ -744,12 +725,10 @@ impl<'a> FeaturesPage<'a> {
         let mut unique_comments = HashSet::default();
         let mut out = Vec::<ActionsCombined>::with_capacity(feature.enables_deps.len());
         for (&dep_key, action) in &feature.enables_deps {
-
             let Some(s) = self.collected.all_deps.get(dep_key) else {
                 error!("all deps should have been collected for {dep_key} of {}", self.ver.short_name());
                 continue;
             };
-
 
             // use comment from the other crate as last resort
             let (comment_from_crate, the_comment) = if s.comment.is_empty() && fe.comment.is_empty() {
@@ -853,7 +832,6 @@ impl<'a> FeaturesPage<'a> {
         Some((intro_text, out))
     }
 }
-
 
 pub(crate) struct ManifestDepParser<'manifest> {
     version_meta: &'manifest CratesIndexVersion,

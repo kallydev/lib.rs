@@ -1,12 +1,12 @@
+use ahash::HashMap;
+use categories::Synonyms;
 use once_cell::sync::Lazy;
-use util::CowAscii;
-use std::sync::Arc;
+use rust_stemmers::Algorithm;
 use std::borrow::Cow;
 use std::mem;
-use ahash::HashMap;
-use rust_stemmers::Algorithm;
+use std::sync::Arc;
 use tantivy::tokenizer::{Token, TokenFilter, TokenStream, Tokenizer};
-use categories::Synonyms;
+use util::CowAscii;
 
 static CUSTOM_STEM: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| HashMap::from_iter([
     ("string", "str"),

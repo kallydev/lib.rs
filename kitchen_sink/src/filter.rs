@@ -1,16 +1,14 @@
 use fetcher::Fetcher;
 use futures::executor::block_on;
 use log::warn;
-use render_readme::FilteredImage;
-use render_readme::ImageFilter;
+use render_readme::{FilteredImage, ImageFilter};
 use repo_url::github_blob_url_to_raw_url;
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 use simple_cache::{Error, TempCacheJson};
 use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
 
 #[derive(Clone, Copy, Deserialize, Serialize, Debug)]
@@ -34,7 +32,7 @@ impl ImageOptimAPIFilter {
         Ok(Self {
             img_prefix: format!("https://img.gs/{api_id}/"),
             meta_prefix: format!("https://img.gs/{api_id}/meta,timeout=3/"),
-            cache: Arc::new(TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600*24*7))?),
+            cache: Arc::new(TempCacheJson::new(cache_path, Arc::new(Fetcher::new(8)), Duration::from_secs(3600 * 24 * 7))?),
             handle,
             throttle: tokio::sync::Semaphore::new(10),
         })
@@ -94,7 +92,7 @@ impl ImageOptimAPIFilter {
     #[tracing::instrument(level = "debug", skip(self, deadline))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
-        let c = blocking::block_in_place(image_url, || { self.cache.get(image_url) });
+        let c = blocking::block_in_place(image_url, || self.cache.get(image_url));
         if let Ok(Some(ImageOptimImageMeta { width, height })) = c {
             return Some((width, height));
         }

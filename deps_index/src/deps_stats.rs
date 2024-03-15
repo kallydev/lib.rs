@@ -1,22 +1,14 @@
-use ahash::HashMap;
-use crate::CratesIoIndexLookup;
 use crate::index::{ArcDepSetInterned, Dep, DepNameVersionSym, DepQuery, DepSetInterned, ICrate, Index, MiniVer};
-use crate::Origin;
-use crate::{DepsErr, IVersion};
-use crates_index::Crate;
-use crates_index::Version;
+use crate::{CratesIoIndexLookup, DepsErr, IVersion, Origin};
+use ahash::HashMap;
+use crates_index::{Crate, Version};
+use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};
 use log::info;
 use rayon::prelude::*;
 use semver::VersionReq;
-use util::SmolStr;
 use std::time::Instant;
-use lasso::Spur as Sym;
 use triomphe::Arc;
-use util::CowAscii;
-use util::FxHashMap;
-use util::FxHashSet;
-use util::PushString;
-use lasso::ThreadedRodeo as StringInterner;
+use util::{CowAscii, FxHashMap, FxHashSet, PushString, SmolStr};
 
 pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 
@@ -70,7 +62,6 @@ impl DepsStats {
         Ok(Some((matches_latest, pop)))
     }
 
-
     /// How likely it is that this exact crate will be installed in any project
     pub fn version_global_popularity(&self, crate_name: &str, version: &MiniVer) -> Result<Option<f32>, DepsErr> {
         match crate_name {
@@ -86,9 +77,8 @@ impl DepsStats {
         }))
     }
 
-
     #[inline]
-    #[tracing::instrument(level="debug",skip(self))]
+    #[tracing::instrument(level = "debug", skip(self))]
     pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
         match origin {
             Origin::CratesIo(crate_name) => {
@@ -99,7 +89,7 @@ impl DepsStats {
     }
 
     #[inline]
-    #[tracing::instrument(level="debug",skip(self))]
+    #[tracing::instrument(level = "debug", skip(self))]
     pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
         match origin {
             Origin::CratesIo(crate_name) => {
@@ -108,7 +98,6 @@ impl DepsStats {
             _ => None,
         }
     }
-
 }
 
 #[derive(Debug, Copy, Clone, Default)]

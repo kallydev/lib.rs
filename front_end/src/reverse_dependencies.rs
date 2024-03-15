@@ -1,18 +1,6 @@
-use ahash::HashMapExt;
-use ahash::HashMap;
-use util::CowAscii;
-use util::pick_top_n_unstable_by;
-use util::smol_fmt;
-use crate::SmolStr;
-use crate::Page;
-use kitchen_sink::CResult;
-use kitchen_sink::DependencyKind;
-use kitchen_sink::DependerChangesMonthly;
-use kitchen_sink::Index;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Origin;
-use kitchen_sink::RevDependencies;
-use kitchen_sink::SemVer;
+use crate::{Page, SmolStr};
+use ahash::{HashMap, HashMapExt};
+use kitchen_sink::{CResult, DependencyKind, DependerChangesMonthly, Index, KitchenSink, Origin, RevDependencies, SemVer};
 use locale::Numeric;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
@@ -20,8 +8,8 @@ use semver::VersionReq;
 use std::cmp::Reverse;
 use std::fmt::Display;
 use std::time::Duration;
-use tokio::time::Instant;
-use tokio::time::timeout_at;
+use tokio::time::{timeout_at, Instant};
+use util::{pick_top_n_unstable_by, smol_fmt, CowAscii};
 
 pub struct CratePageRevDeps<'a> {
     pub ver: &'a RichCrateVersion,
@@ -58,7 +46,7 @@ impl RevDepInf {
         // round download numbers to sort them similarly to values shown, also rounded
         if dl > 10_000 {
             if dl > 1_000_000 {
-                dl |= (1<<20)-1;
+                dl |= (1 << 20) - 1;
             } else {
                 dl |= 1023;
             }
@@ -324,7 +312,7 @@ impl<'a> CratePageRevDeps<'a> {
 
         // wide chart doesn't fit on the page
         if entries.len() > MAX_ENTRIES {
-            entries.drain(.. entries.len()-MAX_ENTRIES);
+            entries.drain(..entries.len() - MAX_ENTRIES);
         }
 
         let mut years = Vec::with_capacity(entries.len() / 12 + 1);
@@ -364,7 +352,7 @@ impl<'a> CratePageRevDeps<'a> {
         let mut count_of_minor = HashMap::new();
         ver.iter().for_each(|r| {
             *count_of_patch.entry((r.ver.major as u32, r.ver.minor as u32)).or_insert(0) += 1u16;
-            *count_of_minor.entry(r.ver.major as u32 /10).or_insert(0) += 1u16;
+            *count_of_minor.entry(r.ver.major as u32 / 10).or_insert(0) += 1u16;
         });
 
         let version_group = move |ver: &SemVer| {
@@ -374,26 +362,26 @@ impl<'a> CratePageRevDeps<'a> {
 
             // count is for serde 1.0.9999
             let patch_cnt = count_of_patch.get(&(major, minor)).copied().unwrap_or(0);
-            let minor_cnt = count_of_minor.get(&(major/10)).copied().unwrap_or(0);
+            let minor_cnt = count_of_minor.get(&(major / 10)).copied().unwrap_or(0);
 
             let (granularity, val) = if patch_cnt > 20 {
-                (2u8, (minor, patch/10))
+                (2u8, (minor, patch / 10))
             } else if patch_cnt <= 1 && minor_cnt > 20 {
-                (3, (minor/10, 0))
+                (3, (minor / 10, 0))
             } else {
                 (1, (minor, patch))
             };
             (ver.major as u32, ver.pre.is_empty(), granularity, val)
         };
 
-        let mut by_rough_version = HashMap::with_capacity(ver.len()/2);
+        let mut by_rough_version = HashMap::with_capacity(ver.len() / 2);
         ver.iter_mut().enumerate().for_each(|(pos, r)| {
             let key = version_group(&r.ver);
             let nums = by_rough_version.entry(key).or_insert((0, 0, 0, pos as u16, r.ver.pre.as_str().as_bytes()));
             nums.0 += u64::from(r.dl.num);
             nums.1 += r.num;
             nums.2 += 1u16;
-            let common_prefix = nums.4.iter().zip(r.ver.pre.as_str().as_bytes()).take_while(|(a,b)| a == b).count();
+            let common_prefix = nums.4.iter().zip(r.ver.pre.as_str().as_bytes()).take_while(|(a, b)| a == b).count();
             nums.4 = &nums.4[..common_prefix];
         });
 
@@ -409,7 +397,7 @@ impl<'a> CratePageRevDeps<'a> {
             (cnt > 10, !is_pre, granularity, cnt < 3, (dl / u64::from(cnt)), rev, major == 0, Reverse(cnt))
         ));
 
-        let reduce_down_to = 10.max(ver.len()/4);
+        let reduce_down_to = 10.max(ver.len() / 4);
         while let Some((to_change_ver, (dl_num, rev_num, cnt, _, common_prefix))) = by_rough_version.pop() {
             if ver.len() < 16 && cnt > 6 {
                 continue;

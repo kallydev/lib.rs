@@ -1,18 +1,14 @@
-use std::io::Seek;
-use std::time::Duration;
-use std::sync::atomic::Ordering::SeqCst;
-use std::sync::atomic::AtomicU64;
-use std::path::Path;
-use std::time::Instant;
-use std::time::SystemTime;
 use crate::error::Error;
-use fetcher::Fetcher;
-use parking_lot::RwLock;
-use parking_lot::RwLockReadGuard;
-use parking_lot::RwLockWriteGuard;
-use std::sync::Arc;
-use log::{debug, info, warn, error};
 use ahash::HashMap;
+use fetcher::Fetcher;
+use log::{debug, error, info, warn};
+use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::io::Seek;
+use std::path::Path;
+use std::sync::atomic::AtomicU64;
+use std::sync::atomic::Ordering::SeqCst;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -21,15 +17,14 @@ use std::borrow::Borrow;
 use std::collections::hash_map::Entry;
 use std::fs::File;
 use std::hash::Hash;
-use std::io::BufReader;
-use std::io::BufWriter;
+use std::io::{BufReader, BufWriter};
 use std::marker::PhantomData;
-use std::path::PathBuf;
-use tempfile::NamedTempFile;
-#[cfg(target_os = "macos")]
-use std::os::macos::fs::MetadataExt;
 #[cfg(target_os = "linux")]
 use std::os::linux::fs::MetadataExt;
+#[cfg(target_os = "macos")]
+use std::os::macos::fs::MetadataExt;
+use std::path::PathBuf;
+use tempfile::NamedTempFile;
 
 #[derive(Serialize, Deserialize, Clone)]
 struct RawEntry {
@@ -171,7 +166,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     fn serialize(value: &T) -> Result<Vec<u8>, Error> {
-        let mut e = brotli::CompressorWriter::new(Vec::new(), 1<<16, 7, 18);
+        let mut e = brotli::CompressorWriter::new(Vec::new(), 1 << 16, 7, 18);
         rmp_serde::encode::write_named(&mut e, value)?;
         Ok(e.into_inner())
     }
@@ -181,7 +176,8 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         let compr = Self::serialize(value)?;
         debug_assert!(Self::unbr(&compr).is_ok());
         match w.data.as_mut().unwrap().entry(key) {
-                Entry::Vacant(e) => { e.insert(RawEntry {
+            Entry::Vacant(e) => {
+                e.insert(RawEntry {
                     compressed: compr.into_boxed_slice(),
                     expiry_timestamp: 0,
                 });
@@ -201,7 +197,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     #[track_caller]
-    pub fn set_many(&self, many: impl IntoIterator<Item=(K, impl Borrow<T>)>) -> Result<(), Error> {
+    pub fn set_many(&self, many: impl IntoIterator<Item = (K, impl Borrow<T>)>) -> Result<(), Error> {
         let mut w = self.lock_for_write()?;
 
         for (key, value) in many {
@@ -283,7 +279,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     fn unbr(data: &[u8]) -> Result<T, Error> {
-        let unbr = brotli::Decompressor::new(data, (1<<16).min(1024+data.len()*3));
+        let unbr = brotli::Decompressor::new(data, (1 << 16).min(1024 + data.len() * 3));
         Ok(rmp_serde::decode::from_read(unbr)?)
     }
 
@@ -324,7 +320,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         if let Some(data) = d.data.as_ref() {
             debug!("saving {} {} rows [{}/{}] next", self.path.display(), data.len(), d.writes, d.next_autosave);
             let tmp_path = NamedTempFile::new_in(self.path.parent().expect("tmp"))?;
-            let mut file = BufWriter::with_capacity(1<<18, File::create(&tmp_path)?);
+            let mut file = BufWriter::with_capacity(1 << 18, File::create(&tmp_path)?);
 
             rmp_serde::encode::write(&mut file, data)?;
             // checked after encode to minimize race condition time window

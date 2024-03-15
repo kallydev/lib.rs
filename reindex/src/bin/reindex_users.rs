@@ -1,14 +1,12 @@
-use futures::try_join;
-use util::SmolStr;
-use kitchen_sink::running;
-use rand::seq::SliceRandom;
-use tokio::task::JoinSet;
 use anyhow::bail;
-use kitchen_sink::{stopped, KitchenSink, OwnerKind, CrateOwner};
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex}, process::ExitCode,
-};
+use futures::try_join;
+use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
+use rand::seq::SliceRandom;
+use std::collections::HashSet;
+use std::process::ExitCode;
+use std::sync::{Arc, Mutex};
+use tokio::task::JoinSet;
+use util::SmolStr;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -60,7 +58,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
                 Err(e) => {
                     dump_error(&anyhow::Error::new(e));
                     return Ok(()); // don't stop entire process due to one failed crate
-                }
+                },
             };
             let owners = crates.crate_owners(&o, kitchen_sink::CrateOwners::All).await.unwrap_or_default();
             for owner in owners.iter().filter(|o| o.kind == OwnerKind::User && o.github_id.is_some()) {
@@ -76,13 +74,15 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
 
             running()?;
 
-            let emails_to_index: Vec<_> = c.authors().filter_map(|a| {
-                Some((a.email?, a.name))
-            }).filter(|(email, _)| {
-                seen.lock().unwrap().insert(SmolStr::from(email))
-            }).collect();
+            let emails_to_index: Vec<_> = c
+                .authors()
+                .filter_map(|a| Some((a.email?, a.name)))
+                .filter(|(email, _)| seen.lock().unwrap().insert(SmolStr::from(email)))
+                .collect();
             if !emails_to_index.is_empty() {
-                let Ok(all) = crates.rich_crate_async(&o).await else { return Ok(()); };
+                let Ok(all) = crates.rich_crate_async(&o).await else {
+                    return Ok(());
+                };
                 let data_source_date = all.most_recent_release().into();
                 for (email, name) in emails_to_index {
                     if let Err(err) = crates.index_email(&email, name.as_deref(), data_source_date).await {
@@ -115,11 +115,14 @@ async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), any
         oldest_crate,
         github_id,
         login,
-        lowercase_github_org_names: orgs.unwrap_or_default()
-        .into_iter().map(|mut org| {
-            org.login.make_ascii_lowercase();
-            org.login
-        }).collect(),
+        lowercase_github_org_names: orgs
+            .unwrap_or_default()
+            .into_iter()
+            .map(|mut org| {
+                org.login.make_ascii_lowercase();
+                org.login
+            })
+            .collect(),
     });
 
     Ok(crates.index_owner(owner, &owner_crates, owner_ranking_score).await?)

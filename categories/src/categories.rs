@@ -1,13 +1,11 @@
-use util::PushString;
 use ahash::HashSet;
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use toml::value::{Table, Value};
 use once_cell::sync::Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
-use util::SmolStr;
-use util::CowAscii;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use toml::value::{Table, Value};
+use util::{CowAscii, PushString, SmolStr};
 
 mod tuning;
 pub use crate::tuning::*;
@@ -60,7 +58,7 @@ pub static CATEGORIES: Lazy<Categories> = Lazy::new(|| Categories::new().expect(
 impl Categories {
     fn new() -> CResult<Self> {
         Ok(Self {
-            root: Self::categories_from_table("", toml::from_str(CATEGORIES_TOML)?)?
+            root: Self::categories_from_table("", toml::from_str(CATEGORIES_TOML)?)?,
         })
     }
 

@@ -1,22 +1,17 @@
-use cargo_toml::Manifest;
-use cargo_toml::Package;
-use libflate::gzip;
-use libflate::deflate;
-use log::{debug, warn, error};
+use cargo_toml::{Manifest, Package};
+use libflate::{deflate, gzip};
+use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
+use serde::Deserialize;
 use std::collections::HashSet;
-use std::io::Read;
 use std::io;
-use std::path::Path;
-use std::path::PathBuf;
-use std::sync::atomic::AtomicU32;
-use std::sync::atomic::Ordering;
-use std::time::Duration;
-use std::time::Instant;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
-use serde::Deserialize;
 
 pub use manifest::DetailedFeatures;
 
@@ -552,7 +547,7 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
             "dylib" => "Mach-o library",
             _ => "Mach-o exe",
         },
-        [0x7F,0x45,0x4C,0x46, ..] => match ext {
+        [0x7F, 0x45, 0x4C, 0x46, ..] => match ext {
             "so" | "0" | "1" | "solib" | "dylib" | "cdylib" => "ELF lib",
             _ if path.starts_with("bin") || path.starts_with("bins") || path.starts_with("sbin") => "ELF exe",
             _ => "ELF exe/lib",
@@ -566,19 +561,19 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
             "whl" => "Python package",
             _ => "Zip file",
         },
-        [0x4D,0x5A, ..] => {
+        [0x4D, 0x5A, ..] => {
             if ext == "dll" || ext == "lib" {
                 "Windows DLL"
-            } else if data.windows(3).take(100).any(|w| w == [0x50,0x45,0]) {
+            } else if data.windows(3).take(100).any(|w| w == [0x50, 0x45, 0]) {
                 "Windows exe"
             } else {"DOS exe"}
         },
-        [0xD0,0xCF,0x11,0xE0, ..] => match ext {
+        [0xD0, 0xCF, 0x11, 0xE0, ..] => match ext {
             "db" | "doc" | "ppt" | "xls" => return None,
             "msm" | "msi" => "MSI installer",
-            _ => "Cab file"
+            _ => "Cab file",
         },
-        [b'!',b'<',b'a',b'r',b'c',b'h',b'>', ..] => match ext {
+        [b'!', b'<', b'a', b'r', b'c', b'h', b'>', ..] => match ext {
             "a" | "lib" => "static library",
             "rlib" => "rust library",
             "deb" => "debian package",

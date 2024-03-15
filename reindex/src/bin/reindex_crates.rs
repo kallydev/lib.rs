@@ -1,45 +1,33 @@
-use std::time::Instant;
-use ahash::HashSet;
-use ahash::HashSetExt;
+use ahash::{HashSet, HashSetExt};
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
 use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::future::join_all;
-use futures::Future;
 use futures::stream::StreamExt;
+use futures::Future;
 use itertools::Itertools;
-use kitchen_sink::ArcRichCrateVersion;
-use kitchen_sink::CrateOwners;
-use kitchen_sink::RichCrate;
-use kitchen_sink::SemVer;
-use kitchen_sink::SpawnAbortOnDrop;
-use kitchen_sink::VersionPopularity;
-use kitchen_sink::{stop, stopped, KitchenSink, Origin, RichCrateVersion};
-use log::debug;
-use log::info;
-use log::warn;
+use kitchen_sink::{
+    stop, stopped, ArcRichCrateVersion, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity
+};
+use log::{debug, info, warn};
 use parking_lot::Mutex;
-use rand::{seq::SliceRandom, thread_rng};
-use ranking::CrateTemporalInputs;
-use ranking::CrateVersionInputs;
-use ranking::OverallScoreInputs;
-use render_readme::Links;
-use render_readme::LinksContext;
-use render_readme::Renderer;
+use rand::seq::SliceRandom;
+use rand::thread_rng;
+use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs};
+use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
 use rich_crate::Dependency;
-use search_index::IndexerData;
-use search_index::{CrateSearchIndex, Indexer};
+use search_index::{CrateSearchIndex, Indexer, IndexerData};
 use simple_cache::TempCache;
-use util::SmolStr;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::pin::Pin;
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
+use util::SmolStr;
 
 struct Reindexer {
     crates: KitchenSink,
