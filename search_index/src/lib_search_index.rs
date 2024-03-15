@@ -212,7 +212,14 @@ impl CrateSearchIndex {
             let crate_name = SmolStr::from(get_as_str(doc.get_first(self.crate_name_field)));
             let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
 
-            let keywords_s = get_as_str(doc.get_first(self.keywords_field)).to_owned();
+            let mut keywords_s = get_as_str(doc.get_first(self.keywords_field));
+            // we fudge the keywords field to have crate name always,
+            // but that's not supposed to be visible to users
+            if let Some((n, rest)) = keywords_s.split_once(' ') {
+                if n == crate_name {
+                    keywords_s = rest;
+                }
+            }
 
             Ok(CrateFound {
                 exact_match: crate_name_fuzzy_eq(&crate_name, exact_match_text),
@@ -221,7 +228,7 @@ impl CrateSearchIndex {
                 score: 0.,
                 crate_name,
                 description: get_as_str(doc.get_first(self.description_field)).into(),
-                keywords_s,
+                keywords_s: keywords_s.into(),
                 keywords_normalized_s: String::new(),
                 version: get_as_str(doc.get_first(self.crate_version)).into(),
                 monthly_downloads: if origin.is_crates_io() { take_int(doc.get_first(self.monthly_downloads)) } else { 0 },
@@ -827,7 +834,9 @@ impl Indexer {
             let mut doc = Document::default();
             doc.add_text(self.index.origin_pkey, &origin);
             doc.add_text(self.index.crate_name_field, crate_name);
-            doc.add_text(self.index.keywords_field, &keywords.join(" "));
+            // a crate should always appear in keywords for its own name
+            doc.add_text(self.index.keywords_field, [&*crate_name.as_ascii_lowercase()].into_iter()
+                .chain(keywords.iter().copied()).join(" "));
             doc.add_text(self.index.description_field, description);
             if let Some(readme) = readme {
                 doc.add_text(self.index.readme_field, readme);
