@@ -6,6 +6,7 @@ use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use log::{debug, error, info, warn};
 use rich_crate::Origin;
 use std::fs;
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 use tantivy::collector::TopDocs;
@@ -835,8 +836,14 @@ impl Indexer {
             doc.add_text(self.index.keywords_field, [&*crate_name.as_ascii_lowercase()].into_iter()
                 .chain(keywords.iter().copied()).join(" "));
             doc.add_text(self.index.description_field, description);
-            if let Some(readme) = readme {
-                doc.add_text(self.index.readme_field, readme);
+
+            let mut readme_text = Cow::Borrowed(readme.unwrap_or_default());
+            if !keywords.is_empty() {
+                // put keywords in the readme, so they get stemming and partial matches
+                readme_text.to_mut().extend(keywords.iter().flat_map(|k| [" ", k]));
+            }
+            if !readme_text.is_empty() {
+                doc.add_text(self.index.readme_field, readme_text.into_owned());
             }
             if let Some(e) = extra_keywords {
                 doc.add_text(self.index.extra_field, e);
