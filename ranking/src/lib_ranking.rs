@@ -255,8 +255,16 @@ fn readme_score(readme: Option<&Handle>, is_app: bool) -> Score {
 
 fn versions_score(ver: &[CrateVersion]) -> Score {
     let mut s = Score::new();
-    let semver = ver.iter().filter(|s| !s.yanked).filter_map(|s| SemVer::parse(&s.num).ok()).collect::<Vec<_>>();
-    s.has("more than one release", 20, semver.len() > 1);
+    let semver = ver.iter()
+        .filter(|s| !s.yanked)
+        .filter_map(|s| SemVer::parse(&s.num).ok())
+        .collect::<Vec<_>>();
+
+    let non_ancient_releases = ver.iter()
+        .filter(|s| !s.yanked && s.created_at.year() >= 2017)
+        .take(2)
+        .count();
+    s.has("more than one release", 20, non_ancient_releases > 1);
 
     if semver.is_empty() { // all yanked
         return s;
@@ -267,17 +275,19 @@ fn versions_score(ver: &[CrateVersion]) -> Score {
     if let (Some(oldest), Some(newest)) = (oldest, newest) {
         s.n("development history", 40, (newest - oldest).num_days() / 11);
 
-        s.has("not ancient", 10, newest.year() > 2017); // such old Rust crates are all suspicious
+        s.has("not ancient", 10, newest.year() >= 2019); // such old Rust crates are all suspicious
     }
 
     // don't count 0.0.x
     s.n("number of non-experimental releases", 15, semver.iter().filter(|v| (v.major > 0 || v.minor > 0) && v.pre.is_empty()).count() as u32);
 
     // patch releases are correlated with stable, polished code
-    s.n("patch releases", 20, 4 * semver.iter().filter(|v| v.major > 0 && v.patch > 0).count() as u32);
-    s.n("a high patch release", 10, semver.iter().map(|v| v.patch as u32).max().unwrap_or(0));
+    s.n("patch releases", 15, 3 * semver.iter().filter(|v| v.major > 0 && v.patch > 0).count() as u32);
+    s.n("a high patch release", 10, semver.iter()
+        .filter(|v| v.major < 1000) // ignore cal-ver and other non-semver
+        .map(|v| v.patch as u32 / if v.major < 1 { 2 } else { 1 }).max().unwrap_or(0));
     // for 0.x crates it's hard to know what is a patch release
-    s.has("an unstable patch/feature release", 4, semver.iter().any(|v| v.major == 0 && v.patch > 1));
+    s.has("an unstable patch/feature release", 3, semver.iter().any(|v| v.major == 0 && v.patch > 1));
     // careful release process is a sign of maturity
     s.has("a prerelease", 5, semver.iter().any(|v| !v.pre.is_empty()));
     s.has("a stable release", 10, semver.iter().any(|v| v.major > 0 && v.major < 20));
@@ -382,6 +392,21 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     let latest_release_age = (now - newest.created_at).num_days().max(0) as u32;
     let crate_age = (now - oldest).num_days();
     let days_past_expiration_date = latest_release_age.saturating_sub(expected_update_interval);
+
+    // no recent releases and no recent users smells like abandoned crate
+    if days_past_expiration_date > 0 && active_users < 0.1 {
+        let age_years = now.years_since(newest.created_at).unwrap_or(0);
+        let peanalty = (age_years*5).saturating_sub(5);
+
+        // if we didn't see usage, then active_users==0 is not that indicative
+        let actually_lost_users = cr.traction_stats.map_or(false, |c| c.active_users < c.peak_active_users);
+        let peanalty = if actually_lost_users { peanalty } else { peanalty / 2 };
+
+        if peanalty > 0 {
+            score.has("Is dead", peanalty, false);
+        }
+    }
+
     // score decays for a ~year after the crate should have been updated
     let decay_days = expected_update_interval/2 + if cr.is_nightly { 30 } else if is_app_only {300} else {200};
     // multiply by growth - new traction saves old crates, loss of traction quickens demise

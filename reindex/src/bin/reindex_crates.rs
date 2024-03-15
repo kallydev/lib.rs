@@ -585,7 +585,7 @@ impl Reindexer {
             is_unmaintained: is_unmaintained || is_repo_archived,
         };
 
-        debug!("score {base_score:?} {temp_score:?} {overall:?}");
+        debug!("score {} {base_score:?} {temp_score:?} {overall:?}", k.short_name());
         let score = ranking::combined_score(&base_score, &temp_score, &overall);
 
         Ok((downloads_per_month, score))
