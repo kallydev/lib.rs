@@ -1,10 +1,9 @@
-use kitchen_sink::SemVer;
-use ahash::HashMap;
+use ahash::{HashMap, HashSet};
 use crate_db::builddb::{Compat, RustcMinorVersion};
+use kitchen_sink::SemVer;
+use log::{debug, error, info, warn};
 use regex::Regex;
 use serde::Deserialize;
-use ahash::HashSet;
-use log::{warn, info, error, debug};
 
 pub const DIVIDER: &str = "---XBdt8MziQTMWYwcSsHz1---";
 

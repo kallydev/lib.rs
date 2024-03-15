@@ -1,5 +1,5 @@
-use once_cell::sync::Lazy;
 use ahash::{HashMap, HashSet};
+use once_cell::sync::Lazy;
 
     /// ignore these as keywords
 pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [

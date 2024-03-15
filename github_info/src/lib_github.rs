@@ -1,6 +1,5 @@
-use log::error;
 use github_v3::{StatusCode, StreamExt};
-use log::{info, warn};
+use log::{error, info, warn};
 use repo_url::SimpleRepo;
 use serde::{Deserialize, Serialize};
 use simple_cache::TempCache;

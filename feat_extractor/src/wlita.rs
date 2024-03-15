@@ -24,10 +24,7 @@ impl<'a> WLITA<'a> {
             .case_insensitive(true)
             .build().expect("varregex");
 
-        Self {
-            variables,
-            callback
-        }
+        Self { variables, callback }
     }
 
     /// Any plain text. Calls callback

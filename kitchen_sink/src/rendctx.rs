@@ -9,7 +9,8 @@ pub struct RendCtx {
 }
 
 impl RendCtx {
-    #[must_use] pub fn new() -> Self { Self::default() }
+    #[must_use]
+    pub fn new() -> Self { Self::default() }
 
     pub fn set_incomplete(&self) {
         self.incomplete.store(true, std::sync::atomic::Ordering::Relaxed);

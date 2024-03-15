@@ -20,9 +20,7 @@ pub struct UserDb {
 impl UserDb {
     pub fn new<P: AsRef<Path>>(path: P) -> Result<Self> {
         let db = Self::db(path.as_ref())?;
-        Ok(Self {
-            conn: Mutex::new(db),
-        })
+        Ok(Self { conn: Mutex::new(db) })
     }
 
     pub fn email_has_github(&self, email: &str) -> Result<bool> {
