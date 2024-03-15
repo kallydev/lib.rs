@@ -336,7 +336,10 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 .map(|(word, kw)| {
                     (normalize_keyword(word), kw)
                 })
-                .filter(move |(word, kw)| kw.sources.contains(Sources::KEYWORDS) || !KEYWORD_STOPWORDS.contains(&**word))
+                .filter(move |(word, kw)| {
+                    (kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED)) ||
+                    !KEYWORD_STOPWORDS.contains(&**word)
+                })
                 .collect()
         })
         .filter(|set: &Vec<_>| !set.is_empty())
@@ -411,6 +414,9 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
             .chain([("", Weight::new(0.0, false, Sources::empty()))]);
         let mut prev_prev_word: Option<(_, Weight)> = None;
         let mut prev_word: Option<(_, Weight)> = None;
+        // lower weight on compound keywords with a stopword skipped
+        // because they may make less sense without a word
+        let mut had_a_stopword = false;
         for (w_orig, mut kw) in set {
             let w = tag_synonyms.normalize(w_orig, 4);
 
@@ -434,14 +440,16 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 }
                 // word-foo-word is also weird (but don't skip because it will be gone in the next iteration)
                 if w == prev_prev || prev == prev_prev || keyword_stopwords.contains(prev_prev) {
+                    had_a_stopword = true;
                     prev_prev_w.visible = false;
                     prev_prev_w.weight *= 0.1;
                 }
 
-                // fudge to skip middle word that is stopword
+                // fudge to skip middle word that is a stopword
                 let prev_stopword = !prev_w.sources.contains(Sources::KEYWORDS) && keyword_stopwords.contains(prev);
                 if prev_stopword {
                     if keyword_stopwords.contains(w) {
+                        had_a_stopword = true;
                         continue;
                     }
                     prev = w;
@@ -449,38 +457,72 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 }
 
                 let s_orig = smol_fmt!("{prev_prev}-{prev}-{w}");
-                let s = tag_synonyms.normalize(&s_orig, 1);
-                let recognized_synonym = s_orig != s;
-                let pop = all_keywords.get(s).copied().unwrap_or(0);
-                if !prev_stopword && pop > 0 && !w.is_empty() && !keyword_stopwords.contains(s) {
-                    let vis = pop > 15 && kw.visible && prev_w.visible && prev_prev_w.visible;
-                    let kw3 = Weight::new(1.2 *(kw.weight * prev_w.weight * prev_prev_w.weight).powf(1./3.), vis, (prev_prev_w.sources & prev_w.sources & kw.sources) | Sources::DERIVED);
-                    keywords_out.insert(s, kw3);
-                    if vis {
-                        kw.weight *= 0.5; // if this keyword is visible, downgrade the next one to avoid overlapping
-                    }
-                } else { // if there's "windows-operating-system", don't add "windows-operating"
-                    let s = smol_fmt!("{prev_prev}-{prev}");
-                    let s = tag_synonyms.normalize(&s, 2);
-                    let pop = all_keywords.get(s).copied().unwrap_or(0);
-                    if pop > 0 && !keyword_stopwords.contains(s) {
-                        let vis = !recognized_synonym && pop > 20 && prev_w.visible && prev_prev_w.visible;
-                        let kw2 = Weight::new(1.1 * (prev_prev_w.weight * prev_w.weight).sqrt(), vis, (prev_w.sources & prev_prev_w.sources) | Sources::DERIVED);
-                        keywords_out.insert(s, kw2);
+                let long_words = if let Some((synonym, similarity)) = tag_synonyms.get(&s_orig) {
+                    let similarity = similarity.powi(2); // force it to pick one or the other
+                    [Some((synonym.into(), similarity)), Some((s_orig, 1.-similarity))]
+                } else {
+                    [Some((s_orig, 1.)), None]
+                };
+                let recognized_long = long_words[1].is_some();
+                let mut added_long = false;
+                let mut added_as_visible = false;
+                for (s, synonym_weight) in long_words.into_iter().flatten() {
+                    let pop = all_keywords.get(&*s).copied().unwrap_or(0);
+                    if !prev_stopword && pop > 0 && !w.is_empty() && !keyword_stopwords.contains(&*s) {
+                        added_long = true;
+
+                        let vis = pop > 15 && kw.visible && prev_w.visible && prev_prev_w.visible;
                         if vis {
-                            kw.weight *= 0.5; // if this keyword is visible, downgrade the next one to avoid overlapping
+                            added_as_visible = true;
+                        }
+                        let w3 = if had_a_stopword { 1.01 } else { 1.2 } * synonym_weight *
+                            (kw.weight * prev_w.weight * prev_prev_w.weight).powf(1./3.); // geomean
+                        let kw3 = Weight::new(w3, vis, (prev_prev_w.sources & prev_w.sources & kw.sources) | Sources::DERIVED);
+                        keywords_out.insert(s, kw3);
+                    }
+                }
+                if !added_long { // if there's "windows-operating-system", don't add "windows-operating"
+                    let s = smol_fmt!("{prev_prev}-{prev}");
+                    let pairs = if let Some((synonym, similarity)) = tag_synonyms.get(&s) {
+                        let similarity = similarity.powi(2);
+                        [Some((synonym.into(), similarity)), Some((s, 1.-similarity))]
+                    } else {
+                        [Some((s, 1.)), None]
+                    };
+                    for (s, synonym_weight) in pairs.into_iter().flatten() {
+                        let pop = all_keywords.get(&*s).copied().unwrap_or(0);
+                        if pop > 0 && !keyword_stopwords.contains(&*s) {
+                            let vis = !recognized_long && pop > 20 && prev_w.visible && prev_prev_w.visible;
+                            if vis {
+                                added_as_visible = true;
+                            }
+                            let w2 = if had_a_stopword { 0.97 } else { 1.04 } * synonym_weight *
+                                (prev_prev_w.weight * prev_w.weight).sqrt(); // geomean
+                            let kw2 = Weight::new(w2, vis, (prev_w.sources & prev_prev_w.sources) | Sources::DERIVED);
+                            keywords_out.insert(s, kw2);
                         }
                     }
                 }
+                if added_as_visible {
+                    // if this keyword is visible, downgrade the next one to avoid overlapping
+                    kw.weight *= if added_long { 0.7 } else { 0.9 };
+                }
             }
 
+            had_a_stopword = false;
+
+            if matches!(w, "or" | "nor" | "not" | "non") {
+                // "hot or cold" makes nonsense "hot-cold" keywords.
+                prev_word = None;
+            }
             prev_prev_word = prev_word.replace((w, kw));
         }
     }
 
     // Now real stopwords
     for (w, kw) in &mut keywords_out.keywords {
-        if !kw.sources.contains(Sources::KEYWORDS) && keyword_stopwords.contains(&**w) {
+        let real_keyword = !kw.sources.contains(Sources::DERIVED) && kw.sources.contains(Sources::KEYWORDS);
+        if !real_keyword && keyword_stopwords.contains(&**w) {
             kw.visible = false;
             kw.weight *= 0.1;
         }
@@ -989,7 +1031,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
 
     #[cfg(debug_assertions)] {
         all_phrases.sort_by(|a, b| b.1.weight.total_cmp(&a.1.weight));
-        debug!("guessing auto_keywords from {} phrases: dat={input_data_amount:0.2} maxq={overall_certainity:0.2}", all_phrases.len());
+        debug!("guessing auto_keywords {} from {} phrases: dat={input_data_amount:0.2} maxq={overall_certainity:0.2}", package.name(), all_phrases.len());
         let mut acc = String::new();
         let mut last_w = all_phrases.get(0).map(|(_, w)| w.weight).unwrap_or(0.);
         let mut last_sources = all_phrases.get(0).map(|(_, w)| w.sources).unwrap_or(Sources::empty());
@@ -1006,7 +1048,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         debug!("{last_sources:?}  {last_w:0.2}: {acc}");
     }
 
-    debug!("auto_keywords - existing_keywords: {existing_keywords:?}");
+    debug!("auto_keywords {} - existing_keywords: {existing_keywords:?}", package.name());
     let mut keywords = combined_keywords(&all_phrases, existing_keywords, inp.all_keywords, inp.tag_synonyms);
 
     // TF-IDF etc
@@ -1064,7 +1106,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         synonyms.insert(norm, kw);
     });
 
-    debug!("auto_keywords after tfidf {keywords:?}");
+    debug!("auto_keywords {} after tfidf {keywords:?}", package.name());
 
     let mut all: Vec<_> = keywords.keywords.into_iter()
         .filter(|(_, kw)| kw.weight > 0.0001) // that's before normalization?
@@ -1082,37 +1124,43 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         let name = &**name;
 
         if crate_name_fuzzy_eq(name, package.name()) {
-            kw.weight *= 0.8;
+            kw.weight *= 0.9;
             kw.visible = false;
         }
 
         if !kw.visible { return; }
+
+        // use orig keywords to remove other dupes,
+        // but don't let auto-keywords dupes remove orig keywords
+        let is_original_keyword = kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED);
+
         // don't have "data-structures, data, structures"
         let mut rest = name;
         while let Some((part1, part2)) = rest.rsplit_once('-') {
             dupes.extend([Cow::Borrowed(part1), Cow::Borrowed(part2)]);
             rest = part1;
         }
+
         // don't have "data, structures, data-structures"
         if let Some(prev) = prev_word.replace(name) {
             dupes.insert(format!("{prev}-{name}").into());
         }
 
-        if !dupes.insert(Cow::Borrowed(name)) {
+        if !dupes.insert(Cow::Borrowed(name)) && !is_original_keyword {
             kw.visible = false;
         }
         if let Some((replaced, _)) = inp.tag_synonyms.get(name) {
-            if !dupes.insert(Cow::Borrowed(replaced)) {
+            if !dupes.insert(Cow::Borrowed(replaced)) && !is_original_keyword {
                 kw.visible = false;
             }
             let replaced2 = inp.tag_synonyms.normalize(replaced, 1);
-            if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) {
+            if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) && !is_original_keyword {
                 kw.visible = false;
             }
         }
 
         // derived will be the same keywords but joined
-        if kw.visible && kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED) {
+        if kw.visible && is_original_keyword {
             num_original_visible_keywords += 1;
         }
     });
@@ -1122,7 +1170,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     if num_original_visible_keywords > 2 {
         debug!("kept {} keywords from {}", num_original_visible_keywords, package.keywords().len());
         for (_, kw) in &mut all {
-            if !kw.sources.contains(Sources::KEYWORDS) {
+            if !kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED) {
                 kw.visible = false;
             }
         }
@@ -1165,7 +1213,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         }
     });
 
-    debug!("auto_keywords fin {out_visible:?} + {out_invisible:?}");
+    debug!("auto_keywords fin {} ({}vis/{num_original_visible_keywords}orig) {out_visible:?} + {out_invisible:?}", package.name(), out_visible.len());
     (out_visible, out_invisible)
 }
 
