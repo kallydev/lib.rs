@@ -124,7 +124,7 @@ impl<'a> HomePage<'a> {
         // it's not the same order as before, but that's fine, it adds more variety
         for cat in cats {
             // depth first
-            let (_, recently_updated) = futures::join!(
+            let ((), recently_updated) = futures::join!(
                 self.add_updated_to_all_categories(&mut cat.sub, seen, rend),
                 self.crates.recently_updated_crates_in_category(&cat.cat.slug, deadline, rend)
             );

@@ -405,7 +405,7 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
         }
     }
 
-    let (stdout, stderr) = do_builds(docker_root, &versions)?;
+    let (stdout, stderr) = do_builds(docker_root, versions)?;
 
     let mut to_set = BTreeMap::new();
     for f in parse_analyses(&stdout, &stderr) {

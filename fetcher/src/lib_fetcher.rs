@@ -40,7 +40,7 @@ impl Fetcher {
         Self::new_with_headers(max_concurrent, HeaderMap::new())
     }
 
-    pub fn new_with_headers(max_concurrent: u16, default_headers: HeaderMap) -> Self {
+    #[must_use] pub fn new_with_headers(max_concurrent: u16, default_headers: HeaderMap) -> Self {
         let client = reqwest::Client::builder()
             .default_headers(default_headers)
             .https_only(true)

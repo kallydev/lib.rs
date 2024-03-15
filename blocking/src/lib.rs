@@ -107,7 +107,7 @@ fn spawn_watchdog() {
                             let millis = elapsed.as_millis() as u32;
                             if millis > 5000 && millis > worst {
                                 worst = millis;
-                                worst_name = key.clone();
+                                worst_name.clone_from(key);
                             }
 
                             let text = if millis > 10000 {

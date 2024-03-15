@@ -408,11 +408,11 @@ pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &
 
     let desc_font_size = (40 * 12 * 4 / (desc_lines.len() as u32 * 12 + 16)).min(48);
 
-    templates::preview_xml(out, name, &desc_lines, &byline, main_font_size, desc_font_size)?;
+    templates::preview_xml(out, name, &desc_lines, byline, main_font_size, desc_font_size)?;
     Ok(())
 }
 
-fn visual_wrap_lines<'a>(text: &'a str, line_width: usize) -> Vec<&str> {
+fn visual_wrap_lines(text: &str, line_width: usize) -> Vec<&str> {
     let word_sizes: Vec<_> = text.split_inclusive(|c: char| c.is_whitespace() || c == '-' || c == '/' || c == '_').map(|s| {
         let visual_len = if s.trim_start().is_empty() { 0 } else { s.chars().map(|c| match c {
             'i'|'l'|'.'|',' => 122,
@@ -434,8 +434,8 @@ fn visual_wrap_lines<'a>(text: &'a str, line_width: usize) -> Vec<&str> {
     let mut current_width = 0;
     let mut bytes_end = 0;
     let mut bytes_start = 0;
-    let mut word_sizes = word_sizes.iter().copied();
-    while let Some((w, b)) = word_sizes.next() {
+    let word_sizes = word_sizes.iter().copied();
+    for (w, b) in word_sizes {
         if current_width > 0 && current_width + w > line_width {
             lines.push(text[bytes_start..bytes_end].trim_end());
             bytes_start = bytes_end;

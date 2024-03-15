@@ -272,10 +272,10 @@ impl CrateDb {
         }
 
         for (w, k) in c.visible_auto_keywords {
-            insert_keyword.add(k, *w as f64, true);
+            insert_keyword.add(k, f64::from(*w), true);
         }
         for (w, k) in c.invisible_auto_keywords {
-            insert_keyword.add(k, *w as f64, false);
+            insert_keyword.add(k, f64::from(*w), false);
         }
 
         if let Some(url) = package.homepage() {
@@ -742,7 +742,7 @@ impl CrateDb {
                     if cnt > max_cnt { max_cnt = cnt; }
 
                     // use weight, but scale it to count for simplicity
-                    let cnt = (w * max_cnt as f64 / max_w) as u32;
+                    let cnt = (w * f64::from(max_cnt) / max_w) as u32;
 
                     Ok((k, cnt))
                 })?;

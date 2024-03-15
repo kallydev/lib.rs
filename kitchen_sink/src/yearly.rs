@@ -164,11 +164,11 @@ fn remove_bot_traffic_noise(dl_per_version: &mut PerVersionDownloads) {
         version_dls.clear();
 
         for version_days in dl_per_version.values() {
-            let dls = version_days.0.chunks(7).nth(week_num).unwrap_or_default().iter().map(|&d| d as u64).sum::<u64>();
+            let dls = version_days.0.chunks(7).nth(week_num).unwrap_or_default().iter().map(|&d| u64::from(d)).sum::<u64>();
             if dls == 0 {
                 continue;
             }
-            version_dls.push_in_cap(dls.min(u16::MAX as _) as u16);
+            version_dls.push_in_cap(dls.min(u64::from(u16::MAX)) as u16);
         }
         if version_dls.is_empty() {
             continue;
@@ -197,18 +197,18 @@ fn remove_bot_traffic_noise(dl_per_version: &mut PerVersionDownloads) {
                 continue;
             }
 
-            let dl_sum = dls.iter().map(|&d| d as u64).sum::<u64>();
+            let dl_sum = dls.iter().map(|&d| u64::from(d)).sum::<u64>();
             if dl_sum == 0 {
                 continue;
             }
 
             // take minimum downloads of any version, especially if there are many versions
             // and use it as a noise floor for all versions
-            let noise_floor = ((dl_min as u32).min((100 + dl_max as u32)/4) / 5_u32.saturating_sub(unique_ver_cnt.into()).max(1)).max(25);
+            let noise_floor = (u32::from(dl_min).min((100 + u32::from(dl_max))/4) / 5_u32.saturating_sub(unique_ver_cnt.into()).max(1)).max(25);
             let keep = dl_sum.saturating_sub(noise_floor.into());
             let round = (dl_sum - keep)/2;
             for daily in &mut *dls {
-                let rescaled = ((*daily as u64 * keep + round) / dl_sum) as u32;
+                let rescaled = ((u64::from(*daily) * keep + round) / dl_sum) as u32;
                 debug_assert!(rescaled <= *daily);
                 *daily = rescaled;
             }

@@ -1,5 +1,5 @@
 use crate::CrateDb;
-use rusqlite::*;
+use rusqlite::{Connection, Result};
 
 impl CrateDb {
     pub(crate) fn db(url: &str) -> Result<Connection> {

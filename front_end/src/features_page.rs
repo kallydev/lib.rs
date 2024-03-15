@@ -379,13 +379,13 @@ impl<'a> FeaturesPageCollector<'a> {
                 }
             } else {
                 // empty key is a hack to mean preface
-                *preface = det.comment.clone();
+                preface.clone_from(&det.comment);
             }
         }
 
         // Empty key is a hack to mean preface
         if let Some(det) = details.normal.iter().find(|d| d.key.is_empty()) {
-            *deps_preface = det.comment.clone();
+            deps_preface.clone_from(&det.comment);
         }
 
         // Apply manual order and comments to [dependencies] sections

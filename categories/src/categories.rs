@@ -213,7 +213,7 @@ impl Category {
 }
 
 
-pub fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
+#[must_use] pub fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
     matches!(slug,
     "aerospace::drones" |
     "aerospace::protocols" |
@@ -237,7 +237,7 @@ pub fn is_valid_crates_io_category_not_on_lib_rs(slug: &str) -> bool {
 }
 
 
-pub fn lib_rs_category_to_crates_io_category(librs_slug: &str) -> &str {
+#[must_use] pub fn lib_rs_category_to_crates_io_category(librs_slug: &str) -> &str {
     if librs_slug == "science::math" { "mathematics" } else { librs_slug }
 }
 

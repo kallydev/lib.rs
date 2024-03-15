@@ -265,21 +265,21 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     }).collect();
 
     let mut sum_nightly = 0;
-    out.iter_mut().for_each(|(_, is_nightly, cnt, _, total_nightly)| {
+    for (_, is_nightly, cnt, _, total_nightly) in &mut out {
         if *is_nightly {
             sum_nightly += *cnt;
         }
         *total_nightly = sum_nightly;
-    });
+    }
 
     // x-nightly is older than x-stable
     out.sort_unstable_by(|a,b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
 
     let mut sum = 0;
-    out.iter_mut().for_each(|(_, _, cnt, running_total, _)| {
+    for (_, _, cnt, running_total, _) in &mut out {
         sum += *cnt;
         *running_total = sum;
-    });
+    }
 
     let sum_scale = 100. / sum as f64;
     out.into_iter()
@@ -561,7 +561,7 @@ impl treemap::Mappable for TreeBox {
 
 #[inline(never)]
 fn prepare_category_roots() -> Vec<TreeBox> {
-    use treemap::*;
+    use treemap::Rect;
 
     let mut roots = cat_slugs(&CATEGORIES.root);
     #[track_caller]
@@ -653,7 +653,7 @@ fn prepare_category_roots() -> Vec<TreeBox> {
 }
 
 async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
-    use treemap::*;
+    use treemap::{Rect, TreemapLayout};
     let mut roots = prepare_category_roots();
 
     // first layout of top-level boxes (won't be used for anything other than second layout)

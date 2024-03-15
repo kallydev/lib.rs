@@ -97,8 +97,8 @@ pub fn normalize_keyword(k: &str) -> SmolStr {
 
         let mut k = Cow::Borrowed(k);
 
-        if k.contains("%") {
-            k = k.replace("%", "percent").into();
+        if k.contains('%') {
+            k = k.replace('%', "percent").into();
         }
 
         // MiB, GiB

@@ -330,7 +330,7 @@ impl<'a> AllVersions<'a> {
             let n = limit_link_spam.entry(*dep).or_insert(0u8);
             if *n < 3 {
                 *n += 1;
-                *link_it = Some(Origin::from_crates_io_name(*dep));
+                *link_it = Some(Origin::from_crates_io_name(dep));
             }
         }
 
@@ -383,5 +383,5 @@ fn map_to_major(v: &SemVer) -> (bool, bool, u64) {
 }
 
 fn semver_major_differs(a: &SemVer, b: &SemVer) -> bool {
-    a.major != b.major || (a.major == 0 && a.minor != b.minor) || !a.pre.is_empty() != !b.pre.is_empty()
+    a.major != b.major || (a.major == 0 && a.minor != b.minor) || a.pre.is_empty() != b.pre.is_empty()
 }

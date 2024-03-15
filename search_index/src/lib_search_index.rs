@@ -46,7 +46,7 @@ pub struct SearchResults {
 }
 
 pub struct CrateSearchIndex {
-    /// Origin.to_str
+    /// `Origin.to_str`
     origin_pkey: Field,
     /// as-is
     crate_name_field: Field,
@@ -504,8 +504,7 @@ impl CrateSearchIndex {
                     // and SERP shouldn't display many redundant keywords
                     self.synonyms.get(orig)
                         .and_then(|(k,_)| self.synonyms.get(k))
-                        .map(|(k,_)| k)
-                        .unwrap_or(orig)
+                        .map_or(orig, |(k,_)| k)
                 })
                 .filter(|&k| kw_dedupe.insert(k))
                 .join(" ");
@@ -894,7 +893,7 @@ impl TokenStream for KeywordTokenStream<'_> {
         &mut self.tok
     }
     fn advance(&mut self) -> bool {
-        while let Some(kw) = self.src.next() {
+        for kw in self.src.by_ref() {
             if kw.is_empty() {
                 self.tok.offset_to += 1;
                 continue;
@@ -906,7 +905,7 @@ impl TokenStream for KeywordTokenStream<'_> {
                 .filter_map(|c| deunicode::deunicode_char(c.to_ascii_lowercase()))
                 .flat_map(|s| s.chars().map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }))
                 .collect();
-            while text.chars().next_back() == Some('-') {
+            while text.ends_with('-') {
                 text.pop();
             }
 

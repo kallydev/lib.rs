@@ -32,13 +32,13 @@ struct OriginStringified(String);
 impl TryFrom<OriginStringified> for Origin {
     type Error = &'static str;
     fn try_from(value: OriginStringified) -> Result<Self, Self::Error> {
-        Ok(Origin::from_str(&value.0))
+        Ok(Origin::from_str(value.0))
     }
 }
 
-impl Into<OriginStringified> for Origin {
-    fn into(self) -> OriginStringified {
-        OriginStringified(self.to_str())
+impl From<Origin> for OriginStringified {
+    fn from(val: Origin) -> Self {
+        OriginStringified(val.to_str())
     }
 }
 

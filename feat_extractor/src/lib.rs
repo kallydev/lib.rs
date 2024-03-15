@@ -110,7 +110,7 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
     let install_boilerplate2 = format!("cargo add {own_name}");
     let install_boilerplate3 = format!("{own_name} = ");
     let mut seen_text = HashSet::default();
-    for (section_orig, text) in readme_by_section.iter() {
+    for (section_orig, text) in readme_by_section {
         if !seen_text.insert(text) {
             continue;
         }
@@ -345,7 +345,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
         for _ in w.split('-').filter(move |&w| keyword_stopwords.contains(w)) {
             kw.weight *= 0.6;
         }
-        let norm = tag_synonyms.normalize(&w, 4);
+        let norm = tag_synonyms.normalize(w, 4);
         keywords_out.insert(norm, kw);
         if norm != w {
             kw.weight *= 0.6;
@@ -411,7 +411,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
         let mut prev_prev_word: Option<(_, Weight)> = None;
         let mut prev_word: Option<(_, Weight)> = None;
         for (w_orig, mut kw) in set {
-            let w = tag_synonyms.normalize(&w_orig, 4);
+            let w = tag_synonyms.normalize(w_orig, 4);
 
             if let Some(kw2) = keywords_out.get(w_orig) {
                 if kw2.combined_score() > kw.combined_score() {
@@ -451,7 +451,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 let s = tag_synonyms.normalize(&s_orig, 1);
                 let recognized_synonym = s_orig != s;
                 let pop = all_keywords.get(s).copied().unwrap_or(0);
-                if !prev_stopword && pop > 0 && !w.is_empty() && !keyword_stopwords.contains(&*s) {
+                if !prev_stopword && pop > 0 && !w.is_empty() && !keyword_stopwords.contains(s) {
                     let vis = pop > 15 && kw.visible && prev_w.visible && prev_prev_w.visible;
                     let kw3 = Weight::new(1.2 *(kw.weight * prev_w.weight * prev_prev_w.weight).powf(1./3.), vis, (prev_prev_w.sources & prev_w.sources & kw.sources) | Sources::DERIVED);
                     keywords_out.insert(s, kw3);
@@ -462,7 +462,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                     let s = smol_fmt!("{prev_prev}-{prev}");
                     let s = tag_synonyms.normalize(&s, 2);
                     let pop = all_keywords.get(s).copied().unwrap_or(0);
-                    if pop > 0 && !keyword_stopwords.contains(&*s) {
+                    if pop > 0 && !keyword_stopwords.contains(s) {
                         let vis = !recognized_synonym && pop > 20 && prev_w.visible && prev_prev_w.visible;
                         let kw2 = Weight::new(1.1 * (prev_prev_w.weight * prev_w.weight).sqrt(), vis, (prev_w.sources & prev_prev_w.sources) | Sources::DERIVED);
                         keywords_out.insert(s, kw2);
@@ -478,7 +478,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
     }
 
     // Now real stopwords
-    for (w, kw) in keywords_out.keywords.iter_mut() {
+    for (w, kw) in &mut keywords_out.keywords {
         if !kw.sources.contains(Sources::KEYWORDS) && keyword_stopwords.contains(&**w) {
             kw.visible = false;
             kw.weight *= 0.1;
@@ -583,6 +583,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
     None
 }
 
+/// `is_deprecated_requirement` is alredy checked before that
 #[must_use]
 pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     match name {
@@ -786,7 +787,7 @@ bitflags! {
 }
 
 impl Sources {
-    pub fn visible(self) -> bool {
+    #[must_use] pub fn visible(self) -> bool {
         self.intersects(Sources::KEYWORDS | Sources::DESCRIPTION | Sources::README | Sources::DOCS | Sources::REPO_META)
     }
 }
@@ -802,7 +803,7 @@ pub struct Weight {
 }
 
 impl Weight {
-    pub fn new(weight: f32, visible: bool, sources: Sources) -> Self {
+    #[must_use] pub fn new(weight: f32, visible: bool, sources: Sources) -> Self {
         Self {
             weight,
             visible,
@@ -826,7 +827,7 @@ impl Weight {
         if other.visible { self.visible = true; }
     }
 
-    pub fn combined_score(&self) -> f32 {
+    #[must_use] pub fn combined_score(&self) -> f32 {
         const MAX_SCORE: i8 = 15;
         let src_num = (self.sources & !Sources::DERIVED).bits().count_ones() as i8;
         let score =
@@ -843,7 +844,7 @@ impl Weight {
             // if visible, the guess matches explicit sources, so it's a good guess
             if self.sources.contains(Sources::GUESS) && self.visible { 5 } else if src_num > 1 { 2 } else { 0 };
 
-        self.weight * (1 + score.max(0).min(MAX_SCORE)) as f32 / (1 + MAX_SCORE) as f32
+        self.weight * f32::from(1 + score.max(0).min(MAX_SCORE)) / f32::from(1 + MAX_SCORE)
     }
 }
 
@@ -852,14 +853,14 @@ pub struct KeywordBag {
 }
 
 impl KeywordBag {
-    pub fn new() -> Self {
+    #[must_use] pub fn new() -> Self {
         Self {
             keywords: HashMap::default(),
         }
     }
 
-    pub fn get(&self, keyword: &str) -> Option<Weight> {
-        self.keywords.get(keyword).cloned()
+    #[must_use] pub fn get(&self, keyword: &str) -> Option<Weight> {
+        self.keywords.get(keyword).copied()
     }
 
     pub fn insert(&mut self, name: impl Into<SmolStr>, kw: Weight) {
@@ -941,7 +942,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     all_phrases.push((package.keywords().join(" ").into(), Weight::new(1.0, true, Sources::KEYWORDS)));
 
     // start collecting actual keywords
-    let mut existing_keywords = keywords_from_doc_idents(&inp.text_from_source_code, inp.all_keywords, inp.tag_synonyms);
+    let mut existing_keywords = keywords_from_doc_idents(inp.text_from_source_code, inp.all_keywords, inp.tag_synonyms);
 
     if let Some(links) = package.links() {
         existing_keywords.insert(normalize_keyword(links), Weight::new(0.9, true, Sources::DESCRIPTION));
@@ -1003,7 +1004,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
                 last_sources = kw.sources;
                 acc.clear();
             }
-            acc.push_str(if kw.visible {" . "} else {" ! "}); acc.push_str(&text);
+            acc.push_str(if kw.visible {" . "} else {" ! "}); acc.push_str(text);
         }
         debug!("{last_sources:?}  {last_w:0.2}: {acc}");
     }
@@ -1018,7 +1019,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         if !kw.visible {
             kw.weight *= if w.contains('-') { 0.95 } else { 0.8 };
         }
-        if !w.chars().any(|c| c.is_alphabetic()) {
+        if !w.chars().any(char::is_alphabetic) {
             kw.weight *= 0.5;
         }
     });
@@ -1055,7 +1056,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         if norm != w {
             if let Some(other) = synonyms.get_mut(&norm) {
                 if other.weight < kw.weight {
-                    other.weight = kw.weight
+                    other.weight = kw.weight;
                 }
                 other.sources |= kw.sources;
                 other.visible |= kw.visible;
@@ -1103,11 +1104,11 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         if !dupes.insert(Cow::Borrowed(name)) {
             kw.visible = false;
         }
-        if let Some((replaced, _)) = inp.tag_synonyms.get(&name) {
+        if let Some((replaced, _)) = inp.tag_synonyms.get(name) {
             if !dupes.insert(Cow::Borrowed(replaced)) {
                 kw.visible = false;
             }
-            let replaced2 = inp.tag_synonyms.normalize(&replaced, 1);
+            let replaced2 = inp.tag_synonyms.normalize(replaced, 1);
             if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) {
                 kw.visible = false;
             }
@@ -1123,11 +1124,11 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     // Original keywords were good enough to keep
     if num_original_visible_keywords > 2 {
         debug!("kept {} keywords from {}", num_original_visible_keywords, package.keywords().len());
-        all.iter_mut().for_each(move |(_, kw)| {
+        for (_, kw) in &mut all {
             if !kw.sources.contains(Sources::KEYWORDS) {
                 kw.visible = false;
             }
-        });
+        }
     }
 
     // Make at least 3 visible keywords
@@ -1136,7 +1137,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
         let mut dupes = HashSet::default();
         all.iter_mut()
             .filter(move |(k, kw)| {
-                let novel = dupes.insert(SmolStr::from(inp.tag_synonyms.normalize(&k, 1)));
+                let novel = dupes.insert(SmolStr::from(inp.tag_synonyms.normalize(k, 1)));
                 kw.visible || (novel && kw.sources.visible())
             })
             .take(3).for_each(|(w, kw)| {
@@ -1146,9 +1147,9 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     }
 
     // the highest score can be far above others, so prefer to saturate than drop others
-    let norm = all.get(0).map(|(_, kw)| kw.combined_score()).unwrap_or(1.);
-    let others = all.get(1).map(|(_, kw)| kw.combined_score() * 1.2).unwrap_or(f32::INFINITY)
-        .min(all.get(2).map(|(_, kw)| kw.combined_score() * 1.5).unwrap_or(f32::INFINITY));
+    let norm = all.get(0).map_or(1., |(_, kw)| kw.combined_score());
+    let others = all.get(1).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.2)
+        .min(all.get(2).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.5));
     let norm = (norm*0.33).max(others).min(norm);
 
     let mut out_visible = Vec::with_capacity(all.len().min(65));
@@ -1170,7 +1171,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     (out_visible, out_invisible)
 }
 
-fn keywords_from_doc_idents<'a>(text_from_source_code: &'a TextFromSourceCode, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms) -> KeywordBag {
+fn keywords_from_doc_idents(text_from_source_code: &TextFromSourceCode, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms) -> KeywordBag {
     let mut doc_phrases = Vec::new();
 
     let max_doc_weight = text_from_source_code.doc.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
@@ -1247,65 +1248,3 @@ fn trim_sentence_intro(mut text: &str) -> &str {
     text
 }
 
-fn split_fragments(line: &str) -> impl Iterator<Item = &str> {
-    line.split("\\n")
-        .flat_map(|l| l.split(['\n','\t',';','`',',','"','(',')','{','}','=']))
-        .flat_map(|l| l.split(" > "))
-        .flat_map(|l| l.split(". "))
-        .flat_map(|l| l.split(" / "))
-        .flat_map(|l| l.split(" for "))
-        .flat_map(|l| l.split(" or "))
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
-}
-
-fn clean_fragment(w: &str) -> &str {
-    let mut w = w.trim()
-    .trim_start_matches("Rust ")
-    .trim_start_matches("Cargo package ")
-    .trim_start_matches("libraries ")
-    .trim_start_matches("Library ")
-    .trim_start_matches("package ")
-    .trim_start_matches("packages ")
-    .trim_start_matches("command line tool ")
-    .trim_start_matches("for ")
-    .trim_start_matches("Rust ")
-    .trim_end_matches(" in Rust")
-    .trim_end_matches(" in Rust programming language")
-    .trim_end_matches(" using Rust")
-    .trim_end_matches(" Rust")
-    .trim_end_matches(" library")
-    .trim_end_matches(" tool")
-    .trim_end_matches(" cli")
-    .trim_end_matches(" package")
-    .trim_end_matches(" util")
-    .trim_end_matches(" utils")
-    .trim_end_matches(" utility")
-    .trim_end_matches(" library")
-    .trim_end_matches(" solution")
-    .trim_end_matches(" Rust")
-    .trim();
-
-    if let Some((word, rest)) = w.split_once(' ') {
-        if word.starts_with(|c:char| c.is_ascii_digit()) && word.ends_with([')', '.']) {
-            w = rest;
-        }
-    }
-    let w = w.trim_matches(|c: char| c.is_ascii_punctuation() || c.is_ascii_whitespace());
-
-    let line_lower = &*w.as_ascii_lowercase();
-    let first_ok_word = line_lower.split(|c:char| !c.is_ascii_alphanumeric()).find(|word| {
-        if STOPWORDS.contains(word) { return false; }
-        if KEYWORD_STOPWORDS.contains(word) { return false; }
-        // guessed categories are too generic
-        !matches!(word.trim_end_matches('s'), "" | "please" | "then" | "implementation" | "interact" | "dealing" | "and" | "create" | "manage" | "make" | "let" | "robust" | "better" | "easier" | "help" | "package" | "super" | "development" |
-            "tool" | "library" | "librarie" | "rust" | "software" | "going" | "functionality" | "take" | "powerful" | "using" | "via" |
-            "programming" | "utilitie" | "utility" | "tbd" | "seem" | "named" | "language" | "system" | "misc" | "application" | "lib" | "provide")
-    });
-    if let Some(first_ok_word) = first_ok_word {
-        let skip_len = (first_ok_word.as_ptr() as usize) - (line_lower.as_ptr() as usize);
-        w.get(skip_len..).unwrap_or(w)
-    } else {
-        w
-    }
-}

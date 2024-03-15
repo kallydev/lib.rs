@@ -55,6 +55,8 @@ heck = "0.5"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -100 }
+borrow_interior_mutable_const = "deny" # yikes
+doc_markdown = "allow" # too many false positives
 manual_range_contains = "allow" # range contains looks awful
 needless_raw_string_hashes = "allow" # I want them consistent
 get_first = "allow" # 0 is clearer

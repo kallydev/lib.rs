@@ -13,7 +13,7 @@ pub struct NotFoundPage<'a> {
 
 impl NotFoundPage<'_> {
     pub(crate) fn new<'a>(query: &'a str, item_label: &'a str, item_orig_name: &'a str, results: &'a [search_index::CrateFound], markup: &'a Renderer) -> NotFoundPage<'a> {
-        NotFoundPage { markup, results, query, item_orig_name, item_label }
+        NotFoundPage { markup, results, query, item_label, item_orig_name }
     }
 
     #[must_use] pub(crate) fn page(&self) -> Page {

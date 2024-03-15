@@ -267,10 +267,10 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     extended_desc = Some("Even if there are no categories that fit precisely, pick one that is least bad. You can also propose new categories in crates.io issue tracker.");
                     if !original_categories.is_empty() {
                         let mut uniq = HashSet::new();
-                        let categories_iter = k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(&c)).chain(original_categories.iter().map(|c| c.as_str())).filter(|&c| uniq.insert(c));
+                        let categories_iter = k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)).chain(original_categories.iter().map(|c| c.as_str())).filter(|&c| uniq.insert(c));
                         (if k.category_slugs().is_empty() {2} else {1}, "Needs more categories".into(), format!("Please more specific categories that describe functionality of the crate. Expand categories = [{}] in your Cargo.toml.", comma_list(categories_iter)).into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
                     } else {
-                        (if k.category_slugs().is_empty() {3} else {2}, "Missing categories".into(), format!("Categories improve browsing of lib.rs and crates.io. Add categories = [{}] to the Cargo.toml.", comma_list(k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(&c)))).into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
+                        (if k.category_slugs().is_empty() {3} else {2}, "Missing categories".into(), format!("Categories improve browsing of lib.rs and crates.io. Add categories = [{}] to the Cargo.toml.", comma_list(k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)))).into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
                     }
                 },
                 Warning::NoKeywords => (if k.keywords().is_empty() {3} else {2}, "Missing keywords".into(), format!("Help users find your crates. Add keywords = [{}] (up to 5) to the Cargo.toml. Best keywords are alternative terms or their spellings that aren't in the name or description. Also add a keyword that precisely categorizes this crate and groups it with other similar crates.", comma_list(k.keywords().iter())).into(), None),
@@ -382,7 +382,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 Warning::Reserved(reason) => {
                     debug!("identified by: {reason}");
                     extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                    (1, "Crate is 'reserved'".into(), format!("Please be respectful of crates.io and don't squat crate names.").into(), None)
+                    (1, "Crate is 'reserved'".into(), "Please be respectful of crates.io and don't squat crate names.".to_string().into(), None)
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
                     let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };

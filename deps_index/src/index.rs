@@ -476,7 +476,7 @@ impl Index {
         let deps: &mut dyn Iterator<Item = _> = match deps {
             Fudge::CratesIo(dep) => {
                 iter1 = dep.iter()
-                .filter(|d| wants.enable_all_targets || d.target().map_or(true, |t| is_ok_default_target_str(t)))
+                .filter(|d| wants.enable_all_targets || d.target().map_or(true, is_ok_default_target_str))
                 .filter(|d| match d.kind() {
                     DependencyKind::Normal => true,
                     DependencyKind::Build => {

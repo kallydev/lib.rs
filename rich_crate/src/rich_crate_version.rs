@@ -157,7 +157,7 @@ impl RichCrateVersion {
     }
 
     /// Only explicitly-specified authors
-    #[must_use] pub fn authors(&self) -> impl Iterator<Item = Author> + FusedIterator + '_ {
+    #[must_use] pub fn authors(&self) -> impl FusedIterator<Item = Author> + '_ {
         match self.package_authors.as_slice() {
             [one] => Either::Left(one.split(',')), // common mistake to use comma-separated string
             rest => Either::Right(rest.iter().map(|s| s.as_str())),
@@ -283,7 +283,7 @@ impl RichCrateVersion {
 
     #[must_use] pub fn lib_name(&self) -> Cow<str> {
         self.lib_name.as_deref()
-            .map(|l| Cow::Borrowed(l))
+            .map(Cow::Borrowed)
             .unwrap_or_else(move || {
                 self.short_name().as_ascii_normalized(|ch| if ch == b'-' { b'_'} else { ch })
             })

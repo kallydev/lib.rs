@@ -11,7 +11,7 @@ pub struct SvgRenderer {
 }
 
 impl SvgRenderer {
-    pub fn new() -> Self {
+    #[must_use] pub fn new() -> Self {
         let mut fontdb = fontdb::Database::new();
         fontdb.load_system_fonts();
 

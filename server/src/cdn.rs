@@ -22,7 +22,7 @@ impl Cdn {
             return Ok(());
         }
         let res: Resp = self.fetcher
-            .post(&self.purge_url, &Purge { files: &files })
+            .post(&self.purge_url, &Purge { files })
             .await?;
         if !res.success {
             anyhow::bail!("purge failed on {files:?}: {res:#?}");

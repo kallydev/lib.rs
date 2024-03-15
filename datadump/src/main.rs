@@ -524,7 +524,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         let mut by_day: Vec<_> = by_day.into_iter().collect();
         by_day.sort_unstable_by_key(|a| a.0);
 
-        let crates_own_owners: HashSet<_> = owners.get(&dep_crate_id).map(Vec::as_slice).unwrap_or_default()
+        let crates_own_owners: HashSet<_> = owners.get(dep_crate_id).map(Vec::as_slice).unwrap_or_default()
             .iter().map(|o| (o.owner_id, o.owner_kind))
             .chain([(362.try_into().unwrap(), 1), (21274.try_into().unwrap(), 0)]) // rust-bus doesn't count
             .collect();
@@ -541,7 +541,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
             DependerChanges { at, added, removed, expired, users_abs }
         }).collect::<Vec<_>>();
 
-        let name = crates.get(&dep_crate_id).expect("bork crate");
+        let name = crates.get(dep_crate_id).expect("bork crate");
         let origin = Origin::from_crates_io_name(name);
         ksink.index_dependers_liveness_ranges(&origin, deps_by_day)
     })?;

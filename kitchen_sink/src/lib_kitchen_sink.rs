@@ -309,10 +309,10 @@ impl KitchenSinkErr {
         Self::Context(msg, Arc::new(self))
     }
 
-    pub fn from_panic(s: Box<dyn std::any::Any + Send>) -> Self {
+    #[must_use] pub fn from_panic(s: Box<dyn std::any::Any + Send>) -> Self {
         let msg = panic_to_str(s);
         error!("Panic: {msg}");
-        Self::Panic(msg.into())
+        Self::Panic(msg)
     }
 }
 
@@ -349,7 +349,7 @@ impl<T, E> AKontext<T> for Result<T, E> where Arc<E>: Into<KitchenSinkErr> {
 
 fn panic_to_str(s: Box<dyn std::any::Any + Send>) -> String {
     if let Some(s) = s.downcast_ref::<&str>() {
-        s.to_string()
+        (*s).to_string()
     } else if let Ok(s) = s.downcast::<String>() {
         *s
     } else {
@@ -685,7 +685,7 @@ impl KitchenSink {
     }
 
     pub fn total_year_downloads(&self, year: u16) -> KResult<[u64; 366]> {
-        Ok(self.yearly.total_year_downloads(year).kontext("Download history database")?)
+        self.yearly.total_year_downloads(year).kontext("Download history database")
     }
 
     #[inline]
@@ -1130,7 +1130,7 @@ impl KitchenSink {
                 }
             }
             debug!("Can't find git releases for {origin:?} {repo:?} {package}");
-            return Err(KitchenSinkErr::CrateNotFound(origin));
+            Err(KitchenSinkErr::CrateNotFound(origin))
         }).map_err(KitchenSinkErr::from))).await?
     }
 
@@ -1300,13 +1300,13 @@ impl KitchenSink {
             None => {
                 if !self.crate_exists(origin) {
                     warn!("tried to fetch non-existent crate? {origin:?}");
-                    return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
+                    return Err(KitchenSinkErr::CrateNotFound(origin.clone()));
                 }
                 if allow_stale {
                     let _ = self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| {
                         error!("posting event: {e}; {origin:?} needs reindexing");
                     });
-                    return Err(KitchenSinkErr::CacheExpired.into());
+                    return Err(KitchenSinkErr::CacheExpired);
                 } else {
                     debug!("Getting/indexing {:?}", origin);
                     let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
@@ -2453,7 +2453,7 @@ impl KitchenSink {
                     .into_iter().filter_map(|name| Origin::try_from_crates_io_name(&name)).collect::<Vec<_>>();
 
                 for (i, o) in in_repo.iter().enumerate() {
-                    let rank = self.crate_db.crate_rank(&o).await.unwrap_or(0.) as f32;
+                    let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
                     if rank > 0.2 {
                         *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
                     } else if rank != 0. {
@@ -2511,7 +2511,7 @@ impl KitchenSink {
 
         let same_namespace = futures::stream::iter(same_namespace)
             .filter_map(|k| async move {
-                let (block, _) = self.crate_blocklist_actions(&k.origin()).await;
+                let (block, _) = self.crate_blocklist_actions(k.origin()).await;
                 if block { None } else { Some(k) }
             })
             .collect().await;
@@ -2681,7 +2681,7 @@ impl KitchenSink {
     pub async fn index_owner(&self, owner: &CrateOwner, crates: &[CrateOwnerRow], score: f64) -> KResult<()> {
         assert!(score.is_finite());
         let Some(github_id) = owner.github_id else { return Err(KitchenSinkErr::UserDb(format!("owner without github ID!? {owner:?}"))) };
-        let Some(login) = owner.github_login() else { return Err(KitchenSinkErr::UserDb(format!("bad login"))) };
+        let Some(login) = owner.github_login() else { return Err(KitchenSinkErr::UserDb("bad login".to_string())) };
 
         let (crate_weights, dependency_weights, coauthors_weights) = Box::pin(self.relative_trust_in_coauthors_and_crates(crates, login, github_id)).await?;
 
@@ -2905,7 +2905,7 @@ impl KitchenSink {
         if !index.crate_exists(origin) {
             let _ = self.crate_db.delete_crate(origin).await;
             debug!("reindexing non-existent create; deleted from db {origin:?}");
-            return Err(KitchenSinkErr::CrateNotFound(origin.clone()).into());
+            return Err(KitchenSinkErr::CrateNotFound(origin.clone()));
         }
         // This will be slow when called for the first time
         let all_keywords = self.crate_db.all_explicit_keywords().await?;
@@ -3019,7 +3019,7 @@ impl KitchenSink {
             text_from_source_code: &source_data.text_from_source_code,
             parent_crate_name: parent_origin.as_ref().map(|o| o.package_name_icase()),
             data_dir: self.main_data_dir(),
-            all_keywords: &all_keywords,
+            all_keywords,
             bad_categories: &bad_categories,
             tag_synonyms: &self.synonyms,
         });
@@ -3133,9 +3133,9 @@ impl KitchenSink {
                 (res, cache_key)
             },
             Origin::GitHub(_) | Origin::GitLab(_) => {
-                if !self.crate_exists(origin) || self.is_git_crate_redundant(&origin).await {
+                if !self.crate_exists(origin) || self.is_git_crate_redundant(origin).await {
                     let _ = self.crate_db.delete_crate(origin).await;
-                    return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()).into())
+                    return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()))
                 }
 
                 let res = blocking::awatch(&format!("reindexing-repo-{origin:?}"), self.rich_crate_version_from_repo(origin)).await
@@ -3252,12 +3252,10 @@ impl KitchenSink {
             Ok::<_, KitchenSinkErr>((checkout, manif.into_iter().filter_map(|found| {
                 let inner_path = found.inner_path;
                 // exclude utils and test crates from the index
-                let path_prefix = inner_path.split('/')
-                    .filter(|&p| p != "crates")
-                    .next().unwrap_or_default();
+                let path_prefix = inner_path.split('/').find(|&p| p != "crates").unwrap_or_default();
                 if ["tests", "test", "demo", "vendor", "test_suite", "test_utils", "test-utils", "integration-tests",
                     "examples", "example", "fuzz", "fuzzing", "benches", "benchmark", "bench", "xtask"].contains(&path_prefix) ||
-                    path_prefix.starts_with("tests-") || path_prefix.starts_with(".") {
+                    path_prefix.starts_with("tests-") || path_prefix.starts_with('.') {
                     return None;
                 }
 
@@ -4377,7 +4375,7 @@ impl KitchenSink {
     #[inline]
     #[tracing::instrument(level="debug",skip(self))]
     pub async fn all_crates_of_github_id(&self, github_id: u32) -> KResult<Vec<CrateOwnerRow>> {
-        Ok(self.crate_db.all_crates_of_github_id(github_id).await.kontext("Getting crates by GitHub owner")?)
+        self.crate_db.all_crates_of_github_id(github_id).await.kontext("Getting crates by GitHub owner")
     }
 
     fn owners_from_audit(current_owners: Vec<CrateOwner>, meta: CrateMetaFile) -> Vec<CrateOwner> {
@@ -4568,12 +4566,12 @@ impl KitchenSink {
     }
 
     pub fn index_stats_histogram(&self, kind: &str, data: StatsHistogram) -> KResult<()> {
-        Ok(self.stats_histograms.set(kind, data).kontext(kind)?)
+        self.stats_histograms.set(kind, data).kontext(kind)
     }
 
     /// Made by datadump
     pub fn get_stats_histogram(&self, kind: &str) -> KResult<Option<StatsHistogram>> {
-        Ok(self.stats_histograms.get(kind).kontext(kind)?)
+        self.stats_histograms.get(kind).kontext(kind)
     }
 
     /// Rustc minor ver, is nightly, number of requests
@@ -5158,7 +5156,7 @@ impl KitchenSink {
 
     #[inline]
     pub async fn most_downloaded_crates(&self, limit: u32) -> KResult<Vec<(Origin, u32)>> {
-        Ok(self.crate_db.most_downloaded_crates(limit).await.kontext("Most downloaded crates stats")?)
+        self.crate_db.most_downloaded_crates(limit).await.kontext("Most downloaded crates stats")
     }
 
     /// raw number, despammed weight
@@ -5391,7 +5389,7 @@ pub struct CrateAuthor {
 
     pub not_a_person: bool,
 
-    /// From kitchen_sink.crate_owners_trust();
+    /// From `kitchen_sink.crate_owners_trust()`;
     pub trust: Option<f64>,
 }
 

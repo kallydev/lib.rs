@@ -251,7 +251,7 @@ impl GitHub {
         if throttle > Duration::from_secs(1) {
             // fail fast instead of queueing up suffering
             if throttle > Duration::from_secs(4) {
-                return Err(Error::GitHub(format!("Ran out of GitHub request quota")));
+                return Err(Error::GitHub("Ran out of GitHub request quota".to_string()));
             }
             warn!("Throttling GH access on cache miss ({}ms)", throttle.as_millis() as u32);
             tokio::time::sleep(throttle).await;

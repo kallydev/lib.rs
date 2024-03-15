@@ -691,7 +691,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
             let mut crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
             // also lowercases
-            let inverted_hyphens = invert_hyphens(&candidate_name);
+            let inverted_hyphens = invert_hyphens(candidate_name);
             if crate_maybe.is_none() {
                 if let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
                     crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
@@ -708,7 +708,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
                 return Ok((None, Some(inverted_hyphens), None, false))
             }
 
-            if let Ok(author) = crates.author_by_login(&candidate_name).await {
+            if let Ok(author) = crates.author_by_login(candidate_name).await {
                 if let Ok(rows) = crates.all_crates_of_author(&author).await {
                     return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty()), false))
                 }
@@ -1382,7 +1382,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
             let reviews = crates.reviews_for_crate(ver.origin());
             let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
                 use std::error::Error;
-                error!("cargo vet fail: {e} {:?}", e.source())
+                error!("cargo vet fail: {e} {:?}", e.source());
             }).unwrap_or_default();
             front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
@@ -1574,7 +1574,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
                 let kerr = err.downcast::<KitchenSinkErr>()?;
                 log::warn!("failure when generating {cache_file_name}: {kerr}");
                 let Some((query, item_name)) = not_found_from_err(&kerr) else { return Err(kerr.into()) };
-                render_404_page_int(state, &query, item_name).await?
+                render_404_page_int(state, query, item_name).await?
             },
         },
         Err(elapsed) => {
@@ -1758,7 +1758,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
             if !should_purge_now {
                 tokio::time::sleep(Duration::from_secs(15)).await;
             }
-            state.purge(&purge).await
+            state.purge(&purge).await;
         }
         res
     })
@@ -1789,7 +1789,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         }
 
         if ver.is_hidden() || ver.is_spam() {
-            return Ok(render_404_page_int(&state, all.name(), "displayable crate").await?);
+            return render_404_page_int(&state, all.name(), "displayable crate").await;
         }
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
@@ -2124,7 +2124,7 @@ where
     let fut = tokio::time::timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
     let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
     let timeout = fut.map(move |res| {
-        res.with_context(|| format!("{} timed out after >{}s", label, secs))?
+        res.with_context(|| format!("{label} timed out after >{secs}s"))?
     });
     Box::pin(timeout)
 }
@@ -2142,7 +2142,7 @@ where
     let task = rt.spawn(fut);
 
     Box::pin(SpawnAbortOnDrop(task).map(move |res| -> Result<T, anyhow::Error> {
-        res?.with_context(|| format!("{} timed out after >{}s", label, secs))?
+        res?.with_context(|| format!("{label} timed out after >{secs}s"))?
     }).instrument(tracing::debug_span!("a", label)))
 }
 
@@ -2274,5 +2274,5 @@ fn minify_html(page: &mut Vec<u8>) {
         page.clear();
         page.extend_from_slice(out);
     }
-    })
+    });
 }

@@ -68,7 +68,7 @@ fn run() -> anyhow::Result<()> {
     let search_only = options.iter().any(|a| a == "--search");
     let use_filter = options.iter().any(|a| a == "--filter");
     let specific: Vec<_> = if everything || use_filter { vec![] } else { crate_filters.iter().map(|name| {
-        Origin::try_from_crates_io_name(&name).unwrap_or_else(|| Origin::from_str(name))
+        Origin::try_from_crates_io_name(name).unwrap_or_else(|| Origin::from_str(name))
     }).collect() };
     let filters = if everything || search_only { crate_filters } else { vec![] };
 
@@ -225,7 +225,7 @@ async fn main_indexing_loop(r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<I
                 },
                 err => print_res(err),
             }
-        }).await.unwrap()
+        }).await.unwrap();
     }}).await;
 }
 
@@ -306,7 +306,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
             variables.push(&repo);
         }
         let authors: Vec<_> = k.authors().filter_map(|a| a.name).collect();
-        for name in authors.iter() {
+        for name in &authors {
             variables.push(name);
         }
         variables.sort_unstable_by_key(|a| Reverse(a.len())); // longest first
@@ -425,7 +425,7 @@ impl Reindexer {
                     Ok(None)
                 }
             })),
-            run_timeout("dl", 20, Box::pin(crates.downloads_per_month(&origin, false)))
+            run_timeout("dl", 20, Box::pin(crates.downloads_per_month(origin, false)))
         )?;
         let downloads_per_month = downloads_per_month.unwrap_or(0);
 
