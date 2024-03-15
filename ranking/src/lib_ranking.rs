@@ -560,7 +560,7 @@ pub struct OverallScoreInputs {
     }
 
     if f.is_internal  {
-        score *= 0.5;
+        score *= 0.6;
     }
 
     if f.is_deprecated {

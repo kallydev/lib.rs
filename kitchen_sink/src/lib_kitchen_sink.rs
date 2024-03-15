@@ -3853,26 +3853,20 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn is_sub_component(&self, k: &RichCrateVersion) -> bool {
         let name = k.short_name();
-        if let Some(pos) = name.rfind(|c: char| c == '-' || c == '_') {
-            if let Some("core" | "shared" | "runtime" | "codegen" | "private" | "internals" | "internal" |
-                    "derive" | "macros" | "utils" | "util" | "lib" | "types" | "common" | "impl" | "fork" | "unofficial" | "hack") = name.get(pos+1..) {
-                if let Some(parent_name) = name.get(..pos-1) {
-                    if Origin::try_from_crates_io_name(parent_name).map_or(false, |name| self.crate_exists(&name)) {
-                        // TODO: check if owners overlap?
-                        return true;
-                    }
-                }
-                if self.parent_crate_same_repo_unverified(k).await.is_some() {
-                    return true;
-                }
+        if let Some((parent_name, "core" | "shared" | "runtime" | "codegen" | "private" | "internals" | "internal" | "sys" |
+                    "derive" | "macros" | "utils" | "util" | "lib" | "types" | "common" | "impl" | "fork" | "unofficial" | "hack")) = name.rsplit_once(['-','_']) {
+            if let Some(parent_origin) = Origin::try_from_crates_io_name(parent_name) {
+                // require owner overlap, so that namesquatted short name crates can't sabotage crates with longer names
+                return self.have_overlapping_owners(&parent_origin, k.origin()).await;
             }
         }
-        false
+
+        self.parent_crate_same_repo_unverified(k).await.is_some()
     }
 
     /// Crates are spilt into foo and foo-core. The core is usually uninteresting/duplicate.
     #[inline(never)]
-    pub fn is_internal_crate(&self, k: &RichCrateVersion) -> bool {
+    pub async fn is_internal_crate(&self, k: &RichCrateVersion) -> bool {
         if k.version().ends_with("+internal") {
             return true;
         }
@@ -3893,20 +3887,45 @@ impl KitchenSink {
             return true;
         }
 
-        let name = k.short_name();
-        if let Some((parent_name, "private" | "internals" | "internal" | "impl" | "helpers")) = name.rsplit_once(|c: char| c == '-' || c == '_') {
-            if Origin::try_from_crates_io_name(parent_name).map_or(false, |name| self.crate_exists(&name)) {
-                // TODO: check if owners overlap?
-                return true;
-            }
-        }
-
         if let Some(readme_text) = k.readme().map(|r| r.raw_text().trim_start()) {
             if readme_text.starts_with("This is an internal crate ") {
                 return true;
             }
         }
+
+        let name = k.short_name();
+        if let Some((parent_name, "private" | "internals" | "internal" | "impl" | "helpers" | "derive" | "core")) = name.rsplit_once(['-','_']) {
+            if let Some(parent_origin) = Origin::try_from_crates_io_name(parent_name) {
+                // require owner overlap, so that namesquatted short name crates can't sabotage crates with longer names
+                if self.have_overlapping_owners(&parent_origin, k.origin()).await {
+                    return true;
+                }
+            }
+        }
         false
+    }
+
+    /// The given crates may not exist, it will simply return `false` then
+    async fn have_overlapping_owners(&self, first: &Origin, second: &Origin) -> bool {
+        let Ok((mut first, mut second)) = futures::try_join!(
+            self.crate_owners(first, CrateOwners::Strict),
+            self.crate_owners(second, CrateOwners::Strict),
+        ) else {
+            return false;
+        };
+
+        // fast path
+        if let Some((a,b)) = first.get(0).and_then(|o| o.github_id).zip(second.get(0).and_then(|o| o.github_id)) {
+            if a == b {
+                return true;
+            }
+        }
+
+        if first.len() > second.len() {
+            (first, second) = (second, first);
+        }
+        let set: HashSet<_> = first.into_iter().filter_map(|o| o.github_id).collect();
+        return second.iter().filter_map(|o| o.github_id).any(move |id| set.contains(&id));
     }
 
     #[tracing::instrument(level="debug",skip_all)]

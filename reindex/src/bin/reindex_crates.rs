@@ -383,13 +383,14 @@ impl Reindexer {
         let image_deadline = Instant::now() + Duration::from_secs(2);
         let stats = crates.index()?.deps_stats()?;
 
-        let (traction_stats, downloads_per_month_or_equivalent, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, vet_reviews, manifest, changelog) = futures::join!(
+        let (traction_stats, downloads_per_month_or_equivalent, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, is_internal_crate, vet_reviews, manifest, changelog) = futures::join!(
             run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
             crates.crate_blocklist_actions(all.origin()),
             crates.is_sub_component(k),
+            crates.is_internal_crate(k),
             crates.vets_for_crate(origin),
             blocking::awatch("score-manifest", crates.crate_manifest(origin)),
             crates.changelog_url(k),
@@ -576,7 +577,7 @@ impl Reindexer {
             is_proc_macro: k.is_proc_macro(),
             is_sys: k.is_sys(),
             is_sub_component,
-            is_internal: crates.is_internal_crate(k) && !has_many_direct_rev_deps,
+            is_internal: is_internal_crate && !has_many_direct_rev_deps,
             is_autopublished: is_autopublished(k),
             is_deprecated: is_deprecated.is_some(),
             is_crates_io_published: k.origin().is_crates_io(),
