@@ -21,7 +21,7 @@ use log::{debug, error, info, warn};
 use once_cell::sync::Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
-use search_index::CrateSearchIndex;
+use search_index::{CrateSearchIndex, QueryType};
 use std::borrow::Cow;
 use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
@@ -700,8 +700,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             let name = k.name().to_owned();
             let state = state.clone();
             tokio::task::spawn_blocking(blocking::closure("defsearch", move || {
-                // if search just find this crate (+ its -derive or -core or such), there's no point showing the search
-                state.index.search(&name, 4, false).unwrap_or_default().crates.len() <= 2
+                // if search just finds this crate (+ its -derive or -core or such), there's no point showing the search
+                state.index.search(&name, 4, QueryType::Quick).unwrap_or_default().crates.len() <= 2
             })).await.unwrap()
         };
         return Ok(if show_crate {
@@ -1864,12 +1864,12 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             return Ok::<_, anyhow::Error>((query, None));
         }
         let keyword_query = format!("keywords:\"{query}\"");
-        let mut results = state2.index.search(&keyword_query, 250, false).context("Search index failure")?;
+        let mut results = state2.index.search(&keyword_query, 250, QueryType::Keyword).context("Search index failure")?;
 
         let crates = state2.crates.load();
         results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
-        if !results.crates.is_empty() {
+        if !results.crates.is_empty() && !results.nothing_found_without_dym {
             let mut page: Vec<u8> = Vec::with_capacity(60_000);
             front_end::render_keyword_page(&mut page, &query, &results, &state2.markup)?;
             minify_html(&mut page);
@@ -2024,7 +2024,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
             let mut results = if !is_fallback_query {
-                state.index.search(&query, 150, true)
+                state.index.search(&query, 150, QueryType::Relevance)
             } else {
                 state.index.search_fallback(&query, 50)
             }.context("Search index failure")?;

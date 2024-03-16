@@ -4,7 +4,7 @@ use ahash::{HashMap, HashMapExt, HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
-use search_index::CrateSearchIndex;
+use search_index::{CrateSearchIndex, QueryType};
 use std::cmp::Reverse;
 use util::{smol_fmt, SmolStr};
 
@@ -18,7 +18,7 @@ async fn main() -> Result<(), anyhow::Error> {
         let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
         // other(all_kw, &synon, &index);
         for k1 in all_kw.keys() {
-            let res = index.search(k1, 100, true)?;
+            let res = index.search(k1, 100, QueryType::Relevance)?;
             if res.keywords.is_empty() {
                 continue;
             }
@@ -57,7 +57,7 @@ fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIn
             }
         };
 
-        if let Ok(serp) = index.search(k, 150, false) {
+        if let Ok(serp) = index.search(k, 150, QueryType::Keyword) {
             for other in &serp.keywords {
                 check(format!("{other}-{k}"));
                 check(format!("{k}-{other}"));
@@ -155,7 +155,7 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
 
 /// Most common + alterantive unrelated to most common
 fn top_other_keyword(index: &CrateSearchIndex, query: &str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
-    let res = index.search(query, 300, true).ok()?.crates;
+    let res = index.search(query, 300, QueryType::Keyword).ok()?.crates;
     if res.len() < 25 {
         return None; // noisy data?
     }

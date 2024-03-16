@@ -80,6 +80,16 @@ pub struct Indexer {
     writer: IndexWriter,
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum QueryType {
+    /// Sort by ranking
+    Keyword,
+    /// Just return whatever matches without polishing the results
+    Quick,
+    /// Regular search
+    Relevance,
+}
+
 impl CrateSearchIndex {
     pub fn new(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
         let data_dir = data_dir.as_ref();
@@ -266,7 +276,7 @@ impl CrateSearchIndex {
     /// Assume the query is garbage, and just show anything at all
     pub fn search_fallback(&self, query_text: &str, limit: usize) -> tantivy::Result<SearchResults> {
         let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2)).join(" ");
-        let results = self.search(&query_text, limit, true)?;
+        let results = self.search(&query_text, limit, QueryType::Relevance)?;
 
         let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") } else if query_text.contains(' ') { query_text.replace('-', " OR ") } else {
             return Ok(results);
@@ -274,14 +284,14 @@ impl CrateSearchIndex {
         if results.crates.len() >= limit && results.crates[0].crate_base_score > 0.4 {
             return Ok(results);
         }
-        let mut res = self.search(&fudged, limit, true)?;
+        let mut res = self.search(&fudged, limit, QueryType::Relevance)?;
         res.nothing_found_without_dym = true;
         Ok(res)
     }
 
-    /// if `sort_by_query_relevance` is false, sorts by internal crate score (relevance is still used to select the crates)
+    /// if `query_type` is Keyword, sorts by internal crate score (relevance is still used to select the crates)
     /// Second arg is distinctive keywords
-    pub fn search(&self, query_text: &str, limit: usize, sort_by_query_relevance: bool) -> tantivy::Result<SearchResults> {
+    pub fn search(&self, query_text: &str, limit: usize, query_type: QueryType) -> tantivy::Result<SearchResults> {
         let query_text = query_text.trim();
         let query = self.parse_query(query_text)?;
 
@@ -293,19 +303,23 @@ impl CrateSearchIndex {
         let expanded_limit = (limit + 50 + limit / 2).max(200); // 200 is a hack for https://github.com/tantivy-search/tantivy/issues/700
         let mut docs = self.fetch_docs(&searcher, &query, query_text, expanded_limit)?;
 
-        if sort_by_query_relevance {
+        if query_type != QueryType::Keyword { // keywords have their workaround
             // the query could be a crate name, and tantivy keeps missing exact matches!
             self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
         }
 
         let nothing_found_without_dym = docs.is_empty();
-        let mut dym = self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?;
+        let mut dym = if query_type != QueryType::Quick {
+            self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?
+        } else { Vec::new() };
 
-        assign_doc_score(&mut docs, sort_by_query_relevance, query_text);
+        assign_doc_score(&mut docs, query_type, query_text);
         sort_results_and_discard_irrelevant(&mut docs);
 
         self.normalize_keywords(&mut docs);
-        let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
+        let dividing_keywords = if query_type != QueryType::Quick {
+            self.get_dividing_keywords(&docs, query_text, limit)
+        } else { Default::default() };
         let mut keywords: Vec<_> = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
 
         // If the query is dominated by one keyword, it looks spammy and boring. Repeat with diverse results.
@@ -314,7 +328,7 @@ impl CrateSearchIndex {
             // TODO: use ast
             if let Ok(query2) = self.parse_query(&format!("{query_text} -\"{too_common}\"")) {
                 let mut more_docs = self.fetch_docs(&searcher, &query2, query_text, limit/2)?;
-                assign_doc_score(&mut more_docs, sort_by_query_relevance, query_text);
+                assign_doc_score(&mut more_docs, query_type, query_text);
 
                 // -"keyword" makes scoring different? needs rescale
                 // skip the first result, because it's usually an outlier (could have been exact match boost)
@@ -349,23 +363,25 @@ impl CrateSearchIndex {
         let mut unique_crates = HashSet::with_capacity(docs.len());
         docs.retain(|d| unique_crates.insert(d.crate_name.clone()));
 
-        // Make sure that there's at least one crate ranked high for each of the interesting keywords
-        // This truncates to the limit
-        let crates = move_representative_crates_to_top(&keywords, docs, limit);
+        if query_type != QueryType::Quick {
+            // Make sure that there's at least one crate ranked high for each of the interesting keywords
+            // This truncates to the limit
+            docs = move_representative_crates_to_top(&keywords, docs, limit);
 
-        let mut normalize_changed = false;
-        let normalized_query = query_text.split(' ')
-            .filter(|&w| w != "OR" && w != "AND")
-            .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .map(|w| {
-                let n = self.synonyms.normalize(w, 1);
-                if n != w { normalize_changed = true; }
-                n
-            }).join(" ");
-        if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
+            let mut normalize_changed = false;
+            let normalized_query = query_text.split(' ')
+                .filter(|&w| w != "OR" && w != "AND")
+                .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
+                .filter(|w| !w.is_empty())
+                .map(|w| {
+                    let n = self.synonyms.normalize(w, 1);
+                    if n != w { normalize_changed = true; }
+                    n
+                }).join(" ");
+            if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
+        }
 
-        Ok(SearchResults { crates, dym, nothing_found_without_dym, keywords })
+        Ok(SearchResults { crates: docs, dym, nothing_found_without_dym, keywords })
     }
 
     fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
@@ -700,9 +716,9 @@ fn contains_query(a: &str, b: &str) -> bool {
     a.contains(b)
 }
 
-fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, query_text: &str) {
+fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: &str) {
     // relevance required for #1 spot
-    let max_relevance = if sort_by_query_relevance { docs.iter().map(|v| v.relevance_score).max_by(f32::total_cmp).unwrap_or(0.) } else { 0. };
+    let max_relevance = if query_type == QueryType::Relevance { docs.iter().map(|v| v.relevance_score).max_by(f32::total_cmp).unwrap_or(0.) } else { 0. };
 
     // if the query is specific and contains _-,
     // it's more likely a crate name search than a keyword search
@@ -710,7 +726,7 @@ fn assign_doc_score(docs: &mut [CrateFound], sort_by_query_relevance: bool, quer
 
     let mut boosted_matches = 0;
     for doc in docs.iter_mut() {
-        doc.score = if sort_by_query_relevance {
+        doc.score = if query_type == QueryType::Relevance {
             // if it's a popular crate, it's more likely it was meant to be exact search
             let quality_crate_bonus = if doc.crate_base_score > 0.33 { 0.3 + doc.crate_base_score.powi(2) } else { 0. };
             let match_multiplier = quality_crate_bonus + if query_is_specific { 1.8 } else { 1.1 };
