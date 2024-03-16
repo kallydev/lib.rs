@@ -1051,17 +1051,17 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, 
     keywords.keywords.iter_mut().for_each(move |(w, kw)| {
         let norm = inp.tag_synonyms.normalize(w, 3);
         if norm != w {
-            if let Some(other) = synonyms.get_mut(&norm) {
-                if other.weight < kw.weight {
-                    other.weight = kw.weight;
+            if let Some(preferred) = synonyms.get_mut(&norm) {
+                if preferred.weight < kw.weight {
+                    preferred.weight = kw.weight;
                 }
-                other.sources |= kw.sources;
-                other.visible |= kw.visible;
+                preferred.sources |= kw.sources;
+                preferred.visible |= kw.visible;
                 kw.visible = false;
-            } else {
-                synonyms.insert(norm, kw);
             }
         }
+        // this process has to be symmetric, so random hashmap order doesn't matter
+        synonyms.insert(norm, kw);
     });
 
     debug!("auto_keywords after tfidf {keywords:?}");
