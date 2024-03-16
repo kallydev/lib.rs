@@ -13,38 +13,43 @@ async fn main() -> Result<(), anyhow::Error> {
     let crates = kitchen_sink::KitchenSink::new_default().await?;
     let all_kw = crates.crate_db.all_explicit_keywords().await?;
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
+    let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
 
     if false {
-        let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
-        // other(all_kw, &synon, &index);
-        for k1 in all_kw.keys() {
-            let res = index.search(k1, 100, QueryType::Relevance)?;
-            if res.keywords.is_empty() {
-                continue;
-            }
-            let mut printed = false;
-            for k in &res.keywords {
-                if all_kw.contains_key(format!("{k1}-{k}").as_str()) {
-                    if !printed { print!("{k1}:"); printed = true; }
-                    print!(" +{k}");
-                }
-                if all_kw.contains_key(format!("{k}-{k1}").as_str()) {
-                    if !printed { print!("{k1}:"); printed = true; }
-                    print!(" {k}+");
-                }
-            }
-            if printed { println!(); }
-        }
-        return Ok(());
+        related_compounds(all_kw, &index)?;
     }
 
     normalize_flip(&synon, all_kw);
     normalize_dashes(&synon, all_kw.keys().map(|k| k.as_str()));
     normalize_plural(&synon, all_kw);
+    top_other(all_kw, &synon, &index);
+    other_group(all_kw, &synon, &index);
     Ok(())
 }
 
-fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+fn related_compounds(all_kw: &HashMap<SmolStr, u32>, index: &CrateSearchIndex) -> Result<(), anyhow::Error> {
+    for k1 in all_kw.keys() {
+        let res = index.search(k1, 100, QueryType::Relevance)?;
+        if res.dividing_keywords.is_empty() {
+            continue;
+        }
+        let mut printed = false;
+        for k in &res.dividing_keywords {
+            if all_kw.contains_key(format!("{k1}-{k}").as_str()) {
+                if !printed { print!("{k1}:"); printed = true; }
+                print!(" +{k}");
+            }
+            if all_kw.contains_key(format!("{k}-{k1}").as_str()) {
+                if !printed { print!("{k1}:"); printed = true; }
+                print!(" {k}+");
+            }
+        }
+        if printed { println!(); }
+    }
+    return Ok(());
+}
+
+fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
     for k in all_kw.keys() {
         let mut groups = HashSet::default();
         let mut check = |prefixed: String| {
@@ -58,7 +63,7 @@ fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIn
         };
 
         if let Ok(serp) = index.search(k, 150, QueryType::Keyword) {
-            for other in &serp.keywords {
+            for other in &serp.dividing_keywords {
                 check(format!("{other}-{k}"));
                 check(format!("{k}-{other}"));
                 if let Some((alias, _)) = synon.get(k) {
@@ -68,19 +73,24 @@ fn other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIn
             }
         }
         if !groups.is_empty() {
-            println!("{k} => {}", groups.iter().join(", "));
+            println!("{k} => {}", groups.iter().map(|n| synon.normalize(n, 1)).join(", "));
         }
     }
+}
 
+fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
     let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::new();
     for k in all_kw.keys() {
-        if let Some((other, _)) = top_other_keyword(index, k, &[k]) {
-            if let Some(reverse) = rev_match.get(&other) {
-                if reverse == k {
+        let k = synon.normalize(k, 1);
+
+        if let Some((other, _)) = top_other_keyword(index, k, &[k, synon.normalize(k, 1)]) {
+            let other = synon.normalize(&other, 1);
+            if let Some(reverse) = rev_match.get(other) {
+                if reverse == k && synon.normalize(k, 1) != other {
                     println!("{other},{k},2");
                 }
             } else {
-                rev_match.insert(k.clone(), other);
+                rev_match.insert(k.into(), other.into());
             }
         }
     }
