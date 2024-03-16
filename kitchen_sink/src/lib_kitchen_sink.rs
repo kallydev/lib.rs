@@ -5029,17 +5029,22 @@ impl KitchenSink {
     /// True if there are multiple crates with that keyword. Populated first.
     /// This is for crate page display only.
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn keywords_populated<'a>(&self, krate: &'a RichCrateVersion) -> Vec<(&'a str, bool)> {
+    pub async fn keywords_populated<'a>(&'a self, krate: &'a RichCrateVersion) -> Vec<(&'a str, bool)> {
         let category_slugs: HashSet<_> = krate.category_slugs().iter()
             .filter_map(|s| s.rsplit("::").next()).collect();
 
+        let mut dupes = HashSet::with_capacity_and_hasher(krate.keywords().len(), Default::default());
+
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
+            .map(|k| self.synonyms.normalize(k, 3)) // lightly normalize for display
+            .filter(|k| !category_slugs.contains(k))
+            .filter(|k| dupes.insert(self.synonyms.normalize(k, 1))) // heavily normalize for dedupe
+            .take(20)
             // displaying keywords that are same as categories is redundant
-            .filter(|k| !category_slugs.contains(k.as_str()))
             .map(|k| async move {
                 let populated = self.crate_db.crates_with_keyword(k).await
                     .map_err(|e| error!("kw {e}")).map_or(true, |n| n >= 3);
-                (k.as_str(), populated)
+                (k, populated)
             })).await;
         keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort
         keywords
