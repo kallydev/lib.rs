@@ -1,7 +1,7 @@
 use ahash::{HashMap, HashMapExt};
 use heck::AsKebabCase;
 use itertools::Itertools;
-use log::warn;
+use log::error;
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::path::Path;
@@ -25,19 +25,33 @@ impl Synonyms {
             let score: u8 = cols.next().and_then(|p| p.parse().ok()).ok_or_else(fail)?;
             match mapping.entry(find) {
                 Entry::Occupied(mut e) => if e.get().1 < score {
-                    warn!("duplicate synonym {l} and {}", e.get().0);
+                    error!("duplicate synonym {l} and {}", e.get().0);
                     needs_fixing = true;
                     e.insert((replace, score));
                 },
                 Entry::Vacant(e) => { e.insert((replace, score)); }
             }
         }
-        if cfg!(debug_assertions) && needs_fixing {
-            let mut fixed = mapping.iter().map(|(k, (v, n))| {
-               format!("{k},{v},{n}")
-            }).collect::<Vec<String>>();
-            fixed.sort();
-            fs::write(data_dir.join("tag-synonyms.csv"), fixed.join("\n")).unwrap();
+        if cfg!(debug_assertions) {
+            let mut dump = Vec::new();
+            for k in mapping.keys() {
+                let mut s = &**k;
+                if std::iter::from_fn(|| { s = &*mapping.get(s)?.0; Some(s) }).take(21).count() >= 20 {
+                    error!("Loop at {k},{s}");
+                    needs_fixing = true;
+                    dump.push(k.clone());
+                }
+            }
+            for k in dump {
+                mapping.remove(&k);
+            }
+            if needs_fixing {
+                let mut fixed = mapping.iter().map(|(k, (v, n))| {
+                   format!("{k},{v},{n}")
+                }).collect::<Vec<String>>();
+                fixed.sort();
+                fs::write(data_dir.join("tag-synonyms.csv"), fixed.join("\n")).unwrap();
+            }
         }
         Ok(Self { mapping })
     }
@@ -61,7 +75,9 @@ impl Synonyms {
     #[must_use]
     pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
         if let Some(alt) = self.get_matching(keyword, 2.max(min_votes).min(5)) {
+            debug_assert_ne!(alt, keyword);
             if let Some(alt2) = self.get_matching(alt, 4.max(min_votes + 1).min(5)) {
+                debug_assert_ne!(alt2, keyword);
                 return alt2;
             }
             return alt;
