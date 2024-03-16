@@ -1,3 +1,4 @@
+use log::error;
 use github_v3::{StatusCode, StreamExt};
 use log::{info, warn};
 use repo_url::SimpleRepo;
@@ -239,7 +240,7 @@ impl GitHub {
         };
         let _guard = async_lock.lock().await;
 
-        if let Some((ver, payload)) = cache.get(key.0)? {
+        if let Ok(Some((ver, payload))) = cache.get(key.0).inspect_err(|e| error!("GH cache {key:?}: {e}")) {
             if ver == key.1 {
                 return Ok(payload);
             }
@@ -271,7 +272,7 @@ impl GitHub {
         A: Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send,
         R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + Unpin + 'static,
     {
-        if let Some((ver, payload)) = cache.get(key.0)? {
+        if let Ok(Some((ver, payload))) = cache.get(key.0).inspect_err(|e| error!("GH cache {key:?}: {e}")) {
             if ver == key.1 {
                 return Ok(payload);
             }
