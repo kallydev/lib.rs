@@ -7,7 +7,7 @@ use futures::stream::StreamExt;
 use futures::Future;
 use itertools::Itertools;
 use kitchen_sink::{
-    stop, stopped, ArcRichCrateVersion, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity
+    running, stop, stopped, ArcRichCrateVersion, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity
 };
 use log::{debug, info, warn};
 use parking_lot::Mutex;
@@ -66,6 +66,7 @@ fn run() -> anyhow::Result<()> {
         .thread_name("reindex")
         .build()?;
 
+    running()?;
 
     let crates = rt.block_on(kitchen_sink::KitchenSink::new_default())?;
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
@@ -78,18 +79,21 @@ fn run() -> anyhow::Result<()> {
     let lines = TempCache::new(r.crates.main_data_dir().join("search-uniq-lines.dat"), Duration::ZERO).expect("init lines cache");
     let (tx, mut rx) = mpsc::channel::<SearchIndexDataTmp>(64);
 
+    running()?;
     let r2 = r.clone();
     let async_cleanup_thread = std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_millis(1000));
+        std::thread::sleep(Duration::from_millis(300));
         if stopped() {
-            eprintln!("Flushing caches");
+            eprintln!("Flushing caches...");
             r2.crates.cleanup();
+            eprintln!("Flushed");
             return;
         }
     });
 
     let index_thread = SpawnAbortOnDrop(rt.spawn({
         async move {
+            running()?;
             let renderer = Arc::new(Renderer::new(None));
             let mut n = 0usize;
             let mut next_n = 100usize;
@@ -125,6 +129,7 @@ fn run() -> anyhow::Result<()> {
             r.crates.prewarm_reindexing().await;
         }
     }));
+    running()?;
 
     let filter = move |c: &Origin| {
         if filters.is_empty() {
@@ -151,6 +156,7 @@ fn run() -> anyhow::Result<()> {
     } else {
         Box::new(rt.block_on(r.crates.crates_to_reindex(500))?.into_iter().filter(filter))
     };
+    running()?;
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
         is_send(main_indexing_loop(r, c, tx, repos, search_only, everything)).await;
