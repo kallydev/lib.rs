@@ -1,4 +1,5 @@
 use log::warn;
+use regex::Regex;
 use util::crate_name_fuzzy_eq;
 use std::borrow::Cow;
 use ahash::HashMap;
@@ -516,6 +517,13 @@ fn popular_keyword_weight(pop: u32) -> f32 {
     }
 }
 
+static DEPRECATED_DESC_REGEX: Lazy<Regex> = Lazy::new(||
+    Regex::new("(?i)^deprecated|^please use `gix-|(?:this |the |^)(?:crate|package|tool|project|this|it) (?:was|has been|is) (?:renamed|abandoned|deprecated)|^obsolete|^unsafe and deprecated|^crate is abandoned|^abandoned|^(?:temp crate )?do not use|^an empty crate|^discontinued|^very early wip|^(?:crate )?renamed to |this is a dummy (?:crate|package)|no longer developed\\.|please don'?t use$|deprecated$|deprecated in favou?r|project is deprecated").unwrap());
+
+static DEPRECATED_README_REGEX: Lazy<Regex> = Lazy::new(||
+    Regex::new("(?i)this (?:is )?(?:a )?(?:project|crate) (?:that )(?:is|has(?: been)?) (?:now)?deprecated in favou?r of|this crate has been deprecated|this crate is no longer used.*and is deprecated").unwrap());
+
+
 /// Returns reason
 #[must_use]
 pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
@@ -529,36 +537,10 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
         return Some("deprecated-repo");
     }
 
-    if let Some(orig_desc) = k.description() {
-        let orig_desc = orig_desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
-        let desc = orig_desc.as_ascii_lowercase();
-        let desc = &*desc;
-        let is_described_as =
-            orig_desc.starts_with("Please use `gix-") ||
-            desc.starts_with("deprecated") ||
-            desc.starts_with("this crate was renamed") ||
-            desc.starts_with("this crate is deprecated") ||
-            desc.starts_with("this package was renamed") ||
-            desc.starts_with("obsolete") ||
-            desc.starts_with("unsafe and deprecated") ||
-            desc.starts_with("crate is abandoned") ||
-            desc.starts_with("abandoned") ||
-            desc.contains("this crate is abandoned") ||
-            desc.contains("this crate has been abandoned") ||
-            desc.starts_with("do not use") ||
-            desc.starts_with("temp crate do not use") ||
-            desc.contains("this is a dummy package") ||
-            desc.starts_with("an empty crate") ||
-            desc.starts_with("discontinued") ||
-            desc.starts_with("very early wip") ||
-            desc.starts_with("renamed to ") ||
-            desc.starts_with("crate renamed to ") ||
-            desc.contains("this tool is abandoned") ||
-            desc.ends_with("please dont use") ||
-            desc.ends_with("deprecated") ||
-            desc.contains("deprecated in favor") ||
-            desc.contains("project is deprecated");
-        if is_described_as {
+    if let Some(desc) = k.description() {
+        let desc = desc.trim_matches(|c: char| !c.is_ascii_alphabetic());
+
+        if DEPRECATED_DESC_REGEX.is_match(desc) {
             return Some("description-deprecated");
         }
         let is_unmaintained =
@@ -574,6 +556,17 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
     }
     if let ok @ Some(_) = is_squatspam(k) {
         return ok;
+    }
+    if let Some(readme) = k.readme() {
+        let text = readme.raw_text();
+        let text = text.get(..1000).unwrap_or(text);
+        if text.contains("deprecated") || text.contains("DEPRECATED") {
+            if DEPRECATED_README_REGEX.is_match(text) ||
+                text.contains(&format!("{} is now deprecated in favour", k.short_name().as_ascii_lowercase())) ||
+                text.contains(&format!("{} is deprecated", k.short_name().as_ascii_lowercase())) {
+                return Some("readme-depr");
+            }
+        }
     }
     if let Ok(req) = k.version().parse() {
         if is_deprecated_requirement(k.short_name(), &req) {
@@ -1255,3 +1248,35 @@ fn trim_sentence_intro(mut text: &str) -> &str {
     text
 }
 
+#[test]
+fn depr_text() {
+    for txt in [
+        "abandoned. Some text later.",
+        "an empty crate. Some text later.",
+        "Bar! deprecated",
+        "Bar! please dont use",
+        "crate is abandoned. Some text later.",
+        "crate renamed to . Some text later.",
+        "deprecated. Some text later.",
+        "discontinued. Some text later.",
+        "do not use. Some text later.",
+        "Foo. deprecated in favor",
+        "Foo. No longer developed. ",
+        "Foo. project is deprecated",
+        "Foo. this crate has been abandoned",
+        "Foo. this crate is abandoned",
+        "Foo. this is a dummy package",
+        "Foo. this tool is abandoned",
+        "obsolete. Some text later.",
+        "Please use `gix-. Some text later.",
+        "renamed to . Some text later.",
+        "temp crate do not use. Some text later.",
+        "this crate is deprecated. Some text later.",
+        "this crate was renamed. Some text later.",
+        "this package was renamed. Some text later.",
+        "unsafe and deprecated. Some text later.",
+        "very early wip. Some text later.",
+    ] {
+        assert!(DEPRECATED_DESC_REGEX.is_match(txt), "{txt}");
+    }
+}
