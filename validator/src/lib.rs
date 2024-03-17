@@ -73,7 +73,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     };
     let package = manifest.package();
 
-    if package.license().map_or(false, |l| l.contains('/')) {
+    if package.license().is_some_and(|l| l.contains('/')) {
         warnings.insert(Warning::LicenseSpdxSyntax);
     }
 

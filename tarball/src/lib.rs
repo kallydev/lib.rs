@@ -310,7 +310,7 @@ impl Collector {
             ReadAs::TomlOrig => {
                 if let Ok(manifest) = Manifest::from_str(&str_data) {
                     // there's always an implied default set when it's not inherited
-                    if manifest.package.as_ref().map_or(false, |p| !p.readme.is_set()) {
+                    if manifest.package.as_ref().is_some_and(|p| !p.readme.is_set()) {
                         self.readme_from_workspace = true;
                     }
                 }
@@ -349,7 +349,7 @@ impl Collector {
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;
 
         // Something ends up reading symlinks as "../README.md" text!
-        if self.markup.as_ref().map_or(false, |(_, markup)| match markup { Markup::Markdown(m) | Markup::Rst(m) | Markup::AsciiDoc(m) | Markup::Html(m) => { m.starts_with("../")} }) {
+        if self.markup.as_ref().is_some_and(|(_, markup)| match markup { Markup::Markdown(m) | Markup::Rst(m) | Markup::AsciiDoc(m) | Markup::Html(m) => { m.starts_with("../")} }) {
             debug!("Found broken symlink readme in {}", manifest.package().name());
             self.markup = None;
         }
@@ -491,7 +491,7 @@ fn may_be_executable_path(path: &Path) -> bool {
 
 /// Check if given filename is a README. If `package` is missing, guess.
 fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
-    path.to_str().map_or(false, |pathstr| {
+    path.to_str().is_some_and(|pathstr| {
         if let Some(p) = package {
             if p.readme.is_set() { // broken inheritance
                 if let Some(r) = p.readme().as_path().and_then(|r| r.to_str()) {

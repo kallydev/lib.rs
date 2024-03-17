@@ -424,7 +424,7 @@ impl Reindexer {
         let downloads_per_month = downloads_per_month.unwrap_or(0);
 
         let contributors_count = contrib_info.0.len() as u32;
-        let is_repo_archived = github_repo.as_ref().map_or(false, |r| r.archived);
+        let is_repo_archived = github_repo.as_ref().is_some_and(|r| r.archived);
         // can't be too harsh on repo verification, because it may not be available on the first indexing of the first release
         let crates_share_of_the_repo = if has_verified_repository_link { 1.0 } else { 0.4 }
             * if !has_parent { 1.0 } else { 0.75 }
@@ -457,7 +457,7 @@ impl Reindexer {
 
             open_issues_count: is_repo_archived.then_some(0).or(github_repo.as_ref().and_then(|r| r.open_issues_count)),
             stargazers_count: github_repo.as_ref().map(|r| r.stargazers_count),
-            repo_is_forked: github_repo.as_ref().map_or(false, |r| r.fork),
+            repo_is_forked: github_repo.as_ref().is_some_and(|r| r.fork),
             crates_share_of_the_repo,
 
             edition: package.edition(),

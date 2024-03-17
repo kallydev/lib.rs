@@ -929,10 +929,10 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     }
                 }
 
-                if msg.target.as_ref().and_then(|t| t.edition.as_ref()).map_or(false, |e| e == "2018") {
+                if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2018") {
                     findings.crates.insert((Some(30), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, "edition 2018".into()));
                 }
-                if msg.target.as_ref().and_then(|t| t.edition.as_ref()).map_or(false, |e| e == "2021") {
+                if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2021") {
                     findings.crates.insert((Some(55), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, "edition 2021".into()));
                 }
                 if level == "error" {

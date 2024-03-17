@@ -63,7 +63,7 @@ static MACOS_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
     let Ok(t) = Target::parse_ref(t) else { return false };
     [&LINUX_PROPS, &WINDOWS_PROPS, &MACOS_PROPS].into_iter().any(move |props| {
         t.eval(move |k, v| {
-            if props.get(k).map_or(false, move |values| values.contains(&v)) { Some(v) } else { None }
+            if props.get(k).is_some_and(move |values| values.contains(&v)) { Some(v) } else { None }
         })
     })
 }
@@ -457,7 +457,7 @@ impl BuildDb {
             }
             // if everything is broken, we just don't know if it's a pre-1.0 problem or bad crate.
             // assume only 0.x crates are rotten. If someone released 1.x then it should have been usable!
-            if !seen_any_ok_build || old_crates_broken_up_to.map_or(false, |v| v.major > 0) {
+            if !seen_any_ok_build || old_crates_broken_up_to.is_some_and(|v| v.major > 0) {
                 old_crates_broken_up_to = None;
             }
             let rustc_versions = rustc_versions.into_iter().map(|rv| {

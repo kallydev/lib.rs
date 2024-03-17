@@ -237,7 +237,7 @@ impl CratesIoIndexLookup {
                 let ver = SemVer::parse(a.version())
                     .map_err(|e| info!("{} has invalid version {}: {}", krate.name(), a.version(), e))
                     .ok();
-                let matches_stability = ver.as_ref().map_or(false, move |v| !prefer_stable || v.pre.is_empty());
+                let matches_stability = ver.as_ref().is_some_and(move |v| !prefer_stable || v.pre.is_empty());
                 let bad = a.is_yanked() || !matches_stability;
                 (!bad, ver)
             })

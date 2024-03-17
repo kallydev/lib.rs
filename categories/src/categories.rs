@@ -126,7 +126,7 @@ impl Categories {
             let mut chars = s.chars().peekable();
             while let Some(cur) = chars.next() {
                 // look for a:b instead of a::b
-                if cur == ':' && chars.peek().map_or(false, |&c| c == ':') {
+                if cur == ':' && chars.peek().is_some_and(|&c| c == ':') {
                     chars.next(); // OK, skip second ':'
                     continue;
                 }

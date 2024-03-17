@@ -23,7 +23,7 @@ impl DepsStats {
     /// 1 = everyone uses it
     pub fn version_popularity_raw(&self, krate: &Crate, requirement: &VersionReq) -> Result<Option<(bool, f32)>, DepsErr> {
         fn matches(ver: &Version, req: &VersionReq) -> bool {
-            ver.version().parse().ok().map_or(false, move |ver| req.matches(&ver))
+            ver.version().parse().ok().is_some_and(move |ver| req.matches(&ver))
         }
 
         let matches_latest = matches(CratesIoIndexLookup::find_highest_crates_io_version(krate, true), requirement) ||

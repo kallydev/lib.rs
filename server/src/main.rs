@@ -1690,7 +1690,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                             should_purge_now = false;
                         }
                         // if it's very old, nothing important has changed
-                        if p.last_modified.map_or(false, |l| {
+                        if p.last_modified.is_some_and(|l| {
                             let age = Utc::now().signed_duration_since(l);
                             age.num_weeks().abs() > 10
                         }) {
@@ -1912,7 +1912,7 @@ struct Rendered {
 #[inline(never)]
 fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse {
     let if_none_match = req.and_then(|r| r.headers().get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()));
-    let expects_br = if_none_match.map_or(false, |i| i.starts_with("\"br"));
+    let expects_br = if_none_match.is_some_and(|i| i.starts_with("\"br"));
     if expects_br {
         debug!("compressing to match 304 {if_none_match:?}");
         let _ = rendered.compress().map_err(|e| error!("Failed to compress: {e} {if_none_match:?}"));
@@ -1945,7 +1945,7 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
             base64::encode(hasher.finalize().as_bytes()),
         );
 
-        if !refresh && if_none_match.map_or(false, |i| i.contains(&etag)) {
+        if !refresh && if_none_match.is_some_and(|i| i.contains(&etag)) {
             status = StatusCode::NOT_MODIFIED;
         }
 
@@ -1995,7 +1995,7 @@ fn is_alnum(q: &str) -> bool {
 
 fn is_alnum_dot(q: &str) -> bool {
     let mut chars = q.as_bytes().iter().copied();
-    if !chars.next().map_or(false, |first| first.is_ascii_alphanumeric() || first == b'_') {
+    if !chars.next().is_some_and(|first| first.is_ascii_alphanumeric() || first == b'_') {
         return false;
     }
     chars.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || c == b'.')

@@ -275,7 +275,7 @@ impl<'a> CratePage<'a> {
             noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_must_remove_data,
             search_meta: false,
             og_section: self.ver.category_slugs().get(0).map(|c| c.to_string()),
-            og_image: (self.ver.origin().is_crates_io() && self.ver.description().map_or(false, |d| d.is_ascii())).then(|| (self.ver.short_name().to_string(), "c")),
+            og_image: (self.ver.origin().is_crates_io() && self.ver.description().is_some_and(|d| d.is_ascii())).then(|| (self.ver.short_name().to_string(), "c")),
             author,
             ..Default::default()
         }
@@ -422,7 +422,7 @@ impl<'a> CratePage<'a> {
     }
 
     fn exists_check(&self, name: &str) -> bool {
-        Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o))
+        Origin::try_from_crates_io_name(name).is_some_and(move |o| self.kitchen_sink.crate_exists(&o))
     }
 
     pub(crate) fn rel_nofollow(&self) -> templates::Html<&'static str> {
@@ -446,7 +446,7 @@ impl<'a> CratePage<'a> {
 
         let co_owned = !owners.is_empty() && authors.iter().any(|a| a.owner);
         let period_after_authors = !owners.is_empty() && contributors == 0;
-        let contributors_as_a_team = authors.last().map_or(false, |last| !last.owner && last.not_a_person);
+        let contributors_as_a_team = authors.last().is_some_and(|last| !last.owner && last.not_a_person);
         // avoid "x contributors. owned by y"
         if authors.is_empty() && !owners.is_empty() && contributors > 0 {
             authors = owners;
@@ -608,7 +608,7 @@ impl<'a> CratePage<'a> {
                     use semver::Op::{Caret, Tilde, Wildcard};
                     match pred.op {
                         Tilde | Caret | Wildcard => {
-                            return if pred.op == Tilde || (pred.major == 0 && pred.patch.map_or(false, |p| p > 0)) {
+                            return if pred.op == Tilde || (pred.major == 0 && pred.patch.is_some_and(|p| p > 0)) {
                                 format!("{}.{}.{}", pred.major, pred.minor.unwrap_or(0), pred.patch.unwrap_or(0))
                             } else {
                                 format!("{}.{}", pred.major, pred.minor.unwrap_or(0))
@@ -787,7 +787,7 @@ impl<'a> CratePage<'a> {
         self.ver.homepage().map(|url| {
             let label = url_domain(url)
                 .map(|host| {
-                    let docs_on_same_host = self.ver.documentation().and_then(url_domain).map_or(false, |doc_host| doc_host == host);
+                    let docs_on_same_host = self.ver.documentation().and_then(url_domain).is_some_and(|doc_host| doc_host == host);
 
                     if docs_on_same_host {
                         "Home".into() // there will be verbose label on docs link, so repeating it would be noisy
@@ -1057,7 +1057,7 @@ impl<'a> CratePage<'a> {
                     if viral_license.is_some() || compare_virality(dep_license, own_license) == Ordering::Greater {
                         let prev_license = viral_license.as_ref().map(|c| &*c.license);
                         let virality = compare_virality(dep_license, prev_license);
-                        let existing_is_optional = viral_license.as_ref().map_or(false, |d| d.optional);
+                        let existing_is_optional = viral_license.as_ref().is_some_and(|d| d.optional);
                         let new_is_optional = !depinf.enabled_by_default || depinf.ty == DepTy::Build;
                         // Prefer showing non-optional, direct dependency
                         if virality
@@ -1117,7 +1117,7 @@ impl<'a> CratePage<'a> {
         // let krate = self.kitchen_sink.index()?.crate_by_name(&Origin::from_crates_io_name(name))?;
         // let ver = krate.versions()
         //     .iter().rev()
-        //     .find(|k| SemVer::parse(k.version()).ok().map_or(false, |v| &v == semver))
+        //     .find(|k| SemVer::parse(k.version()).ok().is_some_and(|v| &v == semver))
         //     .unwrap_or_else(|| krate.latest_version());
         // self.kitchen_sink.rich_crate_version_from_index(ver)
     }

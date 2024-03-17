@@ -175,8 +175,8 @@ impl<'a> AuthorPage<'a> {
             keywords,
             collab,
             rustacean,
-            banned: blocklist_reason.map_or(false, |b| matches!(b, ABlockReason::Banned(..))),
-            must_hide_data: blocklist_reason.map_or(false, |b| matches!(b, ABlockReason::Hidden(..))),
+            banned: blocklist_reason.is_some_and(|b| matches!(b, ABlockReason::Banned(..))),
+            must_hide_data: blocklist_reason.is_some_and(|b| matches!(b, ABlockReason::Hidden(..))),
             blocklist_reason,
         })
     }

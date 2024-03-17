@@ -388,7 +388,7 @@ impl<'a> CratePageRevDeps<'a> {
         let mut by_rough_version = by_rough_version.into_iter()
             .filter(move |&(_, (dl, rev, cnt, pos, _))| cnt > 1 && pos > 3 && dl < dl_limit && rev < rev_limit)
             .map(|(v, (dl, rev, cnt, pos, prefix))| {
-                let common_prefix_len = prefix.len() as u16 - if prefix.last().map_or(false, |p| p.is_ascii_punctuation()) { 1 } else { 0 };
+                let common_prefix_len = prefix.len() as u16 - if prefix.last().is_some_and(|p| p.is_ascii_punctuation()) { 1 } else { 0 };
                 (v, (dl, rev, cnt, pos, common_prefix_len))
             })
             .collect::<Vec<_>>();

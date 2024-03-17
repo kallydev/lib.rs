@@ -340,7 +340,7 @@ pub fn path_in_repo(repo: &Repository, crate_name: &str, stop: &AtomicU32) -> Re
 fn path_in_repo_in_tree(repo: &Repository, tree: &Tree<'_>, commit_id: Oid, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
     Ok(find_manifests_in_tree(repo, tree, commit_id, stop)?.0
         .into_iter()
-        .find(|f| f.manifest.package.as_ref().map_or(false, |p| p.name == crate_name)))
+        .find(|f| f.manifest.package.as_ref().is_some_and(|p| p.name == crate_name)))
 }
 
 #[derive(Debug, Copy, Clone, Default)]

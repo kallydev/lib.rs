@@ -58,7 +58,7 @@ fn set(key: String) -> impl Drop {
     let v = map.entry(key).or_default();
 
     // quick partial cleanup while we're locked
-    while v.front().map_or(false, |old| Weak::strong_count(old) == 0) {
+    while v.front().is_some_and(|old| Weak::strong_count(old) == 0) {
         v.pop_front();
     }
     v.push_back(Arc::downgrade(&a));

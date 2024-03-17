@@ -1359,7 +1359,7 @@ impl KitchenSink {
         if let Repo::GitHub(ref gh) = repo.host() {
             trace!("get gh changelog_url");
             let releases = self.gh.releases(gh, &self.cachebust_string_for_repo(repo).await.ok()?).await.ok()??;
-            if releases.iter().any(|rel| rel.body.as_ref().map_or(false, |b| b.len() > 15)) {
+            if releases.iter().any(|rel| rel.body.as_ref().is_some_and(|b| b.len() > 15)) {
                 return Some(format!("https://github.com/{}/{}/releases", gh.owner, gh.repo));
             }
 
@@ -1501,7 +1501,7 @@ impl KitchenSink {
             // it may contain data from nowhere! https://github.com/rust-lang/crates.io/issues/1624
             if let Some(repo) = crates_io_krate.repository {
                 package.set_repository(Some(repo.into()));
-            } else if package.homepage().map_or(false, Repo::looks_like_repo_url) {
+            } else if package.homepage().is_some_and(Repo::looks_like_repo_url) {
                 let home = package.homepage.take().and_then(Option::from);
                 package.set_repository(home);
             }
@@ -1525,7 +1525,7 @@ impl KitchenSink {
         let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
         let has_readme_file = files.readme.is_some();
         if !has_readme_file {
-            let has_readme_prop = files.manifest.package.as_ref().map_or(false, |p| p.readme().is_some());
+            let has_readme_prop = files.manifest.package.as_ref().is_some_and(|p| p.readme().is_some());
             if has_readme_prop {
                 warnings.insert(Warning::NoReadmePackaged);
             } else {
@@ -1566,7 +1566,7 @@ impl KitchenSink {
         if origin.is_crates_io() {
             // Delete the original docs.rs link, because we have our own
             // TODO: what if the link was to another crate or a subpage?
-            if package.documentation().as_ref().map_or(false, |s| Self::is_docs_rs_link(s)) && self.has_docs_rs(&origin, &package.name, package.version()).await {
+            if package.documentation().as_ref().is_some_and(|s| Self::is_docs_rs_link(s)) && self.has_docs_rs(&origin, &package.name, package.version()).await {
                 package.set_documentation(None::<String>); // docs.rs is not proper docs
             }
         }
@@ -1607,7 +1607,7 @@ impl KitchenSink {
                 }
                 if package.homepage().is_none() {
                     if let Some(url) = ghrepo.homepage.as_deref() {
-                        let also_add_docs = package.documentation().is_none() && github_page_url.as_deref().map_or(false, |p| p != url);
+                        let also_add_docs = package.documentation().is_none() && github_page_url.as_deref().is_some_and(|p| p != url);
                         package.set_homepage(Some(url.into()));
                         // github pages URLs are often bad, so don't even try to use them unless documentation property is missing
                         // (especially don't try to replace docs.rs with this gamble)
@@ -1755,7 +1755,7 @@ impl KitchenSink {
         }
 
         // a good lib.rs text is better than bad readme text
-        if readme_was_missing && files.lib_file.as_ref().map_or(false, |txt| extract_doc_comments(txt).len() > 1000) {
+        if readme_was_missing && files.lib_file.as_ref().is_some_and(|txt| extract_doc_comments(txt).len() > 1000) {
             debug!("dropping bad readme! got good lib");
             readme = None;
         }
@@ -2117,11 +2117,11 @@ impl KitchenSink {
 
         if Self::is_similar_url(package.documentation(), package.homepage()) ||
            Self::is_similar_url(package.documentation(), package.repository()) ||
-           maybe_repo.map_or(false, |repo| Self::is_similar_url(Some(&*repo.canonical_http_url("", None)), package.documentation())) {
+           maybe_repo.is_some_and(|repo| Self::is_similar_url(Some(&*repo.canonical_http_url("", None)), package.documentation())) {
             package.set_documentation(None);
         }
 
-        if package.homepage().map_or(false, |d| Self::is_docs_rs_link(d) || d.starts_with("https://lib.rs/") || d.starts_with("https://crates.io/")) {
+        if package.homepage().is_some_and(|d| Self::is_docs_rs_link(d) || d.starts_with("https://lib.rs/") || d.starts_with("https://crates.io/")) {
             package.set_homepage(None);
         }
 
@@ -2734,7 +2734,7 @@ impl KitchenSink {
                     * if a.invited_by_github_id == Some(github_id) || a.github.as_ref().map(|g| g.id) == Some(github_id) { 3. } else { 1. };
 
                 total_contribution += relevance_weight;
-                if a.github.as_ref().map_or(false, |g| g.id == github_id) {
+                if a.github.as_ref().is_some_and(|g| g.id == github_id) {
                     owners_contribution += relevance_weight;
                 }
 
@@ -3707,7 +3707,7 @@ impl KitchenSink {
         let repo = child.repository()?;
         let db_query = self.crate_db.parent_crate(repo, child.short_name()).map_err(|e| KitchenSinkErr::DataNotFound(e.to_string()));
         let res = timeout("parcrate", 10, db_query).await.ok()?;
-        if res.as_ref().map_or(false, |p| p == child.origin()) {
+        if res.as_ref().is_some_and(|p| p == child.origin()) {
             error!("Buggy parent_crate for: {:?}", child.origin());
             return None;
         }
@@ -4185,7 +4185,7 @@ impl KitchenSink {
                         info.url = owner.url.as_deref().map(|u| u.into());
                     }
                     let gh = e.github.get_or_insert(user);
-                    if gh.name.as_ref().map_or(false, |name| *name == gh.login) {
+                    if gh.name.as_ref().is_some_and(|name| *name == gh.login) {
                         gh.name = None;
                     }
                     if gh.name.is_none() && owner.name().is_some() {
@@ -4256,7 +4256,7 @@ impl KitchenSink {
         let (mut authors, team_authors) = Box::pin(blocking::awatch("alc", self.all_contributors(krate))).await?;
 
         for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
-            if gh.name.as_ref().map_or(false, |name| *name == gh.login) {
+            if gh.name.as_ref().is_some_and(|name| *name == gh.login) {
                 gh.name = None;
             }
             if gh.name.is_none() && Instant::now() < deadline {
@@ -5302,7 +5302,7 @@ fn crate_name_namespace_prefix(mut name: &str) -> &str {
 impl Drop for KitchenSink {
     #[cold]
     fn drop(&mut self) {
-        if tokio::runtime::Handle::try_current().map_or(false, |h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
+        if tokio::runtime::Handle::try_current().is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread) {
             self.cleanup();
         }
         let n = GLOBAL_INSTANCES.fetch_sub(1, AcqRel);

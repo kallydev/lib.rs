@@ -399,7 +399,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
         let peanalty = (age_years*5).saturating_sub(5);
 
         // if we didn't see usage, then active_users==0 is not that indicative
-        let actually_lost_users = cr.traction_stats.map_or(false, |c| c.active_users < c.peak_active_users);
+        let actually_lost_users = cr.traction_stats.is_some_and(|c| c.active_users < c.peak_active_users);
         let peanalty = if actually_lost_users { peanalty } else { peanalty / 2 };
 
         if peanalty > 0 {

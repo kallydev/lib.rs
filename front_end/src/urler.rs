@@ -55,7 +55,7 @@ impl Urler {
                     _ => repo.canonical_http_url("", dep.dep.git_rev()),
                 };
             }
-        } else if dep.dep.detail().map_or(false, |d| d.path.is_some()) {
+        } else if dep.dep.detail().is_some_and(|d| d.path.is_some()) {
             if let Some(Origin::GitHub(r)) = &self.own_crate {
                 return format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
             }

@@ -24,7 +24,7 @@ impl DocsRsClient {
 
     pub async fn builds(&self, crate_name: &str, version: &str) -> Result<bool, Error> {
         let res = self.build_status(crate_name, version).await?;
-        Ok(res.map_or(false, |s| s.doc_status))
+        Ok(res.is_some_and(|s| s.doc_status))
     }
 
     pub async fn build_status(&self, crate_name: &str, version: &str) -> Result<Option<BuildStatus>, Error> {

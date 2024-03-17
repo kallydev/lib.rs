@@ -350,7 +350,7 @@ impl ManifestExt for Manifest {
     }
 
     fn is_proc_macro(&self) -> bool {
-        self.lib.as_ref().map_or(false, |lib| lib.proc_macro)
+        self.lib.as_ref().is_some_and(|lib| lib.proc_macro)
     }
 
     fn has_bin(&self) -> bool {
@@ -359,7 +359,7 @@ impl ManifestExt for Manifest {
 
     fn has_cargo_bin(&self) -> bool {
         // we get binaries normalized, so no need to check for package name
-        self.bin.iter().any(|b| b.name.as_ref().map_or(false, |n| n.starts_with("cargo-")))
+        self.bin.iter().any(|b| b.name.as_ref().is_some_and(|n| n.starts_with("cargo-")))
     }
 
     fn is_sys(&self, has_buildrs: bool) -> bool {

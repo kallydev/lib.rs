@@ -719,8 +719,8 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
             let _ = line.to_html(&mut buf);
             // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
             if line.len() < 50 ||
-                line.trim_start().as_bytes().get(0).copied().map_or(false, |b| !b.is_ascii_alphabetic()) ||
-                line.trim_end().bytes().last().map_or(false, |b| !b.is_ascii_alphabetic()) {
+                line.trim_start().as_bytes().get(0).copied().is_some_and(|b| !b.is_ascii_alphabetic()) ||
+                line.trim_end().bytes().last().is_some_and(|b| !b.is_ascii_alphabetic()) {
                 buf.extend(b"<br>");
             } else {
                 buf.push(b' ');
@@ -819,7 +819,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                     // search libstd
                     link_trimmed = rest;
                     "https://doc.rust-lang.org/stable/std/?search="
-                } else if prefix != "crate" && crate_exists.map_or(false, |exists| (exists)(prefix)) {
+                } else if prefix != "crate" && crate_exists.is_some_and(|exists| (exists)(prefix)) {
                     // if it may start with crate name, search all of docs.rs
                     "https://docs.rs/releases/search?query="
                 } else if let Some(name) = own_crate_name {
@@ -833,7 +833,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                     // can't search other symbols without crate name
                     return None;
                 }
-            } else if crate_exists.map_or(false, |exists| (exists)(link_trimmed)) {
+            } else if crate_exists.is_some_and(|exists| (exists)(link_trimmed)) {
                 // no :: in the name here
                 "https://lib.rs/"
             } else if let Some(name) = own_crate_name {
@@ -860,7 +860,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                 }
             }
             let ext = link_trimmed.rsplit_once('.').and_then(|(_, l)| l.split('?').next());
-            if ext.map_or(false, |ext| ["png","svg","gif","jpg","jpeg","webp","avif","jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
+            if ext.is_some_and(|ext| ["png","svg","gif","jpg","jpeg","webp","avif","jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
                 base = image_base;
             }
             if ext.is_none() && !link_trimmed.contains('/') {

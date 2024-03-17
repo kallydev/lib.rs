@@ -103,7 +103,7 @@
         @for (last, a) in authors.iter().identify_last() {
           @if let Some(l) = c.author_link(url, a) {
             <a href="@l.url" @l.rel @if a.owner {class="owner" title="owner@if a.not_a_person {/team/bot}: @a.github_login().unwrap_or_default()"} else {class="contributor" title="contributor: @a.github_login().unwrap_or_default()"}
-              property="author" typeof="@if a.not_a_person {Organization} else {Person}">@if a.github_login().map_or(false, |l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
+              property="author" typeof="@if a.not_a_person {Organization} else {Person}">@if a.github_login().is_some_and(|l| c.blocklist_actions.iter().any(|a| matches!(a, ABlockAction::Ban{login,..} if &**login == l))) {⛔️
               }<span property="name">@limit_text_len(&l.label, 10, 60)</span></a>@if !last {,} else {@if period_after_authors {.}}
           } else {
             @limit_text_len(a.name(), 10, 50)@if !last {,} else {@if period_after_authors {.}}

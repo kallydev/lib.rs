@@ -55,7 +55,7 @@ impl ModuleScraper<'_, '_> {
         let mut is_test = false;
         for at in attrs {
             match &at.meta {
-                Meta::List(v) if public => if v.path.get_ident().map_or(false, |id| id == "cfg") {
+                Meta::List(v) if public => if v.path.get_ident().is_some_and(|id| id == "cfg") {
                     fn capture_features(cfg: Cfg<&str>, out: &mut HashSet<SmolStr>, is_test: &mut bool) {
                         match cfg {
                             Cfg::Any(cfgs) | Cfg::All(cfgs) => cfgs.into_iter().for_each(move |c| capture_features(c, out, is_test)),
@@ -77,10 +77,10 @@ impl ModuleScraper<'_, '_> {
                         },
                     };
                 },
-                Meta::Path(v) => if v.get_ident().map_or(false, |id| id == "test" || id == "bench") || v.segments.iter().map(|s| &s.ident).eq(["tokio", "test"]) {
+                Meta::Path(v) => if v.get_ident().is_some_and(|id| id == "test" || id == "bench") || v.segments.iter().map(|s| &s.ident).eq(["tokio", "test"]) {
                     is_test = true;
                 },
-                Meta::NameValue(v) => if v.path.get_ident().map_or(false, |id| id == "doc") {
+                Meta::NameValue(v) => if v.path.get_ident().is_some_and(|id| id == "doc") {
                     if let Expr::Lit(l) = &v.value {
                         if let syn::Lit::Str(s) = &l.lit {
                             let text = s.value();

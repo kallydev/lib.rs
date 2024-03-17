@@ -202,7 +202,7 @@ impl GitHub {
                 .path("repos").arg(&repo.owner).arg(&repo.repo)
                 .send(), |mut ghdata: GitHubRepo| {
                     // Some homepages are empty strings
-                    if ghdata.homepage.as_ref().map_or(false, |h| !h.starts_with("http")) {
+                    if ghdata.homepage.as_ref().is_some_and(|h| !h.starts_with("http")) {
                         ghdata.homepage = None;
                     }
                     if !ghdata.has_issues {

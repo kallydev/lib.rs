@@ -131,7 +131,7 @@ async fn main() {
                     }
                 }
                 date_of_file_str = date_of_file.to_string();
-                if last_fetch_job.as_ref().map_or(false, |j| j == &date_of_file_str) {
+                if last_fetch_job.as_ref().is_some_and(|j| j == &date_of_file_str) {
                     eprintln!("Already fetched dump from {date_of_file_str}; skipping");
                     return Ok(None);
                 }
@@ -417,7 +417,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
     let mut deps_changes = HashMap::with_capacity(crates.len());
 
     for (crate_id, name) in crates {
-        let has_multiple_owners = owners.get(crate_id).map_or(false, |o| o.len() > 1);
+        let has_multiple_owners = owners.get(crate_id).is_some_and(|o| o.len() > 1);
         let vers = match versions.get(crate_id) {
             Some(v) => v,
             None => {

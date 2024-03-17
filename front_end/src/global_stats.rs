@@ -791,7 +791,7 @@ fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start:
     }).collect();
 
     // trim empty end
-    while total_owners_at_month.last().map_or(false, |&l| l == 0) {
+    while total_owners_at_month.last().is_some_and(|&l| l == 0) {
         total_owners_at_month.pop();
     }
     for n in &mut total_owners_at_month {

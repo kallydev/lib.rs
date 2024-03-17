@@ -136,7 +136,7 @@ impl<'a> FeaturesPageCollector<'a> {
                 Origin::from_crates_io_name(d.crate_name)
             };
 
-            let has_no_default_features = normal_dep.detail().map_or(false, |d| !d.default_features);
+            let has_no_default_features = normal_dep.detail().is_some_and(|d| !d.default_features);
 
             let (not_latest, target_crate_default_features, hidden_features) = Self::target_crate_features_for_dependency(&origin, req, index).unwrap_or_default();
 
@@ -287,7 +287,7 @@ impl<'a> FeaturesPageCollector<'a> {
         let default_feature = features.get("default");
         let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.f.enables_features.iter().copied()).collect();
         let default_feature_is_empty = default_feature.map_or(true, |f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.is_referenced());
-        let default_feature_has_comment = default_feature.map_or(false, |f| !f.comment.is_empty());
+        let default_feature_has_comment = default_feature.is_some_and(|f| !f.comment.is_empty());
         // just don't bother showing it if it's a dud
         if default_feature_is_empty && !default_feature_has_comment {
             features.remove("default");
@@ -331,7 +331,7 @@ impl<'a> FeaturesPageCollector<'a> {
                 if req.matches(&v) { Some((v, ver)) } else { None }
             })
             .max_by(|a,b| a.0.cmp(&b.0))?;
-        let is_latest = latest_stable.map_or(false, |l| l == matched_ver) || latest_unstable.map_or(false, |l| l == matched_ver);
+        let is_latest = latest_stable.is_some_and(|l| l == matched_ver) || latest_unstable.is_some_and(|l| l == matched_ver);
 
         let dep_parser = ManifestDepParser::new(ver);
         let ft = dep_parser.parse();
@@ -463,7 +463,7 @@ impl<'a> FeaturesPage<'a> {
         let mut tmp = None;
         let base_url = base_urls_fallback(self.ver, &mut tmp);
         let own_crate_name = Some(self.ver.short_name());
-        let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
+        let check = &move |name: &str| Origin::try_from_crates_io_name(name).is_some_and(move |o| self.kitchen_sink.crate_exists(&o));
         let res = render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
             base_url, own_crate_name,
             nofollow: render_readme::Links::Ugc,

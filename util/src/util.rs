@@ -116,7 +116,7 @@ pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
     itertools::Itertools::zip_longest(
         a.as_bytes().iter().copied().filter(not_sep),
         b.as_bytes().iter().copied().filter(not_sep),
-    ).all(|x| x.both().map_or(false, |(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase()))
+    ).all(|x| x.both().is_some_and(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase()))
 }
 
 #[inline(always)]

@@ -51,7 +51,7 @@ impl<'a> InstallPage<'a> {
         blocking::block_in_place("readmei", || {
         let base_url = readme.base_urls();
         let own_crate_name = Some(self.ver.short_name());
-        let check = &move |name: &str| Origin::try_from_crates_io_name(name).map_or(false, move |o| self.kitchen_sink.crate_exists(&o));
+        let check = &move |name: &str| Origin::try_from_crates_io_name(name).is_some_and(move |o| self.kitchen_sink.crate_exists(&o));
         let (html, warnings) = self.markup.page(&readme.markup, &LinksContext {
             base_url, own_crate_name,
             nofollow: Links::Ugc,

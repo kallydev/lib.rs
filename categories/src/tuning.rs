@@ -2369,7 +2369,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     sort_top_n_unstable_by(&mut res, 5, |a, b| b.0.total_cmp(&a.0));
 
     // don't want cryptocurrencies to spill to other places
-    let max_num_categories = if res.first().map_or(false, |(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
+    let max_num_categories = if res.first().is_some_and(|(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}
         else if had_explicit_categories {3} else {2};
     res.truncate(max_num_categories);
     res
