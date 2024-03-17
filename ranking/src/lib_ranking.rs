@@ -680,7 +680,7 @@ code
 * list
 * items
 ".into()), &render_readme::LinksContext {
-        base_url: None,
+        base_url: Some(("https://example.com", "https://example.com")),
         nofollow: render_readme::Links::Ugc,
         own_crate_name: None,
         link_own_crate_to_crates_io: false,
