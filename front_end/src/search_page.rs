@@ -1,5 +1,4 @@
 use crate::{templates, Page, Urler};
-use ahash::{HashMap, HashMapExt};
 use render_readme::Renderer;
 use search_index::SearchResults;
 use std::fmt::Write;
@@ -16,6 +15,7 @@ pub struct SearchPage<'a> {
     pub bad_results: &'a [search_index::CrateFound],
     pub query: SearchKind<'a>,
     dividing_keywords: &'a [SmolStr],
+    top_keywords: &'a [SmolStr],
     pub dym: &'a [SmolStr],
     pub nothing_found_without_dym: bool,
 }
@@ -30,8 +30,9 @@ impl SearchPage<'_> {
             good_results,
             bad_results,
             dym: &results.dym,
+            top_keywords: &results.top_keywords,
             nothing_found_without_dym: results.nothing_found_without_dym,
-            dividing_keywords: &results.keywords,
+            dividing_keywords: &results.dividing_keywords,
         }
     }
 
@@ -43,8 +44,9 @@ impl SearchPage<'_> {
             markup,
             good_results,
             bad_results,
-            dividing_keywords: &results.keywords,
+            dividing_keywords: &results.dividing_keywords,
             dym: &results.dym,
+            top_keywords: &results.top_keywords,
             nothing_found_without_dym: results.nothing_found_without_dym,
         }
     }
@@ -83,36 +85,8 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub(crate) fn top_keywords(&self) -> Vec<&str> {
-        let query = match self.query {
-            SearchKind::Query(s) | SearchKind::Keyword(s) => s,
-        };
-        let query_keywords: Vec<_> = query.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
-            .chain(Some(query)).take(20).collect();
-        let mut counts = HashMap::with_capacity(64);
-        for res in self.good_results.iter().chain(self.bad_results.iter()) {
-            for keyword in res.keywords_normalized() {
-                if query_keywords.iter().any(|&qk| qk == keyword) {
-                    continue;
-                }
-                let cnt = counts.entry(keyword as &str).or_insert((0u32, 0f32));
-                cnt.0 += 1;
-                cnt.1 += res.score;
-            }
-        }
-        let obvious_threshold = (self.good_results.len() + self.bad_results.len() / 2) as u32;
-        let mut counts: Vec<_> = counts.into_iter()
-            // keep if more than 1 crate has it
-            // but don't repeat terms from the query
-            .filter(|(_, (n, _))| *n > 1 && *n < obvious_threshold)
-            .map(|(k, (_, v))| (k,v)).collect();
-        counts.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
-
-        let mut text_len = 0;
-        counts.into_iter().map(|(k, _)| k).take_while(|k| {
-            text_len += 2 + k.len();
-            text_len < 75
-        }).collect()
+    #[must_use] pub(crate) fn top_keywords(&self) -> &[SmolStr] {
+        self.top_keywords
     }
 
     #[must_use]

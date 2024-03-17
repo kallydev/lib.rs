@@ -23,8 +23,11 @@ pub struct SearchResults {
     pub crates: Vec<CrateFound>,
     /// Did you mean? queries.
     pub dym: Vec<SmolStr>,
+    /// Summary
+    pub top_keywords: Vec<SmolStr>,
     pub nothing_found_without_dym: bool,
-    pub keywords: Vec<SmolStr>,
+    /// Various groups
+    pub dividing_keywords: Vec<SmolStr>,
 }
 
 pub struct CrateSearchIndex {
@@ -318,13 +321,13 @@ impl CrateSearchIndex {
         sort_results_and_discard_irrelevant(&mut docs);
 
         self.normalize_keywords(&mut docs);
-        let dividing_keywords = if query_type != QueryType::Quick {
+        let DividingKeywordSet { dividing, too_common } = if query_type != QueryType::Quick {
             self.get_dividing_keywords(&docs, query_text, limit)
         } else { Default::default() };
-        let mut keywords: Vec<_> = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
+        let mut dividing_keywords: Vec<_> = dividing.into_iter().map(SmolStr::from).collect();
 
         // If the query is dominated by one keyword, it looks spammy and boring. Repeat with diverse results.
-        if let Some(too_common) = dividing_keywords.too_common {
+        if let Some(too_common) = too_common {
             info!("Mixing query {query_text}, because keyword {too_common} is too common");
             // TODO: use ast
             if let Ok(query2) = self.parse_query(&format!("{query_text} -\"{too_common}\"")) {
@@ -355,8 +358,8 @@ impl CrateSearchIndex {
                 docs.append(&mut more_docs); drop(more_docs);
                 sort_results_and_discard_irrelevant(&mut docs);
 
-                let dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit);
-                keywords = dividing_keywords.dividing.iter().copied().map(SmolStr::from).collect();
+                dividing_keywords = self.get_dividing_keywords(&docs, query_text, limit)
+                    .dividing.into_iter().map(SmolStr::from).collect();
             }
         }
 
@@ -367,7 +370,7 @@ impl CrateSearchIndex {
         if query_type != QueryType::Quick {
             // Make sure that there's at least one crate ranked high for each of the interesting keywords
             // This truncates to the limit
-            docs = move_representative_crates_to_top(&keywords, docs, limit);
+            docs = move_representative_crates_to_top(&dividing_keywords, docs, limit);
 
             let mut normalize_changed = false;
             let normalized_query = query_text.split(' ')
@@ -382,7 +385,44 @@ impl CrateSearchIndex {
             if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
         }
 
-        Ok(SearchResults { crates: docs, dym, nothing_found_without_dym, keywords })
+        let top_keywords = self.find_top_keywords(&docs, query_text);
+
+        Ok(SearchResults { crates: docs, dym, nothing_found_without_dym, dividing_keywords, top_keywords })
+    }
+
+    fn find_top_keywords(&self, docs: &[CrateFound], query_text: &str) -> Vec<SmolStr> {
+        let query = &*query_text.as_ascii_lowercase();
+        let query_keywords: HashSet<_> = query.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
+            .chain(Some(query))
+            .map(|k| self.synonyms.normalize(k, 1))
+            .take(20).collect();
+        let mut counts = HashMap::with_capacity(64);
+        for res in docs {
+            res.keywords_normalized()
+                .map(|k| self.synonyms.normalize(k, 1))
+                .filter(|k| !query_keywords.contains(k))
+                .for_each(|k| {
+                    let cnt = counts.entry(k).or_insert((0u32, 0f32));
+                    cnt.0 += 1;
+                    cnt.1 += res.score;
+                });
+        }
+
+        let too_obvious = (docs.len() as u32 * 3 / 4) + 3;
+        let mut counts: Vec<_> = counts.into_iter()
+            // keep if more than 1 crate has it
+            // but don't repeat terms from the query
+            .filter(|&(_, (n, _))| n >= 1 && n < too_obvious)
+            .map(|(k, (_, v))| (k, v)).collect();
+        counts.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+
+        let mut text_len = 0;
+        counts.into_iter().map(|(k, _)| k).take_while(|&k| {
+            text_len += 2 + k.len();
+            text_len < 75
+        })
+        .map(SmolStr::from)
+        .collect()
     }
 
     fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
@@ -457,7 +497,7 @@ impl CrateSearchIndex {
             .map(|k| self.synonyms.normalize(k, 1))
             .collect();
         
-        self.dividing_keywords_inner(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
+        self.dividing_keywords_inner(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "holochain", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
     }
 
     fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
