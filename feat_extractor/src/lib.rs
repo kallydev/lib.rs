@@ -1088,6 +1088,17 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         }
     }
 
+    if !keywords.keywords.contains_key("cargo-subcommand") {
+        for mentionable in ["cargo", "cargo-toml", "cargo-clean", "cargo-check", "cargo-install", "cargo-build", "cargo-test"] {
+            if let Some(kw) = keywords.keywords.get_mut(mentionable) {
+                // if only in readme, this could be just bad readme scrape
+                if (kw.sources & !Sources::DERIVED).bits() == Sources::README.bits() {
+                    kw.weight *= 0.1;
+                }
+            }
+        }
+    }
+
     // Swap normalized synonyms to have higher score than irregular keywords
     let mut synonyms = HashMap::<&str, &mut Weight>::with_capacity_and_hasher(keywords.keywords.len(), Default::default());
     keywords.keywords.iter_mut().for_each(move |(w, kw)| {
