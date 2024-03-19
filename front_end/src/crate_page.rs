@@ -809,8 +809,12 @@ impl<'a> CratePage<'a> {
         self.ver.documentation().map(|url| {
             let host = url_domain(url);
             let host = host.as_deref();
-            let is_docs_rs = host.map_or(false, |host| host == "docs.rs");
-            let label = if is_docs_rs { "API Reference".into() } else if let Some(host) = host { format!("Documentation ({host})").into() } else { "Documentation".into() };
+            let is_docs_rs = host.is_some_and(|host| host == "docs.rs");
+            let label = if is_docs_rs {
+                "API Reference".into()
+            } else if let Some(host) = host {
+                format!("{} ({host})", if host.len() < 20 { "Documentation" } else { "Docs" }).into()
+            } else { "Documentation".into() };
             Link {
                 url: url.into(),
                 label,
