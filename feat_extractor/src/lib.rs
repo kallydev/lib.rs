@@ -1267,10 +1267,9 @@ fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)
         if text.contains('’') {
             text = text.replace('’', "'").into();
         }
-        if text.contains("programming language") {
-            text = text
-                .replace("rust programming language", "Rust")
-                .replace("Rust programming language", "Rust").into();
+        let text_lc = text.as_ascii_lowercase();
+        if text_lc.contains("rust programming language") {
+            text = text_lc.replace("rust programming language", "rust").into();
         }
         (text, kw)
     }).collect()
