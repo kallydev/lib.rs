@@ -703,7 +703,7 @@ impl KitchenSink {
             static CPU_HEAVY: Mutex<()> = Mutex::new(());
             let _c = CPU_HEAVY.lock().unwrap();
             if Instant::now() > deadline {
-                panic!("trb took too long");
+                return Err(KitchenSinkErr::TimedOut("trending".into(), 40));
             }
             running()?;
             crates.trending_crates_raw(top_n).kontext("Can't get trending crates")
