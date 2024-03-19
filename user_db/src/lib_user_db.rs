@@ -9,7 +9,7 @@ use std::path::Path;
 use std::time::SystemTime;
 use util::{CowAscii, SmolStr};
 
-type Result<T, E = rusqlite::Error> = std::result::Result<T, E>;
+type Result<T, E = Error> = std::result::Result<T, E>;
 
 mod schema;
 
@@ -69,7 +69,7 @@ impl UserDb {
     }
 
     /// Timestamp + user
-    fn read_user_row(row: &Row) -> Result<(u64, User), Error> {
+    fn read_user_row(row: &Row<'_>) -> Result<(u64, User), Error> {
         let fetched_at = row.get_ref(11)?
             .as_i64_or_null()?.unwrap_or(0) as u64;
         let mut login = row.get_ref(10)?.as_str_or_null()?.map(Ok::<_, Error>)
@@ -182,7 +182,7 @@ impl UserDb {
         Ok(())
     }
 
-    fn insert_users_inner(tx: &Transaction, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<(), Error> {
+    fn insert_users_inner(tx: &Transaction<'_>, users: &[User], fetched_at: SystemTime, is_db_dump: bool) -> Result<(), Error> {
         // is_db_dump is for crates-io datadump, which may be stale, as well as other guessed data sources
         let mut insert_user = tx.prepare_cached(if !is_db_dump {
             "INSERT INTO github_users (

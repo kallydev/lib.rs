@@ -120,7 +120,7 @@ pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &Kitchen
 pub async fn render_homepage(out: &mut Vec<u8>, crates: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let home = home_page::HomePage::new(crates).await?;
-    let all = blocking::awatch("all_cat", home.all_categories(rend)).await;
+    let all = awatch("all_cat", home.all_categories(rend)).await;
     templates::homepage_html(out, &home, &all, &urler)?;
     Ok(())
 }
@@ -203,7 +203,7 @@ pub async fn render_crate_reverse_dependencies(out: &mut Vec<u8>, ver: &RichCrat
 pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::install_page::InstallPage::new(ver, kitchen_sink, renderer).await;
+    let c = install_page::InstallPage::new(ver, kitchen_sink, renderer).await;
     templates::install_html(out, &urler, &c).context("install page io")?;
     Ok(())
 }
@@ -217,7 +217,7 @@ pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &
         Err(KitchenSinkErr::NoVersions(_)) => Vec::new(),
         Err(e) => return Err(e.into()),
     };
-    let c = is_send(crate::all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await.context("Versions data loading")?;
+    let c = is_send(all_versions::AllVersions::new(all, ver, &versions, kitchen_sink, &urler)).await.context("Versions data loading")?;
     templates::all_versions_html(out, &urler, &c).context("all_versions page io")?;
     Ok(())
 }
@@ -227,7 +227,7 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let manifest = kitchen_sink.crate_manifest(ver.origin()).await?;
-    let mut stuff = crate::features_page::FeaturesPageCollector::new(&manifest, ver, kitchen_sink.index()?)?;
+    let mut stuff = features_page::FeaturesPageCollector::new(&manifest, ver, kitchen_sink.index()?)?;
     let more_crates = stuff.needs_additional_crates();
     let deadline = Instant::now() + Duration::from_secs(2);
     let more_crates = join_all(more_crates.into_iter().map(|origin| async {
@@ -238,7 +238,7 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
         .map(|k| (k.origin(), k)).collect();
     stuff.add_additional_crates(more_crates);
 
-    let c = crate::features_page::FeaturesPage::new(stuff, renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
+    let c = features_page::FeaturesPage::new(stuff, renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;
     Ok(())
 }
@@ -247,7 +247,7 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
 pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crate::crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
+    let c = crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
     templates::crev_html(out, &urler, &c).context("crev page io")?;
     Ok(())
 }
@@ -287,7 +287,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
             }
         }
     }
-    let mut updated = blocking::awatch("tren-1", join_all(tmp1)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
+    let mut updated = awatch("tren-1", join_all(tmp1)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
     if updated.is_empty() {
         anyhow::bail!("failed to load recently updated crates");
     }
@@ -302,7 +302,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         }
     }
 
-    let mut trending = blocking::awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
+    let mut trending = awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
     if trending.is_empty() {
         anyhow::bail!("failed to load trending crates");
     }

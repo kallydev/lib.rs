@@ -225,8 +225,8 @@ impl GitHub {
         P: FnOnce(B) -> R,
         F: FnOnce(&github_v3::Client) -> A,
         A: Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send,
-        B: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
-        R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + 'static,
+        B: for<'de> Deserialize<'de> + Serialize + Clone + Send + 'static,
+        R: for<'de> Deserialize<'de> + Serialize + Clone + Send + 'static,
     {
         // don't fetch the same thing multiple times
         let async_lock = {
@@ -269,7 +269,7 @@ impl GitHub {
     where
         F: FnOnce(&github_v3::Client) -> A,
         A: Future<Output = Result<github_v3::Response, github_v3::GHError>> + Send,
-        R: for<'de> serde::Deserialize<'de> + serde::Serialize + Clone + Send + Unpin + 'static,
+        R: for<'de> Deserialize<'de> + Serialize + Clone + Send + Unpin + 'static,
     {
         if let Ok(Some((ver, payload))) = cache.get(key.0).inspect_err(|e| error!("GH cache {key:?}: {e}")) {
             if ver == key.1 {

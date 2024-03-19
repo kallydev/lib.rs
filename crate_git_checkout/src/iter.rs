@@ -59,18 +59,18 @@ impl<'repo> Iterator for HistoryIter<'repo> {
     }
 }
 
-impl<'repo> PartialEq for Generation<'repo> {
+impl PartialEq for Generation<'_> {
     fn eq(&self, other: &Generation<'_>) -> bool {
         other.num == self.num && self.nth == other.nth
     }
 }
-impl<'repo> PartialOrd for Generation<'repo> {
+impl PartialOrd for Generation<'_> {
     fn partial_cmp(&self, other: &Generation<'_>) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
-impl<'repo> Eq for Generation<'repo> {}
-impl<'repo> Ord for Generation<'repo> {
+impl Eq for Generation<'_> {}
+impl Ord for Generation<'_> {
     fn cmp(&self, other: &Generation<'_>) -> Ordering {
         other.num.cmp(&self.num).then(other.nth.cmp(&self.nth))
     }

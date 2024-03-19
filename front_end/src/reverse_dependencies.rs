@@ -176,7 +176,7 @@ impl<'a> CratePageRevDeps<'a> {
     ///
     /// To show that these numbers are just approximate.
     pub(crate) fn downloads(&self, num: u32) -> (String, &'static str) {
-        crate::format_downloads(num as _)
+        crate::format_downloads(num)
     }
 
     pub(crate) fn format_number(&self, num: impl Display) -> String {

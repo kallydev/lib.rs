@@ -173,7 +173,7 @@ impl RichCrateVersion {
     }
 
     #[must_use]
-    pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo> {
+    pub fn repository_http_url(&self) -> Option<RichCrateRepoInfo<'_>> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("");
             // URLs with sha1 are ugly, so use them only if we know the sha1 is valid.
@@ -276,7 +276,7 @@ impl RichCrateVersion {
         &self.derived.features_enable_items
     }
 
-    #[must_use] pub fn lib_name(&self) -> Cow<str> {
+    #[must_use] pub fn lib_name(&self) -> Cow<'_, str> {
         self.lib_name.as_deref()
             .map(Cow::Borrowed)
             .unwrap_or_else(move || {

@@ -216,7 +216,7 @@ impl<'a> AuthorPage<'a> {
         self.rustacean.as_ref().and_then(|r| r.name.as_deref())
     }
 
-    fn github_mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
+    fn github_mastodon_link(&self) -> Option<(Cow<'_, str>, Cow<'_, str>)> {
         let s = self.social.iter().find(|i| i.provider == "mastodon")?;
         let url = Url::parse(&s.url).ok()?;
         let host = url.host_str()?;
@@ -226,7 +226,7 @@ impl<'a> AuthorPage<'a> {
     }
 
     /// URL, label
-    pub(crate) fn mastodon_link(&self) -> Option<(Cow<str>, Cow<str>)> {
+    pub(crate) fn mastodon_link(&self) -> Option<(Cow<'_, str>, Cow<'_, str>)> {
         if let Some(l) = self.github_mastodon_link() {
             return Some(l);
         }

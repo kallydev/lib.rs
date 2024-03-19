@@ -211,7 +211,7 @@ pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSour
         for item in m.items {
             // ModuleScrape adds name of struct or trait before '.'
             let (prefix, name) = item.name.rsplit_once('.')
-                .map(|(prefix, name)| (if !item.is_test { Some(categories::normalize_keyword(prefix)).filter(|w| !ident_stopwords.contains(&**w)) } else { None }, name))
+                .map(|(prefix, name)| (if !item.is_test { Some(normalize_keyword(prefix)).filter(|w| !ident_stopwords.contains(&**w)) } else { None }, name))
                 .unwrap_or((None, item.name.as_str()));
             let prefix = prefix.as_deref().map(chop3words);
             let weight = if item.public { 4u32 } else { 2 } + match item.kind {
@@ -575,7 +575,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
     if k.maintenance() == MaintenanceStatus::Deprecated {
         return Some("Cargo.toml badge");
     }
-    if k.repository().and_then(|r| r.url_owner_name()).map_or(false, |r| r == "rust-lang-deprecated") {
+    if k.repository().and_then(|r| r.url_owner_name()).is_some_and(|r| r == "rust-lang-deprecated") {
         return Some("deprecated-repo");
     }
 
@@ -949,7 +949,7 @@ pub struct KeywordsInputs<'a> {
 }
 
 /// Visible and invisible, with weights
-pub fn auto_keywords_for_package(inp: &KeywordsInputs) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
+pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
     let package = inp.manifest.package();
     let mut all_phrases = filter_sections_by_relevance(package.name(), inp.readme_by_section);
 

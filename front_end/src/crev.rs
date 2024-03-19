@@ -278,7 +278,7 @@ impl<'a> ReviewsPage<'a> {
         id.trim_start_matches("https://")
     }
 
-    pub(crate) fn rating_class_vet(&self, r: &VetReview) -> &str {
+    pub(crate) fn rating_class_vet(&self, r: &VetReview<'_>) -> &str {
         self.rating_class(match r.audit {
             vet::AuditKind::Audit(a) => {
                 if a.violation.is_some() {

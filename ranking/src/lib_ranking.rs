@@ -659,7 +659,7 @@ fn trust_for_org(org: &str) -> Option<u8> {
     })
 }
 
-pub fn owner_ranking(f: &OwnerRankingInputs) -> f64 {
+pub fn owner_ranking(f: &OwnerRankingInputs<'_>) -> f64 {
     debug_assert!(f.github_id > 0);
 
     // unfortunately, the membership must be public. neither github nor crates-io disclose private orgs.

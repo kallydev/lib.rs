@@ -52,7 +52,7 @@ impl DebcargoList {
         Ok(())
     }
 
-    fn fill_list(&self, mut locked_list: RwLockWriteGuard<HashSet<SmolStr>>) -> Result<(), Error> {
+    fn fill_list(&self, mut locked_list: RwLockWriteGuard<'_, HashSet<SmolStr>>) -> Result<(), Error> {
         if !locked_list.is_empty() {
             return Ok(());
         }

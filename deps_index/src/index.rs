@@ -74,7 +74,7 @@ pub trait IVersion {
     type Features: FeatureGetter;
     fn name(&self) -> &str;
     fn version(&self) -> &str;
-    fn dependencies(&self) -> Fudge;
+    fn dependencies(&self) -> Fudge<'_>;
     fn features(&self) -> &Self::Features;
 }
 
@@ -82,7 +82,7 @@ impl IVersion for Version {
     type Features = std::collections::HashMap<String, Vec<String>>;
     fn name(&self) -> &str {self.name()}
     fn version(&self) -> &str {self.version()}
-    fn dependencies(&self) -> Fudge {Fudge::CratesIo(self.dependencies())}
+    fn dependencies(&self) -> Fudge<'_> {Fudge::CratesIo(self.dependencies())}
     fn features(&self) -> &Self::Features  {self.features()}
 }
 
@@ -128,7 +128,7 @@ pub enum Fudge<'a> {
     Manifest(&'a Manifest),
 }
 
-impl<'a> Fudge<'a> {
+impl Fudge<'_> {
     pub(crate) fn has_any_dev_deps(&self) -> bool {
         match *self {
             Fudge::CratesIo(d) => d.iter().any(|d| d.kind() == DependencyKind::Dev),
@@ -144,7 +144,7 @@ impl IVersion for Manifest {
 
     fn version(&self) -> &str { self.package().version() }
 
-    fn dependencies(&self) -> Fudge { Fudge::Manifest(self) }
+    fn dependencies(&self) -> Fudge<'_> { Fudge::Manifest(self) }
 
     fn features(&self) -> &Self::Features { &self.features }
 }
@@ -340,7 +340,7 @@ impl Index {
     /// It returns only a thin and mostly useless data from the index itself,
     /// so `rich_crate`/`rich_crate_version` is needed to do more.
     #[inline(never)]
-    pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<CratesIoIndexLookup>, DepsErr> {
+    pub fn crates_io_crates(&self) -> Result<RwLockReadGuard<'_, CratesIoIndexLookup>, DepsErr> {
         let mut retry = 3;
         while retry > 0 {
             retry -= 1;

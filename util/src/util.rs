@@ -1,7 +1,7 @@
 pub use smartstring::alias::String as SmolStr;
 
 use std::hash::BuildHasherDefault;
-pub type FxHasherBuilder = BuildHasherDefault<rustc_hash::FxHasher>;
+pub type FxHasherBuilder = BuildHasherDefault<FxHasher>;
 pub use rustc_hash::FxHasher;
 pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxHasherBuilder>;
 pub type FxHashSet<V> = std::collections::HashSet<V, FxHasherBuilder>;
@@ -121,7 +121,7 @@ pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
 
 #[inline(always)]
 #[must_use]
-pub fn smol_fmt_write(args: Arguments) -> SmolStr {
+pub fn smol_fmt_write(args: Arguments<'_>) -> SmolStr {
     use std::fmt::Write;
     let mut s = SmolStr::new();
     let _ = s.write_fmt(args);

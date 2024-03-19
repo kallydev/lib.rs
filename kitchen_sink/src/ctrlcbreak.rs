@@ -17,7 +17,7 @@ pub fn dont_hijack_ctrlc() {
 }
 
 pub fn stop() {
-    let stops = STOPPED.fetch_add(1, Ordering::SeqCst);
+    let stops = STOPPED.fetch_add(1, SeqCst);
     if stops > 1 {
         eprintln!("STOPPING");
         if stops > 3 {

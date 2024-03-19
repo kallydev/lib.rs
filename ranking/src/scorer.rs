@@ -61,7 +61,7 @@ impl Score {
     }
 }
 
-impl<'a> ScoreAdj<'a> {
+impl ScoreAdj<'_> {
     pub fn mul(&mut self, by: f64) {
         self.adj(|n| n * by);
     }

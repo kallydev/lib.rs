@@ -105,7 +105,7 @@ fn main() -> ExitCode {
 
     let res = sys.block_on(run_server(rt.handle().clone(), img_rt.handle().clone()));
 
-    kitchen_sink::stop();
+    stop();
     rt.shutdown_timeout(Duration::from_secs(2));
 
     if let Err(e) = res {
@@ -141,7 +141,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let page_cache_dir: PathBuf = "/var/tmp/crates-server".into();
     let github_token = env::var("GITHUB_TOKEN").context("GITHUB_TOKEN missing")?;
     let cdn = env::var("CRATE_CDN_CREDENTIALS").ok().as_ref()
-        .and_then(|c| c.trim().split_once(' ')).map(|(a,b)| cdn::Cdn::new(a, b)).transpose()?;
+        .and_then(|c| c.trim().split_once(' ')).map(|(a,b)| Cdn::new(a, b)).transpose()?;
 
     let _ = fs::create_dir_all(&page_cache_dir);
     assert!(page_cache_dir.exists(), "{} does not exist", page_cache_dir.display());
@@ -276,7 +276,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     if latency_failures == 2 {
                         eprintln!("Flushing due to async latency");
                         blocking::dump_all();
-                        blocking::block_in_place("cleanupf", || state.crates.load().cleanup());
+                        block_in_place("cleanupf", || state.crates.load().cleanup());
                     } else if latency_failures > 4 {
                         eprintln!("Aborting due to async latency");
                         blocking::dump_all();
@@ -305,7 +305,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             info!("Reloading state");
                             timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
 
-                            blocking::block_in_place("upd_repos", || {
+                            block_in_place("upd_repos", || {
                                 let old_crates = state.crates.load();
                                 old_crates.update_repositories(); // runs git update now, so that next instance will load fresh repos
                                 old_crates.cleanup();
@@ -351,7 +351,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated() / 1_000_000);
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
-                    blocking::block_in_place("mem-clean", || state.crates.load().cleanup());
+                    block_in_place("mem-clean", || state.crates.load().cleanup());
                     if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                         blocking::dump_all();
                         error!("Flushing caches didn't help: {}MB used", ALLOCATOR.allocated() / 1_000_000);
@@ -389,7 +389,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 if rt_timestamp + 45 < expected {
                     error!("tokio is dead");
                     blocking::dump_all();
-                    kitchen_sink::stop();
+                    stop();
                     std::thread::sleep(Duration::from_secs(2));
                     std::process::exit(4);
                 }
@@ -400,7 +400,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 // don't exit in debug mode, because it's legitimately idling
                 if !cfg!(debug_assertions) {
                     blocking::dump_all();
-                    kitchen_sink::stop();
+                    stop();
                     std::thread::sleep(Duration::from_secs(1));
                     std::process::exit(2);
                 }
@@ -1442,7 +1442,7 @@ impl<'k> RenderLock<'k> {
             Ok(g) => g,
             Err(_) => {
                 debug!("throttling rendering of {}, because one is already running", self.key);
-                tokio::time::timeout(Duration::from_secs(125), self.lock.lock()).await
+                timeout(Duration::from_secs(125), self.lock.lock()).await
                     .map_err(|_| {
                         PAGES_RENDER.lock().unwrap().remove(self.key);
                         anyhow!("Timed out waiting for cache lock of {}", self.key)
@@ -1470,7 +1470,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<
     let is_awful_format = page_cached[trailer_pos..trailer_pos + 4] == CACHE_MAGIC_TAG[..];
 
     if !is_awful_format {
-        Ok(rmp_serde::from_slice::<CachedPage>(&page_cached).map_err(|e| {
+        Ok(rmp_serde::from_slice::<CachedPage<'_>>(&page_cached).map_err(|e| {
             error!("bad cache: {e:?} {}", cache_file.display());
             let _ = fs::remove_file(cache_file);
             e
@@ -1534,7 +1534,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         let state = state.clone();
         let cache_file_name2 = cache_file_name.to_string();
         async move {
-            let _s = tokio::time::timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
+            let _s = timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
                 .context("The server is too busy to generate this page")
                 .map_err(|e| { warn!("too busy for {cache_file_name2}"); e })?;
             running()?;
@@ -2094,7 +2094,7 @@ where
     S: 'a + fmt::Debug + AsRef<str> + Send + fmt::Display + tracing::Value + Clone,
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = tokio::time::timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
+    let fut = timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
     let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
     let timeout = fut.map(move |res| {
         res.with_context(|| format!("{label} timed out after >{secs}s"))?
@@ -2108,7 +2108,7 @@ fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: 
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
+    let fut = kitchen_sink::NonBlock::new(label, timeout(Duration::from_secs(secs.into()), fut));
     #[cfg(tokio_unstable)]
     let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
     #[cfg(not(tokio_unstable))]
@@ -2126,7 +2126,7 @@ fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, sec
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = kitchen_sink::NonBlock::new(label, tokio::time::timeout(Duration::from_secs(secs.into()), fut));
+    let fut = kitchen_sink::NonBlock::new(label, timeout(Duration::from_secs(secs.into()), fut));
     #[cfg(tokio_unstable)]
     let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
     #[cfg(not(tokio_unstable))]
@@ -2157,7 +2157,7 @@ impl ServerError {
                s.contains("cannot allocate memory") ||
                s.contains("inconsistent park state") || s.contains("failed to allocate an alternative stack") {
                 error!("Fatal error: {}", s);
-                kitchen_sink::stop();
+                stop();
                 std::thread::sleep(Duration::from_secs(1));
                 std::process::exit(2);
             }

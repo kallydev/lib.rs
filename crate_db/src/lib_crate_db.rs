@@ -78,7 +78,7 @@ impl CrateDb {
     }
 
     #[inline(never)]
-    async fn get_conn(&self, context: &str) -> FResult<MutexGuard<Option<Connection>>> {
+    async fn get_conn(&self, context: &str) -> FResult<MutexGuard<'_, Option<Connection>>> {
         let mut conn = timeout(Duration::from_secs(15), self.conn.lock()).await
             .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
         if conn.is_none() {
@@ -97,7 +97,7 @@ impl CrateDb {
             let now = std::time::Instant::now();
             let res = cb(conn);
             let elapsed = now.elapsed();
-            if elapsed > std::time::Duration::from_secs(1) {
+            if elapsed > Duration::from_secs(1) {
                 warn!("{context} read callback took {}ms", elapsed.as_millis() as u32);
             }
             res
@@ -115,7 +115,7 @@ impl CrateDb {
             let res = cb(&tx)?;
             tx.commit().map_err(|e| Error::Db(e, context))?;
             let elapsed = now.elapsed();
-            if elapsed > std::time::Duration::from_secs(2) {
+            if elapsed > Duration::from_secs(2) {
                 warn!("{context} write callback took {}ms", elapsed.as_millis() as u32);
             }
             Ok(res)
@@ -244,7 +244,7 @@ impl CrateDb {
         })
     }
 
-    async fn gather_crate_keywords<'a>(&self, c: &CrateVersionData<'a>) -> Result<KeywordInsert, Error> {
+    async fn gather_crate_keywords(&self, c: &CrateVersionData<'_>) -> Result<KeywordInsert, Error> {
         let manifest = c.manifest;
         let package = manifest.package.as_ref().expect("package");
 
@@ -453,7 +453,7 @@ impl CrateDb {
                     },
                     RepoChange::Removed { ref crate_name, weight } => {
                         assert!(Origin::is_valid_crate_name(crate_name));
-                        insert_change.execute((&repo, crate_name.as_str(), (None as Option<&str>), weight))
+                        insert_change.execute((&repo, crate_name.as_str(), None::<&str>, weight))
                     },
                 }?;
             }
@@ -1305,7 +1305,7 @@ fn try_indexing() {
         capitalized_name: "captname".into(),
         ..Default::default()
     };
-    let manifest = cargo_toml::Manifest::from_str(r#"[package]
+    let manifest = Manifest::from_str(r#"[package]
 name="crates-indexing-unit-test-hi"
 version="1.2.3"
 keywords = ["test-CRATE", "t2"]

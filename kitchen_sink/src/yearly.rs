@@ -43,7 +43,7 @@ impl AllDownloads {
         }
     }
 
-    fn get_cache<'t>(&self, t: &'t mut parking_lot::MutexGuard<ByYearCache>, year: u16) -> Result<&'t mut Arc<TempCache<HashMap<MiniVer, DailyDownloads>>>, crates_io_client::Error> {
+    fn get_cache<'t>(&self, t: &'t mut parking_lot::MutexGuard<'_, ByYearCache>, year: u16) -> Result<&'t mut Arc<TempCache<HashMap<MiniVer, DailyDownloads>>>, Error> {
         Ok(match t.entry(year) {
             Occupied(e) => e.into_mut(),
             Vacant(e) => {

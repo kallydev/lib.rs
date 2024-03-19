@@ -155,7 +155,7 @@ fn github_id_from_avatar_url(avatar: &str) -> Option<u32> {
     suffix.split('?').next()?.parse().ok()
 }
 
-fn fs_safe(name: &str) -> Cow<str> {
+fn fs_safe(name: &str) -> Cow<'_, str> {
     if name.as_bytes().iter().all(|&c| c >= b' ' && c != b'/' && c != b'\\' && c < 0x7f) {
         name.into()
     } else {

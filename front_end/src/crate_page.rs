@@ -337,7 +337,7 @@ impl<'a> CratePage<'a> {
         self.manifest.package().edition()
     }
 
-    pub(crate) fn dependents_stats(&self) -> Option<DepsStatsResult> {
+    pub(crate) fn dependents_stats(&self) -> Option<DepsStatsResult<'_>> {
         let d = self.dependents_stats.as_ref()?;
         let d = DepsStatsResult {
             deps: d.counters.runtime.def + d.counters.runtime.opt + d.counters.build.def + d.counters.build.opt + u32::from(d.counters.dev),
@@ -783,7 +783,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(url, label)`
-    pub(crate) fn homepage_link(&self) -> Option<Link> {
+    pub(crate) fn homepage_link(&self) -> Option<Link<'_>> {
         self.ver.homepage().map(|url| {
             let label = url_domain(url)
                 .map(|host| {
@@ -805,7 +805,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(url, label)`
-    pub(crate) fn documentation_link(&self) -> Option<Link> {
+    pub(crate) fn documentation_link(&self) -> Option<Link<'_>> {
         self.ver.documentation().map(|url| {
             let host = url_domain(url);
             let host = host.as_deref();
@@ -834,7 +834,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// `(normal, direct to sha1)`
-    pub(crate) fn repository_links(&self, urler: &Urler) -> Vec<(Link, Option<Link>)> {
+    pub(crate) fn repository_links(&self, urler: &Urler) -> Vec<(Link<'_>, Option<Link<'_>>)> {
         let mut repo_links = Vec::with_capacity(2);
 
         if !self.has_verified_repository_link && self.ver.origin().is_crates_io() {

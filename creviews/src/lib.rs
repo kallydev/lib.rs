@@ -60,12 +60,12 @@ impl Creviews {
         Ok(())
     }
 
-    fn get_loaded_db(&self) -> Option<MappedRwLockReadGuard<ProofDB>> {
+    fn get_loaded_db(&self) -> Option<MappedRwLockReadGuard<'_, ProofDB>> {
         let locked_db = self.proof_db.read();
         RwLockReadGuard::try_map(locked_db, |db: &Option<ProofDB>| db.as_ref()).ok()
     }
 
-    fn get_db(&self) -> Result<MappedRwLockReadGuard<ProofDB>, Error> {
+    fn get_db(&self) -> Result<MappedRwLockReadGuard<'_, ProofDB>, Error> {
         if let Some(db) = self.get_loaded_db() {
             return Ok(db);
         }

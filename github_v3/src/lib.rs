@@ -24,7 +24,7 @@ impl Response {
     }
 
     /// Stream an array of objects from the API
-    pub fn array<T: DeserializeOwned + std::marker::Unpin + 'static>(self) -> impl Stream<Item = Result<T, GHError>> {
+    pub fn array<T: DeserializeOwned + Unpin + 'static>(self) -> impl Stream<Item = Result<T, GHError>> {
         let mut res = self.res;
         let client = self.client;
         let config = self.config;

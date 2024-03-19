@@ -10,7 +10,7 @@ use util::{smol_fmt, SmolStr};
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
-    let crates = kitchen_sink::KitchenSink::new_default().await?;
+    let crates = KitchenSink::new_default().await?;
     let all_kw = crates.crate_db.all_explicit_keywords().await?;
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
@@ -46,7 +46,7 @@ fn related_compounds(all_kw: &HashMap<SmolStr, u32>, index: &CrateSearchIndex) -
         }
         if printed { println!(); }
     }
-    return Ok(());
+    Ok(())
 }
 
 fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {

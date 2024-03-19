@@ -421,7 +421,7 @@ impl BuildDb {
             .add_compat(c.rustc_version, c.compat, c.reason);
     }
 
-    fn compat_row(row: &Row) -> Result<CompatibilityInfo> {
+    fn compat_row(row: &Row<'_>) -> Result<CompatibilityInfo> {
         let rustc_version = row.get_ref_unwrap(0).as_str()?;
         let crate_version = row.get_ref_unwrap(1).as_str()?;
         let compat = Compat::from_str(row.get_ref_unwrap(2).as_str()?);
@@ -487,7 +487,7 @@ impl BuildDb {
     }
 
 
-    pub fn set_compat_multi(&self, rows: &[SetCompatMulti]) -> Result<()> {
+    pub fn set_compat_multi(&self, rows: &[SetCompatMulti<'_>]) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         {

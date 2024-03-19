@@ -24,7 +24,7 @@ pub enum ABlockAction<'a> {
     Block(&'a str, Option<&'a str>),
 }
 
-impl<'a> ABlockAction<'a> {
+impl ABlockAction<'_> {
     #[inline]
     #[must_use] pub fn is_ban(&self) -> bool {
         matches!(self, ABlockAction::Ban { .. })
@@ -125,7 +125,7 @@ impl ABlockList {
     }
 
     #[cfg(debug_assertions)]
-    pub fn append_line(&self, file_path: &Path, login: &str, gh_id: u32, reason: &ABlockReason) -> std::io::Result<()> {
+    pub fn append_line(&self, file_path: &Path, login: &str, gh_id: u32, reason: &ABlockReason) -> io::Result<()> {
         let mut file = std::fs::OpenOptions::new().append(true).create(true).open(file_path)?;
         use std::io::Write;
         match reason {

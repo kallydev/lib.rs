@@ -294,13 +294,14 @@ impl<'a> FeaturesPageCollector<'a> {
         }
 
         Ok(FeaturesPageCollector {
-            preface, deps_preface,
             features,
-            all_deps,
+            default_feature_is_empty,
             features_enabled_by_default,
             removed_hidden_features,
+            preface,
+            deps_preface,
             has_items_enabled_by_features,
-            default_feature_is_empty,
+            all_deps
         })
     }
 
@@ -716,14 +717,14 @@ impl<'a> ActionsCombined<'a> {
 
 impl<'a> FeaturesPage<'a> {
     /// Merge adjacent actions to reduce repetition
-    pub(crate) fn enables_deps_merged(&self, fe: &'a FeatExtra) -> Option<(&'static str, Vec<ActionsCombined<'_>>)> {
+    pub(crate) fn enables_deps_merged(&self, fe: &'a FeatExtra<'_>) -> Option<(&'static str, Vec<ActionsCombined<'_>>)> {
         let feature = &fe.f;
         if feature.enables_deps.is_empty() {
             return None;
         }
 
         let mut unique_comments = HashSet::default();
-        let mut out = Vec::<ActionsCombined>::with_capacity(feature.enables_deps.len());
+        let mut out = Vec::<ActionsCombined<'_>>::with_capacity(feature.enables_deps.len());
         for (&dep_key, action) in &feature.enables_deps {
             let Some(s) = self.collected.all_deps.get(dep_key) else {
                 error!("all deps should have been collected for {dep_key} of {}", self.ver.short_name());
@@ -859,19 +860,19 @@ impl<'manifest> ManifestDepParser<'manifest> {
         }
     }
 
-    pub fn parse(&self) -> cargo_toml::features::Features<'manifest, '_> {
+    pub fn parse(&self) -> Features<'manifest, '_> {
         let deps_to_parse = self.version_meta.dependencies().iter().zip(&self.deps_for_features).map(|(d, dep)| {
             cargo_toml::features::ParseDependency {
                 key: d.name(),
                 target: d.target(),
                 kind: match d.kind() {
-                    kitchen_sink::DependencyKind::Normal => cargo_toml::features::Kind::Normal,
-                    kitchen_sink::DependencyKind::Dev => cargo_toml::features::Kind::Dev,
-                    kitchen_sink::DependencyKind::Build => cargo_toml::features::Kind::Build,
+                    kitchen_sink::DependencyKind::Normal => Kind::Normal,
+                    kitchen_sink::DependencyKind::Dev => Kind::Dev,
+                    kitchen_sink::DependencyKind::Build => Kind::Build,
                 },
                 dep,
             }
         });
-        cargo_toml::features::Resolver::new().parse_custom(self.version_meta.features(), deps_to_parse)
+        Resolver::new().parse_custom(self.version_meta.features(), deps_to_parse)
     }
 }

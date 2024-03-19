@@ -283,7 +283,7 @@ pub enum KitchenSinkErr {
     #[error("Crev: {}", _0)]
     Crev(#[from] #[source] Arc<creviews::Error>),
     #[error("Vet: {}", _0)]
-    Vet(#[from] #[source] Arc<creviews::vet::Error>),
+    Vet(#[from] #[source] Arc<vet::Error>),
     #[error("No disk space left")]
     NoDiskSpace,
     #[error("Problem during rendering of a page")]
@@ -461,7 +461,7 @@ pub struct KitchenSink {
     throttle: tokio::sync::Semaphore,
     auto_indexing_throttle: tokio::sync::Semaphore,
     crev: Arc<Creviews>,
-    vet: DoubleCheckedCell<creviews::vet::AuditSources>,
+    vet: DoubleCheckedCell<vet::AuditSources>,
     rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<Arc<BuildDb>>,
@@ -518,7 +518,7 @@ impl KitchenSink {
             }
         }
 
-        let ((crates_io, gh), crev) = tokio::task::spawn_blocking({
+        let ((crates_io, gh), crev) = spawn_blocking({
             let data_path = data_path.to_owned();
             let github_token = github_token.to_owned();
             let ghdb = data_path.join("github.db");
@@ -799,7 +799,7 @@ impl KitchenSink {
         }
 
         let index = self.index()?;
-        let all_crates = blocking::block_in_place("all_c", || index.all_crates())?;
+        let all_crates = block_in_place("all_c", || index.all_crates())?;
         let mut ratios = Vec::new();
         ratios.try_reserve(all_crates.len())?;
 
@@ -989,7 +989,7 @@ impl KitchenSink {
                             let latest = k.versions().iter().map(|v| &v.created_at).max();
                             if latest.map_or(true, |created| created.timestamp() >= i64::from(min_timestamp)) {
                                 self.clear_local_cache_for_crate(&origin);
-                                let _ = log.post(&CrateNeedsReindexing(origin.to_str())).map_err(|e| log::error!("{origin:?} event {e}"));
+                                let _ = log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| log::error!("{origin:?} event {e}"));
                                 Some(origin)
                             } else {
                                 None
@@ -1252,7 +1252,7 @@ impl KitchenSink {
     }
 
     fn rich_crate_version_data_derived(&self, origin: &Origin, allow_stale: bool) -> KResult<Option<CachedCrate>> {
-        blocking::block_in_place(format_args!("derived {origin:?}"), move || {
+        block_in_place(format_args!("derived {origin:?}"), move || {
         let origin_str = origin.to_str();
         let key = (origin_str.as_str(), "");
         let maybe_data: Option<CachedCrate> = self.derived_storage.get_deserialized(key).kontext("Crate cache is busted")?;
@@ -1704,12 +1704,12 @@ impl KitchenSink {
                     words.push(txt);
                 }
             }
-            if let Some(ref lib) = files.lib_file {
+            if let Some(lib) = &files.lib_file {
                 words.push(lib);
             }
             if let Some(s) = package.description() {words.push(s);}
-            if let Some(ref s) = github_description {words.push(s);}
-            if let Some(ref s) = github_name {words.push(s);}
+            if let Some(s) = &github_description {words.push(s);}
+            if let Some(s) = &github_name {words.push(s);}
             if let Some(s) = package.homepage() {words.push(s);}
             if let Some(s) = package.documentation() {words.push(s);}
             if let Some(s) = package.repository() {words.push(s);}
@@ -2016,7 +2016,7 @@ impl KitchenSink {
     #[inline(never)]
     pub fn is_build_or_dev(&self, k: &Origin) -> Result<(bool, bool), KitchenSinkErr> {
         let stats = self.index()?.deps_stats()?;
-        Ok(blocking::block_in_place("depsof2", || stats.crates_io_dependents_stats_of(k))
+        Ok(block_in_place("depsof2", || stats.crates_io_dependents_stats_of(k))
         .map_or((false, false), |d| {
             // direct deps are more relevant, but sparse data gives wrong results
             let direct_weight = 1 + d.direct.all() / 4;
@@ -2302,17 +2302,17 @@ impl KitchenSink {
         match origin {
             Origin::CratesIo(name) => {
                 let all = self.vet.get_or_try_init::<_, KitchenSinkErr>(blocking::awatch("vet", async move {
-                    let v = creviews::vet::MiniVet::new();
+                    let v = vet::MiniVet::new();
                     Box::pin(async move {
                         let mut sources = v.fetch_registry_from_url("https://raw.githubusercontent.com/bholley/cargo-vet/main/registry.toml").await.kontext("Vet registry")?;
-                        let mut debian = v.fetch_registry(creviews::vet::Registry {
+                        let mut debian = v.fetch_registry(vet::Registry {
                             registry: [
-                                ("debian".into(), creviews::vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/debian.toml".into()] }),
-                                ("guix".into(), creviews::vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/guix.toml".into()] }),
+                                ("debian".into(), vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/debian.toml".into()] }),
+                                ("guix".into(), vet::AuditsUrl { url: vec!["https://raw.githubusercontent.com/kornelski/crev-proofs/HEAD/guix.toml".into()] }),
                             ].into_iter().collect(),
                         }).await.map_err(Arc::new).map_err(KitchenSinkErr::from).kontext("Deb/guix registries")?;
                         sources.all.append(&mut debian.all);
-                        let sources = blocking::block_in_place("vetf", || {
+                        let sources = block_in_place("vetf", || {
                             sources.normalized(&|id| {
                                 if let Ok(Some(gh_id)) = self.crates_io_ids_to_github_mapping.get(&(id as u32)) {
                                     if let Ok(login) = self.user_db.login_by_github_id(gh_id.into()) {
@@ -2332,7 +2332,7 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<creviews::Review> {
+    pub fn reviews_for_crate(&self, origin: &Origin) -> Vec<Review> {
         match origin {
             Origin::CratesIo(name) => self.crev.reviews_for_crate(name).map_err(|e| warn!("{origin:?} crev: {e}")).unwrap_or_default(),
             _ => vec![],
@@ -2342,7 +2342,7 @@ impl KitchenSink {
     /// Rustsec reviews
     #[inline(never)]
     #[tracing::instrument(level = "debug", skip(self))]
-    pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<creviews::security::Advisory>, KitchenSinkErr> {
+    pub fn advisories_for_crate(&self, origin: &Origin) -> Result<Vec<Advisory>, KitchenSinkErr> {
         match origin {
             Origin::CratesIo(name) => {
                 let mut r = blocking::watch("rustsecread", || self.rustsec.try_read_for(Duration::from_secs(4)))
@@ -2572,7 +2572,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    async fn filter_namespace_related_origins<'a>(&self, krate: &RichCrateVersion, origins: Vec<(Origin, f32)>, deadline_at: Instant) -> Vec<ArcRichCrateVersion> {
+    async fn filter_namespace_related_origins(&self, krate: &RichCrateVersion, origins: Vec<(Origin, f32)>, deadline_at: Instant) -> Vec<ArcRichCrateVersion> {
         let iter = origins.into_iter()
         .filter(|(o, _)| o != krate.origin())
         .map(|(origin, ranking)| async move {
@@ -3044,7 +3044,7 @@ impl KitchenSink {
         let cached = CachedCrate {
             manifest,
             cache_key,
-            derived: rich_crate::Derived {
+            derived: Derived {
                 hidden,
                 spam,
                 categories: d.categories,
@@ -3597,7 +3597,7 @@ impl KitchenSink {
             }
 
             // fetch crate meta in parallel
-            let deps = futures::future::join_all(by_dep.into_iter().map(|(dep_origin, reqs)| {
+            let deps = join_all(by_dep.into_iter().map(|(dep_origin, reqs)| {
                 let in_progress = Arc::clone(&in_progress);
                 async move {
                     let dep_compat = if let Some(cached) = self.crate_rustc_compat_get_cached(&dep_origin) {
@@ -3990,9 +3990,9 @@ impl KitchenSink {
                                 f64::from(w.commits.max(0)) +
                                 f64::from(w.added_l.abs() + w.deleted_l.abs()*2).sqrt()
                             }).sum::<f64>();
-                        use std::collections::hash_map::Entry;
+                        
                         match by_login.entry(author.login.to_ascii_lowercase()) {
-                            Entry::Vacant(e) => {
+                            Vacant(e) => {
                                 if author.github_id().is_none() {
                                     warn!("github contributors gave no ID for {}", author.login);
                                     if let Ok(Some(github)) = Box::pin(self.user_by_github_login(&author.login)).await {
@@ -4005,7 +4005,7 @@ impl KitchenSink {
                                 }
                                 e.insert((count, author));
                             },
-                            Entry::Occupied(mut e) => {
+                            Occupied(mut e) => {
                                 e.get_mut().0 += count;
                             },
                         }
@@ -4065,7 +4065,7 @@ impl KitchenSink {
     /// Returns users by github ID, array of teams
     #[tracing::instrument(level = "debug", skip_all)]
     #[inline(never)]
-    pub async fn all_contributors<'a>(&self, krate: &'a RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
+    pub async fn all_contributors<'a>(&self, krate: &RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await.kontext("Can't get crate owners/contributors")?;
 
         let owner_trust = self.crate_owners_trust(&owners).inspect_err(|e| warn!("owner trust fail: {e}")).unwrap_or_default();
@@ -4227,10 +4227,10 @@ impl KitchenSink {
                 continue;
             };
             match authors.entry(id) {
-                Entry::Occupied(mut e) => {
+                Occupied(mut e) => {
                     e.get_mut().contribution += contribution;
                 },
-                Entry::Vacant(e) => {
+                Vacant(e) => {
                     let Ok(github) = User::try_from(contributor) else { continue; };
                     e.insert(CrateAuthor {
                         nth_author: None,
@@ -4252,7 +4252,7 @@ impl KitchenSink {
 
     // User-facing cleaned up version of all_contributors
     #[tracing::instrument(level="debug",skip_all)]
-    pub async fn crate_owners_and_contributors<'a>(&self, krate: &'a RichCrateVersion, deadline: Instant) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    pub async fn crate_owners_and_contributors<'a>(&self, krate: &RichCrateVersion, deadline: Instant) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let (mut authors, team_authors) = Box::pin(blocking::awatch("alc", self.all_contributors(krate))).await?;
 
         for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
@@ -4271,7 +4271,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    fn crate_owners_and_contributors_inner<'a>(&self, mut authors: Vec<CrateAuthor>, team_authors: Vec<CrateAuthor>) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    fn crate_owners_and_contributors_inner(&self, mut authors: Vec<CrateAuthor>, team_authors: Vec<CrateAuthor>) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         if authors.len() > 1 {
             let owner_names: HashSet<_> = authors.iter()
                 .filter(|a| a.owner)

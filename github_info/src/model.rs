@@ -17,7 +17,7 @@ impl<'de> Deserialize<'de> for UserType {
     where D: Deserializer<'de> {
         struct UserTypeVisitor;
 
-        impl<'a> Visitor<'a> for UserTypeVisitor {
+        impl Visitor<'_> for UserTypeVisitor {
             type Value = UserType;
 
             fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

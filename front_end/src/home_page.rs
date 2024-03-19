@@ -75,7 +75,7 @@ impl<'a> HomePage<'a> {
 
     pub async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
         let recents = Box::pin(self.crates.notable_recently_updated_crates(60, rend)).await?;
-        Ok(futures::stream::iter(recents)
+        Ok(stream::iter(recents)
             .map(move |(o, _)| async move {
                 let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o)).ok()?;
                 let deadline = Instant::now() + Duration::from_secs(3);
@@ -169,7 +169,7 @@ impl<'a> HomePage<'a> {
             }
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
-            let mut c = futures::future::join_all(c.into_iter().map(|cat| async move {
+            let mut c = future::join_all(c.into_iter().map(|cat| async move {
                 let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), rend)).await;
                 (cat, top.map_err(anyhow::Error::from).and_then(|x| x.map_err(anyhow::Error::from)))
             })).await;
@@ -184,14 +184,14 @@ impl<'a> HomePage<'a> {
                     .take(8)
                     .cloned().collect();
 
-                let dl = futures::stream::iter(top.clone())
+                let dl = stream::iter(top.clone())
                     .map(|c| async move {self.crates.downloads_per_month_or_equivalent(&c).await})
                     .buffer_unordered(8)
                     .fold(0, |sum, dl| async move {
                         sum + dl.ok().flatten().unwrap_or(0)
                     }).await;
 
-                let top_resolved = futures::future::join_all(
+                let top_resolved = future::join_all(
                     top.into_iter()
                     .filter(|c| seen.insert(c.clone()))
                     .map(|c| async move {
@@ -266,7 +266,7 @@ impl<'a> HomePage<'a> {
 
     /// for the feed
     pub(crate) fn now(&self) -> String {
-        chrono::Utc::now().to_rfc3339()
+        Utc::now().to_rfc3339()
     }
 
     pub(crate) fn page(&self) -> Page {

@@ -110,7 +110,7 @@ impl ModuleScraper<'_, '_> {
     }
 }
 
-impl<'ast, 's> Visit<'ast> for ModuleScraper<'ast, 's> {
+impl<'ast> Visit<'ast> for ModuleScraper<'ast, '_> {
     fn visit_item_fn(&mut self, i: &'ast ItemFn) {
         self.scrape(&i.sig.ident, &i.attrs, &i.vis, ItemKind::Fn);
     }

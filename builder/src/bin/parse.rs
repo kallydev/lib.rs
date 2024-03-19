@@ -976,7 +976,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
             } else if line.contains("cannot be built because it requires rustc") {
                 some_deps_broken = true;
                 last_broken_manifest_crate = None;
-                let pattern = regex::Regex::new(r"package `([^ ]+) v([^` ]+)` cannot be built because it requires rustc 1.([0-9]+)[^ ]* or newer, while the currently active rustc version is 1.").expect("regex syntax2");
+                let pattern = Regex::new(r"package `([^ ]+) v([^` ]+)` cannot be built because it requires rustc 1.([0-9]+)[^ ]* or newer, while the currently active rustc version is 1.").expect("regex syntax2");
                 if let Some(cap) = pattern.captures(line) {
                     if let Ok(ver) = SemVer::parse(&cap[2]) {
                         let rustc_version: u16 = cap[3].parse().expect("cargo rustc ver?");
@@ -987,7 +987,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
         }
         // manifest parsing handling
         else if let Some(rest) = line.strip_prefix("  failed to parse manifest at `/home/rustyuser/.cargo/registry/src/github.com-1ecc6299db9ec823/") {
-            let pattern = regex::Regex::new(r"([^.+/; ]+?)-([0-9]+\.[^/; ]+)/Cargo.toml").expect("regex syntax");
+            let pattern = Regex::new(r"([^.+/; ]+?)-([0-9]+\.[^/; ]+)/Cargo.toml").expect("regex syntax");
             if let Some(cap) = pattern.captures(rest) {
                 if let Ok(ver) = SemVer::parse(&cap[2]) {
                     last_broken_manifest_crate = Some((cap[1].to_string(), ver));

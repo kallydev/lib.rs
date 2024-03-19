@@ -68,7 +68,7 @@ fn run() -> anyhow::Result<()> {
 
     running()?;
 
-    let crates = rt.block_on(kitchen_sink::KitchenSink::new_default())?;
+    let crates = rt.block_on(KitchenSink::new_default())?;
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
     if everything && !search_only && filters.is_empty() {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
@@ -550,7 +550,7 @@ impl Reindexer {
             temp_inp.number_of_direct_reverse_deps = direct_rev_deps;
             temp_inp.number_of_indirect_reverse_deps = deps.counters.runtime.def.max(deps.counters.build.def);
             temp_inp.number_of_indirect_reverse_optional_deps = indirect_reverse_optional_deps;
-            let tmp = futures::future::join_all(
+            let tmp = join_all(
                 deps.rev_dep_names_default.iter().map(|n| (n, false)).chain(
                 deps.rev_dep_names_optional.iter().map(|n| (n, true)))
                 .filter_map(|(name, opt)| Some((Origin::try_from_crates_io_name(name)?, opt)))
@@ -611,7 +611,7 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
     }
 }
 
-async fn run_timeout<'a, 'b, T, E>(label: &'b str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>) -> Result<T, anyhow::Error>
+async fn run_timeout<T, E>(label: &str, secs: u64, fut: Pin<Box<dyn Future<Output = Result<T, E>> + Send + '_>>) -> Result<T, anyhow::Error>
     where anyhow::Error: From<E> {
     let res = tokio::time::timeout(Duration::from_secs(secs), blocking::awatch(label, fut)).await.map_err(move |_| anyhow!("{label} timed out {secs}"))?;
     res.map_err(From::from)

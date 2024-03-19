@@ -35,7 +35,7 @@ struct Db {
 }
 
 impl Db {
-    fn db(&self) -> Result<MutexGuard<Connection>> {
+    fn db(&self) -> Result<MutexGuard<'_, Connection>> {
         Ok(self.db.lock().unwrap())
     }
 }

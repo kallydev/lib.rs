@@ -31,7 +31,7 @@ async fn check_repo(line: &str, crates: &KitchenSink) -> Result<(), Box<dyn std:
     let repo = Repo::new(line)?;
     if let Repo::GitHub(gh) | Repo::GitLab(gh) = repo.host() {
         print!("\nFetching {}/{}…", gh.owner, gh.repo);
-        std::io::stdout().flush()?;
+        io::stdout().flush()?;
         let manifests = crates.inspect_repo_manifests(&repo).await?;
         println!(" {} found", manifests.len());
         for f in manifests {

@@ -83,7 +83,7 @@ fn out_of_disk_space() -> bool {
 #[tokio::main]
 #[allow(clippy::await_holding_lock)]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let crates = Arc::new(kitchen_sink::KitchenSink::new_default().await?);
+    let crates = Arc::new(KitchenSink::new_default().await?);
 
     let db = BuildDb::new(crates.main_data_dir().join("builds.db"))?;
     let docker_root = crates.main_data_dir().join("docker");
@@ -573,7 +573,7 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         done
     "##,
         check_command = if versions.iter().all(|v| v.is_app && v.rustc_ver >= 58) { "install \"$crate_name\" -f --bins --version \"$libver\" --debug --root=./install-test" } else { "check" },
-        divider = parse::DIVIDER,
+        divider = DIVIDER,
         jobs = versions.iter().map(|c| format!("\"{} {} {}\"", rustc_minor_ver_to_version(c.rustc_ver), c.crate_name, c.version)).collect::<Vec<_>>().join(" "),
     );
 

@@ -376,7 +376,7 @@ fn is_alnum(q: &str) -> bool {
     q.as_bytes().iter().copied().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, commit: &Commit) {
+fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, commit: &Commit<'_>) {
     if pkg.name.is_empty() || !is_alnum(&pkg.name) {
         info!("bad crate name {}", pkg.name);
         return;
