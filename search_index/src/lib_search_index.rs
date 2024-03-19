@@ -133,19 +133,18 @@ impl CrateSearchIndex {
         let keyword_field_indexing = TextFieldIndexing::default()
             .set_tokenizer("keywords")
             .set_fieldnorms(false)
-            .set_index_option(IndexRecordOption::WithFreqs);
+            .set_index_option(IndexRecordOption::WithFreqsAndPositions); // negation seems to break when positions are missing
         let keyword_options = TextOptions::default()
-            .set_indexing_options(keyword_field_indexing)
-            .set_stored();
+            .set_indexing_options(keyword_field_indexing);
         let text_field_indexing = TextFieldIndexing::default()
             .set_fieldnorms(true)
             .set_tokenizer("librs_stem")
-            .set_index_option(IndexRecordOption::WithFreqs);
+            .set_index_option(IndexRecordOption::WithFreqsAndPositions);
         let text_options = TextOptions::default().set_indexing_options(text_field_indexing);
 
         let origin_pkey = schema_builder.add_text_field("origin", STRING | STORED);
         let crate_name_field = schema_builder.add_text_field("crate_name", STRING | STORED);
-        let keywords_field = schema_builder.add_text_field("keywords", keyword_options.clone());
+        let keywords_field = schema_builder.add_text_field("keywords", keyword_options.clone() | STORED);
         let extra_field = schema_builder.add_text_field("extra", keyword_options);
         let description_field = schema_builder.add_text_field("description", text_options.clone() | STORED);
         let readme_field = schema_builder.add_text_field("readme", text_options);
@@ -180,7 +179,8 @@ impl CrateSearchIndex {
         query_parser.set_field_boost(self.readme_field, 0.4);
         query_parser.set_field_boost(self.extra_field, 0.6);
         query_parser.parse_query(query_text)
-            .or_else(|_| {
+            .or_else(|e| {
+                warn!("{query_text} did not parse: {e}");
                 let mangled_query: String = query_text.chars().map(|ch| {
                     if ch.is_alphanumeric() {ch.to_ascii_lowercase()} else {' '}
                 }).collect();
