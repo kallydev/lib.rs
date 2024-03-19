@@ -53,6 +53,19 @@ rusqlite = "0.31.0"
 itertools = "0.12"
 heck = "0.5"
 
+[workspace.lints.rust]
+absolute_paths_not_starting_with_crate = "warn"
+elided_lifetimes_in_paths = "warn"
+macro_use_extern_crate = "warn"
+trivial_casts = "warn"
+unit_bindings = "deny"
+# unused_lifetimes = "warn"  # it's buggy
+unused_qualifications = "warn"
+trivial_numeric_casts = "warn"
+# single_use_lifetimes = "warn" # it's buggy
+meta_variable_misuse = "warn"
+keyword_idents = "deny"
+
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -100 }
 borrow_interior_mutable_const = "deny" # yikes
