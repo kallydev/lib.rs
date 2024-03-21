@@ -15,7 +15,7 @@
 @use udedokei::LanguageExt;
 @use kitchen_sink::ABlockAction;
 
-@(url: &Urler, c: &CratePage)
+@(url: &Urler, c: &CratePage<'_>)
 
 @:base_html(&c.page(url), {
   <div typeof="SoftwareApplication" @if c.is_obsolete {class="obsolete-crate"}>

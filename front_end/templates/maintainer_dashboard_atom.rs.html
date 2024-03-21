@@ -1,7 +1,7 @@
 @use crate::MaintainerDashboard;
 @use crate::Urler;
 
-@(url: &Urler, p: &MaintainerDashboard)
+@(url: &Urler, p: &MaintainerDashboard<'_>)
 
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Lib.rs maintainer feed for @p.login()</title>

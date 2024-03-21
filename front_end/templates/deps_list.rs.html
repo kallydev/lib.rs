@@ -5,7 +5,7 @@
 @use crate::CratePage;
 @use crate::limit_text_len_mid;
 
-@(c: &CratePage, url: &Urler, set: &[RichDep], label: Option<&str>)
+@(c: &CratePage<'_>, url: &Urler, set: &[RichDep], label: Option<&str>)
 
 @for d in set.iter() {
     <li property="requirements" class="@if d.dep.optional() && (!d.enabled_by_default || d.display_as_optional) {optional}">

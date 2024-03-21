@@ -1,3 +1,4 @@
+use log::warn;
 use crate::CrateOwner;
 use ahash::HashMap;
 use std::io;

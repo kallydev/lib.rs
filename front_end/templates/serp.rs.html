@@ -6,7 +6,7 @@
 @use crate::SearchKind;
 @use rich_crate::Origin;
 
-@(p: &SearchPage, url: &Urler)
+@(p: &SearchPage<'_>, url: &Urler)
 
 @:base_html(&p.page(), {
 

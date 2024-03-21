@@ -3,7 +3,7 @@
 @use crate::Urler;
 @use kitchen_sink::DependencyKind;
 
-@(url: &Urler, p: &CratePageRevDeps, r: &RevDepInf)
+@(url: &Urler, p: &CratePageRevDeps<'_>, r: &RevDepInf)
 
 <tr>
   <td>@if r.downloads > 100 {

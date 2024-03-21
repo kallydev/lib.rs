@@ -6,7 +6,7 @@
 @use crate::crev::Rating;
 @use crate::Urler;
 
-@(url: &Urler, c: &ReviewsPage)
+@(url: &Urler, c: &ReviewsPage<'_>)
 
 @:base_html(&c.page(), {
   <header id="creviews" @if c.ver.is_yanked() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>

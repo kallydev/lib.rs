@@ -4,7 +4,7 @@
 @use crate::Urler;
 @use kitchen_sink::DependencyKind;
 
-@(url: &Urler, p: &CratePageRevDeps)
+@(url: &Urler, p: &CratePageRevDeps<'_>)
 
 @:base_html(&p.page(), {
   <header id="rev-deps" @if p.ver.is_yanked() {class="yanked"} else {@if p.ver.is_nightly() {class="nightly"}}>

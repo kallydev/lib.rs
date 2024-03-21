@@ -8,7 +8,7 @@
 @use rich_crate::Origin;
 @use kitchen_sink::SortOrder;
 
-@(p: &CatPage, url: &Urler)
+@(p: &CatPage<'_>, url: &Urler)
 
 @:base_html(&p.page(), {
     <header id="category" class="cat-@p.cat.slug">

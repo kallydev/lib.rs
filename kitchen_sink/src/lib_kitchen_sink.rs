@@ -1,11 +1,9 @@
-#[macro_use]
-extern crate log;
 
 mod ablocklist;
 mod yearly;
 
+use log::{trace, debug, info, warn, error};
 use core::sync::atomic::Ordering::Relaxed;
-use crate::SharedEvent::CrateNeedsReindexing;
 use feat_extractor::KeywordsInputs;
 use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
@@ -20,7 +18,6 @@ use futures::TryFutureExt;
 use itertools::Itertools;
 use manifest::IdentifiedBinFile;
 use parking_lot::RwLockWriteGuard;
-use std::collections::hash_map::Entry;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::sync::atomic::AtomicU32;

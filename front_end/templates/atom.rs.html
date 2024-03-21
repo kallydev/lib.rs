@@ -2,7 +2,7 @@
 @use crate::home_page::Recents;
 @use crate::Urler;
 
-@(home: &HomePage, url: &Urler, recents: Recents)
+@(home: &HomePage<'_>, url: &Urler, recents: Recents<'_>)
 
 <feed xmlns="http://www.w3.org/2005/Atom">
     <title>Lib.rs</title>

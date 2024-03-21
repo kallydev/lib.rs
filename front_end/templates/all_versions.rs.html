@@ -2,7 +2,7 @@
 @use crate::all_versions::AllVersions;
 @use crate::Urler;
 
-@(url: &Urler, c: &AllVersions)
+@(url: &Urler, c: &AllVersions<'_>)
 
 @:base_html(&c.page(), {
   <header id="package" @if c.is_yanked {class="yanked"}>

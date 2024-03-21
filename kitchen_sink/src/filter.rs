@@ -1,3 +1,4 @@
+use log::debug;
 use fetcher::Fetcher;
 use futures::executor::block_on;
 use log::warn;
