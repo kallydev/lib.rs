@@ -5,30 +5,59 @@ use log::{debug, error, info, warn};
 use regex::Regex;
 use serde::Deserialize;
 
-pub const DIVIDER: &str = "---XBdt8MziQTMWYwcSsHz1---";
+pub const DIVIDER: &str = "---XBdt8MziQZMWYwcSsHz2---";
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct CompilerMessageInner {
     level: String,
     message: Option<String>,
+    code: Option<CompilerMessageCode>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
+pub struct CompilerMessageCode {
+    code: String,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CompilerMessageTarget {
     #[serde(default)]
-    // kind: Vec<String>,
+    kind: Vec<String>,
     edition: Option<String>,
+    #[serde(default)]
+    name: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 pub struct CompilerMessage {
-    target: Option<CompilerMessageTarget>,
-    message: Option<CompilerMessageInner>,
     reason: Option<String>,
     package_id: Option<String>,
+    message: Option<CompilerMessageInner>,
+    target: Option<CompilerMessageTarget>,
     #[serde(default)]
     filenames: Vec<String>,
     success: Option<bool>,
+}
+
+impl CompilerMessage {
+    pub fn package_id(&self) -> Option<(&str, &str)> {
+        let id = self.package_id.as_deref()?;
+        if let Some((src, id)) = id.rsplit_once('#') {
+            if src.starts_with("registry+https://github.com/rust-lang") || src.starts_with("path+file:///") {
+                let (name, ver) = id.split_once('@')?;
+                return Some((name, ver));
+            }
+        }
+
+        let mut parts = id.splitn(3, ' ');
+        let name = parts.next()?;
+        let ver = parts.next()?;
+        let rest = parts.next()?;
+        if !rest.starts_with('(') {
+            return None;
+        }
+        Some((name, ver))
+    }
 }
 
 #[derive(Default, Debug)]
@@ -43,17 +72,6 @@ pub fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {
 
     stdout.split(&divider).zip(stderr.split(&divider))
         .filter_map(|(out, err)| parse_analysis(out, err).map_err(|e| warn!("{}", e)).ok()).collect()
-}
-
-fn parse_package_id(id: Option<&str>) -> Option<(String, SemVer)> {
-    let mut parts = id?.splitn(3, ' ');
-    let name = parts.next()?.to_owned();
-    let ver = SemVer::parse(parts.next()?).ok()?;
-    let rest = parts.next()?;
-    if !rest.starts_with('(') {
-        return None;
-    }
-    Some((name, ver))
 }
 
 const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
@@ -701,10 +719,12 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
         if let Ok(msg) = serde_json::from_str::<CompilerMessage>(line) {
             let desc = msg.message.as_ref().and_then(|m| m.message.as_deref());
 
-            if let Some((name, ver)) = parse_package_id(msg.package_id.as_deref()) {
-                if name == "______" || name == "_____" || name == "build-script-build" {
+            if let Some((name, ver)) = msg.package_id() {
+                if name.starts_with("_____") || name == "build-script-build" {
                     continue;
                 }
+                let name = name.to_string();
+                let ver: SemVer = ver.parse().expect("semver4");
 
                 let level = msg.message.as_ref().map_or("", |m| m.level.as_str());
                 let reason = msg.reason.as_deref().unwrap_or("");
@@ -1111,17 +1131,17 @@ fn parse_test() {
     let out = r##"
 
 garbage
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 CHECKING 1.37.0 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-a0e1c737778cdd0d.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-f9ac6cbd40409fbe.rmeta"],"executable":null,"fresh":false}
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 CHECKING 1.34.2 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-9470d66afa730e34.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-59c2022ebc0120a6.rmeta"],"executable":null,"fresh":false}
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 
 {"message":{"children":[],"code":null,"level":"error","message":"function-like proc macros are currently unstable (see issue #38356)","rendered":"error: function-like proc macros are currently unstable (see issue #38356)\n --> /usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs:4:1\n  |\n4 | #[proc_macro]\n  | ^^^^^^^^^^^^^\n\n","spans":[{"byte_end":68,"byte_start":55,"column_end":14,"column_start":1,"expansion":null,"file_name":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","is_primary":true,"label":null,"line_end":4,"line_start":4,"suggested_replacement":null,"text":[{"highlight_end":14,"highlight_start":1,"text":"#[proc_macro]"}]}]},"package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","reason":"compiler-message","target":{"crate_types":["proc-macro"],"kind":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs"}}
@@ -1131,7 +1151,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 "##;
 
     let err = r##"WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 + rustup show
 + cargo check --locked --message-format=json
    Compiling proc_vector2d v1.0.2
@@ -1141,7 +1161,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 real    0m1.413s
 user    0m0.880s
 sys 0m0.376s
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 + rustup default 1.34.2
 info: using existing install for '1.34.2-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
@@ -1154,7 +1174,7 @@ info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
 real    0m1.660s
 user    0m1.060s
 sys 0m0.412s
----XBdt8MziQTMWYwcSsHz1---
+---XBdt8MziQZMWYwcSsHz2---
 + rustup default 1.24.1
 info: using existing install for '1.24.1-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.24.1-x86_64-unknown-linux-gnu'
