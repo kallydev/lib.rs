@@ -100,8 +100,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         while let Ok(mut next_batch) = r.recv() {
             std::thread::sleep(Duration::from_millis(500)); // wait for more data
-            if stopped() || out_of_disk_space() {
-                eprintln!("Stopping early");
+            if out_of_disk_space() {
+                eprintln!("Stopping early due to disk space");
+                let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target"));
+                let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry"));
+                break;
+            }
+
+            if stopped() {
                 break;
             }
 
@@ -201,6 +207,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("•• {e}");
             }
         }
+        let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry/src"));
         eprintln!("builder end");
     });
 
