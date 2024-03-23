@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+use crate::Line;
 use ahash::{HashMap, HashSet};
 use crate_db::builddb::{Compat, RustcMinorVersion};
 use kitchen_sink::SemVer;
@@ -65,6 +67,50 @@ pub struct Findings {
     pub crates: HashSet<(Option<RustcMinorVersion>, String, SemVer, Compat, String)>,
     pub rustc_version: Option<RustcMinorVersion>,
     pub check_time: Option<f32>,
+}
+
+pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Iterator<Item = Findings> {
+    let mut stdout = String::new();
+    let mut stderr = String::new();
+
+    let mut outs = VecDeque::new();
+    let mut errs = VecDeque::new();
+
+    lines.into_iter().map(move |line| {
+        match line {
+            Line::StdOut(l) => {
+                if l == DIVIDER {
+                    outs.push_back(std::mem::take(&mut stdout));
+                } else {
+                    stdout.push_str(&l); stdout.push('\n');
+                    println!("> {l}");
+                }
+            },
+            Line::StdErr(l) => {
+                if l == DIVIDER {
+                    errs.push_back(std::mem::take(&mut stderr));
+                } else {
+                    stderr.push_str(&l); stderr.push('\n');
+                    eprintln!("err> {l}");
+                }
+            },
+            Line::Eof(st) => {
+                eprintln!("{st:?}");
+                errs.push_back(std::mem::take(&mut stderr));
+                outs.push_back(std::mem::take(&mut stdout));
+            },
+        }
+
+        if outs.len() > 0 && errs.len() > 0 {
+            match parse_analysis(&outs.pop_front().unwrap(), &errs.pop_front().unwrap()) {
+                Ok(f) => return Some(f),
+                Err(e) => {
+                    warn!("{e}");
+                }
+            }
+        }
+        None
+    }).flatten()
 }
 
 pub fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {

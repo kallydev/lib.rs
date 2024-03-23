@@ -132,7 +132,7 @@ impl CrateDb {
     pub async fn crate_versions(&self, origin: &Origin) -> FResult<Vec<(SmolStr, u32)>> {
         let origin = origin.to_str();
         self.with_read("crate_versions", move |conn| {
-            let mut q = conn.prepare("SELECT v.version, v.created FROM crates c JOIN crate_versions v ON v.crate_id = c.id WHERE c.origin = ?1")
+            let mut q = conn.prepare_cached("SELECT v.version, v.created FROM crates c JOIN crate_versions v ON v.crate_id = c.id WHERE c.origin = ?1")
                 .map_err(|e| Error::Db(e, "cv prep"))?;
             let res = q.query_map([&origin], |row| {
                 Ok((row.get_ref(0)?.as_str()?.into(), row.get(1)?))

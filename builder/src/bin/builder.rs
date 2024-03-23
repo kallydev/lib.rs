@@ -1,9 +1,17 @@
+#![allow(unused)]
+#![allow(dead_code)]
+use crate::dockerize::{Docker, Line};
+use rand::distributions::Alphanumeric;
+use anyhow::Context;
+use cargo_toml::Lints;
+use itertools::Itertools;
 use ahash::{HashSet, HashSetExt};
 use futures::future::try_join_all;
 use log::{debug, error, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use rand::Rng;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -12,10 +20,11 @@ use util::pick_top_n_unstable_by;
 use std::io::{BufRead, BufReader, Write};
 use std::sync::Arc;
 
-const CONCURRENCY: usize = 7; // builds in parallel
+const CONCURRENCY: u8 = 7; // builds in parallel
+mod dockerize;
+
 const MAX_OLD_VERSIONS: usize = 2;
 
-const DOCKER_NAME: &str = "rustesting2";
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 76;
 const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
@@ -86,13 +95,15 @@ fn out_of_disk_space() -> bool {
 
 #[tokio::main]
 #[allow(clippy::await_holding_lock)]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let crates = Arc::new(KitchenSink::new_default().await?);
+async fn main() -> Result<(), anyhow::Error> {
+    env_logger::init();
 
+    let crates = Arc::new(KitchenSink::new_default().await?);
     let db = BuildDb::new(crates.main_data_dir().join("builds.db"))?;
-    let docker_root = crates.main_data_dir().join("docker");
-    eprintln!("starting…");
-    prepare_docker(&docker_root)?;
+    info!("Starting Docker…");
+
+    let mut docker = Docker::new("rustesting2", TEMP_JUNK_DIR.into());
+    prepare_docker(&mut docker)?;
 
     let (s, r) = crossbeam_channel::bounded::<Vec<_>>(200);
 
@@ -105,7 +116,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         while let Ok(mut next_batch) = r.recv() {
             std::thread::sleep(Duration::from_millis(500)); // wait for more data
             if out_of_disk_space() {
-                eprintln!("Stopping early due to disk space");
+                error!("Stopping early due to disk space");
                 let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target"));
                 let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry"));
                 break;
@@ -198,7 +209,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     is_app: x.is_app,
                 })
             })
-            .take((RUST_VERSIONS.len() *2/3).min(CONCURRENCY)) // max concurrency
+            .take((RUST_VERSIONS.len() *2/3).min(CONCURRENCY.into())) // max concurrency
             .collect();
 
             eprintln!("\nselected: {}/{} ({})", versions.len(), candidates.len(), versions.iter().take(10).map(|c| format!("{} {}", c.crate_name, c.version)).collect::<Vec<_>>().join(", "));
@@ -207,7 +218,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 candidates.drain(..candidates.len()/2);
             }
 
-            if let Err(e) = run_and_analyze_versions(&db, &docker_root, &versions) {
+            if let Err(e) = run_and_analyze_versions(&db, &docker, &versions) {
                 eprintln!("•• {e}");
             }
         }
@@ -266,7 +277,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) -> Result<Vec<ToCheck>, Box<dyn std::error::Error>> {
+async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) -> Result<Vec<ToCheck>, anyhow::Error> {
     let crate_name: Arc<str> = all.name().into();
     let origin = &Origin::from_crates_io_name(&crate_name);
     let mut rng = rand::thread_rng();
@@ -280,8 +291,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
 
     let min_relevant_rustc = RUST_VERSIONS.iter().copied().min().unwrap_or_default()
         .max(51);
-    let mut compat_info = crates.rustc_compatibility_for_builder(&krate, min_relevant_rustc).await
-        .map_err(|_| "rustc_compatibility")?;
+    let mut compat_info = crates.rustc_compatibility_for_builder(&krate, min_relevant_rustc).await?;
 
     let has_anything_built_ok_yet = compat_info.values().any(|c| c.has_ever_built());
 
@@ -397,7 +407,7 @@ struct CrateToRun {
     is_app: bool,
 }
 
-fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateToRun]) -> Result<(), Box<dyn std::error::Error>> {
+fn run_and_analyze_versions(db: &BuildDb, docker: &Docker, versions: &[CrateToRun]) -> Result<(), anyhow::Error> {
     if versions.is_empty() {
         return Ok(());
     }
@@ -405,7 +415,7 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
     // reuse tarballs cached by our crates-io client
     for c in versions {
         let dest = Path::new(TEMP_JUNK_DIR)
-            .join("registry/cache/github.com-1ecc6299db9ec823")
+            .join("registry/cache/index.crates.io-6f17d22bba15001f")
             .join(format!("{}-{}.crate", c.crate_name, c.version));
         if !dest.exists() {
             let src = Path::new("/var/lib/crates-server/tarballs").join(format!("{}/{}.crate", c.crate_name, c.version));
@@ -415,25 +425,33 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
         }
     }
 
-    let (stdout, stderr) = do_builds(docker_root, versions)?;
-
+    let (lines_send, lines_recv) = crossbeam_channel::bounded(10);
     let mut to_set = BTreeMap::new();
-    for f in parse_analyses(&stdout, &stderr) {
-        if let Some(rustc_version) = f.rustc_version {
-            for (rustc_override, crate_name, crate_version, new_compat, reason) in f.crates {
-                let origin = Origin::from_crates_io_name(&crate_name);
-                let rustc_version = rustc_override.unwrap_or(rustc_version);
 
-                to_set.entry((rustc_version, origin, crate_version, reason))
-                    .and_modify(|existing_compat: &mut Compat| {
-                        if new_compat.is_better(existing_compat) {
-                            *existing_compat = new_compat;
-                        }
-                    })
-                    .or_insert(new_compat);
+    std::thread::scope(|s| {
+        let t = s.spawn(|| {
+            for f in parse_analyses_chan(lines_recv) {
+                if let Some(rustc_version) = f.rustc_version {
+                    for (rustc_override, crate_name, crate_version, new_compat, reason) in f.crates {
+                        let origin = Origin::from_crates_io_name(&crate_name);
+                        let rustc_version = rustc_override.unwrap_or(rustc_version);
+
+                        to_set.entry((rustc_version, origin, crate_version, reason))
+                            .and_modify(|existing_compat: &mut Compat| {
+                                if new_compat.is_better(existing_compat) {
+                                    *existing_compat = new_compat;
+                                }
+                            })
+                            .or_insert(new_compat);
+                    }
+                }
             }
-        }
-    }
+        });
+
+        do_builds(docker, versions, lines_send)?;
+        t.join().unwrap();
+        Ok::<(), anyhow::Error>(())
+    })?;
 
     let tmp = to_set.iter().map(|((rv, o, cv, reason), c)| {
         SetCompatMulti { origin: o, ver: cv, rustc_version: *rv, compat: *c, reason }
@@ -446,9 +464,7 @@ fn run_and_analyze_versions(db: &BuildDb, docker_root: &Path, versions: &[CrateT
     Ok(())
 }
 
-fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let _ = std::fs::create_dir_all(docker_root);
-
+fn prepare_docker(docker: &mut Docker) -> Result<(), anyhow::Error> {
     for &p in &["git", "registry", "target", "job_inputs"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::create_dir_all(p);
@@ -460,40 +476,28 @@ fn prepare_docker(docker_root: &Path) -> Result<(), Box<dyn std::error::Error>> 
     // let _ = Command::new("chmod").arg("-R").arg("a+rwX").arg(TEMP_JUNK_DIR).status()?;
     // let _ = Command::new("chown").arg("-R").arg("4321:4321").arg(TEMP_JUNK_DIR).status()?;
 
-    let mut child = Command::new("docker")
-        .current_dir(docker_root)
-        .arg("build")
-        .arg("-t").arg(DOCKER_NAME)
-        .arg("-")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .spawn()?;
+    docker.set_concurrency(CONCURRENCY);
+    docker.set_env("CARGO_INCREMENTAL", "0");
+    docker.set_env("CARGO_REGISTRIES_CRATES_IO_PROTOCOL", "git"); // sparse duplicates data
+    docker.set_env("CARGO_BUILD_JOBS", "3"); // Not CONCURRENCY, because multiple builds run at the same time
 
-    let mut stdin = child.stdin.take().unwrap();
-    stdin.write_all(DOCKERFILE_PRELUDE.as_bytes())?;
+    use std::fmt::Write;
+    let mut dockerfile = DOCKERFILE_PRELUDE.to_string();
     for v in RUST_VERSIONS.iter().copied() {
         if v != DOCKERFILE_DEFAULT_RUSTC {
-            writeln!(stdin, "RUN rustup toolchain add {}", rustc_minor_ver_to_version(v))?;
+            writeln!(&mut dockerfile, "RUN rustup toolchain add {}", rustc_minor_ver_to_version(v))?;
         }
     }
-    stdin.write_all(b"RUN rustup toolchain list\nRUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env\n")?;
-    drop(stdin);
+    dockerfile.push_str("RUN rustup toolchain list\nRUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env\n");
 
-    let res = child.wait()?;
-    if !res.success() {
-        Err("failed build")?;
-    }
+    docker.build(&dockerfile)?;
 
-    let _ = Command::new("docker")
-        .current_dir(docker_root)
-        .arg("run")
-        .arg("--rm")
-        .arg("-v").arg(format!("{TEMP_JUNK_DIR}/git:/home/rustyuser/.cargo/git"))
-        .arg("-v").arg(format!("{TEMP_JUNK_DIR}/registry:/home/rustyuser/.cargo/registry"))
-        .arg(DOCKER_NAME)
-        .arg("bash").arg("-c").arg("cargo install libc --vers 99.9.9 --color=always -vv") // force index update
-        .status()?;
+    // force index update
+    docker.run_script("cargo install libc --vers 99.9.9 --color=always || true", &[
+        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", false),
+        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", false),
+    ], None)?;
+
     Ok(())
 }
 
@@ -503,7 +507,7 @@ fn job_inputs_dir(root: &Path, c: &CrateToRun) -> PathBuf {
 }
 
 // versions is (rustc version, crate version)
-fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, String), Box<dyn std::error::Error>> {
+fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_channel::Sender<Line>) -> Result<(), anyhow::Error> {
     let job_inputs_root = Path::new(TEMP_JUNK_DIR).join("job_inputs");
     for c in versions {
         let dir = job_inputs_dir(&job_inputs_root, c);
@@ -588,42 +592,14 @@ fn do_builds(docker_root: &Path, versions: &[CrateToRun]) -> Result<(String, Str
         jobs = versions.iter().map(|c| format!("\"{} {} {}\"", rustc_minor_ver_to_version(c.rustc_ver), c.crate_name, c.version)).collect::<Vec<_>>().join(" "),
     );
 
-    let mut child = Command::new("nice")
-        .current_dir(docker_root)
-        .arg("docker")
-        .arg("run")
-        .arg("--rm")
-        .arg("-v").arg(format!("{TEMP_JUNK_DIR}/git:/home/rustyuser/.cargo/git"))
-        .arg("-v").arg(format!("{TEMP_JUNK_DIR}/registry:/home/rustyuser/.cargo/registry"))
-        .arg("-v").arg(format!("{TEMP_JUNK_DIR}/target:/home/rustyuser/cargo_target"))
-        .arg("-v").arg(format!("{}:/home/rustyuser/job_inputs:ro", job_inputs_root.display()))
-        .arg("-e").arg("CARGO_INCREMENTAL=0")
-        .arg("-e").arg("CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git") // sparse duplicates data
-        .arg("-e").arg("CARGO_UNSTABLE_BINDEPS=true")
-        .arg("-e").arg("CARGO_BUILD_JOBS=3") // Not CONCURRENCY, because multiple builds run at the same time
-        .arg("-m3500m")
-        .arg("--oom-score-adj=-700")
-        .arg(format!("--cpus={CONCURRENCY}"))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .arg(DOCKER_NAME)
-        .arg("bash").arg("-c").arg(script)
-        .spawn()?;
+    docker.run_script(&script, &[
+        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", false),
+        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", false),
+        (&format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/cargo_target", false),
+        (&format!("{}", job_inputs_root.display()), "/home/rustyuser/job_inputs:ro", false),
+    ], Some(out_chan))?;
 
-    let stdout = streamfetch("stdout", child.stdout.take().unwrap());
-    let stderr = streamfetch("stderr", child.stderr.take().unwrap());
-
-    let status = child.wait()?;
-
-    let stdout = std::mem::take(&mut *stdout.lock());
-    let mut stderr = std::mem::take(&mut *stderr.lock());
-
-    if !status.success() {
-        stderr += &format!("\nexit failure {status:?}\n");
-    }
-
-    Ok((stdout, stderr))
+    Ok(())
 }
 
 fn rustc_minor_ver_to_version(rustc_minor_ver: u16) -> String {
@@ -634,21 +610,3 @@ fn rustc_minor_ver_to_version(rustc_minor_ver: u16) -> String {
     }
 }
 
-fn streamfetch(prefix: &'static str, inp: impl std::io::Read + Send + 'static) -> Arc<Mutex<String>> {
-    let out = Arc::new(Mutex::new(String::new()));
-    let out2 = out.clone();
-    std::thread::spawn(move || {
-        let buf = BufReader::new(inp);
-        for line in buf.lines() {
-            let mut line = line.unwrap();
-            let mut tmp = out.lock();
-            tmp.push_str(&line);
-            tmp.push('\n');
-            if line.len() > 230 && line.is_char_boundary(230) {
-                line.truncate(230);
-            }
-            println!("{prefix}: {line}");
-        }
-    });
-    out2
-}
