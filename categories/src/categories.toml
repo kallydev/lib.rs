@@ -597,10 +597,10 @@ preference = 1.18
 name = "Images"
 title = "Rust image library"
 description = """
-Crates that process images or generate graphics.
+Image codecs, and crates that process pixels or generate graphics.
 """
 short-description = """
-Process or make images.
+Process or make graphics.
 """
 obvious-keywords = ["image", "images", "graphics"]
 preference = 1.15
