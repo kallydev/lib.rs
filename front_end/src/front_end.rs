@@ -4,6 +4,7 @@
 //! some lightweight conversion from data model/APIs,
 //! because the template engine Ructe doesn't support
 //! complex expressions in the templates.
+#![allow(elided_lifetimes_in_paths)]
 #![allow(clippy::match_overlapping_arm)]
 #![allow(clippy::used_underscore_binding)]
 
