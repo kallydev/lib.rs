@@ -1436,19 +1436,32 @@ impl KitchenSink {
         watch("data-common", self.rich_crate_version_data_common(origin.clone(), files, false, warnings)).await
     }
 
+    /// Skips rust-toolchain and .cargo dir
+    pub async fn decompress_crate_tarball(&self, name: &str, ver: &str, dest_dir: &Path) -> Result<(), KitchenSinkErr> {
+        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
+        let (_g, stop) = Stop::new();
+
+        let name = name.to_owned();
+        let ver = ver.to_owned();
+        let dest_dir = dest_dir.to_owned();
+        timeout(&format!("untarB-{name}-{ver}"), 70, spawn_blocking(move || {
+            tarball::decompress_sanitized_archive(&tarball[..], &name, &ver, &dest_dir, &stop)
+                .map_err(|e| KitchenSinkErr::UnarchiverError(format!("dir {name}-{ver}"), Arc::new(e)))
+        })
+        .map_err(KitchenSinkErr::from)).await?
+    }
+
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
         let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
         let (_g, stop) = Stop::new();
 
-        let ugh = format!("untar1-{name}-{ver}");
-        let meta = timeout(&ugh, 70, spawn_blocking({
-                let name = name.to_owned();
-                let ver = ver.to_owned();
-                move || tarball::read_archive(&tarball[..], &name, &ver, &stop)
-            })
-            .map_err(KitchenSinkErr::from)).await?
-            .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))?;
-        Ok(meta)
+        let name = name.to_owned();
+        let ver = ver.to_owned();
+        timeout(&format!("untar1-{name}-{ver}"), 70, spawn_blocking(move || {
+                tarball::read_archive(&tarball[..], &name, &ver, &stop)
+                    .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))
+        })
+        .map_err(KitchenSinkErr::from)).await?
     }
 
     #[tracing::instrument(level="debug",skip_all)]

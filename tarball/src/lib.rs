@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::collections::HashSet;
 use std::io;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
@@ -31,6 +31,8 @@ pub enum UnarchiverError {
     Parse(#[from] #[source] serde_json::Error),
     #[error("Untar timed out")]
     Timeout,
+    #[error("Invalid path {0}")]
+    InvalidPath(String)
 }
 
 fn read_archive_files<R: Read>(archive: R, mut cb: impl FnMut(Entry<'_, gzip::Decoder<R>>) -> Result<(), UnarchiverError>, stop: &AtomicU32) -> Result<(), UnarchiverError> {
@@ -77,6 +79,37 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_
     collect.finish()
 }
 
+pub fn decompress_sanitized_archive(archive: &[u8], crate_name: &str, ver: &str, dest_dir: &Path, stop: &AtomicU32) -> Result<(), UnarchiverError> {
+    debug!("untar {crate_name}-{ver} {}B", archive.len());
+
+    let prefix = PathBuf::from(format!("{crate_name}-{ver}"));
+    read_archive_files(archive, |mut file| {
+        let header = file.header();
+        if !matches!(header.entry_type(), EntryType::Regular | EntryType::Char) {
+            debug!("unsupported entry type {header:?}");
+            return Ok(());
+        }
+        let path = header.path()?;
+        if !path.starts_with(&prefix) {
+            warn!("broken path {path:?} for {crate_name} {ver}");
+            return Err(UnarchiverError::InvalidPath(path.as_os_str().to_string_lossy().into_owned()));
+        }
+        let bad_component = path.components().any(|c| match c {
+            Component::Normal(name) => name == ".." || name == ".cargo" || name == "clippy.toml" || name == "rust-toolchain" || name == "rust-toolchain.toml",
+            Component::RootDir => true, // no abs paths
+            Component::Prefix(_) => true,
+            Component::CurDir => false,
+            Component::ParentDir => true,
+        });
+        if bad_component {
+            debug!("unsafe path {path:?} for {crate_name} {ver}");
+            return Ok(());
+        }
+        file.unpack_in(dest_dir)?;
+        Ok(())
+    }, stop)
+}
+
 pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
     let start = Instant::now();
     debug!("untar {crate_name}-{ver} {}B", archive.len());
@@ -91,16 +124,16 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
         }
         n += 1;
         let header = file.header();
-        match header.entry_type() {
-            EntryType::Regular | EntryType::Char => {
-                let path = header.path()?;
-                if let Ok(relpath) = path.strip_prefix(&prefix) {
-                    return collect.add(relpath.to_path_buf(), header.size()?, &mut file);
-                }
-            },
-            _ => {},
+        if !matches!(header.entry_type(), EntryType::Regular | EntryType::Char) {
+            return Ok(());
         }
-        Ok(())
+
+        let path = header.path()?;
+        let Ok(relpath) = path.strip_prefix(&prefix) else {
+            warn!("unexpected path prefix {path:?} for {crate_name} {ver}");
+            return Err(UnarchiverError::InvalidPath(path.as_os_str().to_string_lossy().into_owned()));
+        };
+        collect.add(relpath.to_path_buf(), header.size()?, &mut file)
     }, stop)?;
     collect.finish()
 }
