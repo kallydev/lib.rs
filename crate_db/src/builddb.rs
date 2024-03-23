@@ -264,7 +264,7 @@ impl BuildDb {
     pub fn new(path: impl AsRef<Path>) -> Result<Self> {
         let db = Connection::open(path.as_ref())?;
         db.execute_batch("
-            PRAGMA busy_timeout = 3000;
+            PRAGMA busy_timeout = 5000;
             CREATE TABLE IF NOT EXISTS build_results (
                 origin TEXT NOT NULL,
                 version TEXT NOT NULL,

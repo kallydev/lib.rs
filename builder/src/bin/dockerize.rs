@@ -4,8 +4,6 @@ use std::io;
 use std::process::Command;
 use std::process::Stdio;
 use rand::distributions::Alphanumeric;
-use cargo_toml::Lints;
-use itertools::Itertools;
 use ahash::{HashSet, HashSetExt};
 use futures::future::try_join_all;
 use log::{debug, error, info, warn};
@@ -96,7 +94,7 @@ impl Docker {
 
         let status = child.wait()?;
         if let Some(ch) = &out_chan {
-            ch.send(Line::Eof(status));
+            let _ = ch.send(Line::Eof(status));
         }
 
         if !status.success() {

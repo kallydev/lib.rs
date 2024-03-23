@@ -10,38 +10,43 @@ use serde::Deserialize;
 pub const DIVIDER: &str = "---XBdt8MziQZMWYwcSsHz2---";
 
 #[derive(Debug, Deserialize)]
-pub struct CompilerMessageInner {
-    level: String,
-    message: Option<String>,
-    code: Option<CompilerMessageCode>,
+pub(crate) struct CompilerMessageInner {
+    pub level: String,
+    pub message: Option<String>,
+    pub code: Option<CompilerMessageCode>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CompilerMessageCode {
-    code: String,
+pub(crate) struct CompilerMessageCode {
+    pub code: String,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CompilerMessageTarget {
+pub(crate) struct CompilerMessageTarget {
     #[serde(default)]
-    kind: Vec<String>,
-    edition: Option<String>,
+    pub kind: Vec<String>,
+    pub edition: Option<String>,
     #[serde(default)]
-    name: String,
+    pub name: String,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CompilerMessage {
-    reason: Option<String>,
-    package_id: Option<String>,
-    message: Option<CompilerMessageInner>,
-    target: Option<CompilerMessageTarget>,
+pub(crate) struct CompilerMessage {
+    pub reason: Option<String>,
+    pub package_id: Option<String>,
+    pub message: Option<CompilerMessageInner>,
+    pub target: Option<CompilerMessageTarget>,
     #[serde(default)]
-    filenames: Vec<String>,
-    success: Option<bool>,
+    pub filenames: Vec<String>,
+    pub success: Option<bool>,
 }
 
 impl CompilerMessage {
+    pub fn is_build_script(&self) -> bool {
+        self.target.as_ref().is_some_and(|t| t.kind.iter().any(|b| b == "custom-build")) ||
+        self.reason.as_ref().is_some_and(|r| r == "build-script-executed")
+    }
+
     pub fn package_id(&self) -> Option<(&str, &str)> {
         let id = self.package_id.as_deref()?;
         if let Some((src, id)) = id.rsplit_once('#') {
@@ -766,7 +771,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
             let desc = msg.message.as_ref().and_then(|m| m.message.as_deref());
 
             if let Some((name, ver)) = msg.package_id() {
-                if name.starts_with("_____") || name == "build-script-build" {
+                if name.starts_with("____") || msg.is_build_script() {
                     continue;
                 }
                 let name = name.to_string();

@@ -5,7 +5,7 @@ impl CrateDb {
     pub(crate) fn db(url: &str) -> Result<Connection> {
         let conn = Connection::open(url)?;
         conn.execute_batch(r#"
-            PRAGMA busy_timeout = 3000;
+            PRAGMA busy_timeout = 5000;
             BEGIN;
             CREATE TABLE IF NOT EXISTS crates (
                 id              INTEGER PRIMARY KEY,

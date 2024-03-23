@@ -3,8 +3,6 @@
 use crate::dockerize::{Docker, Line};
 use rand::distributions::Alphanumeric;
 use anyhow::Context;
-use cargo_toml::Lints;
-use itertools::Itertools;
 use ahash::{HashSet, HashSetExt};
 use futures::future::try_join_all;
 use log::{debug, error, info, warn};
@@ -100,6 +98,42 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let crates = Arc::new(KitchenSink::new_default().await?);
     let db = BuildDb::new(crates.main_data_dir().join("builds.db"))?;
+
+    let mut filters: Vec<_> = std::env::args().skip(1).collect();
+    let mut do_all = false;
+    filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
+
+    let index = crates.index()?;
+    let crates_io_crates = index.crates_io_crates()?;
+    let mut map_iter;
+    let mut recent_iter;
+    let do_filter = move |&all: &&Crate| {
+        if filters.len() == 1 {
+            if !all.name().contains(&filters[0]) {
+                return false;
+            }
+        } else if filters.len() > 1 && !filters.iter().any(|f| f == all.name()) {
+            return false;
+        }
+        true
+    };
+    let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
+        let rend = RendCtx::new();
+        let mut recent = Box::pin(crates.notable_recently_updated_crates(5000, &rend)).await?;
+        recent.shuffle(&mut rand::thread_rng());
+        recent_iter = recent.into_iter().filter_map(|(o, _)| {
+            crates_io_crates.get(o.package_name_icase())
+        }).filter(do_filter);
+        &mut recent_iter
+    } else {
+        map_iter = crates_io_crates.values().filter(do_filter);
+        &mut map_iter
+    };
+
+    msrv_builds(crates.clone(), db, all_crates).await
+}
+
+async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn Iterator<Item = &Crate>) -> Result<(), anyhow::Error> {
     info!("Starting Docker…");
 
     let mut docker = Docker::new("rustesting2", TEMP_JUNK_DIR.into());
@@ -226,38 +260,10 @@ async fn main() -> Result<(), anyhow::Error> {
         eprintln!("builder end");
     });
 
-    let mut filters: Vec<_> = std::env::args().skip(1).collect();
-    let mut do_all = false;
-    filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
-
-    let index = crates.index()?;
-    let crates_io_crates = index.crates_io_crates()?;
-    let mut map_iter;
-    let mut recent_iter;
-    let rend = RendCtx::new();
-    let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
-        let mut recent = Box::pin(crates.notable_recently_updated_crates(5000, &rend)).await?;
-        recent.shuffle(&mut rand::thread_rng());
-        recent_iter = recent.into_iter().filter_map(|(o, _)| {
-            crates_io_crates.get(o.package_name_icase())
-        });
-        &mut recent_iter
-    } else {
-        map_iter = crates_io_crates.values();
-        &mut map_iter
-    };
 
     for all in all_crates {
         if stopped() {
             break;
-        }
-
-        if filters.len() == 1 {
-            if !all.name().contains(&filters[0]) {
-                continue;
-            }
-        } else if filters.len() > 1 && !filters.iter().any(|f| f == all.name()) {
-            continue;
         }
 
         match find_versions_to_build(all, &crates).await {
@@ -283,7 +289,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
     let mut rng = rand::thread_rng();
 
     let popularity_factor = crates.crate_ranking_for_builder(origin).await.unwrap_or(0.3);
-    if popularity_factor < rng.gen_range(0.05..0.4) {
+    if popularity_factor < rng.gen_range(0.1..0.33) {
         return Ok(vec![]);
     }
 
