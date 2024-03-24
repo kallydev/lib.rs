@@ -75,7 +75,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
         if n > 0 {
             break;
         }
-        day -= chrono::Duration::days(1);
+        day -= chrono::Duration::try_days(1).unwrap();
     }
     while day > start {
         let mut weekday_sum = 0;
@@ -93,7 +93,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
                 Weekday::Sat | Weekday::Sun => weekend_sum += n,
                 _ => weekday_sum += n,
             };
-            day -= chrono::Duration::days(1);
+            day -= chrono::Duration::try_days(1).unwrap();
         }
         dl.push((weekday_sum, weekend_sum));
     }
@@ -110,7 +110,7 @@ pub(crate) struct Vs {
 
 pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, _: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
-    let end = Utc::now().date_naive() - chrono::Duration::days(2);
+    let end = Utc::now().date_naive() - chrono::Duration::try_days(2).unwrap();
 
     let (categories, recent_crates, all_owners, compat_data) = futures::try_join!(
         category_stats(kitchen_sink),

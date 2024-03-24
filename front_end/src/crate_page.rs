@@ -623,7 +623,7 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn is_version_new(&self, ver: &Version<'_>, nth: usize) -> bool {
-        nth == 0 /*latest*/ && ver.created_at > Utc::now() - Duration::weeks(1)
+        nth == 0 /*latest*/ && ver.created_at > Utc::now() - Duration::try_weeks(1).unwrap()
     }
 
     pub(crate) fn license_file(&self) -> Option<&Path> {
@@ -734,7 +734,7 @@ impl<'a> CratePage<'a> {
         let mut all: Vec<_> = self.all_versions().filter(|v| !v.yanked).collect();
         all.sort_unstable_by(|a, b| a.semver.cmp(&b.semver));
         cnt.total = all.len() as u32;
-        let recent = *all.iter().map(|d| &d.created_at).max()? - Duration::weeks(40);
+        let recent = *all.iter().map(|d| &d.created_at).max()? - Duration::try_weeks(40).unwrap();
         for v in all {
             if v.semver.major == 0 {
                 cnt.unstable += 1;
