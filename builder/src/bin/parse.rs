@@ -44,8 +44,8 @@ pub(crate) struct CompilerMessageTarget {
     #[serde(default)]
     pub kind: Vec<String>,
     pub edition: Option<String>,
-    #[serde(default)]
-    pub name: String,
+    // #[serde(default)]
+    // pub name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -145,7 +145,8 @@ pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Ite
     }).flatten()
 }
 
-pub fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {
+#[cfg(test)]
+fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {
     let divider = format!("{DIVIDER}\n");
 
     stdout.split(&divider).zip(stderr.split(&divider))
@@ -1169,6 +1170,19 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
     }
     Ok(findings)
 }
+
+// #[test]
+// fn parse_new() {
+//     let lines = std::fs::read_to_string("parsetest.json").unwrap();
+//     for line in lines.lines() {
+//         if line.trim_start().is_empty() {
+//             continue;
+//         }
+//         let msg = serde_json::from_str::<CompilerMessage>(line).expect(line);
+//         println!("{line}");
+//         println!("{msg:#?}");
+//     }
+// }
 
 #[test]
 fn parse_cargo() {

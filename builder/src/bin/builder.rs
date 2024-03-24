@@ -1,25 +1,26 @@
-#![allow(unused)]
-#![allow(dead_code)]
-use crate::dockerize::{Docker, Line};
-use rand::distributions::Alphanumeric;
-use anyhow::Context;
+use crate::dockerize::chownperm;
 use ahash::{HashSet, HashSetExt};
+use dockerize::Mount;
+use crate::clippy::clippy_builds;
+use crate::dockerize::{Docker, Line};
+use crate_db::builddb::{BuildDb, ClippyDb, Compat, CompatRanges, RustcMinorVersion, SetCompatMulti};
 use futures::future::try_join_all;
+use kitchen_sink::{CError, Crate, CratesIndexCrate, KitchenSink, Origin, RendCtx, SemVer, stopped};
 use log::{debug, error, info, warn};
-use parking_lot::Mutex;
-use rand::seq::SliceRandom;
+use parse::{DIVIDER, parse_analyses_chan};
 use rand::Rng;
-use serde::{Deserialize, Serialize};
+use rand::seq::SliceRandom;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use util::pick_top_n_unstable_by;
 
-use std::io::{BufRead, BufReader, Write};
-use std::sync::Arc;
-
 const CONCURRENCY: u8 = 7; // builds in parallel
 mod dockerize;
+
+mod clippy;
 
 const MAX_OLD_VERSIONS: usize = 2;
 const MAX_TARBALL_CHECKS: usize = 0;
@@ -62,14 +63,7 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     73+3,
 ];
 
-use crate_db::builddb::*;
 mod parse;
-
-use kitchen_sink::*;
-use parse::*;
-
-use std::path::Path;
-use std::process::{Command, Stdio};
 
 struct ToCheck {
     score: u32,
@@ -102,7 +96,8 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let mut filters: Vec<_> = std::env::args().skip(1).collect();
     let mut do_all = false;
-    filters.retain(|v| if v == "--all" { do_all = true; false } else { true });
+    let mut do_clippy = false;
+    filters.retain(|v| if v == "--all" { do_all = true; false } else if v == "--clippy" { do_clippy = true; false } else { true });
 
     let index = crates.index()?;
     let crates_io_crates = index.crates_io_crates()?;
@@ -131,7 +126,12 @@ async fn main() -> Result<(), anyhow::Error> {
         &mut map_iter
     };
 
-    msrv_builds(crates.clone(), db, all_crates).await
+    if do_clippy {
+        let clippy_db = ClippyDb::new(crates.main_data_dir().join("clippy.db"))?;
+        clippy_builds(crates.clone(), db, clippy_db, all_crates).await
+    } else {
+        msrv_builds(crates.clone(), db, all_crates).await
+    }
 }
 
 async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn Iterator<Item = &Crate>) -> Result<(), anyhow::Error> {
@@ -472,13 +472,13 @@ fn run_and_analyze_versions(db: &BuildDb, docker: &Docker, versions: &[CrateToRu
 }
 
 fn prepare_docker(docker: &mut Docker) -> Result<(), anyhow::Error> {
-    for &p in &["git", "registry", "target", "job_inputs"] {
-        let p = Path::new(TEMP_JUNK_DIR).join(p);
-        let _ = std::fs::create_dir_all(p);
+    for &p in &["registry/src", "target/debug", "registry/git", "registry/index/github.com-1ecc6299db9ec823/.cache", "registry/index/index.crates.io-6f17d22bba15001f/.cache"] {
+        let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join(p));
     }
-    for &p in &["registry/src", "registry/cache"] {
+    for &p in &["git", "target", "job_inputs", "registry", "registry/cache/github.com-1ecc6299db9ec823", "registry/cache/index.crates.io-6f17d22bba15001f"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
-        let _ = std::fs::remove_dir_all(p);
+        let _ = std::fs::create_dir_all(&p);
+        let _ = chownperm(&p, true).inspect_err(|e| warn!("can't chown workdir {p:?}: {e}"));
     }
     // let _ = Command::new("chmod").arg("-R").arg("a+rwX").arg(TEMP_JUNK_DIR).status()?;
     // let _ = Command::new("chown").arg("-R").arg("4321:4321").arg(TEMP_JUNK_DIR).status()?;
@@ -501,8 +501,8 @@ fn prepare_docker(docker: &mut Docker) -> Result<(), anyhow::Error> {
 
     // force index update
     docker.run_script("cargo install libc --vers 99.9.9 --color=always || true", &[
-        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", false),
-        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", false),
+        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", Mount::Delegated),
+        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", Mount::Delegated),
     ], None)?;
 
     Ok(())
@@ -600,10 +600,10 @@ fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_chann
     );
 
     docker.run_script(&script, &[
-        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", false),
-        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", false),
-        (&format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/cargo_target", false),
-        (&format!("{}", job_inputs_root.display()), "/home/rustyuser/job_inputs:ro", false),
+        (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", Mount::Delegated),
+        (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", Mount::Delegated),
+        (&format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/cargo_target", Mount::Delegated),
+        (&format!("{}", job_inputs_root.display()), "/home/rustyuser/job_inputs:ro", Mount::Rw),
     ], Some(out_chan))?;
 
     Ok(())

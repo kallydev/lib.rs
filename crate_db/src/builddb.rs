@@ -510,7 +510,7 @@ impl BuildDb {
                 });
                 match existing {
                     Ok(existing) => {
-                        if existing.is_better(&new_compat) {
+                        if !new_compat.is_better(&existing) || existing.is_better(&new_compat) {
                             continue;
                         }
                     },
@@ -522,9 +522,10 @@ impl BuildDb {
             }
 
             for (origin, origin_str, ver, rustc_version, new_compat, reason) in to_insert {
-                info!("https://lib.rs/compat/{}#{} R.{}={:?} ({})", origin.package_name_icase(), ver, rustc_version, new_compat, reason);
                 let result_str = new_compat.as_char().to_string();
                 insert.execute([origin_str.as_str(), &ver, &rustc_version, &result_str, reason])?;
+                let rowid = tx.last_insert_rowid();
+                info!("https://lib.rs/compat/{}#{} R.{}={:?} ({}) rowid={}", origin.package_name_icase(), ver, rustc_version, new_compat, reason, rowid);
             }
         }
         tx.commit()?;
@@ -553,6 +554,73 @@ fn garbage_parse(v: &str) -> SemVer {
         build: semver::BuildMetadata::new("parse_error").expect("et tu"),
     })
 }
+
+
+pub struct ClippyDb {
+    pub(crate) conn: Mutex<Connection>,
+}
+
+impl UnwindSafe for ClippyDb {}
+impl RefUnwindSafe for ClippyDb {}
+
+impl ClippyDb {
+    pub fn new(path: impl AsRef<Path>) -> Result<Self> {
+        let db = Connection::open(path.as_ref())?;
+        db.execute_batch("
+            PRAGMA busy_timeout = 5000;
+            CREATE TABLE IF NOT EXISTS crates (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                origin          TEXT NOT NULL UNIQUE,
+                version         TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS clippy_results (
+                id INTEGER NOT NULL,
+                count INTEGER NOT NULL,
+                code TEXT NOT NULL,
+                msg TEXT
+            );
+            CREATE INDEX IF NOT EXISTS clippy_results_id on clippy_results(id);
+            CREATE INDEX IF NOT EXISTS clippy_results_code on clippy_results(code);
+        ")?;
+        Ok(Self {
+            conn: Mutex::new(db),
+        })
+    }
+
+    pub fn version_built(&self, origin: &Origin) -> Result<Option<SemVer>> {
+        Self::version_built_conn(&self.conn.lock(), origin)
+    }
+
+    fn version_built_conn(conn: &Connection, origin: &Origin) -> Result<Option<SemVer>> {
+        let origin_str = origin.to_str();
+        let mut get = conn.prepare_cached(r"SELECT version FROM crates WHERE origin = ?1")?;
+        let s: Option<String> = get.query_row([&origin_str], |row| row.get(0)).optional()?;
+        Ok(s.and_then(|s| s.parse().ok()))
+    }
+
+    pub fn set(&self, origin: &Origin, ver: &SemVer, warnings: &HashMap<String, (String, u16)>, errors: &HashMap<String, (String, u16)>) -> Result<()> {
+        let origin_str = origin.to_str();
+        let conn = &mut *self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+        let has_newer_ver_already = Self::version_built_conn(&tx, origin)?.is_some_and(|old| old >= *ver);
+        if !has_newer_ver_already {
+            let mut get_id = tx.prepare_cached(r"SELECT id FROM crates WHERE origin = ?1")?;
+            let mut update_crate = tx.prepare_cached(r"INSERT OR REPLACE INTO crates(origin, version) VALUES(?1,?2)")?;
+            let mut clean = tx.prepare_cached(r"DELETE FROM clippy_results WHERE id = ?1")?;
+            let mut ins = tx.prepare_cached(r"INSERT OR IGNORE INTO clippy_results(id, count, code, msg) VALUES(?1,?2,?3,?4)")?;
+            update_crate.execute([&origin_str, &ver.to_string()])?;
+            let id: i64 = get_id.query_row([&origin_str], |row| row.get(0))?;
+            clean.execute([id])?;
+            for (code, (msg, count)) in warnings.iter().chain(errors) {
+                ins.execute((id, *count, code, msg))?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
 
 #[test]
 fn compat_check() {

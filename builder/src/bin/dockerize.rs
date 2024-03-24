@@ -1,27 +1,24 @@
-use std::process::ExitStatus;
 use std::path::Path;
+use anyhow::Context;
+use log::debug;
+use std::process::ExitStatus;
 use std::io;
 use std::process::Command;
 use std::process::Stdio;
-use rand::distributions::Alphanumeric;
-use ahash::{HashSet, HashSetExt};
-use futures::future::try_join_all;
-use log::{debug, error, info, warn};
-use parking_lot::Mutex;
-use rand::seq::SliceRandom;
-use rand::Rng;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use kitchen_sink::running;
 use std::path::PathBuf;
-use std::time::Duration;
 use std::io::{BufRead, BufReader, Write};
-use std::sync::Arc;
 
 pub struct Docker {
     concurrency: u8,
     tag_name: &'static str,
     cwd: PathBuf,
     envs: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Mount {
+    Ro, Delegated, Rw,
 }
 
 impl Docker {
@@ -64,20 +61,25 @@ impl Docker {
         self.concurrency = concurrency;
     }
 
-    pub fn run_script(&self, script: &str, dirs: &[(&str, &str, bool)], out_chan: Option<crossbeam_channel::Sender<Line>>) -> Result<(), anyhow::Error> {
+    pub fn run_script(&self, script: &str, dirs: &[(&str, &str, Mount)], out_chan: Option<crossbeam_channel::Sender<Line>>) -> Result<(), anyhow::Error> {
+        running()?;
+
         let mut cmd = Command::new("docker");
         cmd.current_dir(&self.cwd)
-            .args(["run", "--rm", "-m3500m", "--oom-score-adj=-700", &format!("--cpus={}", self.concurrency)]);
+            .args(["run", "--rm", "-m5500m", "--log-opt=max-size=10m", "--oom-score-adj=-990", &format!("--cpus={}", self.concurrency)]);
 
         for &(from, to, ro_src) in dirs {
-            let ro_src = if ro_src { ":ro" } else { "" };
+            let ro_src = match ro_src { Mount::Ro => ":ro", Mount::Delegated => ":delegated", Mount::Rw => "" };
             cmd.args(["-v", &format!("{from}:{to}{ro_src}")]);
         }
         for env in &self.envs {
             cmd.args(["-e", env]);
         }
+        cmd.args([self.tag_name, "bash", "-c", script]);
 
-        let mut child = cmd.args([self.tag_name, "bash", "-c", script])
+        debug!("Running {cmd:?}");
+
+        let mut child = cmd
             .stdin(Stdio::null())
             .stdout(if out_chan.is_some() { Stdio::piped() } else { Stdio::inherit() })
             .stderr(if out_chan.is_some() { Stdio::piped() } else { Stdio::inherit() })
@@ -113,10 +115,23 @@ pub(crate) enum Line {
 
 fn streamfetch(inp: impl BufRead + Send + 'static, is_stderr: bool, out_chan: crossbeam_channel::Sender<Line>) {
     std::thread::spawn(move || {
-        for line in inp.lines().filter_map(|l| l.ok()) {
+        for line in inp.lines() {
+            let Ok(line) = line else {
+                break;
+            };
             if out_chan.send(if is_stderr { Line::StdErr(line) } else { Line::StdOut(line) }).is_err() {
                 break;
             }
         }
     });
+}
+
+
+pub(crate) fn chownperm(path: &Path, externally_writeable: bool) -> Result<(), anyhow::Error> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut perms = std::fs::metadata(path).with_context(|| format!("{path:?} perms read"))?.permissions();
+    perms.set_mode(if externally_writeable { 0o777 } else { 0o774 });
+    std::fs::set_permissions(path, perms).with_context(|| format!("{path:?} perms set"))?;
+    std::os::unix::fs::lchown(path, Some(4321), Some(4321)).with_context(|| format!("{path:?} chown"))?;
+    Ok(())
 }
