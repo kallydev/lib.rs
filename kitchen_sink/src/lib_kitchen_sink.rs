@@ -3569,7 +3569,7 @@ impl KitchenSink {
                     }
                     if let Some(t) = dep.target() {
                         if !is_compat_relevant_target(t) {
-                            debug!("ignoring {} because target {}", dep.name(), t);
+                            trace!("ignoring {} because target {}", dep.name(), t);
                             continue;
                         }
                     }
@@ -3600,7 +3600,7 @@ impl KitchenSink {
                     let dep_compat = if let Some(cached) = self.crate_rustc_compat_get_cached(&dep_origin) {
                         cached
                     } else {
-                        debug!("recursing to get compat of {}", dep_origin.package_name_icase());
+                        trace!("recursing to get compat of {}", dep_origin.package_name_icase());
                         let dep_rich_crate = self.rich_crate_async(&dep_origin).await.ok()?;
                         self.rustc_compatibility_inner(&dep_rich_crate, in_progress, min_relevant_rustc).await.ok()??
                     };

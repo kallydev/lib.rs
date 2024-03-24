@@ -326,10 +326,10 @@ impl Index {
 
     pub fn update_crate_index(&self) -> Result<(), DepsErr> {
         let new_index = blocking::watch("idxscan", || {
-            let _block_other_writes = self.indexed_crates_lazy.try_read_for(Duration::from_secs(12));
+            let _block_other_writes = self.indexed_crates_lazy.try_read_for(Duration::from_secs(20));
             Self::scan_crates_index(&self.crates_index_path, true)
         })?;
-        let mut locked_index = blocking::watch("idxlock", || self.indexed_crates_lazy.try_write_for(Duration::from_secs(35)))
+        let mut locked_index = blocking::watch("idxlock", || self.indexed_crates_lazy.try_write_for(Duration::from_secs(40)))
             .expect("can't replace crates index copy due to a weirdly long-lived lock");
         *locked_index = new_index;
         Ok(())
@@ -344,17 +344,17 @@ impl Index {
         let mut retry = 3;
         while retry > 0 {
             retry -= 1;
-            let r = self.indexed_crates_lazy.try_read_for(Duration::from_secs(15)).expect("r-deadlock in crates_io_crates");
+            let r = self.indexed_crates_lazy.try_read_for(Duration::from_secs(20)).ok_or(DepsErr::IndexBroken)?;
             if !r.is_empty() {
                 return Ok(r);
             }
             drop(r);
             let mut w = blocking::watch("cl2", || {
-                self.indexed_crates_lazy.try_write_for(Duration::from_secs(30))
-            }).expect("w-deadlock in crates_io_crates");
+                self.indexed_crates_lazy.try_write_for(Duration::from_secs(35))
+            }).ok_or(DepsErr::IndexBroken)?;
             if w.is_empty() {
                 let new_index = blocking::watch("idxs2", || Self::scan_crates_index(&self.crates_index_path, false))
-                    .map_err(|e| { error!("scan_crates_index failure! {e}"); e })?;
+                    .inspect_err(|e| error!("scan_crates_index failure! {e}"))?;
                 assert!(!new_index.is_empty());
                 *w = new_index;
             }
