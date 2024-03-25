@@ -763,7 +763,7 @@ impl KitchenSink {
         let mut now = Utc::now().date_naive();
         let mut day_of_year = now.ordinal0() as usize;
         if day_of_year < 7 {
-            now -= chrono::Duration::days(8);
+            now -= chrono::Duration::try_days(8).unwrap();
             day_of_year = now.ordinal0() as usize;
         }
         let curr_year = now.year() as u16;
@@ -937,7 +937,7 @@ impl KitchenSink {
         let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
 
         if missing_data_days > 0 {
-            now -= chrono::Duration::days(missing_data_days as _);
+            now -= chrono::Duration::try_days(missing_data_days as _).unwrap();
         }
 
         for i in (1..=num_weeks).rev() {
@@ -946,7 +946,7 @@ impl KitchenSink {
             let mut any_set = false;
 
             for d in 0..7 {
-                let this_date = date + chrono::Duration::days(d);
+                let this_date = date + chrono::Duration::try_days(d).unwrap();
                 let year = this_date.year() as u16;
                 if year != curr_year {
                     curr_year = year;
@@ -1136,13 +1136,13 @@ impl KitchenSink {
                 let missing_data_days = summed_days[0..day_of_year as usize].iter().copied().rev().take_while(|&s| s == 0).count().min(7);
 
                 if missing_data_days > 0 {
-                    now -= chrono::Duration::days(missing_data_days as _);
+                    now -= chrono::Duration::try_days(missing_data_days as _).unwrap();
                 }
 
                 // TODO: make it an iterator
                 let mut total = 0;
                 for i in 0..30 {
-                    let this_date = now - chrono::Duration::days(i);
+                    let this_date = now - chrono::Duration::try_days(i).unwrap();
                     let year = this_date.year() as u16;
                     if year != curr_year {
                         curr_year = year;

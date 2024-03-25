@@ -124,7 +124,7 @@ async fn main() {
                     .and_then(|h| h.to_str().ok())
                     .and_then(|d| DateTime::parse_from_rfc2822(d).ok())
                     .map(|d| d.with_timezone(&Utc)) {
-                    if lastmod > Utc::now() - chrono::Duration::seconds(48 * 3600) {
+                    if lastmod > Utc::now() - chrono::Duration::try_seconds(48 * 3600).unwrap() {
                         date_of_file = lastmod;
                     } else {
                         anyhow::bail!("last-modified says {lastmod}; db dump became stale?");
@@ -250,7 +250,7 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
     let incidents: Vec<_> = DOWNLOAD_SPAM_INCIDENTS.iter().filter_map(|&Incident {start,end,headroom,lookaround,names}| {
         let start = date_from_str(start).unwrap();
         // otherwise it won't have enough before/after data
-        if earliest_date_available > start - chrono::Duration::days(lookaround.into()) {
+        if earliest_date_available > start - chrono::Duration::try_days(lookaround.into()).unwrap() {
             return None;
         }
         Some(Incident {
@@ -267,8 +267,8 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
     for (crate_id, name) in crates {
         let crate_vers = versions_by_crate.get(crate_id).expect(name);
         for &Incident { start, end, headroom, lookaround, .. } in incidents.iter().filter(|i| i.names.is_empty() || i.names.contains(name.as_str())) {
-            let min_date = start - chrono::Duration::days(lookaround.into());
-            let max_date = end + chrono::Duration::days(lookaround.into());
+            let min_date = start - chrono::Duration::try_days(lookaround.into()).unwrap();
+            let max_date = end + chrono::Duration::try_days(lookaround.into()).unwrap();
 
             for version_id in crate_vers.iter().map(|row| row.id) {
                 if let Some(dl) = downloads.get_mut(&version_id) {
