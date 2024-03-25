@@ -106,6 +106,7 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
 
 /// Compare letters case-insensitively and ignore separator char differences
 #[must_use]
+#[allow(clippy::trivially_copy_pass_by_ref)]
 pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
     if a.is_empty() || b.is_empty() {
         return false;

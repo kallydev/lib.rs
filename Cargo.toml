@@ -74,6 +74,7 @@ manual_range_contains = "allow" # range contains looks awful
 needless_raw_string_hashes = "allow" # I want them consistent
 get_first = "allow" # 0 is clearer
 type_complexity = "allow" # I know
+new_without_default = "allow" # I still want new
 map_unwrap_or = "allow" # breaks code due to type inference
 cast_possible_truncation = "allow" # that's why I cast
 cast_sign_loss = "allow" # that's why I cast
