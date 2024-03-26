@@ -497,7 +497,7 @@ impl BuildDb {
             let mut to_insert = Vec::with_capacity(rows.len());
 
             for &SetCompatMulti { origin, ver, rustc_version, compat: new_compat, reason } in rows {
-                if rustc_version < 18 {
+                if rustc_version < 14 {
                     error!("Bogus compat data: {:?}", (origin, ver, rustc_version, new_compat));
                     continue;
                 }

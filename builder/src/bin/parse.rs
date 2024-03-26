@@ -14,11 +14,29 @@ pub(crate) struct CompilerMessageInner {
     pub level: String,
     pub message: Option<String>,
     pub code: Option<CompilerMessageCode>,
+    #[serde(default)]
+    pub spans: Vec<CompilerMessageSpan>,
 }
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CompilerMessageCode {
     pub code: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CompilerMessageSpan {
+    #[serde(default)]
+    pub text: Vec<CompilerMessageSpanText>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct CompilerMessageSpanText {
+    #[serde(default)]
+    pub highlight_end: usize,
+    #[serde(default)]
+    pub highlight_start: usize,
+    #[serde(default)]
+    pub text: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -39,6 +57,15 @@ pub(crate) struct CompilerMessage {
     #[serde(default)]
     pub filenames: Vec<String>,
     pub success: Option<bool>,
+}
+
+impl CompilerMessageInner {
+    pub fn span_text(&self) -> Option<&str> {
+        self.spans.iter()
+            .flat_map(|s| &s.text)
+            .filter(|t| t.highlight_start > 0 && t.highlight_end > 0)
+            .find_map(|t| t.text.get(t.highlight_start-1 .. t.highlight_end-1))
+    }
 }
 
 impl CompilerMessage {
@@ -734,6 +761,8 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (77, "round_ties_even"),
 (77, "slice_first_last_chunk"),
 (77, "slice_group_by"),
+(78, "io_error_from_try_reserve"),
+(78, "read_shared_stdin"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
@@ -797,6 +826,8 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.contains("non-Apple OS") ||
                         desc.contains("non-Windows OS") ||
                         desc.contains(" in `winapi`") || // we can't test windows
+                        desc.contains("error: failed to create directory") || // perms bork
+                        desc.contains("could not execute process `/home/") || // mysterious docker fs failure
                         desc.starts_with("error: could not parse/generate dep") ||
                         desc.starts_with("couldn't create a temp dir:") {
                         return Err(format!("• err: broken build, ignoring: {desc}")); // oops, our bad
@@ -982,8 +1013,20 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                        desc.starts_with("enum variants on type aliases are experimental") {
                         findings.crates.insert((Some(36), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
                     }
+                    else if desc.starts_with("`transmute` is not allowed in constant functions") {
+                        findings.crates.insert((Some(55), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("deriving `Default` on enums is experimental") {
+                        findings.crates.insert((Some(61), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
                     else if desc.starts_with("`let...else` statements are unstable") {
                         findings.crates.insert((Some(63), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("where clauses on associated types are unstable") {
+                        findings.crates.insert((Some(64), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("functions in traits cannot be declared `async`") {
+                        findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
                     }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||

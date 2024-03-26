@@ -22,6 +22,7 @@ const CONCURRENCY: u8 = 7; // builds in parallel
 mod dockerize;
 
 const MAX_OLD_VERSIONS: usize = 2;
+const MAX_TARBALL_CHECKS: usize = 0;
 
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 76;
 const DOCKERFILE_PRELUDE: &str = r#"
@@ -370,7 +371,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
         candidates.truncate(5); // don't waste time on broken crates
     }
 
-    try_join_all(candidates.iter_mut().take(1).map(|c| async move {
+    try_join_all(candidates.iter_mut().take(MAX_TARBALL_CHECKS).map(|c| async move {
         let meta = crates.crate_files_summary_from_crates_io_tarball(&c.crate_name, &c.version.to_string()).await?;
         let msrv = crates.index_msrv_from_manifest(&Origin::from_crates_io_name(&c.crate_name), &meta.manifest)?;
         if msrv > 1 {
