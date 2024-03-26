@@ -511,6 +511,9 @@ impl KitchenSink {
             info!("free disk space: {}MiB", free_mib);
             if free_mib < 500 {
                 error!("Refusing to start due to lack of free disk space on {}", data_path.display());
+                let _ = std::fs::remove_dir_all("/var/tmp/crates_env");
+                let _ = std::fs::remove_dir_all(data_path.join("tarballs"));
+                let _ = std::fs::remove_dir_all(data_path.join("git"));
                 return Err(KitchenSinkErr::NoDiskSpace.into());
             }
         }
