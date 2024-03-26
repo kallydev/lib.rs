@@ -569,7 +569,7 @@ static DEPRECATED_README_REGEX: Lazy<Regex> = Lazy::new(||
 /// Returns reason
 #[must_use]
 pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
-    if k.version().contains("deprecated") || k.version() == "0.0.0" || k.version() == "0.0.1" {
+    if k.version().contains("deprecated") {
         return Some("version");
     }
     if k.maintenance() == MaintenanceStatus::Deprecated {
@@ -687,7 +687,7 @@ pub fn is_autopublished(k: &RichCrateVersion) -> bool {
 #[must_use]
 pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> Option<&'static str> {
     if version.contains("reserved") || version.contains("placeholder") {
-        return Some("version");
+        return Some("reserved-version");
     }
     if let Some(desc) = description {
         if is_reserved_boilerplate_text(desc) {
@@ -707,7 +707,7 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     let first_author = authors.next();
     let multiple_authors = authors.next().is_some();
     if !multiple_authors && first_author.is_some_and(|a| a.name.as_deref() == Some("...")) {
-        return Some("author"); // spam by mahkoh
+        return Some("spam-author"); // spam by mahkoh
     }
     if let Some(reason) = is_squatspam_partial(k.version(), k.description()) {
         return Some(reason);
@@ -715,7 +715,7 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     if let Some(readme) = k.readme() {
         match &readme.markup {
             Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
-                return Some("readme text");
+                return Some("reserved-readme");
             }
         }
     }

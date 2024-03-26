@@ -751,7 +751,13 @@ impl KitchenSink {
         if age_days > 365 * 6 {
             return true;
         }
-        age_days > 365 * 4 && score < 0.25
+        if age_days > 365 * 4 && score < 0.25 {
+            return true;
+        }
+        if let Some(depr) = self.is_marked_deprecated_reason(k.origin()) {
+            return matches!(depr.as_str(), "version" | "reserved-description" | "reserved-version" | "reserved-readme");
+        }
+        false
     }
 
     pub async fn crate_ranking_for_builder(&self, origin: &Origin) -> KResult<f64> {

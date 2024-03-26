@@ -562,8 +562,11 @@ impl Reindexer {
             temp_inp.downloads_per_month_minus_most_downloaded_user = downloads_per_month_or_equivalent.saturating_sub(biggest as u32);
         }
 
-        let is_deprecated = is_deprecated(k);
+        let mut is_deprecated = is_deprecated(k);
         crates.update_deprecation_status(k.origin(), is_deprecated);
+        if k.version() == "0.0.0" || k.version() == "0.0.1" {
+            is_deprecated = Some("0ver");
+        }
 
         let temp_score = ranking::crate_score_temporal(&temp_inp);
         let overall = OverallScoreInputs {

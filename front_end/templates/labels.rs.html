@@ -7,11 +7,13 @@
   @if ver.is_yanked() {
     <span title="this version has been deleted" class="yanked">yanked</span>
   } else {
-    @if unmaintained {
+    @if unmaintained || reason == "description-unmaintained" {
       <span class="yanked">unmaintained</span>
     } else {
       @if ver.maintenance() == MaintenanceStatus::Deprecated {
-        <span class="yanked">deprecated</span>
+        <span class="yanked" title="explicitly deprecated @reason">deprecated</span>
+      } else if reason == "version" || reason == "deprecated-repo" || reason == "description-deprecated" || reason == "readme-depr" {
+        <span class="yanked" title="auto-detected from @reason">deprecated</span>
       }
       @if ver.maintenance() == MaintenanceStatus::AsIs && reason == "archived" {
         <span title="as-is" class="yanked">archived</span>
