@@ -1172,7 +1172,8 @@ impl KitchenSink {
         Ok(match origin {
             Origin::CratesIo(name) => {
                 let now = Utc::now().date_naive();
-                if let Some(total) = self.downloads_per_month_from_history(origin, now, denoised).kontext("Cached downloads stats")? {
+                let dll = block_in_place("dl/y", || self.downloads_per_month_from_history(origin, now, denoised)).kontext("Cached downloads stats")?;
+                if let Some(total) = dll {
                     return Ok(Some(total));
                 }
                 // Downloads are scraped daily, so <1 day crates need a fallback
