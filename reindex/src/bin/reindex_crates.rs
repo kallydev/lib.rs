@@ -576,7 +576,7 @@ impl Reindexer {
             is_sub_component,
             is_internal: is_internal_crate && !has_many_direct_rev_deps,
             is_autopublished: is_autopublished(k),
-            is_deprecated: is_deprecated.is_some(),
+            is_deprecated: is_deprecated.is_some() && !too_big_to_fail(k.origin()),
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
             is_squatspam: ablocklist_banned || distrusted || is_squatspam(k).is_some(),
@@ -593,6 +593,12 @@ impl Reindexer {
 
         Ok((downloads_per_month, score))
     }
+}
+
+/// The premature deprecatio of the YAML crates made a mess.
+/// Keep them anyway, because they're still the best option.
+fn too_big_to_fail(origin: &Origin) -> bool {
+    matches!(origin, Origin::CratesIo(name) if name == "serde-yaml" || name == "yaml-rust")
 }
 
 fn print_res<T>(res: Result<T, anyhow::Error>) {
