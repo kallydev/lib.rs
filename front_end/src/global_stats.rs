@@ -275,6 +275,8 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     }
 
     let sum_scale = 100. / sum as f64;
+    let mut prev_stable = None;
+    let mut prev_nightly = None;
     out.into_iter()
         .filter(|&(_, nightly, ..)| !nightly)
         .filter(|&(ver, ..)| ver >= 65 || ver % 5 == 0)
@@ -284,6 +286,18 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
             let nightly = total_nightly as f64 * sum_scale;
 
             (ver, stable as f32, nightly as f32)
+        })
+        .filter(|&(_, stable, nightly)| {
+            // don't show extra column if it's within 0.1%
+            let looks_the_same = prev_stable.is_some_and(|prev| prev + 0.01 >= stable) &&
+                prev_nightly.is_some_and(|prev| prev + 0.01 >= nightly);
+            if looks_the_same {
+                false
+            } else {
+                prev_stable = Some(stable);
+                prev_nightly = Some(nightly);
+                true
+            }
         })
         .collect()
 }
