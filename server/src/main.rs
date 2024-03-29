@@ -1651,11 +1651,11 @@ impl ServerState {
             Purge::Crate(o) => {
                 let mut urls = vec![
                     format!("https://lib.rs{}", url.crate_by_origin(o)),
-                    format!("https://lib.rs{}", url.reviews(o)),
                     format!("https://lib.rs{}", url.install(o)),
                     format!("https://lib.rs{}", url.features(o, None)),
                 ];
-                if let Some(p) = url.all_versions(o) { urls.push(format!("https://lib.rs{p}")) }
+                if let Some(p) = url.reviews(o) { urls.push(format!("https://lib.rs{p}")); }
+                if let Some(p) = url.all_versions(o) { urls.push(format!("https://lib.rs{p}")); }
                 urls
             }
         };

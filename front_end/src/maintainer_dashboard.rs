@@ -353,7 +353,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::ContainsBinaries(kinds) => {
                     (1, "Published crate contains binary files".into(), format!("The crate contains binary files ({kinds}). Crates are meant to be compiled from source. Please check that you haven't published temporary build files by accident. If you have test fixtures, consider excluding them from crates-io tarball, since Cargo doesn't run tests from crates-io packages.").into(),
-                    Some(("Audit page".into(), urler.reviews(&origin).into())))
+                    urler.reviews(&origin).map(|url| ("Audit page".into(), url.into())))
                 },
                 Warning::Chonky(size) => {
                     extended_desc = Some("Check that large files weren't included by accident. Note that tarballs uploaded to crates.io can't be used to run examples or tests, so it's fine to exclude them and their data files. You can use the exclude property in Cargo.toml to minimize crate's download size. Crates.io keeps all versions of all crates forever, so this storage adds up.");
@@ -395,7 +395,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (1, "Could not find the crate in the repository".into(), format!("Make sure the main branch of {repo_url} contains the Cargo.toml for the crate. If you have forked the crate, change the repository property in Cargo.toml to your fork's URL.").into(), None)
                 },
                 Warning::Advisory(id, description) => {
-                    (3, format!("Reported security advisory {id}").into(), description.into_string().into(), Some(("All crate audits".into(), urler.reviews(&origin).into())))
+                    (3, format!("Reported security advisory {id}").into(), description.into_string().into(), urler.reviews(&origin).map(|url| ("All crate audits".into(), url.into())))
                 },
                 Warning::ImplicitFeatures(features) => {
                     let feature = features[0].as_str();

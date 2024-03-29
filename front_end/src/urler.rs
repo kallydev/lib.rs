@@ -111,12 +111,12 @@ impl Urler {
     }
 
     #[must_use]
-    pub fn reviews(&self, origin: &Origin) -> String {
+    pub fn reviews(&self, origin: &Origin) -> Option<String> {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}/audit", Encoded::str(lowercase_name))
+                Some(format!("/crates/{}/audit", Encoded::str(lowercase_name)))
             },
-            _ => unreachable!(),
+            _ => None,
         }
     }
 

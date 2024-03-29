@@ -137,7 +137,9 @@
     <nav><ul>
       @if !c.ver.is_yanked() {
         @if c.show_audit_link {
-          <li><a href="@url.reviews(c.ver.origin())" class="button">Audit</a></li>
+          @if let Some(revlink) = url.reviews(c.ver.origin()) {
+            <li><a href="@revlink" class="button">Audit</a></li>
+          }
         }
         @if !c.blocklist_must_remove_data && !c.banned {
           <li><a href="@url.install(c.ver.origin())" class="button">Install</a></li>
@@ -356,7 +358,7 @@
                   @for (last, f) in c.suspicious_binary_files.iter().take(6).identify_last() {
                     (<b>@f.kind</b>, @c.format_kbytes(f.size)) <span>@f.path.display()</span>@if !last {,}
                   }
-                  @if c.suspicious_binary_files.len() > 6 { <a href="@url.reviews(c.ver.origin())">and @(c.suspicious_binary_files.len()-6) more</a>.}
+                  @if c.suspicious_binary_files.len() > 6 { <a href="@url.reviews(c.ver.origin()).unwrap_or_default()">and @(c.suspicious_binary_files.len()-6) more</a>.}
                 </p>
               }
             </section>
