@@ -322,7 +322,6 @@ const EXAMPLES_PER_BUCKET: usize = 5;
 fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, ksink: &KitchenSink, now: DateTime<Utc>) -> Result<(), BoxErr> {
     let mut num_releases = HashMap::new();
     let mut crate_sizes = HashMap::new();
-    let mut licenses = HashMap::new();
     let mut num_deps = HashMap::new();
     let mut age = HashMap::new();
     let mut maintenance = HashMap::new();
@@ -359,11 +358,6 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
                     };
                     insert_hist_item(&mut crate_sizes, size_kib as u32, name);
                 }
-                if let Some(t) = licenses.get_mut(&latest.license) {
-                    *t += 1;
-                } else {
-                    licenses.insert(latest.license.clone(), 1);
-                }
 
                 insert_hist_item(&mut num_deps, deps.get(&latest.id).map(|d| d.as_slice()).unwrap_or_default().len() as u32, name);
             }
@@ -377,11 +371,6 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
     ksink.index_stats_histogram("maintenance", maintenance)?;
     ksink.index_stats_histogram("languish", languish)?;
 
-    // histogram cache doesn't support string keys
-    let fudge = licenses.into_iter().enumerate().map(|(i, (lic, num))| {
-        (i as u32, (num, vec![lic])) // TODO: normalize license names/parse spdx
-    }).collect();
-    ksink.index_stats_histogram("licenses-hack", fudge)?;
 
     Ok(())
 }
