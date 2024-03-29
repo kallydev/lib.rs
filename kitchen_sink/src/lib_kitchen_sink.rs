@@ -1734,7 +1734,7 @@ impl KitchenSink {
             if let Some(s) = package.documentation() {words.push(s);}
             if let Some(s) = package.repository() {words.push(s);}
 
-            Self::capitalized_name(&package.name, words.into_iter())
+            Self::find_capitalized_name(&package.name, words.into_iter())
         };
 
         let has_buildrs = files.has("build.rs");
@@ -3178,7 +3178,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    fn capitalized_name<'a>(name: &str, source_sentences: impl Iterator<Item = &'a str>) -> String {
+    fn find_capitalized_name<'a>(name: &str, source_sentences: impl Iterator<Item = &'a str>) -> String {
         let mut ch = name.chars();
         let mut first_capital = String::with_capacity(name.len());
         first_capital.extend(ch.next().unwrap().to_uppercase());
@@ -3188,7 +3188,7 @@ impl KitchenSink {
         let lcname = &*name.as_ascii_lowercase();
         let shouty = &*name.as_ascii_uppercase();
         for s in source_sentences {
-            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && crate_name_fuzzy_eq(w, lcname)) {
+            for s in s.split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '_').filter(|&w| w != lcname && crate_name_fuzzy_eq(w, lcname) && w.chars().any(|c| c.is_ascii_uppercase())) {
                 let mut points = 2;
                 if lcname.len() > 2 {
                     if s[1..] != lcname[1..] {
