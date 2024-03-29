@@ -648,6 +648,7 @@ fn parse_crate_owners(file: impl Read) -> Result<CrateOwners, BoxErr> {
 }
 
 #[derive(Deserialize)]
+#[allow(unused)]
 struct TeamRow {
     avatar: Box<str>,
     /// ID not of the org login, but membership within the org
@@ -679,6 +680,7 @@ fn parse_teams(file: impl Read) -> Result<Teams, BoxErr> {
 
 #[derive(Deserialize)]
 struct UserRow {
+    #[allow(unused)]
     avatar: Box<str>,
     github_id: i32, // there is -1 :(
     login: SmolStr,
@@ -708,14 +710,13 @@ struct CrateVersionRowMin {
     crate_size: Option<NonZeroU64>,
     created_at: DateTime<Utc>,
     id: CrateVersionId,
-    license: String,
-    num: String, // ver
+    num: SmolStr, // ver
     yanked: bool,
 }
 
 #[derive(Deserialize, Debug)]
 #[allow(unused)]
-struct CrateVersionRow {
+struct CrateVersionRow<'a> {
     #[serde(with = "hex")]
     checksum: [u8; 32],
     crate_id: CrateId,
@@ -725,28 +726,14 @@ struct CrateVersionRow {
     downloads: u64,
     features: String, // json
     id: CrateVersionId,
-    license: String,
-    links: Option<String>,
-    num: String, // ver
+    #[serde(borrow)]
+    license: &'a str,
+    #[serde(borrow)]
+    links: Option<&'a str>,
+    num: SmolStr, // ver
     published_by: Option<u32>,
-    rust_version: Option<String>,
-    updated_at: String,
-    yanked: char,
-}
-
-#[derive(Deserialize, Debug)]
-struct CrateVersionRowOld {
-    crate_id: CrateId,
-    crate_size: Option<NonZeroU64>,
-    #[serde(deserialize_with = "date_fudge")]
-    created_at: DateTime<Utc>,
-    downloads: u64,
-    features: String, // json
-    id: CrateVersionId,
-    license: String,
-    num: String, // ver
-    published_by: Option<u32>,
-    updated_at: String,
+    rust_version: Option<&'a str>,
+    updated_at: &'a str,
     yanked: char,
 }
 
@@ -758,30 +745,11 @@ fn parse_versions(file: impl Read) -> Result<VersionsMap, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let row = r.deserialize::<CrateVersionRow>(None).with_context(|| format!("{r:?}")).or_else(|_| {
-            let n = r.deserialize::<CrateVersionRowOld>(None).with_context(|| format!("{r:?}"))?;
-            Ok::<_, BoxErr>(CrateVersionRow {
-             checksum: [0; 32],
-             crate_id: n.crate_id,
-             crate_size: n.crate_size,
-             created_at: n.created_at,
-             downloads: n.downloads,
-             features: n.features,
-             id: n.id,
-             license: n.license,
-             links: None,
-             num: n.num,
-             published_by: n.published_by,
-             updated_at: n.updated_at,
-             yanked: n.yanked,
-             rust_version: None,
-            })
-        })?;
+        let row = r.deserialize::<CrateVersionRow<'_>>(None).with_context(|| format!("{r:?}"))?;
         out.entry(row.crate_id).or_insert_with(Vec::new).push(CrateVersionRowMin {
             crate_size: row.crate_size,
             created_at: row.created_at,
             id: row.id,
-            license: row.license,
             num: row.num,
             yanked: row.yanked == 't',
         });
