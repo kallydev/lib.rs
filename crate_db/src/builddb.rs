@@ -370,7 +370,7 @@ impl BuildDb {
     }
 
     // Assume semver-compatible crates don't break compat
-    pub fn postprocess_compat_optimistic_lax_msrv(compat: &mut CompatByCrateVersion) {
+    pub fn postprocess_compat_optimistic_lax_msrv(compat: &mut CompatByCrateVersion, max_spread: u16) {
         let mut prev: Option<(_, &SemVer)> = None;
         let mut changes_left = 0; // change only a few versions, because MSRV could vary over time
         for (ver, c) in compat.iter_mut() {
@@ -378,7 +378,7 @@ impl BuildDb {
                 Some((prev_oldest_ok_c, prev_ver)) if changes_left > 0 && ver.major == prev_ver.major && ver.pre == prev_ver.pre && (ver.major != 0 || ver.minor == prev_ver.minor) && prev_oldest_ok_c > c.newest_bad().unwrap_or(0) => {
                     let new_oldest_ok = c.oldest_ok_certain().unwrap_or(999);
                     if new_oldest_ok <= prev_oldest_ok_c {
-                        changes_left = 8;
+                        changes_left = max_spread;
                     } else if (ver.minor != prev_ver.minor || ver.major == 0 || !ver.pre.is_empty()) && new_oldest_ok > prev_oldest_ok_c {
                         changes_left -= 1;
                     }
@@ -391,7 +391,7 @@ impl BuildDb {
                 },
                 _ => {
                     prev = c.oldest_ok_certain().zip(Some(ver));
-                    changes_left = 8;
+                    changes_left = max_spread;
                 },
             }
         }
@@ -524,8 +524,7 @@ impl BuildDb {
             for (origin, origin_str, ver, rustc_version, new_compat, reason) in to_insert {
                 let result_str = new_compat.as_char().to_string();
                 insert.execute([origin_str.as_str(), &ver, &rustc_version, &result_str, reason])?;
-                let rowid = tx.last_insert_rowid();
-                info!("https://lib.rs/compat/{}#{} R.{}={:?} ({}) rowid={}", origin.package_name_icase(), ver, rustc_version, new_compat, reason, rowid);
+                info!("https://lib.rs/compat/{}#{ver} R.{rustc_version}={new_compat:?} ({reason})", origin.package_name_icase());
             }
         }
         tx.commit()?;

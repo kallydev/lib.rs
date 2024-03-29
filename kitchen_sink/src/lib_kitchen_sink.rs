@@ -3525,7 +3525,7 @@ impl KitchenSink {
     pub async fn rustc_compatibility(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
         let mut c = self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap();
-        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c);
+        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 8);
         Ok(c)
     }
 
@@ -3533,7 +3533,9 @@ impl KitchenSink {
     #[cold]
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
-        Ok(self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap())
+        let mut c = self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap();
+        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 6);
+        Ok(c)
     }
 
     pub async fn category_first_published_timestamps(&self) -> KResult<HashMap<SmolStr, Vec<u64>>> {
@@ -3548,7 +3550,7 @@ impl KitchenSink {
             // TODO: apply rustc_release_from_date
             all.par_iter_mut().for_each(|(_, v)| {
                 BuildDb::postprocess_compat(v);
-                BuildDb::postprocess_compat_optimistic_lax_msrv(v);
+                BuildDb::postprocess_compat_optimistic_lax_msrv(v, 12);
             });
             Ok(all)
         }).await?
