@@ -197,9 +197,8 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
         }
         n += 1;
 
-        let header = file.header();
-        let size = header.size()?;
-        let path = header.path()?;
+        let size = file.size();
+        let path = file.path()?;
         let Ok(relpath) = path.strip_prefix(&prefix) else {
             warn!("unexpected path prefix {path:?} for {crate_name} {ver}");
             return Err(UnarchiverError::InvalidPath(path.into_owned()));
