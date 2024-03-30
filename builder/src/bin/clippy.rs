@@ -1,3 +1,4 @@
+use rand::seq::SliceRandom;
 use rand::Rng;
 use crate::dockerize::chownperm;
 use crate::dockerize::Mount;
@@ -330,6 +331,8 @@ struct Batch<'a> {
     already_tried: HashSet<SmolStr>,
     // adding deps searches same things a lot
     already_tried_ver: HashSet<String>,
+
+    pub borked: HashSet<SmolStr>,
 }
 
 #[derive(Debug)]
@@ -344,6 +347,10 @@ enum AddResult {
 impl Batch<'_> {
     async fn add_one(&mut self, crate_version: &Version) -> Result<AddResult, anyhow::Error> {
         running()?;
+
+        if self.borked.contains(crate_version.name()) {
+            return Ok(AddResult::Incompatible);
+        }
 
         if self.already_tried.contains(crate_version.name()) {
             return Ok(AddResult::Dupe);
@@ -478,7 +485,7 @@ impl Batch<'_> {
 
     // true if some, returns number of new direct deps it will cost
     fn can_add_to_batch(&self, crate_version: &Version) -> Option<usize> {
-        if self.batch.contains_key(crate_version.name()) || self.already_tried.contains(crate_version.name()) {
+        if self.batch.contains_key(crate_version.name()) || self.already_tried.contains(crate_version.name()) || self.borked.contains(crate_version.name()) {
             return None;
         }
 
@@ -543,6 +550,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         batch: Default::default(),
         already_tried: Default::default(),
         already_tried_ver: Default::default(),
+        borked: Default::default(),
         links: Default::default(),
         kitchen_sink: &*crates,
         clippy_db: &clippy_db,
@@ -582,17 +590,19 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
 async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &PathBuf, crates: &KitchenSink, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<(), anyhow::Error> {
     running()?;
 
-    let list = batch.take();
+    let mut list = batch.take();
     if list.is_empty() {
         return Ok(());
     }
 
+    list.shuffle(&mut thread_rng());
+
     match build_batch(&list, docker, jobs_dir, crates).await {
-        Ok(by_crate) => {
-            save_batch_results(&by_crate, clippy_db, build_db)?;
+        Ok(mut results_by_crate) => {
+            save_batch_results(&results_by_crate, clippy_db, build_db)?;
             for c in &list {
                 let key = (c.krate.origin().clone(), c.version.clone());
-                if !by_crate.contains_key(&key) {
+                if !results_by_crate.contains_key(&key) {
                     running()?;
                     // TODO: detect if it's a proc macro - won't build by itself
                     warn!("Crate in batch did not build: https://lib.rs/crates/{}#{}", c.krate.name(), c.version);
@@ -600,18 +610,21 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
                         Ok(redone) => {
                             save_batch_results(&redone, clippy_db, build_db)?;
                             if !redone.contains_key(&key) {
+                                batch.borked.insert(c.krate.name().into());
                                 error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
                                 let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
                                 clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                             }
+                            results_by_crate.extend(redone); // maybe this build also fixed other missing builds
                         },
                         Err(e) => {
+                            running()?;
+                            batch.borked.insert(c.krate.name().into());
                             error!("https://lib.rs/crates/{} can't be built, marking as done anyway: {e}", c.krate.name());
                             let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
                             clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                         }
                     }
-                    break; // one is enough to make progress, rest will be handled another time
                 }
             }
         },
