@@ -1442,7 +1442,7 @@ impl KitchenSink {
 
     /// Skips rust-toolchain and .cargo dir
     pub async fn decompress_crate_tarball(&self, name: &str, ver: &str, dest_dir: &Path) -> Result<(), KitchenSinkErr> {
-        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
+        let tarball = self.download_crate_tarball(name, ver).await?;
         let (_g, stop) = Stop::new();
 
         let name = name.to_owned();
@@ -1455,8 +1455,12 @@ impl KitchenSink {
         .map_err(KitchenSinkErr::from)).await?
     }
 
+    pub async fn download_crate_tarball(&self, name: &str, ver: &str) -> Result<Vec<u8>, KitchenSinkErr> {
+        timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await
+    }
+
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
-        let tarball = timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await?;
+        let tarball = self.download_crate_tarball(name, ver).await?;
         let (_g, stop) = Stop::new();
 
         let name = name.to_owned();
@@ -3229,7 +3233,7 @@ impl KitchenSink {
     }
 
     #[tracing::instrument(level = "debug", skip_all)]
-    async fn checkout_repo(&self, repo: Repo, shallow: bool) -> KResult<crate_git_checkout::Repository> {
+    pub async fn checkout_repo(&self, repo: Repo, shallow: bool) -> KResult<crate_git_checkout::Repository> {
         running()?;
 
         let git_checkout_path = self.git_checkout_path.clone();

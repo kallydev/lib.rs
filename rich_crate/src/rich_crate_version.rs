@@ -161,6 +161,11 @@ impl RichCrateVersion {
         self.repo.as_ref()
     }
 
+    #[inline]
+    #[must_use] pub fn repository_vcs_info(&self) -> (Option<&str>, Option<&[u8; 20]>) {
+        (self.derived.path_in_repo.as_deref(), self.derived.vcs_info_git_sha1.as_ref())
+    }
+
     #[must_use]
     pub fn file_in_http_repo_url(&self, file_name: &str) -> Option<String> {
         self.repository().map(|repo| {
