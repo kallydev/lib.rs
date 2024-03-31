@@ -358,15 +358,18 @@ impl Collector {
         data.try_reserve(size_limit as usize).unwrap();
         file_data.take(size_limit).read_to_end(&mut data)?;
 
+        if let Some(desc) = check_for_binaries(&data, last_file_path) {
+            self.suspicious_binary_files.push((last_file_path.to_owned(), desc, size));
+            warn!("Found suspicious binary {desc} ({size}B) in {path_match:?} {}", last_file_path.display());
+            return Ok(());
+        }
+
         let str_data = match String::from_utf8(data) {
-            Ok(s) => s,
+            Ok(s) => {
+                s
+            },
             Err(e) => {
                 let bytes = &*e.into_bytes();
-                if let Some(desc) = check_for_binaries(bytes, last_file_path) {
-                    self.suspicious_binary_files.push((last_file_path.to_owned(), desc, size));
-                    warn!("Found suspicious binary {desc} ({size}B) in {path_match:?} {}", last_file_path.display());
-                    return Ok(());
-                }
                 debug!("{} ({size}B {path_match:?}) is not UTF-8 encoded", last_file_path.display());
                 if content_is_irrelevant {
                     return Ok(());
@@ -641,6 +644,15 @@ fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
 }
 
 fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
+    if let Some(file_name) = path.file_name() {
+        if file_name == "configure" && data.starts_with(b"#! /bin/sh") {
+            return Some("autotools obfuscated code")
+        }
+        if file_name == "configure.ac" {
+            return Some("obscure autoconf code")
+        }
+    }
+
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
     Some(match data {
         [0xCE,0xFA,0xED,0xFE,..] |

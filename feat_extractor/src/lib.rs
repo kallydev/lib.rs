@@ -622,6 +622,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
 #[must_use]
 pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     match name {
+        "autotools" => true, // tens of thousands of unreviewable lines of code are a supply chain risk: CVE-2024-3094
         // fundamentally unsound
         "str-concat" => true,
         "extprim" => true, // does not compile due to const_fn unstable feature
