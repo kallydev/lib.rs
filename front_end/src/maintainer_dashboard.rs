@@ -390,9 +390,13 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 },
                 Warning::NotFoundInRepo => {
                     let repo = k.repository_http_url();
-                    let repo_url = repo.as_ref().map_or("???", |r| &r.project_url);
+                    let repo_url = repo.as_ref().map_or("the crate's repo (which you need to specify)", |r| &r.project_url);
                     extended_desc = Some("If it's a newly released crate, it's possible we haven't finished indexing the repository yet.");
                     (1, "Could not find the crate in the repository".into(), format!("Make sure the main branch of {repo_url} contains the Cargo.toml for the crate. If you have forked the crate, change the repository property in Cargo.toml to your fork's URL.").into(), None)
+                },
+                Warning::VCSInfoMissing => {
+                    extended_desc = Some("To protect against supply chain attacks similar to CVE-2024-3094, lib.rs will soon start flagging non-reproducible packages without public source code as suspicious. Currently only git repositories are supported (but may be hosted anywhere, not just GitHub). If you'd like a different SCM supported, please file a feature request.");
+                    (2, "The Cargo package has no git commit information".into(), format!("Before publishing a package, make sure all packaged files are committed to the repository, and there are no \"dirty\" files. Push this commit to crate's public repository.").into(), None)
                 },
                 Warning::Advisory(id, description) => {
                     (3, format!("Reported security advisory {id}").into(), description.into_string().into(), urler.reviews(&origin).map(|url| ("All crate audits".into(), url.into())))

@@ -55,6 +55,8 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     // so only complain about crates with multiple releases
     if all.versions().len() > 1 && !k.has_path_in_repo() && warnings.get(&Warning::NoRepositoryProperty).is_none() && !warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_))) {
         warnings.insert(Warning::NotFoundInRepo);
+    } else if k.repository_vcs_info().1.is_none() {
+        warnings.insert(Warning::VCSInfoMissing);
     }
 
     // This uses dates, not semvers, because we care about crates giving signs of life,

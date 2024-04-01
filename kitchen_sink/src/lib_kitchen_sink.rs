@@ -151,6 +151,8 @@ pub enum Warning {
     ErrorCloning(Box<str>),
     #[error("The crate is not in the repository")]
     NotFoundInRepo,
+    #[error("Cargo did not save git commit hash")]
+    VCSInfoMissing,
     #[error("{} URL is a broken link: {}", _0, _1)]
     BrokenLink(Box<str>, Box<str>),
     #[error("Bad category: {}", _0)]
