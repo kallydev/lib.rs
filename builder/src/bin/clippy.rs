@@ -600,6 +600,8 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
     match build_batch(&list, docker, jobs_dir, crates).await {
         Ok(mut results_by_crate) => {
             save_batch_results(&results_by_crate, clippy_db, build_db)?;
+            // rebuilding entire large batches wastes too much time
+            let mut retries_left = 1+(list.len()/4).min(5);
             for c in &list {
                 let key = (c.krate.origin().clone(), c.version.clone());
                 if !results_by_crate.contains_key(&key) {
@@ -624,6 +626,11 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
                             let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
                             clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                         }
+                    }
+                    if retries_left > 0 {
+                        retries_left -= 1;
+                    } else {
+                        break; // enough
                     }
                 }
             }
@@ -795,7 +802,7 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], host_
 
     let mut members = String::new();
     let mut patches = String::new();
-    let mut combined_lockfile = HashSet::new();
+    let mut combined_lockfile = HashMap::<SmolStr, LockfilePackage>::default();
     for (c, host_dir, rel_dir) in &crates {
         use std::fmt::Write;
 
@@ -810,11 +817,20 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], host_
         let lock = std::fs::read_to_string(host_dir.join("Cargo.lock")).ok()
             .and_then(|l| toml::from_str::<Lockfile>(&l).inspect_err(|e| warn!("lock {e}")).ok());
         if let Some(lock) = lock {
-            combined_lockfile.extend(lock.package.into_iter()
+            for p in lock.package.into_iter()
                 .filter(|p| p.source.as_deref().map_or(true, |s| s == "registry+https://github.com/rust-lang/crates.io-index"))
                 .filter(|p| !all_ws_crate_names.contains(p.name.as_str()))
-                .take(500)
-            );
+                .take(500) {
+                match combined_lockfile.entry(SmolStr::from(&p.name)) {
+                    Entry::Occupied(mut e) => if e.get().version < p.version {
+                        e.insert(p);
+                    },
+                    Entry::Vacant(e) => {
+                        e.insert(p);
+                    },
+                }
+            }
+
         }
     }
 
@@ -859,7 +875,7 @@ strip = "none"
     if !combined_lockfile.is_empty() {
         let lockfile = toml::to_string(&Lockfile {
             version: 3,
-            package: combined_lockfile.into_iter().collect(),
+            package: combined_lockfile.into_values().collect(),
         }).context("new lockfile")?;
         debug!("Lockfile {lockfile}");
         let cargo_lock_path = host_dest_dir.join("Cargo.lock");
