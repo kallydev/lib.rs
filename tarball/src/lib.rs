@@ -383,7 +383,7 @@ impl Collector {
             },
         };
 
-        if str_data.trim_start().is_empty() {
+        if str_data.trim_start().is_empty() && path_match != ReadAs::Lib {
             return Ok(());
         }
 

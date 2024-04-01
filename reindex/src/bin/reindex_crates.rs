@@ -579,7 +579,7 @@ impl Reindexer {
             is_deprecated: is_deprecated.is_some() && !too_big_to_fail(k.origin()),
             is_crates_io_published: k.origin().is_crates_io(),
             is_yanked: k.is_yanked(),
-            is_squatspam: ablocklist_banned || distrusted || is_squatspam(k).is_some(),
+            is_squatspam: ablocklist_banned || distrusted || is_squatspam(k).map(|s| debug!("spam crate {s}")).is_some(),
             // Check out https://web3isgoinggreat.com
             is_vaporware_or_ponzi_scheme: k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies"),
             ablocklist_deadend: ablocklist_hidden || ablocklist_banned,

@@ -228,6 +228,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
         let mut warnings = Vec::with_capacity(w.len());
         for w in w.into_iter().filter(|w| !matches!(w, Warning::BrokenLink(..))) { // FIXME: BrokenLink these are unreliable ;(
             let mut extended_desc = None;
+            // severity = higher is worse/more severe
             let (severity, title, desc, url) = match w {
                 Warning::NoRepositoryProperty => (3, Cow::Borrowed("No repository property"), Cow::Borrowed("Specify git repository URL in Cargo.toml to help users find more information, contribute, and for lib.rs to read more info."), None::<(Cow<'static, str>, Cow<'static, str>)>),
                 Warning::NoReadmeProperty => (if k.readme().is_some() {1} else {2}, "No readme property".into(), "Specify path to a README file for the project, so that information about is included in the crates.io tarball.".into(), None),
@@ -298,7 +299,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                         } else {
                             "Easy way to bump dependencies: cargo install cargo-edit; cargo upgrade -i; Also check out Dependabot service on GitHub."
                         });
-                    (1+severity/40, format!("Dependency {name} {req} is {}outdated", match severity {
+                    ((1+severity/50).min(2), format!("Dependency {name} {req} is {}outdated", match severity {
                         0..=10 => "slightly ",
                         11..=30 => "a bit ",
                         31..=80 => "",
@@ -364,9 +365,13 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     (1, "*-sys crate without links property".into(), format!("If this crate uses C libraries with public symbols, consider adding links = \"{}\" to crate's Cargo.toml to avoid other libraries colliding with them. Note that the links property adds exclusivity to dependency resolution, but doesn't do any linking.", k.short_name().trim_end_matches("-sys").trim_start_matches("lib")).into(), None)
                 },
                 Warning::Reserved(reason) => {
-                    debug!("identified by: {reason}");
-                    extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                    (1, "Crate is 'reserved'".into(), "Please be respectful of crates.io and don't squat crate names.".to_string().into(), None)
+                    if reason.contains("junk") {
+                        (2, "Crate contains junk files".into(), "The crate contains boilerplate Rust files with no real functionality.".to_string().into(), None)
+                    } else {
+                        debug!("identified by: {reason}");
+                        extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
+                        (1, "Crate is 'reserved'".into(), "Please be respectful of crates.io and don't squat crate names.".to_string().into(), None)
+                    }
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
                     let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };

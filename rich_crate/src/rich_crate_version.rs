@@ -594,9 +594,7 @@ fn check_is_sys(has_bin: bool, is_proc_macro: bool, has_buildrs: bool, has_links
         (has_links ||
             (
                 external_ffi_bindings ||
-                name.ends_with("-sys") ||
-                    name.ends_with("_sys")
-
+                name.ends_with("-sys") || name.ends_with("-src") || name.ends_with("_sys")
                 // _dll suffix is a false positive
             ))
 }
