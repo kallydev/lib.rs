@@ -1,6 +1,7 @@
 @use crate::templates::base_html;
 @use crate::templates::labels_html;
 @use crate::templates::downloads_html;
+@use crate::templates::search_icon_html;
 @use crate::templates::deps_list_html;
 @use crate::limit_text_len;
 @use crate::limit_text_len_mid;
@@ -22,6 +23,7 @@
   <header id="package" @if c.ver.is_yanked() || c.ver.is_spam() || c.banned {class="yanked"}
     else {@if c.ver.is_nightly() {class="nightly"}}>
     <div class="inner-col">
+    @:search_icon_html()
     <div class="breadcrumbs" typeof="BreadcrumbList">
     <h1>
       <span property="itemListElement" typeof="ListItem"><a accesskey="s" property="item"

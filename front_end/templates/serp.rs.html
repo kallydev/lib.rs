@@ -1,5 +1,6 @@
 @use crate::iter::IdentifyLast;
 @use crate::templates::base_html;
+@use crate::templates::search_icon_html;
 @use crate::Urler;
 @use crate::limit_description_len;
 @use crate::SearchPage;
@@ -12,6 +13,9 @@
 
 <header id="serp">
     <div class="inner-col">
+        @if let SearchKind::Keyword(_) = p.query {
+            @:search_icon_html()
+        }
         <div class="breadcrumbs">
             <h1><a href="/">Lib.rs</a></h1>
             <span class="categories has-keywords"> ›
@@ -39,7 +43,7 @@
         </div>
         @if let SearchKind::Query(query) = p.query {
             <form role="search" id=search method="get" action="/search">
-                <input accesskey="s" placeholder="name, keywords, description" autocapitalize="off" autocorrect="off" autocomplete="off" tabindex="1" type=search value="@query" name=q><button type=submit>Search</button>
+                <input accesskey="s" placeholder="name, keywords, description" autocapitalize="off" autocorrect="off" spellcheck="false"autocomplete="off" tabindex="1" type=search id=search_q value="@query" name=q><button type=submit>Search</button>
             </form>
             @if !p.dym.is_empty() {
                 <p>

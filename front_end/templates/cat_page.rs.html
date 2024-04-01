@@ -4,6 +4,7 @@
 @use crate::limit_description_len;
 @use crate::templates::base_html;
 @use crate::templates::labels_html;
+@use crate::templates::search_icon_html;
 @use crate::Urler;
 @use rich_crate::Origin;
 @use kitchen_sink::SortOrder;
@@ -13,6 +14,7 @@
 @:base_html(&p.page(), {
     <header id="category" class="cat-@p.cat.slug">
         <div class="inner-col">
+            @:search_icon_html()
             <div class="breadcrumbs" typeof="BreadcrumbList">
             <h1>
               <span property="itemListElement" typeof="ListItem">
