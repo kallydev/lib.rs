@@ -1,4 +1,5 @@
 #![allow(clippy::type_complexity)]
+#![allow(clippy::unreadable_literal)]
 
 use crate::CATEGORIES;
 use ahash::{HashMap, HashSet, HashSetExt};

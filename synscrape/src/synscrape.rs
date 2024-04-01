@@ -95,7 +95,7 @@ impl ModuleScraper<'_, '_> {
                         }
                     }
                 },
-                _ => {},
+                Meta::List(_) => {},
             }
         }
 

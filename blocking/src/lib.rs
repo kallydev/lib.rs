@@ -1,5 +1,6 @@
 use ahash::HashMap;
 use log::{error, info, log, warn};
+use tokio::time::error::Elapsed;
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::fmt::Display;
@@ -33,11 +34,22 @@ where F: FnOnce() -> R {
     }
 }
 
-pub async fn awatch<F, R>(label: impl Display, cb: F) -> R where F: Future<Output=R> {
-    let mut label = label.to_string();
-    label.push('@');
-    let _guard = set(label);
-    cb.await
+pub fn awatch<'a, F, R>(label_display: impl Display, cb: F) -> impl Future<Output = R> + 'a where F: Future<Output = R> + 'a {
+    let label = format!("{label_display}@");
+    async move {
+        let _guard = set(label);
+        cb.await
+    }
+}
+
+pub fn timeout<'a, T: 'a, E: From<Elapsed> + 'a>(label: impl Display, time: u16, f: impl Future<Output = Result<T, E>> + Send + 'a) -> impl Future<Output = Result<T, E>>  + Send + 'a {
+    let fut = async move {
+        match tokio::time::timeout(Duration::from_secs(time.into()), f).await {
+            Ok(r) => r,
+            Err(elapsed) => Err(E::from(elapsed)),
+        }
+    };
+    awatch(label, fut)
 }
 
 fn lock_it() -> MutexGuard<'static, Option<LockMap>> {

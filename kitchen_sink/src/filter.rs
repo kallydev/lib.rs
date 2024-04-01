@@ -98,13 +98,13 @@ impl ImageOptimAPIFilter {
             return Some((width, height));
         }
         debug!("is uncached, needs fetching: {image_url}");
-        blocking::watch(format!("img miss {image_url}"), move || {
+        blocking::watch(format_args!("img miss {image_url}"), move || {
             let rt = self.handle.enter();
             let _g = block_on(blocking::awatch("throtl", timeout_at(deadline.into(), self.throttle.acquire()))).ok()?;
             let image_url_owned = image_url.to_owned();
             let cache = Arc::clone(&self.cache);
             let cache_future = blocking::awatch("spw1n", self.handle.spawn(timeout_at(deadline.into(), async move {
-                blocking::awatch(&format!("inner img {image_url_owned}"), cache.get_json(&image_url_owned, api_url, |f| f)).await
+                blocking::awatch(format!("inner img {image_url_owned}"), cache.get_json(&image_url_owned, api_url, |f| f)).await
             })));
             let ImageOptimImageMeta { width, height } = blocking::watch("blockon im", || block_on(cache_future))
                 .map_err(|e| warn!("spawn failed for {image_url}: {e}")).ok()?

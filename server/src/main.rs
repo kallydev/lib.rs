@@ -1494,7 +1494,7 @@ fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<
 #[inline(never)]
 async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time: u32, allow_stale: bool, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, purge: Purge) -> Result<Rendered, anyhow::Error> {
     let l = RenderLock::new(cache_file_name);
-    let _g = blocking::awatch(format!("render lock {cache_file_name}"), l.lock()).await;
+    let _g = blocking::awatch(format_args!("render lock {cache_file_name}"), l.lock()).await;
 
     let cache_file = state.page_cache_dir.join(cache_file_name);
     if let Ok(modified) = fs::metadata(&cache_file).and_then(|m| m.modified()) {

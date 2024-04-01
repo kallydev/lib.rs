@@ -371,8 +371,8 @@ impl CrateDb {
     ///    finds location of the crate within the repo, adding extra precision to the
     ///    crate's repo URL (needed for e.g. GitHub README relative links), and adds
     ///    interesting relationship information for crates.
-    pub async fn index_repo_crates(&self, repo: &Repo, paths_and_names: impl Iterator<Item = (impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)>) -> FResult<()> {
-        let repo = repo.canonical_git_url();
+    pub async fn index_repo_crates(&self, repo_url: &Repo, paths_and_names: impl Iterator<Item = (impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)>) -> FResult<()> {
+        let repo = repo_url.canonical_git_url();
         self.with_write("index_repo_crates", |tx| {
             let mut insert_repo = tx.prepare_cached("INSERT OR IGNORE INTO repo_crates (repo, path, crate_name, revision) VALUES (?1, ?2, ?3, ?4)")
                 .map_err(|e| Error::Db(e, "repo prep"))?;
@@ -420,8 +420,8 @@ impl CrateDb {
         }).await
     }
 
-    pub async fn parent_crate(&self, repo: &Repo, child_name: &str) -> FResult<Option<Origin>> {
-        let repo_url = repo.canonical_git_url();
+    pub async fn parent_crate(&self, repo_url: &Repo, child_name: &str) -> FResult<Option<Origin>> {
+        let repo_url_str = repo_url.canonical_git_url();
         let paths = self.with_read("parent_crate", move |conn| {
             let mut q = conn.prepare_cached("SELECT rc.path, rc.crate_name, MAX(0.5 + c.ranking * c.recent_downloads)
                 FROM repo_crates rc
@@ -430,18 +430,18 @@ impl CrateDb {
                 GROUP BY rc.crate_name -- there may be duplicate names
                 LIMIT 200")
                 .map_err(|e| Error::Db(e, "parent"))?;
-            let tmp = q.query_map([&repo_url], |r| {
+            let tmp = q.query_map([&repo_url_str], |r| {
                 Ok((r.get_ref(0)?.as_str()?.into(), (r.get_ref(1)?.as_str()?.into(), r.get(2)?)))
             })?;
             Ok(tmp.collect::<Result<HashMap<SmolStr, (SmolStr, f32)>, _>>()?)
         }).await?;
 
-        Ok(find_parent_in_repo(paths, repo, child_name))
+        Ok(find_parent_in_repo(paths, repo_url, child_name))
     }
 
     /// additions and removals
-    pub async fn index_repo_changes(&self, repo: &Repo, changes: &[RepoChange]) -> FResult<()> {
-        let repo = repo.canonical_git_url();
+    pub async fn index_repo_changes(&self, repo_url: &Repo, changes: &[RepoChange]) -> FResult<()> {
+        let repo_url_str = repo_url.canonical_git_url();
         self.with_write("index_repo_changes", |tx| {
             let mut insert_change = tx.prepare_cached("INSERT OR IGNORE INTO repo_changes (repo, crate_name, replacement, weight) VALUES (?1, ?2, ?3, ?4)")?;
             for change in changes {
@@ -449,11 +449,11 @@ impl CrateDb {
                     RepoChange::Replaced { ref crate_name, ref replacement, weight } => {
                         assert!(Origin::is_valid_crate_name(crate_name));
                         assert!(Origin::is_valid_crate_name(replacement));
-                        insert_change.execute((&repo, crate_name.as_str(), Some(replacement.as_str()), weight))
+                        insert_change.execute((&repo_url_str, crate_name.as_str(), Some(replacement.as_str()), weight))
                     },
                     RepoChange::Removed { ref crate_name, weight } => {
                         assert!(Origin::is_valid_crate_name(crate_name));
-                        insert_change.execute((&repo, crate_name.as_str(), None::<&str>, weight))
+                        insert_change.execute((&repo_url_str, crate_name.as_str(), None::<&str>, weight))
                     },
                 }?;
             }
@@ -461,12 +461,12 @@ impl CrateDb {
         }).await
     }
 
-    pub async fn path_in_repo(&self, repo: &Repo, crate_name: &str) -> FResult<Option<String>> {
-        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, repo, crate_name)).await
+    pub async fn path_in_repo(&self, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
+        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, repo_url, crate_name)).await
     }
 
-    pub fn path_in_repo_tx(conn: &Connection, repo: &Repo, crate_name: &str) -> FResult<Option<String>> {
-        let repo = repo.canonical_git_url();
+    pub fn path_in_repo_tx(conn: &Connection, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
+        let repo = repo_url.canonical_git_url();
         let mut get_path = conn.prepare_cached("SELECT path FROM repo_crates WHERE repo = ?1 AND crate_name = ?2")
             .map_err(|e| Error::Db(e, "pir"))?;
         none_rows(get_path.query_row((repo, crate_name), |row| row.get(0))).map_err(|e| Error::Db(e, "path_in_repo"))
@@ -1083,7 +1083,7 @@ fn unprefixed(mut s: &str) -> &str {
     s.trim_start_matches("rust").trim_start_matches("lib")
 }
 
-fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo: &Repo, child_name: &str) -> Option<Origin> {
+fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo_url: &Repo, child_name: &str) -> Option<Origin> {
     if paths.len() <= 1 {
         return None;
     }
@@ -1113,9 +1113,9 @@ fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo: &Repo,
         }
     }
 
-    let repo_name = repo.repo_name().unwrap_or_default();
+    let repo_name = repo_url.repo_name().unwrap_or_default();
     let repo_base_name = unprefixed(repo_name);
-    let url_owner_name = repo.url_owner_name().unwrap_or_default();
+    let url_owner_name = repo_url.url_owner_name().unwrap_or_default();
 
     // if there's no dir hierarchy, make one by names and ranking
     let mut by_hier_score: Vec<_> = paths.iter().map(|(path, (name, rank))| {

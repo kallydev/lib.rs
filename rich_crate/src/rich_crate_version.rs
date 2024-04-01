@@ -602,7 +602,7 @@ fn check_is_sys(has_bin: bool, is_proc_macro: bool, has_buildrs: bool, has_links
 pub struct RichDep {
     pub enabled_by_default: bool,
     pub target_specific: bool,
-    /// Don't show only_for_features
+    /// Don't show `only_for_features`
     pub display_as_optional: bool,
     pub package: SmolStr,
     pub user_alias: SmolStr,
