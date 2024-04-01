@@ -206,6 +206,7 @@ pub enum Warning {
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
+#[allow(unused_qualifications)]
 pub enum KitchenSinkErr {
     #[error("git checkout: {}", _0)]
     GitCheckoutFailed(String, String),
@@ -357,6 +358,7 @@ fn panic_to_str(s: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+#[allow(unused_qualifications)]
 impl From<crates_io_client::Error> for KitchenSinkErr {
     #[cold]
     fn from(e: crates_io_client::Error) -> Self {
@@ -952,7 +954,7 @@ impl KitchenSink {
         }
 
         for i in (1..=num_weeks).rev() {
-            let date = now - chrono::Duration::weeks(i.into());
+            let date = now - chrono::Duration::try_weeks(i.into()).unwrap();
             let mut total = 0;
             let mut any_set = false;
 
