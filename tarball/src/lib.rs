@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
 
+pub mod comparator;
+
 pub use manifest::DetailedFeatures;
 
 pub use udedokei::synscrape::ModuleScrape;

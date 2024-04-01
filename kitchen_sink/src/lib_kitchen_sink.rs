@@ -3,6 +3,7 @@ mod ablocklist;
 mod yearly;
 
 use log::{trace, debug, info, warn, error};
+use tokio::task::yield_now;
 use core::sync::atomic::Ordering::Relaxed;
 use feat_extractor::KeywordsInputs;
 use rich_crate::extract_doc_comments;
@@ -1118,11 +1119,11 @@ impl KitchenSink {
 
         let (_g, stop) = Stop::new();
         timeout("c", 200, blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
-            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &stop)
+            let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &package, &stop)
                 .map_err(|e| KitchenSinkErr::GitCheckoutFailed(package.to_string(), e.to_string()))?;
             if let Some(v) = pkg_ver.remove(&*package) {
-                let versions: Vec<_> = v.into_iter().map(|(num, timestamp)| {
-                    let date = Utc.timestamp_opt(timestamp, 0).unwrap();
+                let versions: Vec<_> = v.into_iter().map(|(num, release)| {
+                    let date = Utc.timestamp_opt(release.timestamp, 0).unwrap();
                     CrateVersion {
                         num: num.into(),
                         yanked: false,
@@ -3239,7 +3240,7 @@ impl KitchenSink {
     #[tracing::instrument(level = "debug", skip_all)]
     pub async fn checkout_repo(&self, repo: Repo, shallow: bool) -> KResult<crate_git_checkout::Repository> {
         running()?;
-
+        yield_now().await;
         let git_checkout_path = self.git_checkout_path.clone();
         timeout(&format!("checkout-{repo:?};shal={shallow}"), 100, spawn_blocking(move || {
             crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)

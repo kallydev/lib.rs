@@ -44,7 +44,7 @@ pub fn running() -> Result<(), KitchenSinkErr> {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Stop(Arc<AtomicU32>);
+pub struct Stop(Arc<AtomicU32>);
 
 impl Stop {
     pub fn new() -> (Self, Arc<AtomicU32>) {

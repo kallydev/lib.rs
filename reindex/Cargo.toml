@@ -11,6 +11,7 @@ crate_db = { path = "../crate_db", version = "0.4.0" }
 github_info = { path = "../github_info", version = "0.9" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 blocking = { path = "../blocking" }
+tarball = { path = "../tarball" }
 repo_url = { path = "../repo_url" }
 util = { path = "../util" }
 categories = { path = "../categories" }
@@ -21,6 +22,7 @@ render_readme = { path = "../render_readme" }
 feat_extractor = { path = "../feat_extractor" }
 ranking = { path = "../ranking" }
 parking_lot = "0.12.0"
+hex = "0.4.3"
 udedokei = { path = "../udedokei" }
 tokio = { workspace = true }
 futures = "0.3.24"

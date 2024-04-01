@@ -1,5 +1,5 @@
 use crate::iter::HistoryIter;
-use cargo_toml::{Manifest, Package};
+use cargo_toml::{Inheritable, Manifest, Package};
 use git2::build::RepoBuilder;
 use git2::{Blob, Commit, ObjectType, Reference, Tree};
 pub use git2::{Oid, Repository};
@@ -14,7 +14,8 @@ use std::process::Command;
 use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
 use std::{fs, io};
-use util::PushString;
+use util::{PushString, SmolStr};
+pub use git2::Error as GitError;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -348,18 +349,49 @@ struct State {
     since: Option<usize>,
 }
 
-pub type PackageVersionTimestamps = HashMap<String, HashMap<String, i64>>;
+#[derive(Debug, Clone)]
+pub struct PackageVersionTimestamp {
+    pub timestamp: i64,
+    pub commit: [u8; 20],
+    pub inner_path: String,
+}
 
-pub fn find_versions(repo: &Repository, stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
+pub type PackageVersionTimestamps = HashMap<String, HashMap<String, PackageVersionTimestamp>>;
+
+pub fn tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr, Result<Commit<'r>, Error>)>, Error> {
+    let tags = repo.tag_names(None)?;
+    let mut tags: Vec<_> = tags.iter().filter_map(|n| n).collect();
+    // prefer v1.2.3 tags, avoid plain names
+    tags.sort_by_key(|&tag_name| {
+        let (has_prefix, name) = if let Some(n) = tag_name.strip_prefix(package_name) {
+            (true, n.trim_start_matches(|c: char| c.is_ascii_punctuation()))
+        } else {
+            (false, tag_name)
+        };
+        (!has_prefix, !name.starts_with('v'), !name.contains(|c: char| c.is_ascii_digit()), name)
+    });
+
+    Ok(tags.into_iter().map(|tag| {
+        let res = repo.find_reference(&format!("refs/tags/{tag}")).and_then(|r| r.peel_to_commit()).map_err(From::from);
+        (SmolStr::from(tag), res)
+    }).collect())
+}
+
+pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
-    for commit in repo.tag_names(None)?.iter()
-        .flatten()
-        .filter_map(|tag| repo.find_reference(&format!("refs/tags/{tag}")).map_err(|e| error!("bad tag {tag}: {e}")).ok())
-        .filter_map(|r| r.peel_to_commit().map_err(|e| error!("bad ref/tag: {e}")).ok())
-    {
+    for (tag, commit) in tags(repo, package)? {
+        let commit = match commit {
+            Ok(c) => c,
+            Err(e) => {
+                error!("Bad tag {tag}: {e}");
+                continue;
+            }
+        };
         for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
             if let Some(pkg) = f.manifest.package {
-                add_package(&mut package_versions, pkg, &commit);
+                if pkg.name == package {
+                    add_package(&mut package_versions, pkg, f.inner_path, &commit);
+                }
             }
         }
     }
@@ -376,18 +408,30 @@ fn is_alnum(q: &str) -> bool {
     q.as_bytes().iter().copied().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
-fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, commit: &Commit<'_>) {
+fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, inner_path: String, commit: &Commit<'_>) {
     if pkg.name.is_empty() || !is_alnum(&pkg.name) {
         info!("bad crate name {}", pkg.name);
         return;
     }
+    let Inheritable::Set(version) = pkg.version else {
+        return;
+    };
 
     // Find oldest occurence of each version, assuming it's a release date
-    let time_epoch = commit.time().seconds();
+    let timestamp = commit.time().seconds();
+    let commit = commit.id().as_bytes().try_into().unwrap();
     #[allow(deprecated)]
     let ver_time = package_versions.entry(pkg.name).or_default()
-        .entry(pkg.version.unwrap()).or_insert(time_epoch);
-    *ver_time = (*ver_time).min(time_epoch);
+        .entry(version).or_insert(PackageVersionTimestamp {
+            timestamp,
+            commit,
+            inner_path: inner_path.clone(),
+        });
+    if ver_time.timestamp > timestamp {
+        ver_time.timestamp = timestamp;
+        ver_time.commit = commit;
+        ver_time.inner_path = inner_path;
+    }
 }
 
 /// Callback gets added, removed, number of commits ago.
@@ -409,7 +453,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
             // Find oldest occurence of each version, assuming it's a release date
             if let Some(pkg) = f.manifest.package {
-                add_package(&mut package_versions, pkg, &commit);
+                add_package(&mut package_versions, pkg, f.inner_path, &commit);
             }
 
             older_deps.extend(f.manifest.dependencies.into_keys());
