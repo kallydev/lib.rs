@@ -441,7 +441,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/api/crates/{crate}/downloads.json", web::get().to(handle_crate_api_downloads))
             .route("/crates/{crate}/reverse_dependencies", web::get().to(handle_crate_reverse_dependencies_redir))
             .route("/crates/{crate}/crev", web::get().to(handle_crate_reviews_redirect))
-            .route("/crates/{crate}/audit", web::get().to(handle_crate_reviews))
+            .route("/crates/{crate}/audit", web::get().to(handle_crate_audit_reviews))
             .route("/~{author}", web::get().to(handle_author))
             .route("/~{author}/dash", web::get().to(handle_maintainer_dashboard_html))
             .route("/~{author}/dash.xml", web::get().to(handle_maintainer_dashboard_xml))
@@ -1340,7 +1340,7 @@ async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
+async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crev for {:?}", crate_name);
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1358,7 +1358,7 @@ async fn handle_crate_reviews(req: HttpRequest) -> Result<HttpResponse, ServerEr
                 use std::error::Error;
                 error!("cargo vet fail: {e} {:?}", e.source());
             }).unwrap_or_default();
-            front_end::render_crate_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
+            front_end::render_crate_audit_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
             mark_server_still_alive(&state);
             Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cdn_cache: true, enc: None, cache_time: 24 * 3600, refresh: false, last_modified: None })

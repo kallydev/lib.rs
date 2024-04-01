@@ -245,11 +245,11 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
 }
 
 /// See `crev.rs.html`
-pub async fn render_crate_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
+pub async fn render_crate_audit_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crev::ReviewsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
-    templates::crev_html(out, &urler, &c).context("crev page io")?;
+    let c = crev::AuditsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
+    templates::audits_html(out, &urler, &c).context("crev page io")?;
     Ok(())
 }
 

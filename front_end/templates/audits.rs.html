@@ -1,12 +1,12 @@
 @use crate::iter::IdentifyLast;
 @use crate::templates::base_html;
 @use crate::format_kbytes;
-@use crate::crev::ReviewsPage;
+@use crate::crev::AuditsPage;
 @use crate::crev::ReviewSet;
 @use crate::crev::Rating;
 @use crate::Urler;
 
-@(url: &Urler, c: &ReviewsPage<'_>)
+@(url: &Urler, c: &AuditsPage<'_>)
 
 @:base_html(&c.page(), {
   <header id="creviews" @if c.ver.is_yanked() {class="yanked"} else {@if c.ver.is_nightly() {class="nightly"}}>

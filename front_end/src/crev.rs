@@ -21,7 +21,7 @@ pub(crate) struct VetReviewEx<'a> {
     pub fold: bool,
 }
 
-pub struct ReviewsPage<'a> {
+pub struct AuditsPage<'a> {
     pub(crate) ver: &'a RichCrateVersion,
     pub(crate) markup: &'a Renderer,
     pub(crate) advisories: Vec<Advisory>,
@@ -105,8 +105,8 @@ impl<'a> LegendAccumulator<'a> {
     }
 }
 
-impl<'a> ReviewsPage<'a> {
-    pub(crate) async fn new(crev_reviews: &'a [Review], vet_reviews: &'a [VetReview<'a>], ver: &'a RichCrateVersion, k: &'a KitchenSink, markup: &'a Renderer, url: &Urler) -> ReviewsPage<'a> {
+impl<'a> AuditsPage<'a> {
+    pub(crate) async fn new(crev_reviews: &'a [Review], vet_reviews: &'a [VetReview<'a>], ver: &'a RichCrateVersion, k: &'a KitchenSink, markup: &'a Renderer, url: &Urler) -> AuditsPage<'a> {
         let version: SemVer = ver.version_semver().expect("semver");
         let cargo_crev_origin = Origin::from_crates_io_name("cargo-crev");
         let cargo_vet_origin = Origin::from_crates_io_name("cargo-vet");
