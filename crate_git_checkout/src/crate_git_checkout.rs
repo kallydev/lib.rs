@@ -1,18 +1,19 @@
 use crate::iter::HistoryIter;
 use cargo_toml::{Inheritable, Manifest, Package};
-use git2::build::RepoBuilder;
-use git2::{Blob, Commit, ObjectType, Reference, Tree};
-pub use git2::{Oid, Repository};
+use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RepositoryInitOptions};
+pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
 use lazy_static::lazy_static;
 use log::{debug, error, info, warn};
 use render_readme::Markup;
 use repo_url::Repo;
+use std::cmp::Reverse;
 use std::collections::hash_map::Entry::Vacant;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::Acquire;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use std::{fs, io};
 use util::{PushString, SmolStr};
 pub use git2::Error as GitError;
@@ -25,6 +26,10 @@ pub enum Error {
     Toml(#[from] #[source] cargo_toml::Error),
     #[error("Aborted")]
     Aborted,
+    #[error("Forbidden URL")]
+    ForbiddenURL,
+    #[error("Broken repo?")]
+    BrokenRepo,
     #[error("No disk space")]
     NoDiskSpace,
 }
@@ -93,22 +98,155 @@ fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<
     if repo.is_shallow() {
         let mut origin = repo.find_remote("origin")?;
         if !ALWAYS_SHALLOW.contains(&origin.url().unwrap_or_default()) {
-            origin.fetch(&["master"], None, None)?;
+            let _ = origin.fetch(&["master"], None, None).inspect_err(|e| error!("unshallow master: {e}"));
         }
     }
     Ok(HistoryIter::new(commit.peel_to_commit()?))
 }
 
-pub fn checkout(repo: &Repo, base_path: &Path, shallow: bool) -> Result<Repository, Error> {
-    if let Ok(size) = fs4::available_space(base_path) {
-        let free_mib = size / (1024 * 1024);
-        if free_mib < 3000 {
-            error!("Refusing to git clone due to lack of free disk space {free_mib}MB on {}", base_path.display());
-            return Err(Error::NoDiskSpace)
+pub struct ConnectedRemote<'r> {
+    connection: Remote<'r>,
+}
+
+impl ConnectedRemote<'static> {
+    pub fn new_detached(repo_url: &Repo) -> Result<Self, Error> {
+        let url = checked_repo_url(repo_url)?;
+        let mut connection = Remote::create_detached(url)?;
+        // Connect to the remote and download the list of references
+        connection.connect(git2::Direction::Fetch)?;
+
+        Ok(Self {
+            connection
+        })
+    }
+}
+
+impl<'r> ConnectedRemote<'r> {
+    pub fn new(repository: &'r Repository, origin_name: &str) -> Result<Self, Error> {
+        let mut connection = repository.find_remote(origin_name)?;
+        connection.connect(git2::Direction::Fetch)?;
+        Ok(Self {
+            connection,
+        })
+    }
+
+    pub fn ls(&self) -> Result<Vec<(SmolStr, [u8; 20])>, Error> {
+        let references = self.connection.list()?;
+
+        Ok(references.into_iter().filter_map(|r| {
+            let name = r.name();
+            if let Some(("pulls" | "pull" | "reviewable" | "merge-requests", _)) = name.strip_prefix("refs/").and_then(|rest| rest.split_once('/')) {
+                return None;
+            }
+            let hash = r.oid().as_bytes().try_into().ok()?;
+            Some((name.into(), hash))
+        }).collect())
+    }
+
+    pub fn default_branch(&self) -> Result<SmolStr, Error> {
+        let default_branch = self.connection.default_branch()?;
+        let default_branch = default_branch.as_str().ok_or(Error::BrokenRepo)?;
+        Ok(default_branch.into())
+    }
+
+    pub fn url(&self) -> Result<&str, Error> {
+        self.connection.url().ok_or(Error::BrokenRepo)
+    }
+}
+
+
+/// True if cloned, false if reused
+pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, stop: &AtomicU32) -> Result<Repository, Error> {
+    let (git_repo, is_empty) = open_repository(repo_url, base_path)?;
+
+    if stop.load(Acquire) > 0 {
+        return Err(Error::Aborted);
+    }
+
+    if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_commit()).inspect_err(|e| warn!("{repo_url:?}: {e}")).is_err() {
+        let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
+        fetch_repository(&mut remote, opts, stop)?;
+    }
+    Ok(git_repo)
+}
+
+pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, stop: &AtomicU32) -> Result<(), Error> {
+    let url = remote.url()?;
+
+    if opts.avoid_heavy_repos && HECK_NO.contains(&url) {
+        return Err(Error::ForbiddenURL);
+    }
+
+    let lock = GLOBAL_LOCK.lock().unwrap().entry(url.into()).or_default().clone();
+    let _lock = lock.lock().unwrap();
+
+    if stop.load(Acquire) > 0 {
+        return Err(Error::Aborted);
+    }
+
+    let mut shallow = opts.shallow_depth;
+    if shallow.is_none() && opts.avoid_heavy_repos && ALWAYS_SHALLOW.contains(&url) {
+        shallow = Some(64);
+    }
+
+    let mut cbs = RemoteCallbacks::default();
+    let deadline = opts.deadline;
+    cbs.sideband_progress(move |_| {
+        let timed_out = stop.load(Acquire) != 0 || Instant::now() > deadline;
+        if timed_out {
+            warn!("Repo fetch timed out, aborting git2");
+        }
+        !timed_out
+    });
+    cbs.transfer_progress(move |_| {
+        let timed_out = stop.load(Acquire) != 0 || Instant::now() > deadline;
+        if timed_out {
+            warn!("Repo fetch timed out, aborting git2");
+        }
+        !timed_out
+    });
+
+    let mut f = FetchOptions::default();
+    f.remote_callbacks(cbs);
+    if shallow.is_none() {
+        f.prune(git2::FetchPrune::On);
+    }
+    f.download_tags(AutotagOption::None);
+    if let Some(d) = shallow {
+        f.depth(d as _);
+    }
+
+    let mut refspecs = vec![];
+    // let mut new_head = None;
+
+    for tag in &opts.fetch_tags {
+        refspecs.push(format!("+refs/tags/{tag}:refs/tags/{tag}"));
+    }
+    for sha in &opts.fetch_shas {
+        refspecs.push(format!("+{}:refs/remotes/origin/hash/{}", hex::encode(sha), hex::encode(&sha[..5])));
+    }
+    if refspecs.is_empty() {
+        refspecs.push(format!("+{def}:{def}", def = remote.default_branch()?));
+        // new_head = Some(default_branch.to_string());
+    }
+
+    if stop.load(Acquire) > 0 {
+        return Err(Error::Aborted);
+    }
+
+    debug!("Fetching {refspecs:?} from {url}");
+    if let Err(e) = remote.connection.fetch(&refspecs, Some(&mut f), None) {
+        use git2::ErrorClass;
+        if matches!(e.class(), ErrorClass::Invalid | ErrorClass::Net | ErrorClass::Ssl | ErrorClass::Submodule | ErrorClass::Ssh | ErrorClass::Filesystem) {
+            warn!("Git error: {e}; retrying");
+            // let _ = remote.connection.disconnect();
+            // remote.connection.fetch(&refspecs, Some(&mut f), None)?;
         }
     }
-    let repo = get_repo(repo, base_path, shallow)?;
-    Ok(repo)
+    let _ = remote.connection.update_tips(None, true, AutotagOption::None, None)
+        .inspect_err(|e| warn!("update tips err: {e}"));
+
+    Ok(())
 }
 
 /// at: tree, commit
@@ -163,127 +301,155 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
     Ok(())
 }
 
-fn get_repo(repo: &Repo, base_path: &Path, mut shallow: bool) -> Result<Repository, git2::Error> {
+pub struct CloneOptions {
+    pub shallow_depth: Option<u32>,
+    pub avoid_heavy_repos: bool,
+    pub deadline: Instant,
+    pub fetch_tags: Vec<String>,
+    pub fetch_shas: Vec<[u8; 20]>,
+    pub update: bool,
+}
+
+impl CloneOptions {
+    pub fn shallow(shallow: bool) -> Self {
+        Self {
+            shallow_depth: shallow.then_some(64),
+            avoid_heavy_repos: true,
+            deadline: Instant::now() + Duration::from_secs(60),
+            fetch_tags: vec![],
+            fetch_shas: vec![],
+            update: false,
+        }
+    }
+}
+
+impl Default for CloneOptions {
+    fn default() -> Self {
+        Self::shallow(false)
+    }
+}
+
+fn checked_repo_url(repo_url: &Repo) -> Result<String, Error> {
+    let url = repo_url.canonical_git_url();
+    if !url.starts_with("http://") && !url.starts_with("https://") && !url.starts_with("git@github.com:") {
+        warn!("Rejecting non-HTTP git URL: {url}");
+        return Err(Error::ForbiddenURL);
+    }
+    Ok(url)
+}
+
+fn repo_access_lock(repo: &Repo) -> Result<Arc<Mutex<()>>, Error> {
+    let url = checked_repo_url(repo)?;
+    Ok(GLOBAL_LOCK.lock().unwrap().entry(url).or_default().clone())
+}
+
+/// True if newly created with nothing in it
+pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository, bool), Error> {
+    if let Ok(size) = fs4::available_space(base_path) {
+        let free_mib = size / (1024 * 1024);
+        if free_mib < 3000 {
+            error!("Refusing to git clone due to lack of free disk space {free_mib}MB on {}", base_path.display());
+            return Err(Error::NoDiskSpace)
+        }
+    }
+
     // ensure one clone per dir at a time
-    let url = repo.canonical_git_url();
-    let lock = GLOBAL_LOCK.lock().unwrap().entry(url.clone()).or_insert_with(|| Arc::new(Mutex::new(()))).clone();
+    let lock = repo_access_lock(repo_url)?;
     let _lock = match lock.try_lock() {
         Ok(l) => l,
         Err(_) => {
-            info!("Alredy busy with checkout of {}", url);
+            info!("Alredy busy with checkout of {repo_url:?}");
             lock.lock().unwrap()
         },
     };
 
-    let url = url.as_str();
-    if HECK_NO.contains(&url) {
-        return Err(git2::Error::new(git2::ErrorCode::GenericError, git2::ErrorClass::Invalid, "Repository is too bloated to be cloned (you need git BFG)"));
-    }
-    if ALWAYS_SHALLOW.contains(&url) {
-        shallow = true;
-    }
-
+    let url = &*checked_repo_url(repo_url)?;
     let repo_path = base_path.join(&*urlencoding::encode(url));
 
-    match Repository::open(&repo_path) {
-        Ok(repo) => Ok(repo),
-        Err(err) => {
-            if !url.starts_with("http://") && !url.starts_with("https://") && !url.starts_with("git@github.com:") {
-                warn!("Rejecting non-HTTP git URL: {url}");
-                return Err(err);
-            }
-            if err.code() == git2::ErrorCode::Exists {
-                if let Ok(repo) = Repository::open(&repo_path) {
-                    return Ok(repo);
-                }
-                let _ = fs::remove_dir_all(&repo_path);
-            }
-            if shallow {
-                let ok = Command::new("git")
-                    .arg("clone")
-                    .arg("--depth=64")
-                    .arg("--bare")
-                    .arg("--config").arg("core.askPass=true")
-                    .arg("--")
-                    .arg(url)
-                    .arg(&repo_path)
-                    .output()
-                    .map(|output| output.status.success())
-                    .unwrap_or(false);
-                if ok {
-                    return Repository::open(repo_path);
-                }
-            }
-            let mut ch = RepoBuilder::new();
-            ch.bare(true);
-            // no support for depth=1!
-            ch.clone(url, &repo_path)
-        },
+    if let Ok(repo) = Repository::open(&repo_path) {
+        let origin_url_matches = check_origin_url(&repo, url) || {
+            repo.remote("origin", url)?;
+            check_origin_url(&repo, url)
+        };
+        if origin_url_matches {
+            return Ok((repo, false))
+        }
     }
+
+    let mut init_opts = RepositoryInitOptions::new();
+    init_opts.bare(true)
+        .no_reinit(true)
+        .external_template(false)
+        .origin_url(url);
+
+    let _ = fs::remove_dir_all(&repo_path);
+    let repo = Repository::init_opts(repo_path, &init_opts)?;
+    Ok((repo, true))
+}
+
+fn check_origin_url(repo: &Repository, url: &str) -> bool {
+    repo.find_remote("origin").ok().as_ref().and_then(|r| r.url()).is_some_and(|origin_url| origin_url == url)
 }
 
 /// Returns (path, Tree Oid, Cargo.toml)
 pub fn find_manifests(repo: &Repository, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let head = repo.head()?;
-    let tree = head.peel_to_tree()?;
-    find_manifests_in_tree(repo, &tree, head.peel_to_commit()?.id(), stop)
+    let commit = head.peel_to_commit()?;
+    find_manifests_in_tree(repo, &commit, stop)
 }
 
-struct GitFS<'a, 'repo> {
-    current_dir: &'a str,
-    repo: &'a Repository,
-    tree: &'a Tree<'repo>,
-    workspaces: &'a BTreeMap<PathBuf, Manifest<cargo_toml::Value>>,
+pub struct GitFS<'a, 'repo> {
+    pub current_dir: &'a Path,
+    pub repo: &'a Repository,
+    pub root: &'a Tree<'repo>,
+}
+
+pub fn join_path(base: impl Into<PathBuf>, rel_path: impl AsRef<Path>) -> PathBuf {
+    let mut path = base.into();
+    for c in rel_path.as_ref().components() {
+        match c {
+            std::path::Component::Prefix(_) |
+            std::path::Component::RootDir | // absolute paths for workspace dir are not portable
+            std::path::Component::CurDir => continue,
+            std::path::Component::ParentDir => { path.pop(); }, // Rust std has no normalize()
+            std::path::Component::Normal(sub) => { path.push(sub); },
+        }
+    }
+    path
+}
+
+impl GitFS<'_, '_> {
+    fn abs_path(&self, rel_path: &str) -> PathBuf {
+        join_path(&self.current_dir, rel_path)
+    }
 }
 
 impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
     fn file_names_in(&self, dir_path: &str) -> Result<HashSet<Box<str>>, io::Error> {
-        self.file_names_in_tree(self.tree, Some(dir_path))
+        let path = self.abs_path(dir_path);
+        let tree = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_tree())
+            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+
+        Ok(tree.into_iter().filter_map(|entry| {
+            Some(entry.name()?.into())
+        }).collect())
     }
 
     fn parse_root_workspace(&self, rel_path_hint: Option<&str>) -> Result<(Manifest<cargo_toml::Value>, PathBuf), cargo_toml::Error> {
-        let path = if let Some(rel) = rel_path_hint {
-            let wanted_path = Path::new(self.current_dir).join(rel);
-            if let Some((w_dir, w_manifest)) = self.workspaces.get_key_value(&wanted_path) {
-                return Ok((w_manifest.clone(), w_dir.into()));
-            }
-            debug!("Needed {}/{rel} for workspace, not found in {} workspaces", self.current_dir, self.workspaces.len());
-            wanted_path
-        } else {
-            self.current_dir.into()
-        };
-        // btreemap helps iterate over parent dirs, rev() from longest
-        if let Some((w_dir, w_manifest)) = self.workspaces.range::<PathBuf, _>(..=&path).rev().find(|(w_dir, _)| path.starts_with(w_dir)) {
-            Ok((w_manifest.clone(), w_dir.into()))
-        } else {
-            Err(cargo_toml::Error::Io(io::ErrorKind::NotFound.into()))
+        if let Some(rel_path) = rel_path_hint {
+            let mut path = self.abs_path(rel_path);
+            path.push("Cargo.toml");
+            let blob = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_blob())
+                .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+            return Ok((Manifest::from_slice(blob.content())?, path));
         }
-    }
-}
-
-impl GitFS<'_, '_> {
-    fn file_names_in_tree(&self, curr_dir: &Tree<'_>, dir_path: Option<&str>) -> Result<HashSet<Box<str>>, io::Error> {
-        if let Some(dir_path) = dir_path {
-            let mut parts = dir_path.splitn(2, '/');
-            let subdir_name = parts.next().unwrap();
-            let rest = parts.next();
-            for item in curr_dir {
-                if item.name() == Some(subdir_name) {
-                    if let Ok(tree) = self.repo.find_tree(item.id()) {
-                        return self.file_names_in_tree(&tree, rest);
-                    }
-                }
-            }
-            Ok(HashSet::new()) // dir not found
-        } else {
-            let mut res = HashSet::new();
-            for item in curr_dir {
-                if let Some(n) = item.name() {
-                    res.insert(n.into());
-                }
-            }
-            Ok(res)
-        }
+        // 8 because it's quadratic, and I can't be bothered to cache the parent dirs
+        self.current_dir.ancestors().take(8).find_map(|dir| {
+            let path = dir.join("Cargo.toml");
+            let blob = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_blob()).ok()?;
+            let m = Manifest::from_slice(blob.content()).ok()?;
+            m.workspace.is_some().then_some((m, path))
+        }).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound).into())
     }
 }
 
@@ -295,11 +461,12 @@ pub struct FoundManifest {
 }
 
 /// Path, tree Oid, parsed TOML
-fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: Oid, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+    let start_tree = commit.tree()?;
+    let commit_id = commit.id();
     let mut tomls = Vec::with_capacity(8);
-    let mut workspaces = BTreeMap::new();
     let mut warnings = Vec::new();
-    iter_blobs_in_tree::<Error, _>(repo, start_tree, |inner_dir_path, inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, &start_tree, |inner_dir_path, inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
@@ -308,11 +475,11 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
             let blob_content = blob.content();
             match Manifest::from_slice(blob_content) {
                 Ok(mut toml) => {
-                    // A package may inherit from itself!
-                    if toml.workspace.is_some() {
-                        workspaces.insert(inner_dir_path.into(), toml.clone());
-                    }
-                    toml.complete_from_abstract_filesystem::<(), _>(GitFS { current_dir: inner_dir_path, repo, tree: inner_tree, workspaces: &workspaces }, None)?;
+                    toml.complete_from_abstract_filesystem::<(), _>(GitFS {
+                        current_dir: Path::new(inner_dir_path),
+                        repo,
+                        root: &start_tree
+                    }, None)?;
                     if toml.package.is_some() {
                         tomls.push(FoundManifest {
                             inner_path: inner_dir_path.to_owned(),
@@ -334,12 +501,11 @@ fn find_manifests_in_tree(repo: &Repository, start_tree: &Tree<'_>, commit_id: O
 
 pub fn path_in_repo(repo: &Repository, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
     let head = repo.head()?;
-    let tree = head.peel_to_tree()?;
-    path_in_repo_in_tree(repo, &tree, head.peel_to_commit()?.id(), crate_name, stop)
+    path_in_repo_in_tree(repo, &head.peel_to_commit()?, crate_name, stop)
 }
 
-fn path_in_repo_in_tree(repo: &Repository, tree: &Tree<'_>, commit_id: Oid, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
-    Ok(find_manifests_in_tree(repo, tree, commit_id, stop)?.0
+fn path_in_repo_in_tree(repo: &Repository, commit: &Commit<'_>, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
+    Ok(find_manifests_in_tree(repo, commit, stop)?.0
         .into_iter()
         .find(|f| f.manifest.package.as_ref().is_some_and(|p| p.name == crate_name)))
 }
@@ -358,7 +524,7 @@ pub struct PackageVersionTimestamp {
 
 pub type PackageVersionTimestamps = HashMap<String, HashMap<String, PackageVersionTimestamp>>;
 
-pub fn tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr, Result<Commit<'r>, Error>)>, Error> {
+pub fn local_tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr, Result<Commit<'r>, Error>)>, Error> {
     let tags = repo.tag_names(None)?;
     let mut tags: Vec<_> = tags.iter().filter_map(|n| n).collect();
     // prefer v1.2.3 tags, avoid plain names
@@ -368,7 +534,7 @@ pub fn tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr
         } else {
             (false, tag_name)
         };
-        (!has_prefix, !name.starts_with('v'), !name.contains(|c: char| c.is_ascii_digit()), name)
+        Reverse((has_prefix, name.starts_with('v'), name.contains(|c: char| c.is_ascii_digit()), name))
     });
 
     Ok(tags.into_iter().map(|tag| {
@@ -378,16 +544,11 @@ pub fn tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr
 }
 
 pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
-    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
-    for (tag, commit) in tags(repo, package)? {
-        let commit = match commit {
-            Ok(c) => c,
-            Err(e) => {
-                error!("Bad tag {tag}: {e}");
-                continue;
-            }
-        };
-        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
+    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(16);
+    for (_tag, commit) in local_tags(repo, package)?.into_iter().filter(|(t, _)| t.chars().any(|c| c.is_ascii_digit())).take(100) {
+        let Ok(commit) = commit else { continue };
+
+        for f in find_manifests_in_tree(repo, &commit, stop)?.0 {
             if let Some(pkg) = f.manifest.package {
                 if pkg.name == package {
                     add_package(&mut package_versions, pkg, f.inner_path, &commit);
@@ -436,7 +597,13 @@ fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, in
 
 /// Callback gets added, removed, number of commits ago.
 pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<String>, HashSet<String>, usize), stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
-    let head = repo.head()?;
+    let head = repo.head()
+        .inspect_err(|e| warn!("repo without head? {e}"))
+        .or_else(|_| repo.find_reference("FETCH_HEAD"))
+        .or_else(|_| repo.find_reference("HEAD"))
+        .or_else(|_| repo.find_reference("main"))
+        .or_else(|_| repo.find_reference("master"))
+        .inspect_err(|e| warn!("repo without any branch? {e}"))?;
 
     let mut newer_deps: HashMap<String, State> = HashMap::with_capacity(100);
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
@@ -450,7 +617,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         // All deps in a repo, because we traverse history once per repo, not once per crate,
         // and because moving of deps between internal crates doesn't count.
         let mut older_deps = HashSet::with_capacity(100);
-        for f in find_manifests_in_tree(repo, &commit.tree()?, commit.id(), stop)?.0 {
+        for f in find_manifests_in_tree(repo, &commit, stop)?.0 {
             // Find oldest occurence of each version, assuming it's a release date
             if let Some(pkg) = f.manifest.package {
                 add_package(&mut package_versions, pkg, f.inner_path, &commit);
@@ -492,16 +659,16 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 // FIXME: buggy, barely works
 pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool, Option<[u8; 20]>)>, Error> {
     let head = repo.head()?;
-    let commit_id = head.peel_to_commit()?.id();
-    let tree = head.peel_to_tree()?;
+    let commit = head.peel_to_commit()?;
+    let commit_id = commit.id();
     let mut readme = None;
     let mut found_best = false; // it'll find many readmes, including fallbacks
 
-    let f = path_in_repo_in_tree(repo, &tree, commit_id, &package.name, stop)?;
+    let f = path_in_repo_in_tree(repo, &commit, &package.name, stop)?;
     let prefix = Path::new(f.as_ref().map_or("", |f| f.inner_path.as_str()));
     debug!("repo prefix of {} is {} [{commit_id}]", package.name, prefix.display());
 
-    iter_blobs_in_tree::<Error, _>(repo, &tree, |base, _inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, &commit.tree()?, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
@@ -559,6 +726,11 @@ fn is_readme_filename(path: &Path, package: Option<&Package>, is_correct_dir: bo
         }
     }
     render_readme::is_readme_filename(path)
+}
+
+#[test]
+fn join_path_test() {
+    assert_eq!(join_path("foo/bar", "../quz").to_str().unwrap(), "foo/quz");
 }
 
 #[test]

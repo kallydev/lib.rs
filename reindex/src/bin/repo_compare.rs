@@ -1,6 +1,11 @@
 #![allow(dead_code)]
 #![allow(unused)]
 
+use futures::FutureExt;
+use blocking::awatch;
+use blocking::block_in_place;
+use blocking::timeout;
+use crate_git_checkout::CloneOptions;
 use futures::try_join;
 use futures::join;
 use ahash::{HashSet, HashSetExt};
@@ -24,6 +29,7 @@ use repo_url::Repo;
 use rich_crate::Dependency;
 use search_index::{CrateSearchIndex, Indexer, IndexerData};
 use simple_cache::TempCache;
+use tokio::task::spawn_blocking;
 use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::pin::Pin;
@@ -69,16 +75,17 @@ fn run() -> anyhow::Result<()> {
     };
     running()?;
 
-    rt.block_on(SpawnAbortOnDrop(rt.spawn(main_loop(kitchen_sink, crate_origins))))?;
+    rt.block_on(SpawnAbortOnDrop(rt.spawn(main_loop(Arc::new(kitchen_sink), crate_origins))))?;
 
     Ok(())
 }
 
-async fn main_loop(ref kitchen_sink: KitchenSink, crate_origins: Vec<Origin>) -> Result<(), anyhow::Error> {
+async fn main_loop(kitchen_sink: Arc<KitchenSink>, crate_origins: Vec<Origin>) -> Result<(), anyhow::Error> {
     let index = kitchen_sink.index()?;
+    let kitchen_sink = &kitchen_sink;
     futures::stream::iter(crate_origins.into_iter().enumerate()).for_each_concurrent(3, move |(i, origin)| async move {
         log::debug!("{i} {origin:?}…");
-        if let Err(e) = do_crate(kitchen_sink, &origin).await {
+        if let Err(e) = timeout(format!("comp-{origin:?}"), 120, do_crate(kitchen_sink.clone(), &origin)).await {
             log::error!("Failed {}: {e}", origin.package_name_icase());
             for c in e.chain() {
                 log::error!("  • {c}");
@@ -88,9 +95,9 @@ async fn main_loop(ref kitchen_sink: KitchenSink, crate_origins: Vec<Origin>) ->
     Ok(())
 }
 
-async fn do_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
+async fn do_crate(kitchen_sink: Arc<KitchenSink>, origin: &Origin) -> Result<(), anyhow::Error> {
     let k = kitchen_sink.rich_crate_version_async(&origin).await?; // TODO should prefer stable
-    let Some(repo) = k.repository() else {
+    let Some(repo_url) = k.repository().cloned() else {
         return Ok(()); // TODO: mark as lacking repo
     };
 
@@ -101,23 +108,30 @@ async fn do_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), any
     }
 
     let (path_in_repo, sha1) = k.repository_vcs_info();
-    log::info!("{}", repo.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()));
+    log::info!("{}", repo_url.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()));
 
-    let tarball = kitchen_sink.download_crate_tarball(k.short_name(), k.version());
-    // TODO: if sha1 is known, do shallow and fetch the commit
-    let checkout = kitchen_sink.checkout_repo(repo.clone(), false);
-    let (tarball, checkout) = try_join!(tarball, checkout)?;
     let (_g, stop) = Stop::new();
+    let (s, r) = tokio::sync::oneshot::channel::<Vec<_>>();
+    try_join! {
+        spawn_blocking({
+            let stop = stop.clone();
+            let kitchen_sink = kitchen_sink.clone();
+            let k = k.clone();
+            move || {
+            let (path_in_repo, sha1) = k.repository_vcs_info();
 
-    let mut ko = tarball::comparator::Comparator::new(k.short_name(), k.version(), path_in_repo, sha1);
-    if let Err(e) = ko.check(&tarball, &checkout, &stop) {
-        for e in anyhow::Error::from(e).chain() {
-            ko.issues.push(tarball::comparator::Issue::FatalError(e.to_string())); // TODO nicer
-        }
-    }
-
-    std::fs::write(out_path, serde_json::to_vec(&ko)?)?;
-
+            let mut ko = tarball::comparator::Comparator::new(k.short_name(), k.version(), path_in_repo, sha1, kitchen_sink.git_checkout_path());
+            ko.init(&repo_url, &stop)?;
+            let tarball = r.blocking_recv()?;
+            let report = ko.check(&tarball, &stop)?;
+            std::fs::write(out_path, serde_json::to_vec(&report)?)?;
+            Ok(())
+        }}).map(|r| r?),
+        async move {
+            s.send(kitchen_sink.download_crate_tarball(k.short_name(), k.version()).await?)
+                .map_err(|_| anyhow::anyhow!("aborted"))
+        },
+    }?;
     Ok(())
 }
 

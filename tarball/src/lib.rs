@@ -30,10 +30,16 @@ pub enum UnarchiverError {
     Toml(#[from] #[source] cargo_toml::Error),
     #[error("Git checkout failure")]
     Checkout(#[from] #[source] crate_git_checkout::Error),
+    #[error("Git repository error")]
+    Git(#[from] #[source] crate_git_checkout::GitError),
+    #[error("Git repository error: {0}")]
+    OtherGit(String),
     #[error("JSON parse")]
     Parse(#[from] #[source] serde_json::Error),
     #[error("Untar timed out")]
     Timeout,
+    #[error("Internal error: {0}")]
+    InternalError(&'static str),
     #[error("Invalid path {}", _0.display())]
     InvalidPath(PathBuf)
 }
@@ -721,10 +727,12 @@ fn unpack_crate() {
 
 #[test]
 fn unpack_repo() {
+    use crate_git_checkout::CloneOptions;
+
     use repo_url::Repo;
     let test_repo_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("test.repo");
     let repo = Repo::new("http://example.invalid/foo.git").unwrap();
-    let checkout = crate_git_checkout::checkout(&repo, &test_repo_path, false).unwrap();
+    let checkout = crate_git_checkout::clone_repository(&repo, &test_repo_path, &CloneOptions::shallow(false), &AtomicU32::new(0)).unwrap();
     let f = crate_git_checkout::path_in_repo(&checkout, "crates-server", &AtomicU32::new(0)).unwrap().unwrap();
     let tree_id = f.tree;
     let manifest = f.manifest;

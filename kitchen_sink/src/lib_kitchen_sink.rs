@@ -2,6 +2,7 @@
 mod ablocklist;
 mod yearly;
 
+use crate_git_checkout::CloneOptions;
 use log::{trace, debug, info, warn, error};
 use tokio::task::yield_now;
 use core::sync::atomic::Ordering::Relaxed;
@@ -210,7 +211,7 @@ pub enum Warning {
 #[allow(unused_qualifications)]
 pub enum KitchenSinkErr {
     #[error("git checkout: {}", _0)]
-    GitCheckoutFailed(String, String),
+    GitCheckoutFailed(String, #[source] Arc<crate_git_checkout::Error>),
     #[error("category count not found in crates db: {}", _0)]
     CategoryNotFound(String),
     #[error("category query failed")]
@@ -1115,12 +1116,12 @@ impl KitchenSink {
         let origin = origin.clone();
         let repo = repo.clone();
         let package = package.clone();
-        let checkout = self.checkout_repo(repo.clone(), false).await?;
+        let checkout = self.checkout_repo(repo.clone(), CloneOptions::shallow(false)).await?;
 
         let (_g, stop) = Stop::new();
         timeout("c", 200, blocking::awatch(format!("checkout {origin:?}"), spawn_blocking(move || {
             let mut pkg_ver = crate_git_checkout::find_versions(&checkout, &package, &stop)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(package.to_string(), e.to_string()))?;
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(package.to_string(), e.into()))?;
             if let Some(v) = pkg_ver.remove(&*package) {
                 let versions: Vec<_> = v.into_iter().map(|(num, release)| {
                     let date = Utc.timestamp_opt(release.timestamp, 0).unwrap();
@@ -1396,12 +1397,12 @@ impl KitchenSink {
     #[tracing::instrument(level = "debug", skip(self))]
     #[inline(never)]
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> KResult<CrateFilesSummary> {
-        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::GitCheckoutFailed(origin.package_name_icase().to_string(), "not a git crate".into()))?;
-        let checkout = self.checkout_repo(repo.clone(), true).await?;
+        let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::MangledCrateMetadata("not a git crate".into()))?;
+        let checkout = self.checkout_repo(repo.clone(), CloneOptions::shallow(true)).await?;
         let (_g, stop) = Stop::new();
         blocking::awatch(format!("repo-scan {repo:?} {origin:?}"), spawn_blocking(move || {
             let found = crate_git_checkout::path_in_repo(&checkout, &package, &stop)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(origin.package_name_icase().to_string(), format!("Can't find crate in repo {repo:?}: {e}")))?
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(origin.package_name_icase().to_string(), e.into()))?
                 .ok_or_else(|| {
                     let (has, err) = crate_git_checkout::find_manifests(&checkout, &stop).unwrap_or_default();
                     for e in err {
@@ -2067,7 +2068,7 @@ impl KitchenSink {
             return warnings;
         };
         if let Some(repo) = maybe_repo {
-            let res = self.checkout_repo(repo.clone(), true).await
+            let res = self.checkout_repo(repo.clone(), CloneOptions::shallow(true)).await
                 .and_then(|res| { running()?; Ok(res) })
                 .map(|checkout| block_in_place(format_args!("checkout {repo:?}"), || crate_git_checkout::find_readme(&checkout, package, &STOPPED)));
             match res {
@@ -3228,23 +3229,28 @@ impl KitchenSink {
     #[tracing::instrument(level = "debug", skip_all)]
     #[cold]
     pub async fn inspect_repo_manifests(&self, repo: &Repo) -> KResult<Vec<FoundManifest>> {
-        let checkout = self.checkout_repo(repo.clone(), true).await?;
+        let checkout = self.checkout_repo(repo.clone(), CloneOptions::shallow(true)).await?;
         let (_g, stop) = Stop::new();
         let (has, _) = timeout("git-manifes", 200, blocking::awatch(format!("checkout {repo:?}"),
             spawn_blocking(move || crate_git_checkout::find_manifests(&checkout, &stop))
                 .map_err(KitchenSinkErr::from)))
-                .await?.map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))?;
+                .await?.map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.into()))?;
         Ok(has)
     }
 
+    pub fn git_checkout_path(&self) -> &Path {
+        &self.git_checkout_path
+    }
+
     #[tracing::instrument(level = "debug", skip_all)]
-    pub async fn checkout_repo(&self, repo: Repo, shallow: bool) -> KResult<crate_git_checkout::Repository> {
+    pub async fn checkout_repo(&self, repo: Repo, opts: CloneOptions) -> KResult<crate_git_checkout::Repository> {
         running()?;
         yield_now().await;
+        let (_g, stop) = Stop::new();
         let git_checkout_path = self.git_checkout_path.clone();
-        timeout(&format!("checkout-{repo:?};shal={shallow}"), 100, spawn_blocking(move || {
-            crate_git_checkout::checkout(&repo, &git_checkout_path, shallow)
-                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))
+        timeout(&format!("checkout-{}", repo.canonical_git_url()), 100, spawn_blocking(move || {
+            crate_git_checkout::clone_repository(&repo, &git_checkout_path, &opts, &stop)
+                .map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.into()))
         }).map_err(KitchenSinkErr::from)).await?
     }
 
@@ -3253,7 +3259,7 @@ impl KitchenSink {
     pub async fn index_repo(&self, repo: &Repo, as_of_version: &str) -> KResult<()> {
         let _f = self.throttle.acquire().await;
         running()?;
-        let checkout = self.checkout_repo(repo.clone(), false).await?;
+        let checkout = self.checkout_repo(repo.clone(), CloneOptions::shallow(false)).await?;
         let url = repo.canonical_git_url();
 
         let check_cache_key = format!("{url}/{as_of_version}");
@@ -3264,7 +3270,7 @@ impl KitchenSink {
 
         let (_g, stop) = Stop::new();
         let (checkout, manif) = timeout("git-manif", 200, blocking::awatch(url.clone(), spawn_blocking(move || {
-            let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop).map_err(|e| KitchenSinkErr::GitCheckoutFailed(url.to_string(), e.to_string()))
+            let (manif, warnings) = crate_git_checkout::find_manifests(&checkout, &stop).map_err(|e| KitchenSinkErr::GitCheckoutFailed(url.to_string(), e.into()))
                 .with_kontext(|| format!("find manifests in {url}"))?;
             for warn in warnings {
                 warn!("warning: {}", warn.0);
@@ -3351,7 +3357,7 @@ impl KitchenSink {
                     }
                 }
             }, &stop).map(|_| changes)
-        }}).map_err(KitchenSinkErr::from))).await?.map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.to_string()))?;
+        }}).map_err(KitchenSinkErr::from))).await?.map_err(|e| KitchenSinkErr::GitCheckoutFailed(repo.canonical_git_url(), e.into()))?;
         self.crate_db.index_repo_changes(repo, &changes).await.kontext("Error indexing repository history")?;
         self.repo_checkout_cache.set(check_cache_key, ())?;
         Ok(())

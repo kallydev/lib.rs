@@ -2,7 +2,7 @@
 edition = "2021"
 description = "Analyze git repository containing Cargo crates"
 name = "crate_git_checkout"
-version = "0.4.8"
+version = "0.5.0"
 authors = ["Kornel <kornel@geekhood.net>"]
 
 [lib]
@@ -21,6 +21,7 @@ thiserror = "1.0.35"
 ahash = "0.8.0"
 log = "0.4.17"
 fs4 = "0.8"
+hex = "0.4.3"
 
 [dev-dependencies]
 env_logger = { version = "0.11.1", default-features = false }
