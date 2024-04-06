@@ -34,10 +34,10 @@
         <category term="l@w.severity" scheme="https://lib.rs#dash" />
 
         <id>@p.atom_id_for(origin, w)</id>
-        <content type="text">@w.desc @if let Some(ext) = w.extended_desc {
-
-@ext
-}</content>
+        <content type="html"><![CDATA[
+@p.render_text(&w.desc)
+@if let Some(ext) = w.extended_desc { @p.render_text(ext) }
+]]></content>
       </entry>
     } } }
   }

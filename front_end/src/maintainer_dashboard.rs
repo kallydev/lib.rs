@@ -1,5 +1,5 @@
 use crate::urler::Urler;
-use crate::Page;
+use crate::{templates, Page};
 use ahash::{HashMap, HashSet, HashSetExt};
 use futures::stream::StreamExt;
 use futures::Stream;
@@ -8,6 +8,8 @@ use kitchen_sink::{
     ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning
 };
 use log::{debug, warn};
+use render_readme::{Links, LinksContext, Renderer};
+use rich_crate::Markup;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::cmp::Reverse;
@@ -18,9 +20,11 @@ use util::pick_top_n_unstable_by;
 /// For `maintainer_dashboard.rs.html`
 pub struct MaintainerDashboard<'a> {
     pub(crate) aut: &'a RichAuthor,
+    pub(crate) markup: &'a Renderer,
     pub(crate) warnings: Vec<(f32, Vec<Origin>, Vec<StructuredWarning>)>,
     pub(crate) okay_crates: Vec<Origin>,
     pub(crate) printed_extended_desc: RefCell<HashSet<&'static str>>,
+    deadline: Instant,
 }
 
 #[derive(Default)]
@@ -33,7 +37,7 @@ pub struct StructuredWarning {
 }
 
 impl<'a> MaintainerDashboard<'a> {
-    pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
+    pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, markup: &'a Renderer, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
         let deadline = Instant::now() + Duration::from_secs(12);
@@ -95,8 +99,10 @@ impl<'a> MaintainerDashboard<'a> {
 
         Ok(Self {
             aut,
+            markup,
             warnings,
             okay_crates,
+            deadline,
             printed_extended_desc: RefCell::new(HashSet::new()),
         })
     }
@@ -196,6 +202,20 @@ impl<'a> MaintainerDashboard<'a> {
             }
         }
     }
+
+    pub(crate) fn render_text(&self, markdown: &str) -> templates::Html<String> {
+        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), &LinksContext {
+            base_url: None,
+            own_crate_name: None,
+            link_own_crate_to_crates_io: false,
+            nofollow: Links::Ugc,
+            link_fixer: None,
+        }, false, self.deadline);
+        if !warnings.is_empty() {
+            warn!("dash {}: {warnings:#?}", self.aut.github.login);
+        }
+        templates::Html(html)
+    }
 }
 
 async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant, rend: &RendCtx) -> (Origin, f32, Vec<StructuredWarning>) {
@@ -228,23 +248,48 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
         let mut warnings = Vec::with_capacity(w.len());
         for w in w.into_iter().filter(|w| !matches!(w, Warning::BrokenLink(..))) { // FIXME: BrokenLink these are unreliable ;(
             let mut extended_desc = None;
+            const LOW: u8 = 1;
+            const MED: u8 = 2;
+            const HI: u8 = 3;
             // severity = higher is worse/more severe
             let (severity, title, desc, url) = match w {
-                Warning::NoRepositoryProperty => (3, Cow::Borrowed("No repository property"), Cow::Borrowed("Specify git repository URL in Cargo.toml to help users find more information, contribute, and for lib.rs to read more info."), None::<(Cow<'static, str>, Cow<'static, str>)>),
-                Warning::NoReadmeProperty => (if k.readme().is_some() {1} else {2}, "No readme property".into(), "Specify path to a README file for the project, so that information about is included in the crates.io tarball.".into(), None),
-                Warning::NoReadmePackaged => (if k.readme().is_some() {1} else {2}, "README missing from crate tarball".into(), "Cargo sometimes fails to package the README file. Ensure the path to the README in Cargo.toml is valid, and points to a file inside the crate's directory.".into(), None),
-                Warning::NoReadmeInRepo(url) => (if k.readme().is_some() {1} else {3}, "README missing from the repository".into(), format!("We've searched {url} and could not find a README file there.").into(), None),
-                Warning::EscapingReadmePath(path) => (if k.readme().is_some() {1} else {3}, "Buggy README path".into(), format!("The non-local path to readme specified as '{path}' exposes a bug in Cargo. Please use a path inside the crate's directory. Symlinks are okay. Please verify the change doesn't break any repo-relative URLs in the README.").into(), None),
+                Warning::NoRepositoryProperty => (HI,
+                    Cow::Borrowed("No repository property"),
+                    Cow::Borrowed("Specify git repository URL in `Cargo.toml` to help users find more information, contribute, and for lib.rs to read more info."),
+                    None::<(Cow<'static, str>, Cow<'static, str>)>),
+                Warning::NoReadmeProperty => (
+                    if k.readme().is_some() {LOW} else {MED},
+                    "No readme property".into(),
+                    "Specify path to a `README` file for the project, so that information about is included in the crates.io tarball.".into(), None),
+                Warning::NoReadmePackaged => (
+                    if k.readme().is_some() {LOW} else {MED},
+                    "README missing from crate tarball".into(),
+                    "Cargo sometimes fails to package the `README` file. Ensure the path to the `README` in `Cargo.toml` is valid, and points to a file inside the crate's directory.".into(), None),
+                Warning::NoReadmeInRepo(url) => (
+                    if k.readme().is_some() {LOW} else {HI},
+                    "README missing from the repository".into(),
+                    format!("We've searched {url_esc} and could not find a README file there.", url_esc = markdown_escape(url.into_string())).into(), None),
+                Warning::EscapingReadmePath(path) => (
+                    if k.readme().is_some() {LOW} else {HI},
+                    "Buggy README path".into(),
+                    format!("The non-local path to readme specified as '{path_esc}' exposes a bug in Cargo. Please use a path inside the crate's directory. Symlinks are okay. Please verify the change doesn't break any repo-relative URLs in the README.", path_esc = markdown_escape(path.into_string())).into(), None),
                 Warning::ErrorCloning(url) => {
                     extended_desc = Some("At the moment we only support git, and attempt fetching when we index a new release. Cloning is necessary for lib.rs to gather data that is missing on crates.io, e.g. to correctly resolve relative URLs in README files, which depend on repository layout and non-standard URL schemes of repository hosts.");
-                    (2, "Could not fetch repository".into(), format!("We've had trouble cloning git repo from {url}").into(), None)
+                    (MED,
+                        "Could not fetch repository".into(),
+                        format!("We've had trouble cloning git repo from {url_esc}", url_esc = markdown_escape(url.into_string())).into(), None)
                 },
                 Warning::BrokenLink(kind, url) => {
-                    (1, format!("Broken link to {kind}").into(), format!("We did not get a successful HTTP response from {url} (these checks are cached, so the problem may have been temporary)").into(), None)
+                    (LOW, format!("Broken link to {kind}").into(),
+                        format!("We did not get a successful HTTP response from {url_esc} (these checks are cached, so the problem may have been temporary)", url_esc = markdown_escape(url.into_string())).into(), None)
                 },
                 Warning::BadCategory(name) => {
+                    let name_esc = markdown_escape(name.into_string());
                     extended_desc = Some("lib.rs has simplified and merged some of crates.io categories. Please file a bug if we got it wrong.");
-                    (if k.category_slugs().is_empty() {2} else {1}, "Incorrect category".into(), format!("Crate's categories property in Cargo.toml contains '{name}', which isn't a category we recognize").into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
+                    (if k.category_slugs().is_empty() {MED} else {LOW},
+                        "Incorrect category".into(),
+                        format!("Crate's categories property in `Cargo.toml` contains '{name_esc}', which isn't a category we recognize").into(),
+                        Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
                 },
                 Warning::NoCategories => {
                     let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };
@@ -253,39 +298,57 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     if !original_categories.is_empty() {
                         let mut uniq = HashSet::new();
                         let categories_iter = k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)).chain(original_categories.iter().map(|c| c.as_str())).filter(|&c| uniq.insert(c));
-                        (if k.category_slugs().is_empty() {2} else {1}, "Needs more categories".into(), format!("Please more specific categories that describe functionality of the crate. Expand categories = [{}] in your Cargo.toml.", comma_list(categories_iter)).into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
+                        (if k.category_slugs().is_empty() {2} else {1},
+                            "Needs more categories".into(),
+                            format!("Please more specific categories that describe functionality of the crate. Expand `categories = [{}]` in your `Cargo.toml`.", comma_list_escaped(categories_iter)).into(),
+                            Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
                     } else {
-                        (if k.category_slugs().is_empty() {3} else {2}, "Missing categories".into(), format!("Categories improve browsing of lib.rs and crates.io. Add categories = [{}] to the Cargo.toml.", comma_list(k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)))).into(), Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
+                        (if k.category_slugs().is_empty() {HI} else {LOW},
+                            "Missing categories".into(),
+                            format!("Categories improve browsing of lib.rs and crates.io. Add `categories = [{}]` to the `Cargo.toml`.", comma_list_escaped(k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)))).into(),
+                            Some(("List of available categories".into(), "https://crates.io/category_slugs".into())))
                     }
                 },
-                Warning::NoKeywords => (if k.keywords().is_empty() {3} else {2}, "Missing keywords".into(), format!("Help users find your crates. Add keywords = [{}] (up to 5) to the Cargo.toml. Best keywords are alternative terms or their spellings that aren't in the name or description. Also add a keyword that precisely categorizes this crate and groups it with other similar crates.", comma_list(k.keywords().iter())).into(), None),
+                Warning::NoKeywords => (
+                    if k.keywords().is_empty() {HI} else {LOW},
+                    "Missing keywords".into(),
+                    format!("Help users find your crates. Add `keywords = [{}]` (up to 5) to the `Cargo.toml`. Best keywords are alternative terms or their spellings that aren't in the name or description. Also add a keyword that precisely categorizes this crate and groups it with other similar crates.", comma_list_escaped(k.keywords().iter())).into(), None),
                 Warning::EditionMSRV(ed, msrv) => {
                     extended_desc = Some("Using the latest edition helps avoid old quirks of the compiler, and ensures Rust code has consistent syntax and behavior across all projects.");
-                    (1, "Using outdated edition for no reason".into(), format!("We estimate that this crate requires at least Rust 1.{msrv}, which is newer than the last {}-edition compiler. You can upgrade without breaking any compatibility. Run cargo fix --edition and update edition=\"…\" in Cargo.toml.", ed as u16).into(),
+                    (LOW, "Using outdated edition for no reason".into(),
+                        format!("We estimate that this crate requires at least Rust 1.{msrv}, which is newer than the last {}-edition compiler. You can upgrade without breaking any compatibility. Run `cargo fix --edition` and update `edition=\"…\"` in `Cargo.toml`.", ed as u16).into(),
                         Some(("The Edition Guide".into(), "https://doc.rust-lang.org/edition-guide/".into())))
                 },
                 Warning::BadMSRV(needs, says) => {
                     let tmp;
-                    (1, "Needs to specify correct MSRV".into(), format!("We estimate that this crate requires at least Rust 1.{needs}{}. Add rust-version = \"1.{needs}\" to the Cargo.toml.", if says > 0 {tmp=format!(", but specified Rust 1.{says} as the minimum version"); &tmp} else {""}).into(),
+                    let note = if says > 0 { tmp = format!(", but specified Rust 1.{says} as the minimum version"); &tmp } else {""};
+                    (LOW, "Needs to specify correct MSRV".into(),
+                        format!("We estimate that this crate requires at least Rust 1.{needs}{note}. Add `rust-version = \"1.{needs}\"` to the `Cargo.toml`.").into(),
                         Some((format!("{} versions", k.short_name()).into(), urler.all_versions(k.origin()).unwrap_or_else(|| urler.crate_by_origin(k.origin())).into())))
                 },
                 Warning::DocsRs => {
-                    extended_desc = Some("Docs.rs doesn't need to run or even link any code, so system dependencies can simply be skipped. You can also set cfg flags just for docs.rs and use them to hide problematic code.");
-                    (if k.is_sys() {1} else {2}, "docs.rs build failed".into(), "docs.rs site failed to build the crate, so users will have trouble finding the documentation. Docs.rs supports multiple platforms and custom configurations, so you can make the build work even if normal crate usage has special requirements.".into(), Some(("Detecting docs.rs".into(), "https://docs.rs/about/builds".into())))
+                    extended_desc = Some("Docs.rs doesn't need to run or even link any code, so system dependencies can simply be skipped. You can also set `cfg()` flags just for docs.rs and use them to hide problematic code.");
+                    (if k.is_sys() {LOW} else {MED},
+                        "docs.rs build failed".into(),
+                        "docs.rs site failed to build the crate, so users will have trouble finding the documentation. Docs.rs supports multiple platforms and custom configurations, so you can make the build work even if normal crate usage has special requirements.".into(),
+                        Some(("Detecting docs.rs".into(), "https://docs.rs/about/builds".into())))
                 },
                 Warning::DeprecatedDependency(origin, req) => {
                     let name = origin.package_name_icase();
-                    (3, format!("Dependency {name} {req} has issues").into(), "It may not be actively developed any more. Consider changing the dependency.".into(),
+                    (MED, format!("Dependency {name} {req} has issues").into(),
+                        "It may not be actively developed any more. Consider changing the dependency.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::ObsoleteDependency(origin, why) => {
                     let name = origin.package_name_icase();
-                    (3, format!("Dependency {name} is not needed").into(), why.into_string().into(),
+                    (MED, format!("Dependency {name} is not needed").into(),
+                        markdown_escape(why.into_string()).into_owned().into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::UnpopularDependency(origin, req) => {
                     let name = origin.package_name_icase();
-                    (3, format!("Dependency {name} {req} has issues").into(), "It has been losing active users, which may be a sign it's deprecated or obsolete. Consider replacing it with a different crate.".into(),
+                    (HI, format!("Dependency {name} {req} has issues").into(),
+                        "It has been losing active users, which may be a sign it's deprecated or obsolete. Consider replacing it with a different crate.".into(),
                         Some((format!("{name} crate").into(), urler.crate_by_origin(&origin).into())))
                 },
                 Warning::OutdatedDependency(origin, req, severity) => {
@@ -294,83 +357,104 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     if let Some(latest) = latest_version_matching_requirement(&req, deadline, kitchen_sink, &origin).await {
                         upgrade_version = Cow::Owned(latest.to_string());
                     }
-                    extended_desc = Some(if upgrade_version.starts_with("0.") {
+                    let zero_ver = upgrade_version.starts_with("0.");
+                    let upgrade_version_esc = markdown_escape(upgrade_version);
+                    extended_desc = Some(if zero_ver {
                             "In Cargo, different 0.x versions are considered incompatible, so this is a semver-major upgrade."
                         } else {
-                            "Easy way to bump dependencies: cargo install cargo-edit; cargo upgrade -i; Also check out Dependabot service on GitHub."
+                            "Easy way to bump dependencies: `cargo install cargo-edit; cargo upgrade -i`; Also check out Dependabot service on GitHub."
                         });
-                    ((1+severity/50).min(2), format!("Dependency {name} {req} is {}outdated", match severity {
+                    let title = format!("Dependency {name} {req} is {}outdated", match severity {
                         0..=10 => "slightly ",
                         11..=30 => "a bit ",
                         31..=80 => "",
                         81..=255 => "significantly ",
-                    }).into(), if severity > 40 && !k.is_app() {
-                        format!("Upgrade to {upgrade_version} to get all the fixes, and avoid causing duplicate dependencies in projects.")
+                    }).into();
+                    let desc = if severity > 40 && !k.is_app() {
+                        format!("Upgrade to {upgrade_version_esc} to get all the fixes, and avoid causing duplicate dependencies in projects.")
                     } else {
-                        format!("Consider upgrading to {upgrade_version} to get all the fixes and improvements.")
-                    }.into(),
-                    Some((
-                        format!("{name} versions").into(),
-                        if severity > 40 { urler.reverse_deps(&origin) } else { urler.all_versions(&origin) }.unwrap_or_else(|| urler.crate_by_origin(&origin)).into(),
-                    )))
+                        format!("Consider upgrading to {upgrade_version_esc} to get all the fixes and improvements.")
+                    }.into();
+                    (if severity > 81 { MED } else { LOW },
+                        title,
+                        desc,
+                        Some((
+                            format!("{name} versions").into(),
+                            if severity > 40 { urler.reverse_deps(&origin) } else { urler.all_versions(&origin) }.unwrap_or_else(|| urler.crate_by_origin(&origin)).into(),
+                        )))
                 },
                 Warning::BadSemVer(ver, err) => {
-                    (2, format!("Syntax error in version {ver}").into(),
-                    format!("This is not a valid semver: {err}. Cargo enforces semver syntax now, so this version is unusable. Please yank it with cargo yank --vers {ver}").into(), None)
+                    (MED, format!("Syntax error in version {ver}").into(),
+                        format!("This is not a valid semver: {err_esc}. Cargo enforces semver syntax now, so this version is unusable. Please yank it with `cargo yank --vers {ver_esc}`",
+                            err_esc = markdown_escape(err.into_string()),
+                            ver_esc = markdown_escape_code(ver.into_string())).into(), None)
                 },
                 Warning::BadRequirement(origin, req) => {
                     let name = origin.package_name_icase();
                     extended_desc = Some("Cargo used to be more forgiving about the semver syntax, so it's possible that an already-published crate doesn't satisfy the current rules.");
-                    (3, format!("Incorrect dependency requirement {name} = {req}").into(),
-                    "We could not parse it. Please check the semver syntax.".into(),
-                    Some(("Cargo dependencies manual".into(), "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-cratesio".into())))
+                    (HI, format!("Incorrect dependency requirement {name} = {req}").into(),
+                        "We could not parse it. Please check the semver syntax.".into(),
+                        Some(("Cargo dependencies manual".into(), "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#specifying-dependencies-from-cratesio".into())))
                 },
                 Warning::ExactRequirement(origin, req) => {
                     let name = origin.package_name_icase();
-                    (2, format!("Locked dependency version {name} {req}").into(), "This can easily cause a dependency resolution conflict. If you must work around a semver-breaking dependency that can't be yanked, use a range of versions or fork it.".into(),
+                    (MED,
+                        format!("Locked dependency version {name} {req}").into(),
+                        "This can easily cause a dependency resolution conflict. If you must work around a semver-breaking dependency that can't be yanked, use a range of versions or fork it.".into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
                 Warning::LaxRequirement(origin, req, zero_semver_minor_versioning) => {
                     let name = origin.package_name_icase();
+                    let name_esc = markdown_escape_code(name);
                     extended_desc = Some(if zero_semver_minor_versioning {
                         "This crate does not bump semver-minor when adding new features, so to be safe you get all the features/APIs/fixes that your crate depends on, require a more specific patch version."
                     } else {
-                        "If you want to keep using truly minimal dependency requirements, please make sure you test them in CI with -Z minimal-versions Cargo option, because it's very easy to accidentally use a feature added in a later version."
+                        "If you want to keep using truly minimal dependency requirements, please make sure you test them in CI with `-Z minimal-versions` Cargo option, because it's very easy to accidentally use a feature added in a later version."
                     });
 
                     let mut upgrade_note = String::new();
                     if let Some(latest) = latest_version_matching_requirement(&req, deadline, kitchen_sink, &origin).await {
-                        upgrade_note = format!("Specify the version as {name} = \"{latest}\". ");
+                        upgrade_note = format!("Specify the version as `{name_esc} = \"{latest}\"`. ", latest = markdown_escape_code(latest.to_string()));
                     }
 
-                    (if zero_semver_minor_versioning {2} else {1}, format!("Imprecise dependency requirement {name} = {req}").into(),
-                        format!("Cargo does not always pick latest versions of dependencies! {upgrade_note}If Cargo.lock ends up having an unexpectedly old version of the dependency, you might get a dependency that lacks features/APIs or important bugfixes that you depend on. This is most likely to happen when using minimal-versions flag, used by users of old Rust versions.").into(),
+                    (if zero_semver_minor_versioning { MED } else { LOW },
+                        format!("Imprecise dependency requirement {name} = {req}").into(),
+                        format!("Cargo does not always pick latest versions of dependencies! {upgrade_note}If `Cargo.lock` ends up having an unexpectedly old version of the dependency, you might get a dependency that lacks features/APIs or important bugfixes that you depend on. This is most likely to happen when using the `minimal-versions` flag, used by users of old Rust versions.").into(),
                         Some((format!("{name} versions").into(), urler.all_versions(&origin).unwrap_or_else(|| urler.crate_by_origin(&origin)).into())))
                 },
-                Warning::NotAPackage => (3, "Cargo.toml parse error".into(), w.to_string().into(), None),
+                Warning::NotAPackage => (HI,
+                    "`Cargo.toml` parse error".into(),
+                    markdown_escape(w.to_string()).into_owned().into(), None),
                 Warning::CryptocurrencyBS => {
                     extended_desc = Some("Author of this site is firmly convinced that cryptocurrencies have a net-negative effect on society.");
-                    (3, "Cryptocurrency crate".into(), "This crate has been classified as related to cyrptocurrencies. If you believe this categorization is a mistake, then please review crate's categories and keywords, or file a bug. If it is related, then please reconsider your choices, and yank it.".into(), None)
+                    (HI, "Cryptocurrency crate".into(),
+                        "This crate has been classified as related to cyrptocurrencies. If you believe this categorization is a mistake, then please review crate's categories and keywords, or file a bug. If it is related, then please reconsider your choices, and yank it.".into(), None)
                 },
                 Warning::ContainsBinaries(kinds) => {
-                    (1, "Published crate contains binary files".into(), format!("The crate contains binary files ({kinds}). Crates are meant to be compiled from source. Please check that you haven't published temporary build files by accident. If you have test fixtures, consider excluding them from crates-io tarball, since Cargo doesn't run tests from crates-io packages.").into(),
+                    (LOW, "Published crate contains binary files".into(),
+                        format!("The crate contains binary files ({kinds_esc}). Crates are meant to be compiled from source. Please check that you haven't published temporary build files by accident. If you have test fixtures, consider excluding them from crates-io tarball, since Cargo doesn't run tests from crates-io packages.", kinds_esc = markdown_escape(kinds.into_string())).into(),
                     urler.reviews(&origin).map(|url| ("Audit page".into(), url.into())))
                 },
                 Warning::Chonky(size) => {
-                    extended_desc = Some("Check that large files weren't included by accident. Note that tarballs uploaded to crates.io can't be used to run examples or tests, so it's fine to exclude them and their data files. You can use the exclude property in Cargo.toml to minimize crate's download size. Crates.io keeps all versions of all crates forever, so this storage adds up.");
-                    (1, "Big download".into(), format!("The crate is a {}MB download. You can use `cargo package` command to review crate's archive in target/package.", size/1000/1000).into(), None)
+                    extended_desc = Some("Check that large files weren't included by accident. Note that tarballs uploaded to crates.io can't be used to run examples or tests, so it's fine to exclude them and their data files. You can use the `include` or `exclude` properties in `Cargo.toml` to minimize crate's download size. Crates.io keeps all versions of all crates forever, so this storage adds up.");
+                    (LOW, "Big download".into(),
+                        format!("The crate is a {}MB download. You can use `cargo package` command to review crate's archive in `target/package` dir.", size/1000/1000).into(), None)
                 },
                 Warning::SysNoLinks => {
+                    let link_esc = markdown_escape_code(k.short_name().trim_end_matches("-sys").trim_start_matches("lib"));
                     extended_desc = Some("This is also needed to protect your crate from duplicate older versions of itself. C symbols are global, and duplicate symbols can cause all sorts of breakage.");
-                    (1, "*-sys crate without links property".into(), format!("If this crate uses C libraries with public symbols, consider adding links = \"{}\" to crate's Cargo.toml to avoid other libraries colliding with them. Note that the links property adds exclusivity to dependency resolution, but doesn't do any linking.", k.short_name().trim_end_matches("-sys").trim_start_matches("lib")).into(), None)
+                    (LOW, "*-sys crate without links property".into(),
+                        format!("If this crate uses C libraries with public symbols, consider adding `links = \"{link_esc}\"` to crate's `Cargo.toml` to avoid other libraries colliding with them. Note that the links property adds exclusivity to dependency resolution, but doesn't do any linking.").into(), None)
                 },
                 Warning::Reserved(reason) => {
                     if reason.contains("junk") {
-                        (2, "Crate contains junk files".into(), "The crate contains boilerplate Rust files with no real functionality.".to_string().into(), None)
+                        (HI, "Crate contains junk files".into(),
+                            "The crate contains boilerplate Rust files with no real functionality.".to_string().into(), None)
                     } else {
                         debug!("identified by: {reason}");
                         extended_desc = Some("It's OK if you intend to publish this project in the near future. Keep in mind that even if you have good intentions, things may not go as planned. crates.io won't reclaim abandoned crates, so reserving good names may end up wasting the good names.");
-                        (1, "Crate is 'reserved'".into(), "Please be respectful of crates.io and don't squat crate names.".to_string().into(), None)
+                        (LOW, "Crate is 'reserved'".into(),
+                            "Please be respectful of crates.io and don't squat crate names.".to_string().into(), None)
                     }
                 },
                 Warning::StaleRelease(days, is_stable, severity) => {
@@ -387,39 +471,87 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     }
                     let num = if days > 366*2 { days / 366 } else { days / 31 };
                     let unit = if days > 366*2 { "year" } else { "month" };
+                    let q = if k.maintenance() == MaintenanceStatus::Experimental {"How did the experiment go"}
+                        else {"Is this crate still maintained"};
                     (severity,
                         format!("Latest {}release is old", if is_stable {"stable "} else {"pre"}).into(),
-                        format!("It's been over {num} {unit}{}. {}? Make a new release, either to refresh it, or to set [badges.maintenance] status = \"deprecated\" (or \"as-is\", \"passively-maintained\").", if num != 1 {"s"} else {""},
-                            if k.maintenance() == MaintenanceStatus::Experimental {"How did the experiment go"} else {"Is this crate still maintained"}).into(),
+                        format!("It's been over {num} {unit}{}. {q}? Make a new release, either to refresh it, or to set
+```toml
+[badges.maintenance]
+status = \"deprecated\"
+```
+
+(or `\"as-is\"`, `\"passively-maintained\"`).", if num != 1 {"s"} else {""}).into(),
                         Some(("Maintenance status field docs".into(), "https://doc.rust-lang.org/cargo/reference/manifest.html#the-badges-section".into())))
                 },
                 Warning::NotFoundInRepo => {
                     let repo = k.repository_http_url();
-                    let repo_url = repo.as_ref().map_or("the crate's repo (which you need to specify)", |r| &r.project_url);
+                    let repo_url = repo.map_or(Cow::Borrowed("the crate's repo (which you need to specify)"), |r| r.project_url.into());
+                    let repo_url_esc = markdown_escape(repo_url);
                     extended_desc = Some("If it's a newly released crate, it's possible we haven't finished indexing the repository yet.");
-                    (1, "Could not find the crate in the repository".into(), format!("Make sure the main branch of {repo_url} contains the Cargo.toml for the crate. If you have forked the crate, change the repository property in Cargo.toml to your fork's URL.").into(), None)
+                    (HI, "Could not find the crate in the repository".into(),
+                        format!("Make sure the main branch of {repo_url_esc} contains the `Cargo.toml` for the crate. If you have forked the crate, change the repository property in `Cargo.toml` to your fork's URL.").into(), None)
                 },
                 Warning::VCSInfoMissing => {
-                    extended_desc = Some("To protect against supply chain attacks similar to CVE-2024-3094, lib.rs will soon start flagging non-reproducible packages without public source code as suspicious. Currently only git repositories are supported (but may be hosted anywhere, not just GitHub). If you'd like a different SCM supported, please file a feature request.");
-                    (2, "The Cargo package has no git commit information".into(), format!("Before publishing a package, make sure all packaged files are committed to the repository, and there are no \"dirty\" files. Push this commit to crate's public repository.").into(), None)
+                    extended_desc = Some("To protect against supply chain attacks similar to [CVE-2024-3094](https://tukaani.org/xz-backdoor/), lib.rs will soon start flagging non-reproducible packages without public source code as suspicious. Currently only git repositories are supported (but may be hosted anywhere, not just GitHub). If you'd like a different SCM supported, please file a feature request.");
+                    (MED, "The Cargo package has no git commit information".into(),
+                        format!("Before publishing a package, make sure all packaged files are committed to the repository, and there are no \"dirty\" files. Push this commit to crate's public repository.").into(),
+                        Some(("More info".into(), "https://users.rust-lang.org/t/psa-check-if-your-cargo-crates-are-clean-and-tagged/109264".into()))
+                    )
                 },
                 Warning::Advisory(id, description) => {
-                    (3, format!("Reported security advisory {id}").into(), description.into_string().into(), urler.reviews(&origin).map(|url| ("All crate audits".into(), url.into())))
+                    (HI, format!("Reported security advisory {id}").into(),
+                        markdown_escape(description.into_string()).into_owned().into(),
+                        urler.reviews(&origin).map(|url| ("All crate audits".into(), url.into())))
                 },
                 Warning::ImplicitFeatures(features) => {
                     let feature = features[0].as_str();
-                    (1, format!("Optional dependency '{feature}' exposed as an implicit feature").into(),
-                        format!("Cargo automatically makes publicly-available crate features for every optional dependency, unless the dependencies are referenced using dep: syntax. Feature{} '{}' may have been unintentional.", if features.len() == 1 {""} else {"s"}, Itertools::format(features.iter(), "', '")).into(),
-                        Some(("Crate features".into(), urler.features(&origin, Some(feature)).into())))
+                    let url = urler.features(&origin, Some(feature)).into();
+                    (LOW, format!("Optional dependency '{feature}' exposed as an implicit feature").into(),
+                        format!("Cargo automatically makes publicly-available crate features for every optional dependency, unless the dependencies are referenced using `dep:` syntax. Feature{} '{}' may have been unintentional.", if features.len() == 1 {""} else {"s"}, Itertools::format(features.into_iter().map(|f| markdown_escape(String::from(f))), "', '")).into(),
+                        Some(("Crate features".into(), url)))
                 },
                 Warning::LicenseSpdxSyntax => {
                     let Ok(manifest) = kitchen_sink.crate_manifest(k.origin()).await else { continue };
-                    (1, format!("License {} is not in SPDX syntax", manifest.package().license().unwrap_or("")).into(), "Use \"OR\" instead of \"/\".".into(), Some(("SPDX license list".into(), "https://spdx.org/licenses/".into())))
+                    (LOW, format!("License {} is not in SPDX syntax", manifest.package().license().unwrap_or("")).into(),
+                        "Use `OR` instead of `/`.".into(), Some(("SPDX license list".into(), "https://spdx.org/licenses/".into())))
                 }
             };
+            debug_assert!(!title.contains('\\') && !title.contains('`'), "title is not markdown {title} {origin:?}");
             warnings.push(StructuredWarning { title, desc, extended_desc, url, severity });
         }
         (origin, crate_ranking, warnings)
+    }
+}
+
+fn markdown_special_char(b: u8) -> bool {
+    matches!(b, b'!' | b'#' | b'(' | b'*' | b'-' | b'.' | b'<' | b'[' | b'\\' | b']' | b'_' | b'`' | b'{')
+}
+
+fn markdown_special_code_char(b: u8) -> bool {
+    matches!(b, b'\\' | b'`')
+}
+
+fn markdown_escape<'a>(s: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
+    markdown_escape_n(s.into(), markdown_special_char)
+}
+
+fn markdown_escape_code<'a>(s: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
+    markdown_escape_n(s.into(), markdown_special_code_char)
+}
+
+fn markdown_escape_n<'a>(s: Cow<'a, str>, markdown_special_char: fn(u8) -> bool) -> Cow<'a, str> {
+    if s.as_bytes().iter().copied().any(markdown_special_char) {
+        Cow::Owned(s.chars().flat_map(|c| {
+            if let Ok(b) = c.try_into() {
+                if markdown_special_char(b) {
+                    return ['\\', c].into_iter().take(2)
+                }
+            }
+            [c, '\0'].into_iter().take(1)
+        }).collect())
+    } else {
+        s
     }
 }
 
@@ -447,10 +579,12 @@ async fn latest_version_matching_requirement(req: &str, deadline: Instant, kitch
     None
 }
 
-fn comma_list(items: impl Iterator<Item = impl std::fmt::Display>) -> String {
-    let mut res = items.take(5).map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+fn comma_list_escaped(items: impl Iterator<Item = impl std::fmt::Display>) -> String {
+    let mut res = items.take(5).map(|c| {
+        format!("\"{}\"", markdown_escape_code(c.to_string()))
+    }).collect::<Vec<_>>().join(", ");
     if res.is_empty() {
-        res.push('…');
+        res.push_str("\"…\"");
     }
     res
 }

@@ -1196,7 +1196,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let rend = RendCtx::new();
-            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &rend).await?;
+            front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
             if rend.is_incomplete() {

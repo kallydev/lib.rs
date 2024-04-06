@@ -167,11 +167,11 @@ pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut
 
 /// See `maintainer_dashboard.rs.html`
 /// See `maintainer_dashboard_atom.rs.html`
-pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_maintainer_dashboard(out: &mut Vec<u8>, atom_feed: bool, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, markup: &Renderer, rend: &RendCtx) -> Result<(), anyhow::Error> {
     running()?;
 
     let urler = Urler::new(None);
-    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, rend).await.context("Can't load data for the dashboard")?;
+    let c = MaintainerDashboard::new(aut, rows, kitchen_sink, &urler, !atom_feed, markup, rend).await.context("Can't load data for the dashboard")?;
     if !atom_feed {
         templates::maintainer_dashboard_html(out, &urler, &c)
     } else {

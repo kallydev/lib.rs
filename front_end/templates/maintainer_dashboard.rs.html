@@ -52,10 +52,12 @@
                 }
               </h4></summary>
               <ul>@for w in warnings {
-                  <li class="severity@w.severity"><h5>@w.title</h5><p>@w.desc</p>
+                  <li class="severity@w.severity"><h5>@w.title</h5>
+                  @p.render_text(&w.desc)
+
                   @if let Some(ext) = w.extended_desc {
                     @if p.should_print_extended_description(ext) {
-                      <p>@ext</p>
+                      @p.render_text(ext)
                     }
                   }
                   @if let Some((label, url)) = &w.url {
