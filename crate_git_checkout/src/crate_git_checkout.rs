@@ -136,7 +136,7 @@ impl<'r> ConnectedRemote<'r> {
 
         Ok(references.into_iter().filter_map(|r| {
             let name = r.name();
-            if let Some(("pulls" | "pull" | "reviewable" | "merge-requests", _)) = name.strip_prefix("refs/").and_then(|rest| rest.split_once('/')) {
+            if let Some(("pulls" | "pull" | "pipelines" | "reviewable" | "merge-requests", _)) = name.strip_prefix("refs/").and_then(|rest| rest.split_once('/')) {
                 return None;
             }
             let hash = r.oid().as_bytes().try_into().ok()?;

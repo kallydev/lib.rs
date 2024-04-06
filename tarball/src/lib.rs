@@ -4,7 +4,6 @@ use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io;
 use std::io::Read;
@@ -15,7 +14,7 @@ use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
 
 pub mod comparator;
-
+mod option_hex;
 pub use manifest::DetailedFeatures;
 
 pub use udedokei::synscrape::ModuleScrape;
@@ -40,11 +39,13 @@ pub enum UnarchiverError {
     Timeout,
     #[error("Internal error: {0}")]
     InternalError(&'static str),
+    #[error("Invalid symlink path {}", _0.display())]
+    InvalidSymlink(PathBuf),
     #[error("Invalid path {}", _0.display())]
     InvalidPath(PathBuf)
 }
 
-fn read_sanitized_archive_files<R: Read>(archive: R, crate_name: &str, ver: &str, mut cb: impl FnMut(&Path, Entry<'_, gzip::Decoder<R>>) -> Result<(), UnarchiverError>, stop: &AtomicU32) -> Result<(), UnarchiverError> {
+fn read_archive_files<R: Read>(archive: R, crate_name: &str, ver: &str, mut cb: impl FnMut(&Path, Entry<'_, gzip::Decoder<R>>, bool) -> Result<(), UnarchiverError>, stop: &AtomicU32) -> Result<(), UnarchiverError> {
     let mut archive = Archive::new(gzip::Decoder::new(archive)?);
     archive.set_overwrite(false);
     archive.set_preserve_permissions(false);
@@ -54,15 +55,13 @@ fn read_sanitized_archive_files<R: Read>(archive: R, crate_name: &str, ver: &str
 
     let entries = archive.entries()?;
     let mut checker = ArchiveChecker::new(crate_name, ver);
-    for entry in entries {
-        if stop.load(Ordering::Relaxed) > 0 {
+    for (nth, entry) in entries.into_iter().enumerate() {
+        if stop.load(Ordering::Relaxed) > 0 || nth > 1_000_000 {
             return Err(UnarchiverError::Timeout);
         }
         let entry = entry?;
-        if !checker.is_safe_file(&entry)? {
-            continue;
-        }
-        cb(&checker.prefix, entry)?;
+        let is_safe = checker.is_safe_file(&entry)?;
+        cb(&checker.prefix, entry, is_safe)?;
     }
     Ok(())
 }
@@ -120,7 +119,7 @@ impl ArchiveChecker {
             EntryType::Symlink | EntryType::Link => {
                 if let Some(sym_path) = header.link_name()? {
                     // catch dodgy symlinks
-                    if !self.is_safe_path(sym_path)? {
+                    if !self.is_safe_path(&sym_path).map_err(|_| UnarchiverError::InvalidPath(sym_path.into_owned()))? {
                         return Ok(false);
                     }
                 }
@@ -138,44 +137,66 @@ impl ArchiveChecker {
             warn!("File too large {size} or uses non-standard size");
             return Err(UnarchiverError::InvalidPath(path.into_owned()));
         }
-        if !self.is_safe_path(path)? {
+        if !self.is_safe_path(&path).map_err(|_| UnarchiverError::InvalidPath(path.into_owned()))? {
             return Ok(false);
         }
+
         Ok(true)
     }
 
-    fn is_safe_path(&mut self, path: Cow<'_, Path>) -> Result<bool, UnarchiverError> {
+    fn is_safe_path(&mut self, path: &Path) -> Result<bool, ()> {
         if !path.starts_with(&self.prefix) {
             warn!("broken path {path:?} for {}/", self.prefix.display());
-            return Err(UnarchiverError::InvalidPath(path.into_owned()));
+            return Err(());
         }
+        // TODO: check for rtl codepoints
         let safe_charset = path.to_str().filter(|s| s.chars().all(|c| c >= ' ' && c != '\\' && !c.is_control()));
         let Some(safe_charset) = safe_charset else {
             warn!("Non-UTF-8 or invalid chars in path {path:?}");
-            return Err(UnarchiverError::InvalidPath(path.into_owned()));
+            return Err(());
         };
         if safe_charset.ends_with('/') {
             warn!("Dir-like file path {safe_charset}");
-            return Err(UnarchiverError::InvalidPath(path.into_owned()));
+            return Err(());
         }
-        if !self.dupe_paths_check.insert(safe_charset.to_owned()) {
+        // case-insensitive comparison
+        // TODO: apply nfkd?
+        if !self.dupe_paths_check.insert(safe_charset.to_lowercase()) {
             warn!("Duplicate path {path:?} among {:?}", self.dupe_paths_check);
-            return Err(UnarchiverError::InvalidPath(path.into_owned()));
+            return Err(());
         }
+
+        let Some(file_name) = path.file_name() else {
+            return Err(());
+        };
+
+        // Can cause different behavior on case-insensitive file systems
+        for must_match_case in ["Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json", "rust-toolchain", "rust-toolchain.toml"] {
+            if file_name != must_match_case && file_name.eq_ignore_ascii_case(must_match_case) {
+                warn!("Sneaky case of {file_name:?}");
+                return Err(());
+            }
+        }
+
+        // these aren't exploits per se, but can cause surprises when building code locally
+        for always_skip in [".cargo-ok", "clippy.toml", "rust-toolchain", "rust-toolchain.toml"] {
+            if file_name.eq_ignore_ascii_case(always_skip) {
+                return Ok(false)
+            }
+        }
+
         for c in path.components() {
             match c {
                 Component::Normal(name) => {
                     assert_ne!("..", name); // should be ParentDir
-                    // these aren't exploits per se, but can cause surprises when building code locally
 
-                    for banned in [".cargo", ".cargo-ok", "clippy.toml", "rust-toolchain", "rust-toolchain.toml"] {
-                        if banned.eq_ignore_ascii_case(name.to_str().unwrap()) {
-                            return Ok(false)
-                        }
+                    // dangerous
+                    if name.eq_ignore_ascii_case(".cargo") {
+                        return Ok(false)
                     }
                 },
                 _ => {
-                    return Err(UnarchiverError::InvalidPath(path.into_owned()));
+                    return Err(());
                 }
             }
         }
@@ -186,8 +207,12 @@ impl ArchiveChecker {
 pub fn decompress_sanitized_archive(archive: &[u8], crate_name: &str, ver: &str, dest_dir: &Path, stop: &AtomicU32) -> Result<(), UnarchiverError> {
     debug!("untar {crate_name}-{ver} {}B", archive.len());
 
-    read_sanitized_archive_files(archive, crate_name, ver, |_prefix, mut file| {
-        file.unpack_in(dest_dir)?;
+    read_archive_files(archive, crate_name, ver, |_prefix, mut file, is_safe| {
+        if is_safe {
+            file.unpack_in(dest_dir)?;
+        } else {
+            debug!("Skipping unpacking of {}", file.path().unwrap_or_default().display());
+        }
         Ok(())
     }, stop)
 }
@@ -198,8 +223,8 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
 
     let mut collect = Collector::new(crate_name, archive.len() as _, true);
     let mut n = 0;
-    read_sanitized_archive_files(archive, crate_name, ver, |prefix, mut file| {
-        if start.elapsed() > Duration::from_secs(60) || n > 1_000_000 {
+    read_archive_files(archive, crate_name, ver, |prefix, mut file, _is_safe| {
+        if start.elapsed() > Duration::from_secs(120) {
             error!("untar of {crate_name}-{ver} is taking too long {}B/{n}", archive.len());
             return Err(UnarchiverError::Timeout);
         }

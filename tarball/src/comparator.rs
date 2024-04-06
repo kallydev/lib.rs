@@ -1,27 +1,25 @@
-use crate_git_checkout::GitError;
-use util::{pick_top_n_unstable_by, SmolStr};
-use log::error;
-use ahash::HashSet;
-use std::collections::HashSet as StdHashSet;
-use std::sync::atomic::Ordering::Acquire;
-use ahash::HashMap;
+use ahash::{HashMap, HashSet};
 use cargo_toml::{AbstractFilesystem, Manifest, Product};
-use similar::ChangeTag;
-use crate::{read_sanitized_archive_files, UnarchiverError, MAX_FILE_SIZE};
-use crate_git_checkout::{ConnectedRemote, GitFS, Tree, TreeEntry};
+use chrono::{DateTime, Utc};
+use crate::option_hex;
+use crate::{read_archive_files, UnarchiverError, MAX_FILE_SIZE};
 use crate_git_checkout::git2;
-use crate_git_checkout::{CloneOptions, ObjectType, Oid, Repository};
-use log::{debug, info, warn};
+use crate_git_checkout::{GitError, CloneOptions, ObjectType, Oid, Repository};
+use crate_git_checkout::{ConnectedRemote, GitFS, Tree, TreeEntry};
+use log::{debug, error, info, warn};
 use repo_url::Repo;
 use serde::{Deserialize, Serialize};
+use similar::ChangeTag;
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
+use std::collections::HashSet as StdHashSet;
 use std::error::Error;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::Acquire;
 use std::time::{Duration, Instant};
-
+use util::{pick_top_n_unstable_by, SmolStr};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub enum Issue {
@@ -89,17 +87,25 @@ pub struct UsedRepo {
     #[serde(default, with = "hex")]
     pub sha1: [u8; 20],
 
+    /// The sha1 is in the HEAD/main branch starting at this commit.
+    /// If this commit is still in the HEAD/main, then sha1 is too.
+    /// Not always checked.
+    #[serde(default, with = "option_hex", skip_serializing_if = "Option::is_none")]
+    pub reachable_from: Option<[u8; 20]>,
+
     /// Repo URL
     pub url: String,
 
     /// Location in the parent repo
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub submodule_path: Option<String>,
 
     /// Location in the repo itself
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub crate_path: Option<String>,
 
     /// Tag, if any matched
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
 }
 
@@ -125,6 +131,9 @@ pub struct Report {
     /// Check if needs refresh
     #[serde(default)]
     pub version: u8,
+
+    #[serde(default)]
+    pub created_at: Option<DateTime<Utc>>,
 }
 
 impl Report {
@@ -152,12 +161,13 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 8,
+                version: 9,
                 repos_used: Vec::new(),
                 issues: vec![],
                 verified_files: 0,
                 tried_files: 0,
                 skipped_files: 0,
+                created_at: Some(Utc::now()),
             }
         }
     }
@@ -344,7 +354,7 @@ impl<'a> Comparator<'a> {
             }
         }
 
-        let mut found_sha_in_main = false;
+        let mut reachable_from = None;
 
         // still no sha after checking tags, find commit by content similarity
         if !tags_match_sha1 && self.sha1.is_none() {
@@ -353,8 +363,8 @@ impl<'a> Comparator<'a> {
                 let (tx, rx) = crossbeam_channel::bounded(4);
                 let res = s.spawn(|| {
                     let mut done = 0;
-                    read_sanitized_archive_files(self.tarball, self.crate_name, self.ver, |_, mut file| {
-                        if done > 300 {
+                    read_archive_files(self.tarball, self.crate_name, self.ver, |_, mut file, is_safe| {
+                        if !is_safe || done > 300 {
                             return Ok(());
                         }
                         // code files and cargo.lock are better indicators than large blobs anyway
@@ -374,7 +384,7 @@ impl<'a> Comparator<'a> {
                     Ok::<_, UnarchiverError>(())
                 });
 
-                let h = history_iterator_from_head(&git_repo, &mut remote, stop)?;
+                let (start_oid, h) = history_iterator_from_head(&git_repo, &mut remote, stop)?;
 
                 let hashes: HashSet<_> = rx.into_iter().map(|b| blob_hash(&b)).collect();
                 res.join().map_err(|_| UnarchiverError::InternalError("panic"))??;
@@ -409,9 +419,10 @@ impl<'a> Comparator<'a> {
                 self.report.push(Issue::SearchedRepoForCommit);
                 debug!("Closest commit was {best_score}/{}", hashes.len());
                 if let Some(sha1) = best_commit {
-                    found_sha_in_main = true;
+                    reachable_from = start_oid.as_bytes().try_into().ok();
                     self.sha1 = Some(sha1);
                     self.path_in_repo = path_in_repo.map(Cow::Owned);
+
                 } else {
                     self.report.push(Issue::PackageVersionNotFoundInRepo);
                 }
@@ -426,13 +437,14 @@ impl<'a> Comparator<'a> {
             }
 
             let commit = git_repo.head().and_then(|h| h.peel_to_commit())
-                .or_else(|_| git_repo.find_reference("FETCH_HEAD")?.peel_to_commit())
                 .or_else(|_| git_repo.find_reference("refs/heads/main")?.peel_to_commit())
                 .or_else(|_| git_repo.find_reference("refs/heads/master")?.peel_to_commit())
+                .or_else(|_| git_repo.find_reference("FETCH_HEAD")?.peel_to_commit())
                 .inspect_err(|e| error!("repo has no main? {e} {repo_url:?}"))?;
             self.sha1 = commit.id().as_bytes().try_into().ok();
-            found_sha_in_main = true;
+            reachable_from = self.sha1;
             self.report.push(Issue::UsedHeadCommitAsFallback);
+
         }
 
         let Some(sha1) = self.sha1 else {
@@ -460,6 +472,7 @@ impl<'a> Comparator<'a> {
             submodule_path: None,
             crate_path: self.path_in_repo.as_ref().map(|c| (**c).to_owned()),
             tag: refs.iter().find(|(_, _, commit_id)| commit_id == &sha1).map(|(_, tag_name, _)| tag_name.as_str().into()),
+            reachable_from,
         });
 
         drop(refs);
@@ -550,7 +563,7 @@ impl<'a> Comparator<'a> {
             let archive = self.tarball;
             let t = s.spawn(move || {
                 // gunzips on a thread
-                read_sanitized_archive_files(archive, name, ver, move |prefix, file| {
+                read_archive_files(archive, name, ver, move |prefix, file, _is_safe| {
                     let path = file.path()?;
                     let Ok(rel_path) = path.strip_prefix(prefix).map(PathBuf::from) else {
                         return Err(UnarchiverError::InvalidPath(path.into_owned()));
@@ -632,18 +645,22 @@ impl<'a> Comparator<'a> {
                     }
 
                     // orig manifest may require a workspace, so allow parsing to fail
-                    self.manifest_orig = Manifest::from_slice(&file_data).and_then(|mut manif| {
-                        manif.complete_from_abstract_filesystem::<cargo_toml::Value, _>(GitFS {
-                            root: &commit_tree,
-                            current_dir: Path::new(self.path_in_repo.as_deref().unwrap_or_default()),
-                            repo: &repository,
-                        }, None)?;
-                        Ok(manif)
-                    }).map_err(|e| {
+                    self.manifest_orig = Manifest::from_slice(&file_data).map_err(|e| {
                         for e in anyhow::Error::from(e).chain() {
                             self.report.push(Issue::ManifestParsingError(format!("Cargo.toml.orig parse error: {e}")));
                         }
-                    }).ok();
+                    }).ok().map(|mut manif| {
+                        if let Err(e) = manif.complete_from_abstract_filesystem::<cargo_toml::Value, _>(GitFS {
+                            root: &commit_tree,
+                            current_dir: Path::new(self.path_in_repo.as_deref().unwrap_or_default()),
+                            repo: &repository,
+                        }, None) {
+                            for e in anyhow::Error::from(e).chain() {
+                                self.report.push(Issue::ManifestParsingError(format!("Cargo.toml.orig workspace error: {e}")));
+                            }
+                        }
+                        manif
+                    });
 
                     PathBuf::from("Cargo.toml") // will be rebased on path_in_repo
                 } else {
@@ -678,41 +695,46 @@ impl<'a> Comparator<'a> {
                             }
                         }
 
-                        for (s_path, (s_url, s_sha, s_repo)) in &mut self.submodules {
-                            if let Ok(in_submodule_path) = expected_repo_path.strip_prefix(s_path) {
-                                let s_repo = match s_repo {
-                                    Some(r) => r,
-                                    None => {
-                                        info!("Cloning submodule {s_url} @ {}", s_path.display());
-                                        if self.report.repos_used.len() > 15 {
-                                            return Err(UnarchiverError::OtherGit(format!("Too many submodules")));
-                                        }
+                        for s_path in expected_repo_path.ancestors().skip(1) {
+                            let Some((s_url, s_sha, s_repo)) = self.submodules.get_mut(s_path) else {
+                                continue;
+                            };
+                            let Ok(in_submodule_path) = expected_repo_path.strip_prefix(s_path) else {
+                                continue; // should not happen
+                            };
+                            let s_repo = match s_repo {
+                                Some(r) => r,
+                                None => {
+                                    info!("Cloning submodule {s_url} @ {}", s_path.display());
+                                    if self.report.repos_used.len() > 15 {
+                                        return Err(UnarchiverError::OtherGit(format!("Too many submodules")));
+                                    }
 
-                                        let s_repo_url = Repo::new(&s_url).map_err(|e| UnarchiverError::OtherGit(format!("Bad submodule URL {s_url}: {e}")))?;
-                                        let new_repo = crate_git_checkout::clone_repository(&s_repo_url, self.checkout_base_path, &CloneOptions {
-                                            shallow_depth: Some(1),
-                                            avoid_heavy_repos: false,
-                                            deadline: Instant::now() + Duration::from_secs(50),
-                                            fetch_tags: vec![],
-                                            fetch_shas: vec![*s_sha],
-                                            update: true,
-                                        }, stop)?;
+                                    let s_repo_url = Repo::new(&s_url).map_err(|e| UnarchiverError::OtherGit(format!("Bad submodule URL {s_url}: {e}")))?;
+                                    let new_repo = crate_git_checkout::clone_repository(&s_repo_url, self.checkout_base_path, &CloneOptions {
+                                        shallow_depth: Some(1),
+                                        avoid_heavy_repos: false,
+                                        deadline: Instant::now() + Duration::from_secs(50),
+                                        fetch_tags: vec![],
+                                        fetch_shas: vec![*s_sha],
+                                        update: true,
+                                    }, stop)?;
 
-                                        self.report.repos_used.push(UsedRepo {
-                                            sha1: *s_sha,
-                                            tag: None,
-                                            url: s_repo_url.canonical_git_url(),
-                                            submodule_path: Some(s_path.as_os_str().to_string_lossy().into_owned()),
-                                            crate_path: None,
-                                        });
-                                        s_repo.get_or_insert(new_repo)
-                                    },
-                                };
-                                let submodule = s_repo.find_commit(Oid::from_bytes(&s_sha[..])?)?.tree()?;
-                                break 'found_entry (&*s_repo, Self::get_path_with_symlinks(&submodule, repository, in_submodule_path).ok());
-                            }
+                                    self.report.repos_used.push(UsedRepo {
+                                        sha1: *s_sha,
+                                        tag: None,
+                                        url: s_repo_url.canonical_git_url(),
+                                        submodule_path: Some(s_path.as_os_str().to_string_lossy().into_owned()),
+                                        crate_path: None,
+                                        reachable_from: None,
+                                    });
+                                    s_repo.get_or_insert(new_repo)
+                                },
+                            };
+                            let submodule = s_repo.find_commit(Oid::from_bytes(&s_sha[..])?)?.tree()?;
+                            break 'found_entry (&*s_repo, Self::get_path_with_symlinks(&submodule, repository, in_submodule_path).ok());
                         }
-                        debug!("not found in repo at {expected_repo_path:?}: {err}");
+                        debug!("not found in repo at {expected_repo_path:?}: {err} {:?}", err.source());
                         (repository, None)
                     }
                 };
@@ -737,7 +759,7 @@ impl<'a> Comparator<'a> {
                 if let Err(e) = entry_repository.find_blob(oid) {
                     if matching_entry.is_none() { // already reported difference
                         debug!("{tar_rel_path:?} not in repo at all: {e}");
-                        self.report.push(Issue::NotFoundInRepo(tar_rel_path));
+                        self.report.push(Issue::NotFoundInRepo(if tar_rel_path == Path::new("Cargo.toml.orig") { "Cargo.toml".into() } else { tar_rel_path }));
                     }
                 } else {
                     self.report.push(Issue::FoundInRepoButNotAtPath(expected_repo_path));
@@ -838,6 +860,10 @@ impl<'a> Comparator<'a> {
     }
 
     fn check_path(repository: &Repository, entry: &TreeEntry<'_>, file_data: &[u8], tarball_path: &Path) -> Result<Option<Issue>, UnarchiverError> {
+        if entry.kind().is_some_and(|k| k == ObjectType::Commit) {
+            return Ok(Some(Issue::BrokenSubmodulePath(tarball_path.into())));
+        }
+
         let blob = entry.to_object(repository).and_then(|o| o.peel_to_blob()).inspect_err(|e| warn!("bad blob {e}"))?;
         let repo_bytes = blob.content();
         if repo_bytes == file_data {
@@ -917,19 +943,26 @@ impl<'a> Comparator<'a> {
         let entry = tree.get_path(path)?;
         if (entry.filemode() & 0o0120000) == 0o0120000 {
             let link = entry.to_object(repo)?.peel_to_blob()?;
-            let link_path = Path::new(std::str::from_utf8(link.content()).map_err(|_| crate_git_checkout::Error::BrokenRepo)?);
+            let link_path = Path::new(std::str::from_utf8(link.content()).map_err(|_| UnarchiverError::InvalidSymlink(path.into()))?);
             if link_path.is_absolute() {
-                return Err(UnarchiverError::InvalidPath(link_path.into()));
+                return Err(UnarchiverError::InvalidSymlink(link_path.into()));
             }
             let joined_path = crate_git_checkout::join_path(path.parent().unwrap_or(path), link_path);
             info!("Following symlink {path:?} -> {link_path:?} = {joined_path:?}");
-            return Ok(tree.get_path(&joined_path)?);
+            let new_entry = tree.get_path(&joined_path).map_err(|e| {
+                debug!("Bad symlink: {e}");
+                UnarchiverError::InvalidSymlink(joined_path.into())
+            })?;
+            if (new_entry.filemode() & 0o0120000) == 0o0120000 {
+                return Err(UnarchiverError::InvalidSymlink(link_path.into()));
+            }
+            return Ok(new_entry);
         }
         Ok(entry)
     }
 }
 
-fn history_iterator_from_head<'r>(git_repo: &'r Repository, remote: &mut ConnectedRemote<'r>, stop: &AtomicU32) -> Result<crate_git_checkout::HistoryIter<'r>, UnarchiverError> {
+fn history_iterator_from_head<'r>(git_repo: &'r Repository, remote: &mut ConnectedRemote<'r>, stop: &AtomicU32) -> Result<(Oid, crate_git_checkout::HistoryIter<'r>), UnarchiverError> {
     let default_branch = remote.default_branch()?;
     debug!("def branch is {default_branch}");
 
@@ -948,12 +981,12 @@ fn history_iterator_from_head<'r>(git_repo: &'r Repository, remote: &mut Connect
     }
 
     let commit_ref = commit_ref_maybe
+        .or_else(|_| git_repo.find_reference(&default_branch)?.peel_to_commit())
         .or_else(|_| git_repo.head()?.peel_to_commit())
         .or_else(|_| git_repo.find_reference("FETCH_HEAD")?.peel_to_commit())
-        .or_else(|_| git_repo.find_reference(&default_branch)?.peel_to_commit())
         .inspect_err(|e| error!("expected repo to be unshallow {e}"))?;
 
-    Ok(crate_git_checkout::HistoryIter::new(commit_ref))
+    Ok((commit_ref.id(), crate_git_checkout::HistoryIter::new(commit_ref)))
 }
 
 fn is_fatal_git_err(e: &GitError) -> bool {

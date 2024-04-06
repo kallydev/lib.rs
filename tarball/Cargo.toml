@@ -27,6 +27,7 @@ gix-config = "0.36.0"
 ahash = "0.8.11"
 repo_url = { version = "0.3.3", path = "../repo_url" }
 similar = "2.5.0"
+chrono.workspace = true
 
 [dev-dependencies]
 repo_url = { path = "../repo_url", version = "0.3.3" }
