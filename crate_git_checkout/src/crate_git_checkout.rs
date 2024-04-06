@@ -1,4 +1,4 @@
-use crate::iter::HistoryIter;
+pub use crate::iter::HistoryIter;
 use cargo_toml::{Inheritable, Manifest, Package};
 use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RepositoryInitOptions};
 pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant};
 use std::{fs, io};
 use util::{PushString, SmolStr};
 pub use git2::Error as GitError;
+pub use git2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -98,7 +99,7 @@ fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<
     if repo.is_shallow() {
         let mut origin = repo.find_remote("origin")?;
         if !ALWAYS_SHALLOW.contains(&origin.url().unwrap_or_default()) {
-            let _ = origin.fetch(&["master"], None, None).inspect_err(|e| error!("unshallow master: {e}"));
+            let _ = origin.fetch(&["HEAD"], None, None).inspect_err(|e| error!("unshallow master: {e}"));
         }
     }
     Ok(HistoryIter::new(commit.peel_to_commit()?))
@@ -140,7 +141,7 @@ impl<'r> ConnectedRemote<'r> {
             }
             let hash = r.oid().as_bytes().try_into().ok()?;
             Some((name.into(), hash))
-        }).collect())
+        }).take(2000).collect())
     }
 
     pub fn default_branch(&self) -> Result<SmolStr, Error> {
@@ -217,7 +218,6 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
     }
 
     let mut refspecs = vec![];
-    // let mut new_head = None;
 
     for tag in &opts.fetch_tags {
         refspecs.push(format!("+refs/tags/{tag}:refs/tags/{tag}"));
@@ -226,8 +226,9 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
         refspecs.push(format!("+{}:refs/remotes/origin/hash/{}", hex::encode(sha), hex::encode(&sha[..5])));
     }
     if refspecs.is_empty() {
-        refspecs.push(format!("+{def}:{def}", def = remote.default_branch()?));
-        // new_head = Some(default_branch.to_string());
+        let default_refs = format!("+{def}:{def}", def = remote.default_branch()?);
+        debug!("Fetching fallback ref {default_refs}");
+        refspecs.push(default_refs);
     }
 
     if stop.load(Acquire) > 0 {
@@ -236,12 +237,12 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
 
     debug!("Fetching {refspecs:?} from {url}");
     if let Err(e) = remote.connection.fetch(&refspecs, Some(&mut f), None) {
-        use git2::ErrorClass;
-        if matches!(e.class(), ErrorClass::Invalid | ErrorClass::Net | ErrorClass::Ssl | ErrorClass::Submodule | ErrorClass::Ssh | ErrorClass::Filesystem) {
-            warn!("Git error: {e}; retrying");
-            // let _ = remote.connection.disconnect();
-            // remote.connection.fetch(&refspecs, Some(&mut f), None)?;
-        }
+        error!("Git error: {e};");
+        // use git2::ErrorClass;
+        // if matches!(e.class(), ErrorClass::Invalid | ErrorClass::Net | ErrorClass::Ssl | ErrorClass::Submodule | ErrorClass::Ssh | ErrorClass::Filesystem) {
+        //     // let _ = remote.connection.disconnect();
+        //     // remote.connection.fetch(&refspecs, Some(&mut f), None)?;
+        // }
     }
     let _ = remote.connection.update_tips(None, true, AutotagOption::None, None)
         .inspect_err(|e| warn!("update tips err: {e}"));
@@ -461,7 +462,7 @@ pub struct FoundManifest {
 }
 
 /// Path, tree Oid, parsed TOML
-fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+pub fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let start_tree = commit.tree()?;
     let commit_id = commit.id();
     let mut tomls = Vec::with_capacity(8);
@@ -601,8 +602,8 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         .inspect_err(|e| warn!("repo without head? {e}"))
         .or_else(|_| repo.find_reference("FETCH_HEAD"))
         .or_else(|_| repo.find_reference("HEAD"))
-        .or_else(|_| repo.find_reference("main"))
-        .or_else(|_| repo.find_reference("master"))
+        .or_else(|_| repo.find_reference("refs/heads/main"))
+        .or_else(|_| repo.find_reference("refs/heads/master"))
         .inspect_err(|e| warn!("repo without any branch? {e}"))?;
 
     let mut newer_deps: HashMap<String, State> = HashMap::with_capacity(100);
