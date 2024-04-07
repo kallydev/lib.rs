@@ -43,7 +43,7 @@
         <h2 @if let Some(id) = html_id {id="@id"}>@title</h2>
         @if are_deps_only {
           @if t.iter().any(|d| !d.f.explicit && d.f.is_referenced()) {
-            <p>In crates that don't use <a href="https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies">the <code>dep:</code> syntax</a>, optional dependencies automatically become Cargo features. These features may have been created by mistake, and this functionality [may be removed in the future](https://rust-lang.github.io/rfcs/3491-remove-implicit-features.html).</p>
+            <p>In crates that don't use <a href="https://doc.rust-lang.org/cargo/reference/features.html#optional-dependencies">the <code>dep:</code> syntax</a>, optional dependencies automatically become Cargo features. These features may have been created by mistake, and this functionality <a href="https://rust-lang.github.io/rfcs/3491-remove-implicit-features.html">may be removed in the future</a>.</p>
           }
         } else {
           @if c.collected.features_enabled_by_default.is_empty() {
