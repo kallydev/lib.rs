@@ -55,6 +55,13 @@ impl std::fmt::Display for GitError {
 impl Repo {
     /// Parse the given URL
     pub fn new(url: &str) -> GResult<Self> {
+        let tmp;
+        let url = if let Some((host, rest)) = url.strip_prefix("git@").and_then(|r| r.split_once(':')) {
+            tmp = format!("https://{host}//{rest}");
+            &tmp
+        } else {
+            url
+        };
         let url = Url::parse(url.trim_end_matches('/')).map_err(GitError::InvalidUrl)?;
         Ok(match (&url.host_str(), url.path_segments()) {
             (Some("www.github.com" | "github.com"), Some(path)) => Self::GitHub(Self::repo_from_path(path)?),
