@@ -55,6 +55,7 @@ pub enum Issue {
     InvalidPath(PathBuf),
     BrokenSubmodulePath(PathBuf),
     NotFoundInRepo(PathBuf),
+    CargoMovedFile(PathBuf),
     FoundInRepoButNotAtPath(PathBuf),
     FileDiffersFromRepo(PathBuf),
     /// Tag is misleading, doesn't match expected sha1
@@ -161,7 +162,7 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 9,
+                version: 10,
                 repos_used: Vec::new(),
                 issues: vec![],
                 verified_files: 0,
@@ -566,7 +567,7 @@ impl<'a> Comparator<'a> {
                 read_archive_files(archive, name, ver, move |prefix, file, _is_safe| {
                     let path = file.path()?;
                     let Ok(rel_path) = path.strip_prefix(prefix).map(PathBuf::from) else {
-                        return Err(UnarchiverError::InvalidPath(path.into_owned()));
+                        return Err(UnarchiverError::InvalidPath("not in crate dir", path.into_owned()));
                     };
 
                     let size = file.size();
@@ -676,17 +677,22 @@ impl<'a> Comparator<'a> {
                 let (entry_repository, matching_entry) = match Self::get_path_with_symlinks(&commit_tree, repository, &expected_repo_path) {
                     Ok(entry) => (repository, Some(entry)),
                     Err(err) => 'found_entry: {
-                        if let Some(package) = &self.manifest_published.as_ref().and_then(|m| m.package.as_ref()) {
-                            if let Some(expected_file_name) = expected_repo_path.file_name() {
+                        // check if it's a file in the root of the crate
+                        if let Some(expected_file_name) = expected_repo_path.file_name().filter(|&f| f == expected_repo_path.as_os_str()) {
+                            if let Some(package) = self.manifest_published.as_ref().and_then(|m| m.package.as_ref()) {
                                 let fixup_paths = [
-                                    package.readme.get().ok().and_then(|r| r.as_path()),
-                                    package.license_file.as_ref().and_then(|l| l.get().ok().map(|p| p.as_path())),
+                                    package.readme.get().ok().and_then(|r| r.as_path())
+                                        .filter(|p| p.components().any(|c| matches!(c, Component::ParentDir))),
+                                    package.license_file.as_ref().and_then(|l| l.get().ok().map(|p| p.as_path()))
+                                        .filter(|p| p.components().any(|c| matches!(c, Component::ParentDir))),
                                 ];
-                                for path in fixup_paths.into_iter().flatten() {
-                                    // Cargo moves ../../README to ./README
-                                    if path.file_name().is_some_and(move |f| f == expected_file_name) && path.components().any(|c| matches!(c, Component::ParentDir)) {
-                                        if let Ok(entry) = Self::get_path_with_symlinks(&commit_tree, repository, &expected_repo_path) {
-                                            debug!("Correcting path {path:?}");
+                                for fixup_path in fixup_paths.into_iter().flatten() {
+                                    // Cargo moves ../../README to /README, and case-insensitive fs can cause case change to value in Cargo.toml
+                                    // https://github.com/rust-lang/cargo/issues/13722
+                                    if let Some(fixup_file_name) = fixup_path.file_name().filter(|f| f.eq_ignore_ascii_case(expected_file_name)) {
+                                        self.report.push(Issue::CargoMovedFile(fixup_path.into()));
+                                        if let Ok(entry) = Self::get_path_with_symlinks(&commit_tree, repository, fixup_file_name.as_ref()) {
+                                            debug!("Correcting path {expected_repo_path:?} + {fixup_path:?} = /{fixup_file_name:?}");
                                             break 'found_entry (repository, Some(entry));
                                         }
                                         break;
@@ -927,7 +933,8 @@ impl<'a> Comparator<'a> {
                                     info!("Used relative submodule URL for {name} -> {url}");
                                 }
                             }
-                            new.insert((url, commit_hash, None));
+                            let r = Repo::new(&url).map_err(|e| UnarchiverError::OtherGit(e.to_string()))?;
+                            new.insert((r.canonical_git_url(), commit_hash, None));
                         },
                         _ => {
                             self.report.push(Issue::BrokenSubmodulePath(path.to_owned()));

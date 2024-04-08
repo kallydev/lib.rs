@@ -106,7 +106,7 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
     };
 
     if let Ok(report) = db.report_for(k.short_name(), k.version()).inspect_err(|e| warn!("{e}")) {
-        if report.version >= 6 || (report.version >= 4 && report.verified_files > 0 && report.verified_files == report.tried_files) {
+        if report.version >= 7 || (report.version >= 5 && report.verified_files > 0 && report.verified_files == report.tried_files) {
             debug!("Existing report for {}: {report:#?}", k.short_name());
             return Ok(());
         }
