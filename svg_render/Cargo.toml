@@ -5,7 +5,7 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1.0.80"
-resvg = { version = "0.40.0", default-features = false, features = ["system-fonts", "text"] }
+resvg = { version = "0.41.0", default-features = false, features = ["system-fonts", "text"] }
 
 [lints]
 workspace = true

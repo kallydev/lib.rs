@@ -1,6 +1,6 @@
 [package]
 name = "crates-server"
-version = "1.79.7"
+version = "1.80.23"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 description = "Crates.rs web server"
@@ -65,7 +65,7 @@ dhat = { version = "0.3.2", optional = true }
 either = "1.8.1"
 rmp-serde = "1.1.2"
 serde.workspace = true
-brotli = "3.4.0"
+brotli = "4.0.0"
 
 [features]
 dhat-heap = ["dep:dhat"]
