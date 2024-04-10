@@ -1062,7 +1062,7 @@ impl CrateDb {
 }
 
 fn unprefixed(mut s: &str) -> &str {
-    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys")) = s.rsplit_once(['-','_']) {
+    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys" | "common")) = s.rsplit_once(['-','_']) {
         if rest.is_empty() {
             return s;
         }
@@ -1119,25 +1119,32 @@ fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo_url: &R
 
     // if there's no dir hierarchy, make one by names and ranking
     let mut by_hier_score: Vec<_> = paths.iter().map(|(path, (name, rank))| {
+        let rank = (*rank * 10.) as u32;
         let name = &**name;
-        let segments = path.split('/').count();
+        let segments = path.split('/').count() as u16;
         let base_name = unprefixed(name);
         let matches =
             u8::from(child_name.contains(name)) +
             u8::from(child_name.contains(base_name)) +
             u8::from(name == repo_name) +
             u8::from(name == url_owner_name) +
+            u8::from(base_name == name) + // no prefix
             u8::from(base_name == repo_name) +
             u8::from(base_name == repo_base_name) +
             u8::from(base_name == url_owner_name);
 
-        (matches, !segments, base_name, *rank as u32, name)
+        // higher is better
+        (matches, !segments, base_name, rank, name)
     }).collect();
     by_hier_score.sort_unstable();
 
     // find next after child
     let idx = by_hier_score.iter().position(|&(.., name)| name == child_name)?;
-    by_hier_score.get(idx+1).and_then(|(.., name)| Origin::try_from_crates_io_name(name))
+    by_hier_score.get((idx+1)..).unwrap_or_default()
+        .iter()
+        // -derive crate is never a parent
+        .find(|(.., name)| !name.rsplit_once(['-','_']).is_some_and(|(_, s)| s == "derive"))
+        .and_then(|(.., name)| Origin::try_from_crates_io_name(name))
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Hash)]
