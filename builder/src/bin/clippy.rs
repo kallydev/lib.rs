@@ -107,11 +107,16 @@ struct ClippyResults {
     errors: HashMap<String, (String, u16)>,
 }
 
-async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, crates: &KitchenSink) -> Result<HashMap<(Origin, SemVer), ClippyResults>, anyhow::Error> {
+struct BatchOptions<'a> {
+    jobs_dir: &'a Path,
+    keep_going: bool,
+}
+
+async fn build_batch(batch: &[CrateToRun], docker: &Docker, opts: &BatchOptions<'_>, crates: &KitchenSink) -> Result<HashMap<(Origin, SemVer), ClippyResults>, anyhow::Error> {
     running()?;
     info!("Building batch of {}:\n{}\n", batch.len(), batch.iter().map(|c| format!("https://lib.rs/compat/{}#{}", c.krate.name(), c.version)).join("\n"));
 
-    let job_workdir = tempfile::tempdir_in(jobs_dir).context("Can't make batch tmpdir")?;
+    let job_workdir = tempfile::tempdir_in(opts.jobs_dir).context("Can't make batch tmpdir")?;
     let job_workdir = job_workdir.path();
     std::fs::create_dir_all(job_workdir).context("Can't make batch workdir")?;
     let _ = chownperm(job_workdir, true).inspect_err(|e| warn!("can't chown workdir {e}"));
@@ -136,6 +141,9 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, cra
                         } else {
                             match line.starts_with('{').then(|| serde_json::from_str::<CompilerMessage>(&line)) {
                                 Some(Ok(mut msg)) => {
+                                    if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
+                                        continue;
+                                    }
                                     let Some((crate_origin, crate_version)) = msg.package_id().and_then(|(n,v)| Some((Origin::from_crates_io_name(n), SemVer::parse(v).ok()?))) else {
                                         warn!("msg without package_id {msg:?}");
                                         continue;
@@ -158,7 +166,10 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, cra
                                         "compiler-message" => {
                                             if let Some(mut message) = msg.message.take() {
                                                 if let Some(code) = message.code.take().map(|c| c.code) {
-                                                    let dst = if message.level == "error" || message.level == "failure-note" { &mut res.errors } else { &mut res.warnings };
+                                                    let dst = if message.level == "error" || message.level == "failure-note" {
+                                                        warn!("Build failed {message:?}");
+                                                        &mut res.errors
+                                                    } else { &mut res.warnings };
                                                     let (code, message_text) = deaggregate_compiler_message(code, message.message.take().unwrap_or_default(), message.span_text());
                                                     if code.is_empty() {
                                                         continue;
@@ -201,12 +212,30 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, cra
                         }
                     },
                     Line::StdErr(line) => {
-                        eprintln!("err: {line}");
                         let l = line.trim_start();
                         if l.starts_with("could not execute process `/home/rustyuser/.rustup") || l.starts_with("failed to create directory `/home/rustyuser/.cargo") {
                             let _ = std::fs::remove_dir_all(TEMP_JUNK_DIR);
                             panic!("messed up {line}");
                         }
+
+                        let line = line
+                            .replace("/home/rustyuser/", "~/")
+                            .replace("~/.rustup/toolchains/beta-aarch64-unknown-linux-gnu/", ".rustup/")
+                            .replace("~/.cargo/registry/", "$REG/")
+                            .replace("~/target/debug/", "$TARGET/");
+
+                        if let Some((_, rest)) = line.split_once("rustc --crate-name") {
+                            eprintln!("err: [..] rustc {}", rest.get(..100).unwrap_or(rest));
+                            continue;
+                        }
+
+                        if line.split_once("Running") // careful about ANSI color
+                            .and_then(|(_, l)| l.split_once("/bin/cargo CARGO_"))
+                            .is_some_and(|(_, l)| l.contains("-C extra-filename=-")) { // looks like Cargo invocation
+                                debug!("Running [log skipped]");
+                                continue;
+                            }
+                        eprintln!("err: {line}");
                     },
                     Line::Eof(status) => {
                         info!("Finished with {status:?} {}", status.code().unwrap_or(-1));
@@ -222,10 +251,11 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, cra
             (job_workdir.to_str().unwrap(), &format!("/home/rustyuser/{JOB_REL_DIR}"), Mount::Rw),
         ];
 
+        let extra_flags = if opts.keep_going { "--future-incompat-report --keep-going" } else { "" };
         let build_res = docker.run_script(&format!(r##"
-            cargo --version
+            cargo --version # used by the parser!
             timeout 20 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
-            timeout 200 cargo clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always --message-format=json --frozen --bins --lib --future-incompat-report --keep-going --workspace
+            timeout 200 cargo clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} --workspace
         "##), &dirs, Some(send));
 
         // // registry readonly
@@ -234,7 +264,7 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, jobs_dir: &Path, cra
 
         // let build_res = docker.run_script(&format!(r##"
         //     ls -l '/home/rustyuser/.rustup/toolchains/beta-aarch64-unknown-linux-gnu/bin/rustc'
-        //     cargo clippy --manifest-path={JOB_REL_DIR}/Cargo.toml -v --color=always --message-format=json --frozen --bins --lib --future-incompat-report --keep-going --workspace
+        //     cargo clippy --manifest-path={JOB_REL_DIR}/Cargo.toml -v --color=never --message-format=json --frozen --bins --lib --future-incompat-report --keep-going --workspace
         // "##), &dirs, Some(send));
 
         collect_thread.join().expect("log parse thread");
@@ -363,7 +393,7 @@ impl Batch<'_> {
         let origin = Origin::from_crates_io_name(crate_version.name());
 
         let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).await.unwrap_or(0.3);
-        if rank < thread_rng().gen_range(0.1..0.33) {
+        if rank < thread_rng().gen_range(0.2..0.4) {
             return Ok(AddResult::Sucks);
         }
 
@@ -379,6 +409,10 @@ impl Batch<'_> {
         }
 
         let krate = self.kitchen_sink.rich_crate_async(&origin).await?;
+        let krate_ver = self.kitchen_sink.rich_crate_version_async(&origin).await?;
+        if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
+            return Ok(AddResult::Sucks);
+        }
 
         // let compat = self.kitchen_sink.rustc_compatibility(&krate).await.inspect_err(|e| error!("{}: {e}", crate_version.name()))?;
         // let gap = compat.get(&version).and_then(|compat| {
@@ -419,7 +453,7 @@ impl Batch<'_> {
                         Ok(AddResult::Added(_)) => {
                             debug!("Added dependency https://lib.rs/crates/{}#{}", dep_ver.name(), dep_ver.version());
                         },
-                        Ok(AddResult::Dupe) => { },
+                        Ok(AddResult::Dupe | AddResult::Sucks) => {},
                         Ok(_reason) => {
                             // info!("Skipped dep https://lib.rs/crates/{}#{}, because {reason:?}", dep_ver.name(), dep_ver.version());
                             Box::pin(self.add_dependencies(dep_ver)).await.context("Can't add deps recursively")?;
@@ -541,7 +575,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     docker.set_env("CARGO_TARGET_DIR", "/home/rustyuser/target");
     // docker.set_env("RUSTFLAGS", "--cap-lints=warn");
     docker.set_env("RUSTUP_TOOLCHAIN", "beta");
-    docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
+    // docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
@@ -597,41 +631,62 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
 
     list.shuffle(&mut thread_rng());
 
-    match build_batch(&list, docker, jobs_dir, crates).await {
+    let opts = BatchOptions {
+        jobs_dir,
+        keep_going: true,
+    };
+    match build_batch(&list, docker, &opts, crates).await {
         Ok(mut results_by_crate) => {
+            if results_by_crate.is_empty() {
+                error!("NOTHING out of {} batch succeeded", list.len());
+            }
             save_batch_results(&results_by_crate, clippy_db, build_db)?;
             // rebuilding entire large batches wastes too much time
-            let mut retries_left = 1+(list.len()/4).min(5);
-            for c in &list {
+            let mut retries = 0;
+            let retries_max = 1+(list.len()/4).min(5);
+
+            let failed_builds: Vec<_> = list.iter().filter_map(|c| {
                 let key = (c.krate.origin().clone(), c.version.clone());
                 if !results_by_crate.contains_key(&key) {
-                    running()?;
-                    // TODO: detect if it's a proc macro - won't build by itself
-                    warn!("Crate in batch did not build: https://lib.rs/crates/{}#{}", c.krate.name(), c.version);
-                    match build_batch(std::slice::from_ref(c), docker, jobs_dir, crates).await {
-                        Ok(redone) => {
-                            save_batch_results(&redone, clippy_db, build_db)?;
-                            if !redone.contains_key(&key) {
-                                batch.borked.insert(c.krate.name().into());
-                                error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
-                                let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
-                                clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
-                            }
-                            results_by_crate.extend(redone); // maybe this build also fixed other missing builds
-                        },
-                        Err(e) => {
-                            running()?;
+                    Some((key, c))
+                } else {
+                    None
+                }
+            }).collect();
+            for (key, c) in &failed_builds {
+                if results_by_crate.contains_key(key) {
+                    debug!("{key:?} has been fixed in retry");
+                    continue;
+                }
+                running()?;
+                retries += 1;
+                // TODO: detect if it's a proc macro - won't build by itself
+                warn!("Crate in batch did not build: https://lib.rs/crates/{}#{}", c.krate.name(), c.version);
+                let quick_opts = &BatchOptions {
+                    jobs_dir,
+                    keep_going: false,
+                };
+                match build_batch(std::slice::from_ref(c), docker, quick_opts, crates).await {
+                    Ok(redone) => {
+                        save_batch_results(&redone, clippy_db, build_db)?;
+                        if !redone.contains_key(&key) {
                             batch.borked.insert(c.krate.name().into());
-                            error!("https://lib.rs/crates/{} can't be built, marking as done anyway: {e}", c.krate.name());
-                            let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
+                            error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
+                            let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
                             clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                         }
+                        results_by_crate.extend(redone); // maybe this build also fixed other missing builds
+                    },
+                    Err(e) => {
+                        running()?;
+                        batch.borked.insert(c.krate.name().into());
+                        error!("https://lib.rs/crates/{} can't be built, marking as done anyway: {e}", c.krate.name());
+                        let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
+                        clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                     }
-                    if retries_left > 0 {
-                        retries_left -= 1;
-                    } else {
-                        break; // enough
-                    }
+                }
+                if retries >= retries_max {
+                    break; // enough
                 }
             }
         },
@@ -646,6 +701,10 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
 }
 
 fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<(), anyhow::Error> {
+    if by_crate.is_empty() {
+        error!("All crates in the batch have failed, there are no results");
+        return Ok(())
+    }
     let mut compat = Vec::new();
     for ((origin, ver), res) in by_crate {
         if let Some(rustc_version) = res.built_rustc {
