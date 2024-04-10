@@ -369,7 +369,9 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
 
     if let Ok(repo) = Repository::open(&repo_path) {
         let origin_url_matches = check_origin_url(&repo, url) || {
-            repo.remote("origin", url)?;
+            if let Err(_) = repo.remote("origin", url) {
+                repo.remote_set_url("origin", url)?;
+            }
             check_origin_url(&repo, url)
         };
         if origin_url_matches {
@@ -450,7 +452,9 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
             let blob = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_blob()).ok()?;
             let m = Manifest::from_slice(blob.content()).ok()?;
             m.workspace.is_some().then_some((m, path))
-        }).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound).into())
+        }).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, format!("Can't find workspace in {}/..", self.current_dir.display())).into()
+        })
     }
 }
 
@@ -476,12 +480,15 @@ pub fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, stop: &Ato
             let blob_content = blob.content();
             match Manifest::from_slice(blob_content) {
                 Ok(mut toml) => {
-                    toml.complete_from_abstract_filesystem::<(), _>(GitFS {
-                        current_dir: Path::new(inner_dir_path),
-                        repo,
-                        root: &start_tree
-                    }, None)?;
                     if toml.package.is_some() {
+                        let ws = toml.complete_from_abstract_filesystem::<(), _>(GitFS {
+                            current_dir: Path::new(inner_dir_path),
+                            repo,
+                            root: &start_tree
+                        }, None);
+                        if let Err(err) = ws {
+                            warnings.push(ParseError(format!("Broken workspace: {err} in {}", repo.path().display())));
+                        }
                         tomls.push(FoundManifest {
                             inner_path: inner_dir_path.to_owned(),
                             tree: inner_tree.id(),

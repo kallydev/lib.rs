@@ -740,7 +740,7 @@ fn unpack_crate() {
     assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");
     assert_eq!(d.manifest.package.as_ref().unwrap().version(), "0.5.1");
     assert!(d.lib_file.unwrap().contains("fn nothing"));
-    assert_eq!(d.files.len(), 5);
+    assert_eq!(d.files.len(), 7);
     assert!(match d.readme.unwrap().markup {
         Markup::Rst(a) => a == "o hi\n",
         _ => false,

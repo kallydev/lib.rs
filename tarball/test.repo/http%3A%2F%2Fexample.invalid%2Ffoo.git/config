@@ -5,4 +5,4 @@
 	ignorecase = true
 	precomposeunicode = true
 [remote "origin"]
-	url = /Users/kornel/www/crates.rs/kitchen_sink/test.repo/.git
+	url = http://example.invalid/foo.git
