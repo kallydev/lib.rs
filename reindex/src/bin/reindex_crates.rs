@@ -354,7 +354,14 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         .map(|s| s.chars().filter(|&c| c != '_' && c != '-').collect::<String>()).collect::<Vec<_>>();
     extra_keywords.extend(keywordswithoutdashes.iter().map(|s| s.as_str()));
 
-    let extra_keywords = Itertools::intersperse(extra_keywords.iter().copied(), " ").collect::<String>();
+    let individual_words: HashSet<_> = extra_keywords.iter().chain(keywords.iter())
+        .filter(|w| w.contains('-')) // aws-s3 should be findable by "s3"
+        .flat_map(|w| w.split('-'))
+        .collect();
+
+    let extra_keywords = Itertools::intersperse(extra_keywords.iter().copied()
+        .chain(individual_words.iter().copied()), " ")
+        .collect::<String>();
 
     indexer.add(IndexerData {
         origin: k.origin(),
