@@ -2,6 +2,7 @@
 mod ablocklist;
 mod yearly;
 
+pub use tarball::comparator;
 use crate_git_checkout::CloneOptions;
 use log::{trace, debug, info, warn, error};
 use tokio::task::yield_now;
@@ -1573,6 +1574,14 @@ impl KitchenSink {
 
         running()?;
 
+        if files.path_in_repo.is_none() {
+            let repos = self.repo_comparison_report_for_crate(ver, name)
+                .filter(|r| r.result().all_files_verified)
+                .map(|r| r.repos_used);
+            if let Some(path) = repos.and_then(|mut r| r.get_mut(0)?.crate_path.take()) {
+                files.path_in_repo = Some(path);
+            }
+        }
         if files.path_in_repo.is_none() {
             if let Some(r) = maybe_repo.as_ref() {
                 files.path_in_repo = self.crate_db.path_in_repo(r, name).await.map_err(Arc::new)?;
@@ -4066,6 +4075,10 @@ impl KitchenSink {
         }
         let Some(repo) = k.repository() else {return Ok(false) };
 
+        if self.repo_comparison_report_for_crate(k.short_name(), k.version()).is_some_and(|r| r.result().all_files_verified) {
+            return Ok(true);
+        }
+
         if let Ok(Some(_)) = self.crate_db.path_in_repo(repo, k.short_name()).await {
             return Ok(true);
         }
@@ -5282,6 +5295,11 @@ impl KitchenSink {
 
     pub fn synonyms(&self) -> &Synonyms {
         &self.synonyms
+    }
+
+    pub fn repo_comparison_report_for_crate(&self, crate_name: &str, crate_version: &str) -> Option<comparator::Report> {
+        let db = comparator::CompareDb::new(self.main_data_dir().join("compr2"));
+        db.report_for(crate_name, crate_version).ok()
     }
 }
 

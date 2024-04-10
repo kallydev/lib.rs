@@ -50,13 +50,21 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         Some((v.num.parse::<SemVer>().ok()?, v))
     }).collect::<Vec<_>>();
 
+    let repo_report = c.repo_comparison_report_for_crate(k.short_name(), k.version());
+    let repo_report = repo_report.as_ref().map(|r| r.result());
 
-    // we check git repo in the background, so first release may not have it indexed yet
-    // so only complain about crates with multiple releases
-    if all.versions().len() > 1 && !k.has_path_in_repo() && warnings.get(&Warning::NoRepositoryProperty).is_none() && !warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_))) {
-        warnings.insert(Warning::NotFoundInRepo);
-    } else if k.repository_vcs_info().1.is_none() {
-        warnings.insert(Warning::VCSInfoMissing);
+    if !repo_report.as_ref().is_some_and(|r| r.has_a_good_tag) {
+        if k.repository_vcs_info().1.is_none() {
+            warnings.insert(Warning::VCSInfoMissing);
+        } else {
+            let files_are_ok = repo_report.as_ref().is_some_and(|r| r.all_files_verified);
+            // we check git repo in the background, so first release may not have it indexed yet
+            // so only complain about crates with multiple releases
+            let indxing_failed = all.versions().len() > 1 && !k.has_path_in_repo() && warnings.get(&Warning::NoRepositoryProperty).is_none() && !warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_)));
+            if !files_are_ok && indxing_failed {
+                warnings.insert(Warning::NotFoundInRepo);
+            }
+        }
     }
 
     // This uses dates, not semvers, because we care about crates giving signs of life,
