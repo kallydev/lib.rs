@@ -34,6 +34,8 @@ pub enum UnarchiverError {
     Git(#[from] #[source] crate_git_checkout::GitError),
     #[error("Git repository error: {0}")]
     OtherGit(String),
+    #[error("Git repository not found: {0}")]
+    RepositoryGone(String),
     #[error("JSON parse")]
     Parse(#[from] #[source] serde_json::Error),
     #[error("Untar timed out")]

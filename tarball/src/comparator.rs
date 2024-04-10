@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use similar::ChangeTag;
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
-use std::collections::HashSet as StdHashSet;
+use std::collections::{BTreeMap, HashSet as StdHashSet};
 use std::error::Error;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
@@ -20,6 +20,9 @@ use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Acquire;
 use std::time::{Duration, Instant};
 use util::{pick_top_n_unstable_by, SmolStr};
+
+/// Some have super long `authors = []` list
+const MAX_CARGO_TOML_SIZE: u64 = 45_000;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub enum Issue {
@@ -32,12 +35,14 @@ pub enum Issue {
         #[serde(with = "hex")]
         sha1: [u8; 20],
     },
+    /// The search is done on a partial fetch, so it could have been found later
     PackageNotFoundInRepo,
     PackageVersionNotFoundInRepo,
     /// It means tags, not whole repo
     SearchedRepoForReleases,
     SearchedRepoForCommit,
     UsedHeadCommitAsFallback,
+    /// Cargo.toml lacks [package]
     ManifestWithoutPackage,
     MismatchedFeatures,
     MismatchedProduct(String),
@@ -66,7 +71,98 @@ pub enum Issue {
     TooManyErrors,
 }
 
+impl Issue {
+    pub fn is_fatal(&self) -> bool {
+        match self {
+            Issue::NoSha1InPackage => false,
+            Issue::NoPathInPackage => false,
+            Issue::PathInRepoNotDiscovered => false,
+            Issue::NoMatchingTag => false,
+            Issue::NoMatchingTagForVer(_) => false,
+            Issue::NoMatchingTagForSha { .. } => false,
+            // the search is done on a partial fetch, so it could have been found later
+            Issue::PackageNotFoundInRepo => false,
+            Issue::PackageVersionNotFoundInRepo => false,
+            Issue::SearchedRepoForReleases => false,
+            Issue::SearchedRepoForCommit => false,
+            Issue::UsedHeadCommitAsFallback => false,
+            Issue::CargoMovedFile(_) => false,
+            Issue::TagWrongSha(_) => false,
+            Issue::ShaNotInHeadBranch(_) => false,
+            Issue::ShaNotFoundInRepo(_) => false,
+
+            Issue::ManifestWithoutPackage => true,
+            Issue::MismatchedFeatures => true,
+            Issue::MismatchedProduct(_) => true,
+            Issue::MismatchedPackage(_) => true,
+            Issue::MismatchedDependency(_) => true,
+            Issue::ManifestNotCompared => true,
+            Issue::ManifestOrigMissing => true,
+            Issue::ManifestCargoMissing => true,
+            Issue::ManifestParsingError(_) => true,
+            Issue::FileTooLarge(_) => true,
+            Issue::NonUtf8Path(_) => true,
+            Issue::TarSizeInvalid(_) => true,
+            Issue::InvalidPath(_) => true,
+            Issue::BrokenSubmodulePath(_) => true,
+            Issue::FileDiffersFromRepo(_) => true,
+            Issue::FatalError(_) => true,
+            Issue::TooManyErrors => true,
+
+            Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock" => false,
+            Issue::NotFoundInRepo(_) => true,
+
+            Issue::FoundInRepoButNotAtPath(p) if p.as_os_str().eq_ignore_ascii_case("README.md") || p.as_os_str().eq_ignore_ascii_case("LICENSE") => false,
+            Issue::FoundInRepoButNotAtPath(_) => true,
+        }
+    }
+
+    pub fn message(&self) -> Cow<'_, str> {
+        match self {
+            Issue::FatalError(msg) |
+            Issue::MismatchedProduct(msg) |
+            Issue::MismatchedPackage(msg) |
+            Issue::ManifestParsingError(msg) |
+            Issue::MismatchedDependency(msg) => format!("Dependencies don't match: {msg}").into(),
+            Issue::ManifestWithoutPackage => "Cargo.toml could not be parsed, missing [package]".into(),
+            Issue::MismatchedFeatures => "Cargo.toml and Cargo.toml.orig had different [features]".into(),
+            Issue::ManifestNotCompared => "Cargo.toml and Cargo.toml.orig from the crate tarball could not be verified".into(),
+            Issue::ManifestOrigMissing => "Cargo.toml.orig from the crate tarball could not be verified".into(),
+            Issue::ManifestCargoMissing => "Cargo.toml not found in the crate tarball".into(),
+            Issue::FileTooLarge(p) if p.as_os_str() == "Cargo.toml" => "Cargo.toml was suspiciously large".into(),
+            Issue::FileTooLarge(p) if p.as_os_str() == ".cargo_vcs_info.json" => ".cargo_vcs_info.json was suspiciously large".into(),
+            Issue::FileTooLarge(p) => format!("File '{}' was too large", p.display()).into(),
+            Issue::NonUtf8Path(p) => format!("Crate tarball contained a non-UTF-8 path: '{p}'").into(),
+            Issue::TarSizeInvalid(p) => format!("Crate tarball contained path '{}' with incorrect file size metadata", p.display()).into(),
+            Issue::InvalidPath(p) => format!("Crate tarball contained a malformed or forbidden path: '{}'", p.display()).into(),
+            Issue::BrokenSubmodulePath(p) => format!("Repository had submodule with an invalid or unsupported path: '{}'", p.display()).into(),
+            Issue::NotFoundInRepo(p) => format!("File '{}' has not been found in the repository", p.display()).into(),
+            Issue::CargoMovedFile(p) => format!("File '{}' has been found, but Cargo packaged it in a different location", p.display()).into(),
+            Issue::FoundInRepoButNotAtPath(p) => format!("File '{}' has been found in the repository at the expected location", p.display()).into(),
+            Issue::FileDiffersFromRepo(p) => format!("File '{}' in the published crate is different than the same file in the repository", p.display()).into(),
+            Issue::TagWrongSha(tag) => format!("Crate tarball has been published from a different commit than the commit tagged by git tag '{tag}'").into(),
+            Issue::ShaNotInHeadBranch(n) => format!("Crate tarball has been published from a commit that is not in the main branch (searched {n} commits deep)").into(),
+            Issue::ShaNotFoundInRepo(sha1) => format!("Crate tarball has been published from the commit {}, which is not in the repository", hex::encode(sha1)).into(),
+            Issue::TooManyErrors => "Too many errors".into(),
+
+            Issue::NoSha1InPackage => "The crates.io package has no commit hash associated with it".into(),
+            Issue::NoPathInPackage => "The crates.io package has no information about its path inside its repository".into(),
+            Issue::PathInRepoNotDiscovered => "Could not discover crate's location in its repository (via tags)".into(),
+            Issue::NoMatchingTag => "There is no tag matching package's commit hash".into(),
+            Issue::NoMatchingTagForVer(ver) => format!("There is no matching git tag containing version '{ver}'").into(),
+            Issue::NoMatchingTagForSha { sha1 } => format!("The package has been published from commit {}, but there is not tag for this commit", hex::encode(sha1)).into(),
+            Issue::PackageNotFoundInRepo => "Could not find Cargo.toml for this package in its repo (via tags)".into(),
+            Issue::PackageVersionNotFoundInRepo => "Found Cargo.toml for this package in its repo (via tags), but the version was different".into(),
+            Issue::SearchedRepoForReleases => "Had to search content of all git tags due to lack of commit/path information in the package".into(),
+            Issue::SearchedRepoForCommit => "Had to perform fuzzy search of the head branch due to lack of commit information in the package".into(),
+            Issue::UsedHeadCommitAsFallback => "Could not find any matching commit in the repository. Used latest commit as a fallback. The results may be incorrect.".into(),
+        }
+    }
+}
+
 pub struct Comparator<'a> {
+    repository_is_gone: bool,
+
     crate_name: &'a str, ver: &'a str,
     checkout_base_path: &'a Path,
     tarball: &'a [u8],
@@ -137,21 +233,43 @@ pub struct Report {
     pub created_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Clone)]
+pub struct ReportResult<'a> {
+    pub fatal_errors: Vec<&'a Issue>,
+    pub has_a_good_tag: bool,
+    pub all_files_verified: bool,
+    pub cargo_lock_skipped: bool,
+}
+
 impl Report {
     pub fn push(&mut self, issue: Issue) {
         debug!("{}: {issue:?}", self.repos_used.get(0).map(|r| r.url.as_str()).unwrap_or("?"));
         self.issues.push(issue);
     }
 
-    pub fn description(&self) -> String {
-        "".into()
+    pub fn result(&self) -> ReportResult<'_> {
+        let fatal_errors: Vec<_> = self.issues.iter().filter(|&i| i.is_fatal()).collect();
+        let cargo_lock_skipped = self.issues.iter().any(|i| matches!(i, Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock"));
 
+        let has_a_good_tag = self.repos_used.get(0).is_some_and(|r| r.tag.is_some()) &&
+            !self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo | Issue::NoPathInPackage | Issue::NoMatchingTagForVer(_)));
+
+        let all_files_verified = fatal_errors.is_empty() && self.verified_files > 0 && self.skipped_files <= 2 &&
+            (self.tried_files == self.verified_files || (cargo_lock_skipped && self.tried_files == self.verified_files + 1));
+
+        ReportResult {
+            fatal_errors,
+            has_a_good_tag,
+            all_files_verified,
+            cargo_lock_skipped,
+        }
     }
 }
 
 impl<'a> Comparator<'a> {
     pub fn new(crate_name: &'a str, ver: &'a str, tarball: &'a [u8], path_in_repo: Option<&'a str>, sha1: Option<&'a [u8; 20]>, checkout_base_path: &'a Path) -> Self {
         Self {
+            repository_is_gone: false,
             crate_name, ver,
             tarball,
             checkout_base_path,
@@ -162,7 +280,7 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 10,
+                version: 12,
                 repos_used: Vec::new(),
                 issues: vec![],
                 verified_files: 0,
@@ -176,12 +294,15 @@ impl<'a> Comparator<'a> {
     pub fn init(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), UnarchiverError> {
         let res = self.get_repo(repo_url, stop);
         self.result_to_report(res)?;
-        debug_assert!(self.sha1.is_some());
+        if self.repository_is_gone {
+            return Ok(());
+        }
 
         if stop.load(Acquire) > 0 {
             return Err(UnarchiverError::Timeout);
         }
 
+        debug_assert!(self.sha1.is_some());
         let res = self.parse_gitmodules();
         self.result_to_report(res)?;
         Ok(())
@@ -312,7 +433,9 @@ impl<'a> Comparator<'a> {
             }
         }
 
+
         // last chance to quickly complete the data
+        let mut fallback_path_in_repo = None;
         if self.sha1.is_none() || self.path_in_repo.is_none() {
             let mut any_packages = false;
             let mut matched_package = false;
@@ -322,19 +445,25 @@ impl<'a> Comparator<'a> {
                     continue;
                 };
                 let (packages_found, _) = crate_git_checkout::find_manifests_in_tree(&git_repo, &commit, stop)?;
-                let found_ver = packages_found.iter().find(|f| f.manifest.package.as_ref().is_some_and(|p| {
+                let found_ver = packages_found.iter().filter(|&f| f.manifest.package.as_ref().is_some_and(|p| {
                     any_packages = true;
                     if p.name == self.crate_name {
                         matched_package = true;
                         if p.version.get().is_ok_and(|v| v == self.ver) {
+                            fallback_path_in_repo = None; // will use exact
                             matched_package_version = true;
                             return true;
                         }
+                        if fallback_path_in_repo.is_none() {
+                            fallback_path_in_repo = Some(f.inner_path.clone());
+                        }
                     }
                     false
-                }));
+                }))
+                .min_by_key(|f| f.inner_path.len()); // prefer rootmost package to avoid tests
 
                 if let Some(found_ver) = found_ver {
+                    fallback_path_in_repo = None;
                     if self.sha1.is_none() {
                         debug!("Using sha1 from tag {tag_name} of {}", self.crate_name);
                         self.sha1 = found_ver.commit.as_bytes().try_into().ok();
@@ -399,15 +528,40 @@ impl<'a> Comparator<'a> {
                 let mut best_score = 0;
                 let mut path_in_repo = None;
                 for c in h.into_iter().take(1000) {
+                    if stop.load(Acquire) > 0 {
+                        return Err(UnarchiverError::Timeout);
+                    }
+
                     if c.is_merge {
                         continue;
                     }
                     let mut remaining = hashes.clone();
-                    let new_score = self.check_commit_fitness(&git_repo, stop, &c.commit, &mut remaining)?;
+                    let new_score = self.check_commit_fitness(&git_repo, stop, &c.commit, &mut remaining)
+                        .inspect_err(|_| debug!("Can't compute fitness"))?;
                     if new_score > best_score || remaining.is_empty() {
-                        let (packages_found, _) = crate_git_checkout::find_manifests_in_tree(&git_repo, &c.commit, stop)?;
-                        if let Some(found_ver) = packages_found.into_iter().find(|f| f.manifest.package.as_ref().is_some_and(|p| p.name == self.crate_name && p.version.get().is_ok_and(|v| v == self.ver))) {
+                        let (packages_found, _) = match crate_git_checkout::find_manifests_in_tree(&git_repo, &c.commit, stop) {
+                            Ok(res) => res,
+                            Err(err) => {
+                                warn!("Can't get manifests from commit: {err}");
+                                continue;
+                            }
+                        };
+                        let found_ver = packages_found.into_iter().filter(|f| f.manifest.package.as_ref().is_some_and(|p| {
+                            if p.name == self.crate_name {
+                                if p.version.get().is_ok_and(|v| v == self.ver) {
+                                    fallback_path_in_repo = None; // will use exact
+                                    return true;
+                                }
+                                if fallback_path_in_repo.is_none() {
+                                    fallback_path_in_repo = Some(f.inner_path.clone());
+                                }
+                            }
+                            false
+                        }))
+                        .min_by_key(|f| f.inner_path.len()); // prefer rootmost package to avoid tests
+                        if let Some(found_ver) = found_ver {
                             path_in_repo = Some(found_ver.inner_path);
+                            fallback_path_in_repo = None;
                             best_score = new_score;
                             best_commit = c.commit.id().as_bytes().try_into().ok();
                             if remaining.is_empty() {
@@ -418,12 +572,11 @@ impl<'a> Comparator<'a> {
                     }
                 }
                 self.report.push(Issue::SearchedRepoForCommit);
-                debug!("Closest commit was {best_score}/{}", hashes.len());
+                info!("Closest {} commit was {best_score}/{}", hashes.len(), self.crate_name);
                 if let Some(sha1) = best_commit {
                     reachable_from = start_oid.as_bytes().try_into().ok();
                     self.sha1 = Some(sha1);
                     self.path_in_repo = path_in_repo.map(Cow::Owned);
-
                 } else {
                     self.report.push(Issue::PackageVersionNotFoundInRepo);
                 }
@@ -465,6 +618,10 @@ impl<'a> Comparator<'a> {
 
         if self.path_in_repo.is_none() {
             self.report.push(Issue::PathInRepoNotDiscovered);
+
+            if let Some(p) = fallback_path_in_repo {
+                self.path_in_repo = Some(p.into());
+            }
         }
 
         self.report.repos_used.push(UsedRepo {
@@ -523,20 +680,24 @@ impl<'a> Comparator<'a> {
 
 
     pub fn check(mut self, stop: &AtomicU32) -> Result<Report, UnarchiverError> {
-        let res = self.check_inner(stop);
-        self.result_to_report(res)?;
-        if self.report.verified_files > 0 {
-            info!("Successfully verified {}/{}-{} files in {}@{}",
-                self.report.verified_files, self.report.tried_files, self.report.skipped_files,
-                self.crate_name, self.ver);
+        if !self.repository_is_gone {
+            let res = self.check_inner(stop);
+            self.result_to_report(res)?;
         }
+        info!("{}@{} {:#?}", self.crate_name, self.ver, self.report.result());
         Ok(self.report)
     }
 
-    fn result_to_report<T: Default>(&mut self, res: Result<T, UnarchiverError>) -> Result<T, UnarchiverError> {
+    fn result_to_report(&mut self, res: Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
         use crate_git_checkout::Error as E2;
         match res {
             ok @ Ok(_) => ok,
+            Err(UnarchiverError::Checkout(E2::Git(e))) if e.class() == git2::ErrorClass::Http && e.code() == git2::ErrorCode::Auth  => {
+                // remember this and don't retry
+                self.repository_is_gone = true;
+                self.report.push(Issue::FatalError(format!("Can't checkout the repository. It's either gone or private: {e}")));
+                Ok(())
+            },
             Err(err @ (UnarchiverError::Timeout | UnarchiverError::InternalError(_) | UnarchiverError::Io(_) | UnarchiverError::Checkout(E2::Aborted | E2::Git(_) | E2::NoDiskSpace | E2::BrokenRepo))) => {
                 warn!("Fatal error ({}): {err} {:?}", self.crate_name, err.source());
                 Err(err)
@@ -550,7 +711,7 @@ impl<'a> Comparator<'a> {
                 for e in anyhow::Error::from(err).chain() {
                     self.report.push(Issue::FatalError(e.to_string()));
                 }
-                Ok(T::default())
+                Ok(())
             },
         }
     }
@@ -613,7 +774,7 @@ impl<'a> Comparator<'a> {
                 if file_name == "Cargo.toml" {
                     self.report.skipped_files += 1;
 
-                    if size > 20_000 {
+                    if size > MAX_CARGO_TOML_SIZE {
                         self.report.push(Issue::FileTooLarge(tar_rel_path.clone()));
                     }
                     if self.manifest_published.is_some() {
@@ -643,6 +804,9 @@ impl<'a> Comparator<'a> {
                 let repo_rel_path = if file_name == "Cargo.toml.orig" {
                     if self.manifest_orig.is_some() {
                         self.report.push(Issue::ManifestParsingError("Duplicate Cargo.toml.orig?".into()));
+                    }
+                    if size > MAX_CARGO_TOML_SIZE {
+                        self.report.push(Issue::FileTooLarge(tar_rel_path.clone()));
                     }
 
                     // orig manifest may require a workspace, so allow parsing to fail
@@ -818,40 +982,71 @@ impl<'a> Comparator<'a> {
             }
         }
 
-        // crates-io crates don't care about dev deps
-        for (pub_deps, orig_deps) in [(&mpub.dependencies, &morig.dependencies), (&mpub.build_dependencies, &morig.build_dependencies)] {
-            for (key, dep) in pub_deps {
+        let missing = BTreeMap::new();
+        let all_the_deps = [
+            // crates-io crates don't care about dev deps
+            (&mpub.dependencies, &morig.dependencies),
+            (&mpub.build_dependencies, &morig.build_dependencies)
+        ].into_iter()
+            .chain(mpub.target.iter().flat_map(|(t, deps)| {
+                let orig_deps = morig.target.get(t);
+                [
+                    (&deps.dependencies, orig_deps.map(|o| &o.dependencies).unwrap_or(&missing)),
+                    (&deps.build_dependencies, orig_deps.map(|o| &o.build_dependencies).unwrap_or(&missing)),
+                ]
+            }));
+
+        for (pub_deps, orig_deps) in all_the_deps {
+            for (key, pub_dep) in pub_deps {
+                let Ok(pub_req) = pub_dep.try_req() else {
+                    self.report.push(Issue::MismatchedDependency(format!("'{key}' uses workspace inheritance even on crates.io")));
+                    continue;
+                };
                 // this is assymetric, it's OK to have fewer deps in the published crate (Cargo will drop path/git deps)
-                if orig_deps.get(key).is_none() {
-                    self.report.push(Issue::MismatchedDependency(format!("{key} = '{}'", dep.try_req().unwrap_or("???"))));
+                let Some(orig_dep) = orig_deps.get(key) else {
+                    self.report.push(Issue::MismatchedDependency(format!("'{key}' is missing in the original Cargo.toml")));
+                    continue;
+                };
+                let Ok(orig_req) = orig_dep.try_req() else {
+                    self.report.push(Issue::MismatchedDependency(format!("'{key}' uses workspace inheritance, but the root workspace is not available")));
+                    continue;
+                };
+                let pub_pkg = pub_dep.package().unwrap_or(key);
+                let orig_pkg = orig_dep.package().unwrap_or(key);
+                if pub_pkg != orig_pkg {
+                    self.report.push(Issue::MismatchedDependency(format!("'{key}' uses different packages: '{pub_pkg}' vs '{orig_pkg}'")));
+                    continue;
+                }
+                if pub_req != orig_req && orig_req != "*" {
+                    self.report.push(Issue::MismatchedDependency(format!("'{key}' uses different versions: '{pub_req}' vs '{orig_req}'")));
+                    continue;
                 }
             }
         }
 
         let ppub = mpub.package.as_ref().ok_or(Issue::ManifestWithoutPackage)?;
-        let morig = mpub.package.as_ref().ok_or(Issue::ManifestWithoutPackage)?;
-
-        if mpub.workspace.is_some() || ppub.workspace.is_some() {
-            return Err(Issue::ManifestParsingError("has a workspace".into()));
+        if ppub.workspace.is_some() {
+            return Err(Issue::ManifestParsingError("crates.io package has a workspace".into()));
         }
 
-        if ppub.name != morig.name {
+        let porig = mpub.package.as_ref().ok_or(Issue::ManifestWithoutPackage)?;
+        if ppub.name != porig.name {
             return Err(Issue::MismatchedPackage("package.name".into()));
         }
 
-        if ppub.version != morig.version {
+        if ppub.version != porig.version {
             return Err(Issue::MismatchedPackage("package.version".into()));
         }
 
-        if ppub.repository != morig.repository {
+        if ppub.repository != porig.repository {
             return Err(Issue::MismatchedPackage("package.repository".into()));
         }
 
-        if ppub.links != morig.links {
+        if ppub.links != porig.links {
             return Err(Issue::MismatchedPackage("package.links".into()));
         }
 
-        if ppub.build != morig.build {
+        if ppub.build != porig.build {
             return Err(Issue::MismatchedPackage("package.build".into()));
         }
 
