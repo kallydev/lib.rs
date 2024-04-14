@@ -37,6 +37,8 @@ pub enum Issue {
     },
     /// The search is done on a partial fetch, so it could have been found later
     PackageNotFoundInRepo,
+    /// vcs info was bad?
+    PackageNotFoundAtKnownPath,
     PackageVersionNotFoundInRepo,
     /// It means tags, not whole repo
     SearchedRepoForReleases,
@@ -82,6 +84,7 @@ impl Issue {
             Issue::NoMatchingTagForSha { .. } => false,
             // the search is done on a partial fetch, so it could have been found later
             Issue::PackageNotFoundInRepo => false,
+            Issue::PackageNotFoundAtKnownPath => false,
             Issue::PackageVersionNotFoundInRepo => false,
             Issue::SearchedRepoForReleases => false,
             Issue::SearchedRepoForCommit => false,
@@ -152,6 +155,7 @@ impl Issue {
             Issue::NoMatchingTagForVer(ver) => format!("There is no matching git tag containing version '{ver}'").into(),
             Issue::NoMatchingTagForSha { sha1 } => format!("The package has been published from commit {}, but there is not tag for this commit", hex::encode(sha1)).into(),
             Issue::PackageNotFoundInRepo => "Could not find Cargo.toml for this package in its repo (via tags)".into(),
+            Issue::PackageNotFoundAtKnownPath => "Could not find Cargo.toml for this package in its repo (via vcs info)".into(),
             Issue::PackageVersionNotFoundInRepo => "Found Cargo.toml for this package in its repo (via tags), but the version was different".into(),
             Issue::SearchedRepoForReleases => "Had to search content of all git tags due to lack of commit/path information in the package".into(),
             Issue::SearchedRepoForCommit => "Had to perform fuzzy search of the head branch due to lack of commit information in the package".into(),
@@ -252,7 +256,7 @@ impl Report {
         let cargo_lock_skipped = self.issues.iter().any(|i| matches!(i, Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock"));
 
         let has_a_good_tag = self.repos_used.get(0).is_some_and(|r| r.tag.is_some()) &&
-            !self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo | Issue::NoPathInPackage | Issue::NoMatchingTagForVer(_)));
+            !self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo| Issue::PackageNotFoundAtKnownPath | Issue::NoPathInPackage | Issue::NoMatchingTagForVer(_)));
 
         let all_files_verified = fatal_errors.is_empty() && self.verified_files > 0 && self.skipped_files <= 2 &&
             (self.tried_files == self.verified_files || (cargo_lock_skipped && self.tried_files == self.verified_files + 1));
@@ -280,7 +284,7 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 12,
+                version: 13,
                 repos_used: Vec::new(),
                 issues: vec![],
                 verified_files: 0,
@@ -292,20 +296,22 @@ impl<'a> Comparator<'a> {
     }
 
     pub fn init(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), UnarchiverError> {
-        let res = self.get_repo(repo_url, stop);
-        self.result_to_report(res)?;
-        if self.repository_is_gone {
-            return Ok(());
-        }
+        blocking::block_in_place(format_args!("repo-ck-{repo_url:?}"), move || {
+            let res = self.get_repo(repo_url, stop);
+            self.result_to_report(res)?;
+            if self.repository_is_gone {
+                return Ok(());
+            }
 
-        if stop.load(Acquire) > 0 {
-            return Err(UnarchiverError::Timeout);
-        }
+            if stop.load(Acquire) > 0 {
+                return Err(crate_git_checkout::Error::Aborted.into());
+            }
 
-        debug_assert!(self.sha1.is_some());
-        let res = self.parse_gitmodules();
-        self.result_to_report(res)?;
-        Ok(())
+            debug_assert!(self.sha1.is_some());
+            let res = self.parse_gitmodules();
+            self.result_to_report(res)?;
+            Ok(())
+        })
     }
 
     fn get_repo(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), UnarchiverError> {
@@ -420,9 +426,24 @@ impl<'a> Comparator<'a> {
 
         // now the repo should have the sha1 fetched, so it can be checked
         if let Some(sha1) = &self.sha1 {
-            // verify that sha1 exists in the repo
-            if !tags_match_sha1 && !Oid::from_bytes(sha1).ok().is_some_and(|oid| git_repo.find_commit(oid).is_ok()) {
+            let maybe_tree = Oid::from_bytes(sha1).and_then(|oid| git_repo.find_commit(oid)?.tree())
+                .inspect_err(|e| debug!("sha1's commit == {e}"));
+            let keep_the_sha = if let Ok(tree) = maybe_tree {
+                match self.path_in_repo.as_deref() {
+                    Some(path) => if tree.get_path(&Path::new(path).join("Cargo.toml")).is_ok() {
+                        // TODO: check package name?
+                        true
+                    } else {
+                        self.report.push(Issue::PackageNotFoundAtKnownPath);
+                        false
+                    },
+                    None => true // keep the sha, search for the path later
+                }
+            } else {
                 self.report.push(Issue::ShaNotFoundInRepo(*sha1));
+                false
+            };
+            if !keep_the_sha {
                 refs.retain(|(_, tag_name, commit_id)| {
                     if commit_id == sha1 { // that shouldn't happen? but just in case refs[0] is used later
                         error!("bad tag? {tag_name}");
@@ -440,7 +461,9 @@ impl<'a> Comparator<'a> {
             let mut any_packages = false;
             let mut matched_package = false;
             let mut matched_package_version = false;
-            for (_, tag_name, commit_id) in &refs {
+            let candidate_refs = self.sha1.as_ref().into_iter().map(|sha| ("sha1", sha))
+                .chain(refs.iter().map(|(_, name, oid)| (name.as_str(), oid)));
+            for (debug_name, commit_id) in candidate_refs {
                 let Ok(commit) = Oid::from_bytes(commit_id).and_then(|oid| git_repo.find_commit(oid)) else {
                     continue;
                 };
@@ -460,12 +483,15 @@ impl<'a> Comparator<'a> {
                     }
                     false
                 }))
-                .min_by_key(|f| f.inner_path.len()); // prefer rootmost package to avoid tests
+                .min_by_key(|f| (
+                    !self.path_in_repo.as_deref().is_some_and(|p| p == f.inner_path), // prefer match
+                    f.inner_path.len() as u16 // prefer rootmost package to avoid tests
+                ));
 
                 if let Some(found_ver) = found_ver {
                     fallback_path_in_repo = None;
                     if self.sha1.is_none() {
-                        debug!("Using sha1 from tag {tag_name} of {}", self.crate_name);
+                        debug!("Using sha1 from tag {debug_name} of {}", self.crate_name);
                         self.sha1 = found_ver.commit.as_bytes().try_into().ok();
                     }
                     if self.path_in_repo.is_none() {
@@ -558,7 +584,11 @@ impl<'a> Comparator<'a> {
                             }
                             false
                         }))
-                        .min_by_key(|f| f.inner_path.len()); // prefer rootmost package to avoid tests
+                        .min_by_key(|f| (
+                            !self.path_in_repo.as_deref().is_some_and(|p| p == f.inner_path), // prefer match
+                            f.inner_path.len() as u16 // prefer rootmost package to avoid tests
+                        ));
+
                         if let Some(found_ver) = found_ver {
                             path_in_repo = Some(found_ver.inner_path);
                             fallback_path_in_repo = None;
@@ -598,22 +628,24 @@ impl<'a> Comparator<'a> {
             self.sha1 = commit.id().as_bytes().try_into().ok();
             reachable_from = self.sha1;
             self.report.push(Issue::UsedHeadCommitAsFallback);
-
         }
 
         let Some(sha1) = self.sha1 else {
             return Err(crate_git_checkout::Error::BrokenRepo.into());
         };
 
-        // if !found_sha_in_main {
-        //     let h = history_iterator_from_head(&git_repo, &mut remote, stop)?;
-        //     let mut checked = 0;
-        //     if !h.into_iter().any(|c| { checked += 1; c.commit.id().as_bytes() == sha1 }) {
-        //         self.report.push(Issue::ShaNotInHeadBranch(checked));
-        //     } else {
-        //         debug!("The commit is accesible from main branch, {checked} commits back");
-        //     }
-        // }
+        let tag = refs.into_iter().find(|(_, _, commit_id)| commit_id == &sha1).map(|(_, tag_name, _)| tag_name.into());
+        // if there's a nice tag, check if it's in the main branch
+        if tag.is_some() && reachable_from.is_none() {
+            let (start_oid, h) = history_iterator_from_head(&git_repo, &mut remote, stop)?;
+            let mut checked = 0;
+            if h.into_iter().any(|c| { checked += 1; c.commit.id().as_bytes() == sha1 }) {
+                reachable_from = start_oid.as_bytes().try_into().ok();
+                debug!("The commit is accesible from main branch, {checked} commits back");
+            } else {
+                self.report.push(Issue::ShaNotInHeadBranch(checked));
+            }
+        }
         drop(remote); // disconnect
 
         if self.path_in_repo.is_none() {
@@ -629,11 +661,10 @@ impl<'a> Comparator<'a> {
             url: repo_url.canonical_git_url(),
             submodule_path: None,
             crate_path: self.path_in_repo.as_ref().map(|c| (**c).to_owned()),
-            tag: refs.iter().find(|(_, _, commit_id)| commit_id == &sha1).map(|(_, tag_name, _)| tag_name.as_str().into()),
+            tag,
             reachable_from,
         });
 
-        drop(refs);
         self.repository = Some(git_repo);
 
         Ok(())
@@ -750,7 +781,7 @@ impl<'a> Comparator<'a> {
 
             for (file_data, size, tar_rel_path) in files_in_tar {
                 if stop.load(Acquire) > 0 {
-                    return Err(UnarchiverError::Timeout);
+                    return Err(crate_git_checkout::Error::Aborted.into());
                 }
 
                 let Some(file_name) = tar_rel_path.file_name() else {

@@ -101,15 +101,19 @@ async fn main_loop(kitchen_sink: Arc<KitchenSink>, crate_origins: Vec<Origin>) -
 
 async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &Origin) -> Result<(), anyhow::Error> {
     let k = kitchen_sink.rich_crate_version_async(&origin).await?; // TODO should prefer stable
+    if k.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
+        return Ok(());
+    }
     let Some(repo_url) = k.repository().cloned() else {
         return Ok(()); // TODO: mark as lacking repo
     };
 
     if let Ok(report) = db.report_for(k.short_name(), k.version()).inspect_err(|e| warn!("{e}")) {
         if report.version >= 12 || (report.version >= 7 && report.verified_files > 0 && report.verified_files + 1 >= report.tried_files) {
-            debug!("Existing report for {}: {report:#?}", k.short_name());
+            debug!("Existing report for {}: {:#?}", k.short_name(), report.result());
             return Ok(());
         }
+        log::info!("Old report {report:#?} trying again");
     }
 
     let (path_in_repo, sha1) = k.repository_vcs_info();
