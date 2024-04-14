@@ -98,7 +98,8 @@ pub struct ParseError(pub String);
 fn commit_history_iter<'a>(repo: &Repository, commit: &Reference<'a>) -> Result<HistoryIter<'a>, git2::Error> {
     if repo.is_shallow() {
         let mut origin = repo.find_remote("origin")?;
-        if !ALWAYS_SHALLOW.contains(&origin.url().unwrap_or_default()) {
+        let url = origin.url().unwrap_or_default();
+        if !ALWAYS_SHALLOW.contains(&url) && !HECK_NO.contains(&url) {
             let _ = origin.fetch(&["HEAD"], None, None).inspect_err(|e| error!("unshallow master: {e}"));
         }
     }
@@ -141,7 +142,7 @@ impl<'r> ConnectedRemote<'r> {
             }
             let hash = r.oid().as_bytes().try_into().ok()?;
             Some((name.into(), hash))
-        }).take(2000).collect())
+        }).take(2500).collect())
     }
 
     pub fn default_branch(&self) -> Result<SmolStr, Error> {
@@ -174,7 +175,7 @@ pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, 
 pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, stop: &AtomicU32) -> Result<(), Error> {
     let url = remote.url()?;
 
-    if opts.avoid_heavy_repos && HECK_NO.contains(&url) {
+    if (opts.avoid_heavy_repos || opts.shallow_depth.is_none()) && HECK_NO.contains(&url) {
         return Err(Error::ForbiddenURL);
     }
 
@@ -186,7 +187,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
     }
 
     let mut shallow = opts.shallow_depth;
-    if shallow.is_none() && opts.avoid_heavy_repos && ALWAYS_SHALLOW.contains(&url) {
+    if shallow.is_none() && opts.avoid_heavy_repos && (ALWAYS_SHALLOW.contains(&url) || HECK_NO.contains(&url)) {
         shallow = Some(64);
     }
 
