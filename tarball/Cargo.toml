@@ -20,6 +20,7 @@ tar = "0.4.38"
 thiserror = "1.0.35"
 udedokei = { path = "../udedokei" }
 manifest = { path = "../manifest" }
+blocking = { path = "../blocking" }
 sha1 = "0.10.6"
 crossbeam-channel = "0.5.12"
 gix-submodule = "0.10.0"

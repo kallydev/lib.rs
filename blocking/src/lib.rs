@@ -34,6 +34,15 @@ where F: FnOnce() -> R {
     }
 }
 
+pub fn closure1<F, A, R>(label: impl Display, cb: F) -> impl FnOnce(A) -> R
+where F: FnOnce(A) -> R {
+    let label = label.to_string();
+    move |a| {
+        let _guard = set(label);
+        cb(a)
+    }
+}
+
 pub fn awatch<'a, F, R>(label_display: impl Display, cb: F) -> impl Future<Output = R> + 'a where F: Future<Output = R> + 'a {
     let label = format!("{label_display}@");
     async move {

@@ -325,7 +325,7 @@ impl<'a> Comparator<'a> {
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
 
         if stop.load(Acquire) > 0 {
-            return Err(UnarchiverError::Timeout);
+            return Err(crate_git_checkout::Error::Aborted.into());
         }
 
         // Search tags in the repo
@@ -362,10 +362,10 @@ impl<'a> Comparator<'a> {
 
             (tag_matches || sha_matches || name.contains(ver_no_suffix) || ver_no_zero.is_some_and(|z| z == name))
                 .then_some((fitness, SmolStr::from(name), commit_id))
-        }).take(250).collect();
+        }).take(400).collect();
 
         // if there are many tags, pick just few most fitting
-        pick_top_n_unstable_by(&mut refs, 5, |a,b| b.0.cmp(&a.0));
+        pick_top_n_unstable_by(&mut refs, 7, |a,b| b.0.cmp(&a.0));
 
         if version_tag_found {
             if let Some(sha1) = &self.sha1 {
@@ -389,14 +389,14 @@ impl<'a> Comparator<'a> {
 
         // Get commits of the relevant tags and sha1. It may fail due to a bad sha1.
         let mut fetch_tags: Vec<_> = refs.iter().map(|(_, name, _)| String::from(&**name)).collect();
-        let fetch_res = crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
+        let fetch_res = blocking::block_in_place(format!("fetch {fetch_tags:?}"), || crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
             shallow_depth: (!fetch_shas.is_empty() || !fetch_tags.is_empty()).then_some(1),
             avoid_heavy_repos: false,
             deadline: Instant::now() + Duration::from_secs(60),
             fetch_tags: fetch_tags.clone(),
             fetch_shas,
             update: true,
-        }, stop).inspect_err(|e| warn!("Initial fetch tags/sha1 of {}: {e}", self.crate_name));
+        }, stop).inspect_err(|e| warn!("Initial fetch tags/sha1 of {}: {e}", self.crate_name)));
 
         if let Err(crate_git_checkout::Error::Git(e)) = fetch_res {
             if is_fatal_git_err(&e) {
@@ -407,15 +407,15 @@ impl<'a> Comparator<'a> {
             if tags_match_sha1 || self.sha1.is_none() {
                 fetch_tags.clear()
             }
-            warn!("Fetching again due to previous error: {e}");
-            crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
+            warn!("Fetching {} tags again due to previous error: {e}", fetch_tags.len());
+            blocking::block_in_place("fetch2", || crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
                 shallow_depth: (!fetch_tags.is_empty()).then_some(1),
                 avoid_heavy_repos: false,
                 deadline: Instant::now() + Duration::from_secs(60),
                 fetch_tags,
                 fetch_shas: vec![],
                 update: true,
-            }, stop)?
+            }, stop))?
         }
 
         // now the repo should have the sha1 fetched, so it can be checked
@@ -491,7 +491,7 @@ impl<'a> Comparator<'a> {
             std::thread::scope(|s| {
                 info!("Using slow similarity search of the repo of {}", self.crate_name);
                 let (tx, rx) = crossbeam_channel::bounded(4);
-                let res = s.spawn(|| {
+                let res = s.spawn(blocking::closure("git-hash-tarball", || {
                     let mut done = 0;
                     read_archive_files(self.tarball, self.crate_name, self.ver, |_, mut file, is_safe| {
                         if !is_safe || done > 300 {
@@ -504,7 +504,7 @@ impl<'a> Comparator<'a> {
                             if path.as_os_str() != ".cargo_vcs_info.json" && path.as_os_str() != "Cargo.toml" {
                                 let mut buf = Vec::new();
                                 file.read_to_end(&mut buf)?;
-                                tx.send(buf).map_err(|_| UnarchiverError::Timeout)?;
+                                tx.send(buf).map_err(|_| crate_git_checkout::Error::Aborted)?;
                                 done += 1;
                             }
                         }
@@ -512,7 +512,7 @@ impl<'a> Comparator<'a> {
                     }, stop)?;
                     drop(tx);
                     Ok::<_, UnarchiverError>(())
-                });
+                }));
 
                 let (start_oid, h) = history_iterator_from_head(&git_repo, &mut remote, stop)?;
 
@@ -529,7 +529,7 @@ impl<'a> Comparator<'a> {
                 let mut path_in_repo = None;
                 for c in h.into_iter().take(1000) {
                     if stop.load(Acquire) > 0 {
-                        return Err(UnarchiverError::Timeout);
+                        return Err(crate_git_checkout::Error::Aborted.into());
                     }
 
                     if c.is_merge {
@@ -680,12 +680,14 @@ impl<'a> Comparator<'a> {
 
 
     pub fn check(mut self, stop: &AtomicU32) -> Result<Report, UnarchiverError> {
-        if !self.repository_is_gone {
-            let res = self.check_inner(stop);
-            self.result_to_report(res)?;
-        }
-        info!("{}@{} {:#?}", self.crate_name, self.ver, self.report.result());
-        Ok(self.report)
+        blocking::block_in_place(format!("repo-ck-{}", self.crate_name), move || {
+            if !self.repository_is_gone {
+                let res = self.check_inner(stop);
+                self.result_to_report(res)?;
+            }
+            info!("{}@{} {:#?}", self.crate_name, self.ver, self.report.result());
+            Ok(self.report)
+        })
     }
 
     fn result_to_report(&mut self, res: Result<(), UnarchiverError>) -> Result<(), UnarchiverError> {
@@ -723,7 +725,7 @@ impl<'a> Comparator<'a> {
             let name = self.crate_name;
             let ver = self.ver;
             let archive = self.tarball;
-            let t = s.spawn(move || {
+            let t = s.spawn(blocking::closure("git-untarball", move || {
                 // gunzips on a thread
                 read_archive_files(archive, name, ver, move |prefix, file, _is_safe| {
                     let path = file.path()?;
@@ -739,9 +741,9 @@ impl<'a> Comparator<'a> {
                     } else {
                         None
                     };
-                    sender.send((file_data, size, rel_path)).map_err(|_| UnarchiverError::Timeout)
+                    sender.send((file_data, size, rel_path)).map_err(|_| crate_git_checkout::Error::Aborted.into())
                 }, stop)
-            });
+            }));
 
             let (ref repository, sha1) = self.repository.take().zip(self.sha1.as_ref()).ok_or(UnarchiverError::InternalError("no repo?"))?;
             let commit_tree = repository.find_commit(Oid::from_bytes(sha1)?)?.tree()?;
@@ -1165,6 +1167,7 @@ impl<'a> Comparator<'a> {
 }
 
 fn history_iterator_from_head<'r>(git_repo: &'r Repository, remote: &mut ConnectedRemote<'r>, stop: &AtomicU32) -> Result<(Oid, crate_git_checkout::HistoryIter<'r>), UnarchiverError> {
+    blocking::block_in_place("unshallow", move || {
     let default_branch = remote.default_branch()?;
     debug!("def branch is {default_branch}");
 
@@ -1189,6 +1192,7 @@ fn history_iterator_from_head<'r>(git_repo: &'r Repository, remote: &mut Connect
         .inspect_err(|e| error!("expected repo to be unshallow {e}"))?;
 
     Ok((commit_ref.id(), crate_git_checkout::HistoryIter::new(commit_ref)))
+    })
 }
 
 fn is_fatal_git_err(e: &GitError) -> bool {
