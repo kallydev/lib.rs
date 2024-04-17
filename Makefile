@@ -27,6 +27,12 @@ $(CACHE_FILES):
 	cd data; unxz < data.tar.xz | tar xv
 	touch $@
 
+download_stats:
+	# set autobins = true
+	cargo run -p datadump -r --bin downloads_csv
+	zip -9 downloads_csv.zip downloads_20??.csv
+	rsync -Pr downloads_csv.zip librs:/var/www/lib.rs/public/data/
+
 styles: $(STYLES)
 
 $(STYLES): style/node_modules/.bin/gulp
