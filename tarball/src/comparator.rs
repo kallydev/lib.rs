@@ -69,6 +69,8 @@ pub enum Issue {
     TagWrongSha(String),
     ShaNotInHeadBranch(u32),
     ShaNotFoundInRepo(#[serde(with = "hex")] [u8; 20]),
+    FetchError(String),
+    RepositoryGone(String),
     FatalError(String),
     TooManyErrors,
 }
@@ -110,6 +112,7 @@ impl Issue {
             Issue::BrokenSubmodulePath(_) => true,
             Issue::FileDiffersFromRepo(_) => true,
             Issue::FatalError(_) => true,
+            Issue::RepositoryGone(_) => true,
             Issue::TooManyErrors => true,
 
             Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock" => false,
@@ -117,15 +120,19 @@ impl Issue {
 
             Issue::FoundInRepoButNotAtPath(p) if p.as_os_str().eq_ignore_ascii_case("README.md") || p.as_os_str().eq_ignore_ascii_case("LICENSE") => false,
             Issue::FoundInRepoButNotAtPath(_) => true,
+
+            Issue::FetchError(_) => false,
         }
     }
 
     pub fn message(&self) -> Cow<'_, str> {
         match self {
-            Issue::FatalError(msg) |
+            Issue::ManifestParsingError(msg) |
+            Issue::RepositoryGone(msg) |
+            Issue::FetchError(msg) |
+            Issue::FatalError(msg) => msg.into(),
             Issue::MismatchedProduct(msg) |
             Issue::MismatchedPackage(msg) |
-            Issue::ManifestParsingError(msg) |
             Issue::MismatchedDependency(msg) => format!("Dependencies don't match: {msg}").into(),
             Issue::ManifestWithoutPackage => "Cargo.toml could not be parsed, missing [package]".into(),
             Issue::MismatchedFeatures => "Cargo.toml and Cargo.toml.orig had different [features]".into(),
@@ -314,6 +321,8 @@ impl<'a> Comparator<'a> {
         })
     }
 
+    // TODO: recheck commit shas and path_in_repo by getting and comparing Cargo.toml
+
     fn get_repo(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), UnarchiverError> {
         let mut fetch_shas = vec![];
 
@@ -328,6 +337,7 @@ impl<'a> Comparator<'a> {
         }
 
         let (git_repo, _) = crate_git_checkout::open_repository(repo_url, self.checkout_base_path)?;
+        let repo_path = git_repo.path();
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
 
         if stop.load(Acquire) > 0 {
@@ -391,56 +401,83 @@ impl<'a> Comparator<'a> {
             if let Some(sha1) = self.sha1 {
                 self.report.push(Issue::NoMatchingTagForSha { sha1 });
             }
+        } else if self.sha1.as_ref().is_some_and(|sha| refs.iter().any(|(.., oid)| oid == sha)) {
+            // just fetch tags if they match
+            fetch_shas.clear();
         }
 
         // Get commits of the relevant tags and sha1. It may fail due to a bad sha1.
         let mut fetch_tags: Vec<_> = refs.iter().map(|(_, name, _)| String::from(&**name)).collect();
         let fetch_res = blocking::block_in_place(format!("fetch {fetch_tags:?}"), || crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
-            shallow_depth: (!fetch_shas.is_empty() || !fetch_tags.is_empty()).then_some(1),
+            shallow_depth: (!fetch_shas.is_empty() || !fetch_tags.is_empty()).then_some(10),
             avoid_heavy_repos: false,
             deadline: Instant::now() + Duration::from_secs(60),
             fetch_tags: fetch_tags.clone(),
             fetch_shas,
             update: true,
-        }, stop).inspect_err(|e| warn!("Initial fetch tags/sha1 of {}: {e}", self.crate_name)));
+        }, stop)).inspect_err(|e| self.report.push(Issue::FetchError(e.to_string())));
 
         if let Err(crate_git_checkout::Error::Git(e)) = fetch_res {
             if is_fatal_git_err(&e) {
                 return Err(e.into());
             }
+
             // fetch could have failed due to a bad sha1, but if the sha1 wasn't the cause
             // then just try fetching everything
             if tags_match_sha1 || self.sha1.is_none() {
                 fetch_tags.clear()
             }
             warn!("Fetching {} tags again due to previous error: {e}", fetch_tags.len());
-            blocking::block_in_place("fetch2", || crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
-                shallow_depth: (!fetch_tags.is_empty()).then_some(1),
+            if let Err(e) = blocking::block_in_place("fetch2", || crate_git_checkout::fetch_repository(&mut remote, &CloneOptions {
+                shallow_depth: None,
                 avoid_heavy_repos: false,
                 deadline: Instant::now() + Duration::from_secs(60),
                 fetch_tags,
                 fetch_shas: vec![],
                 update: true,
-            }, stop))?
+            }, stop)) {
+                // if git2 can't, try again with CLI git
+                if !repo_path.exists() {
+                    return Err(UnarchiverError::OtherGit("Repo dir not on disk".into()));
+                }
+                let status = std::process::Command::new("git")
+                    .current_dir(repo_path)
+                    .args(["fetch", "origin", "--filter=blob:limit=1m"])
+                    .status();
+                if !status.as_ref().is_ok_and(|s| s.success()) {
+                    self.report.push(Issue::FetchError(e.to_string()));
+                    if let Err(e) = status {
+                        self.report.push(Issue::FatalError(format!("git CLI fallback: {e}")));
+                    }
+                }
+            }
         }
 
         // now the repo should have the sha1 fetched, so it can be checked
         if let Some(sha1) = &self.sha1 {
-            let maybe_tree = Oid::from_bytes(sha1).and_then(|oid| git_repo.find_commit(oid)?.tree())
+            let maybe_commit = Oid::from_bytes(sha1).and_then(|oid| git_repo.find_commit(oid))
                 .inspect_err(|e| debug!("sha1's commit == {e}"));
-            let keep_the_sha = if let Ok(tree) = maybe_tree {
+            let keep_the_sha = if let Ok(commit) = maybe_commit {
                 match self.path_in_repo.as_deref() {
-                    Some(path) => if tree.get_path(&Path::new(path).join("Cargo.toml")).is_ok() {
-                        // TODO: check package name?
-                        true
-                    } else {
-                        self.report.push(Issue::PackageNotFoundAtKnownPath);
-                        false
+                    Some(path) => {
+                        let tree = commit.tree().inspect_err(|e| debug!("bad tree of commit {sha1:?} == {e}"))?;
+                        if tree.get_path(&Path::new(path).join("Cargo.toml")).is_ok() {
+                            // TODO: check package name?
+                            true
+                        } else {
+                            self.report.push(Issue::PackageNotFoundAtKnownPath);
+                            false
+                        }
                     },
                     None => true // keep the sha, search for the path later
                 }
             } else {
                 self.report.push(Issue::ShaNotFoundInRepo(*sha1));
+                if tags_match_sha1 {
+                    // if there's a correct tag, it's our fault we didn't get it
+                    let _ = std::fs::remove_dir_all(repo_path);
+                    return Err(UnarchiverError::OtherGit("Sha matches a tag, but is not in the fetched repo".into()));
+                }
                 false
             };
             if !keep_the_sha {
@@ -553,6 +590,9 @@ impl<'a> Comparator<'a> {
                 let mut best_commit = None::<[u8; 20]>;
                 let mut best_score = 0;
                 let mut path_in_repo = None;
+
+                let mut any_packages = false;
+                let mut matched_package = false;
                 for c in h.into_iter().take(1000) {
                     if stop.load(Acquire) > 0 {
                         return Err(crate_git_checkout::Error::Aborted.into());
@@ -561,6 +601,7 @@ impl<'a> Comparator<'a> {
                     if c.is_merge {
                         continue;
                     }
+                    // TODO: bitmask may be faster?
                     let mut remaining = hashes.clone();
                     let new_score = self.check_commit_fitness(&git_repo, stop, &c.commit, &mut remaining)
                         .inspect_err(|_| debug!("Can't compute fitness"))?;
@@ -573,7 +614,9 @@ impl<'a> Comparator<'a> {
                             }
                         };
                         let found_ver = packages_found.into_iter().filter(|f| f.manifest.package.as_ref().is_some_and(|p| {
+                            any_packages = true;
                             if p.name == self.crate_name {
+                                matched_package = true;
                                 if p.version.get().is_ok_and(|v| v == self.ver) {
                                     fallback_path_in_repo = None; // will use exact
                                     return true;
@@ -607,14 +650,19 @@ impl<'a> Comparator<'a> {
                     reachable_from = start_oid.as_bytes().try_into().ok();
                     self.sha1 = Some(sha1);
                     self.path_in_repo = path_in_repo.map(Cow::Owned);
-                } else {
+                } else if matched_package {
                     self.report.push(Issue::PackageVersionNotFoundInRepo);
+                } else if any_packages {
+                    self.report.push(Issue::PackageNotFoundInRepo);
                 }
                 Ok(())
             })?;
         }
 
-        let has_valid_sha1 = self.sha1.as_ref().and_then(|sha| Oid::from_bytes(sha).ok()).and_then(|oid| git_repo.find_commit(oid).ok()?.tree().ok()).is_some();
+        let has_valid_sha1 = self.sha1.as_ref().and_then(|sha| Oid::from_bytes(sha).ok())
+            .and_then(|oid| git_repo.find_commit(oid).inspect_err(|e| warn!("got sha for an invalid commit {oid}: {e}"))
+                .ok()?.tree().inspect_err(|e| warn!("commit {oid} has bad tree: {e}")).ok())
+            .is_some();
         if !has_valid_sha1 {
             if let Some(sha1) = self.sha1 {
                 self.report.push(Issue::ShaNotFoundInRepo(sha1));
@@ -728,7 +776,7 @@ impl<'a> Comparator<'a> {
             Err(UnarchiverError::Checkout(E2::Git(e))) if e.class() == git2::ErrorClass::Http && e.code() == git2::ErrorCode::Auth  => {
                 // remember this and don't retry
                 self.repository_is_gone = true;
-                self.report.push(Issue::FatalError(format!("Can't checkout the repository. It's either gone or private: {e}")));
+                self.report.push(Issue::RepositoryGone(format!("Can't checkout the repository. It's either gone or private: {e}")));
                 Ok(())
             },
             Err(err @ (UnarchiverError::Timeout | UnarchiverError::InternalError(_) | UnarchiverError::Io(_) | UnarchiverError::Checkout(E2::Aborted | E2::Git(_) | E2::NoDiskSpace | E2::BrokenRepo))) => {
