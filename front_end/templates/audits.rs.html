@@ -198,9 +198,15 @@
 
         @if let Some(tarball_url) = c.crate_tarball_download_url.as_deref() {
             <hr>
-            <p>Crates in the crates.io registry are tarball snapshots uploaded by crates' publishers. The registry is not using crates' git repositories. There is absolutely no guarantee that the repository URL declared by the crate belongs to the crate, or that the code in the repository is the code inside the published tarball.
+            @if let Some((true, res)) = c.repo_report.as_ref().map(|r| r.result()).map(|res| (res.all_files_verified, res)) {
+                <p>Lib.rs has been able to verify that all files in the crate's tarball@if res.cargo_lock_skipped {, except <code>Cargo.lock</code>,}
+                are in the crate's repository@if res.has_a_good_tag { with a git tag matching the version}. Please note that this check is still in beta, and absence of this confirmation does not mean that the files don't match.</p>
 
-            To review the actual code of the crate, it's best to use <code>cargo <a href="@url.crate_by_origin(&c.cargo_crev_origin)">crev</a> open @c.ver.short_name()</code>. Alternatively, you can <a href="@tarball_url" rel="noindex nofollow" download="@(c.ver.short_name())-@(c.ver.version()).crate.tar.gz">download the tarball of @c.ver.short_name() v@c.ver.version()</a> or <a rel="nofollow" href="@url.docs_rs_source(c.ver.short_name(), c.ver.version())">view the source online</a>.</p>
+                <p>Crates in the crates.io registry are tarball snapshots uploaded by crates' publishers. The registry is not using crates' git repositories, so there is a possibility that published crates have a misleading repository URL, or contain different code from the code in the repository.</p>
+            } else {
+                <p>Crates in the crates.io registry are tarball snapshots uploaded by crates' publishers. The registry is not using crates' git repositories. There is absolutely no guarantee that the repository URL declared by the crate belongs to the crate, or that the code in the repository is the code inside the published tarball.</p>
+            }
+            <p>To review the actual code of the crate, it's best to use <code>cargo <a href="@url.crate_by_origin(&c.cargo_crev_origin)">crev</a> open @c.ver.short_name()</code>. Alternatively, you can <a href="@tarball_url" rel="noindex nofollow" download="@(c.ver.short_name())-@(c.ver.version()).crate.tar.gz">download the tarball of @c.ver.short_name() v@c.ver.version()</a> or <a rel="nofollow" href="@url.docs_rs_source(c.ver.short_name(), c.ver.version())">view the source online</a>.</p>
             </p>
         }
 

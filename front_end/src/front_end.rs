@@ -12,7 +12,7 @@ mod all_versions;
 mod author_page;
 mod cat_page;
 mod crate_page;
-mod crev;
+mod crev_audit;
 mod download_graph;
 mod features_page;
 mod global_stats;
@@ -244,12 +244,12 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
     Ok(())
 }
 
-/// See `crev.rs.html`
+/// See `audits.rs.html`
 pub async fn render_crate_audit_reviews(out: &mut Vec<u8>, crev_reviews: &[Review], vet_reviews: &[VetReview<'_>], ver: &RichCrateVersion, kitchen_sink: &KitchenSink, renderer: &Renderer) -> Result<(), anyhow::Error> {
     running()?;
     let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
-    let c = crev::AuditsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
-    templates::audits_html(out, &urler, &c).context("crev page io")?;
+    let c = crev_audit::AuditsPage::new(crev_reviews, vet_reviews, ver, kitchen_sink, renderer, &urler).await;
+    templates::audits_html(out, &urler, &c).context("audit page io")?;
     Ok(())
 }
 

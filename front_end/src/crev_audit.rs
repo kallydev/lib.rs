@@ -1,3 +1,4 @@
+use kitchen_sink::comparator;
 use crate::crev::vet::VetVersionRef;
 use crate::urler::Urler;
 use crate::{templates, Page};
@@ -37,6 +38,7 @@ pub struct AuditsPage<'a> {
     pub(crate) suspicious_binary_files: Vec<IdentifiedBinFile>,
     deadline: Instant,
     pub(crate) reviews_order: [ReviewSet; 2],
+    pub(crate) repo_report: Option<comparator::Report>,
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -247,6 +249,9 @@ impl<'a> AuditsPage<'a> {
         };
 
         Self {
+            repo_report: if ver.origin().is_crates_io() {
+                k.repo_comparison_report_for_crate(ver.short_name(), ver.version())
+            } else { None },
             suspicious_binary_files,
             advisories,
             vet_legend: legend.finish(&vet_reviews),
