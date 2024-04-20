@@ -159,7 +159,7 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
         s.has("works on stable", 20, false);
     }
     // fresh
-    s.n("edition", 5, match cr.edition { Edition::E2015 => 0, Edition::E2018 => 4, Edition::E2021 => 5 });
+    s.n("edition", 5, match cr.edition { Edition::E2015 => 0, Edition::E2018 => 4, _ => 5 });
 
     let common_permissive = cr.license.contains("MIT") || cr.license.contains("BSD") ||
         cr.license.contains("Apache") || cr.license.contains("CC0") ||
