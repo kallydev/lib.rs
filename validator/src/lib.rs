@@ -52,12 +52,13 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     let repo_report = c.repo_comparison_report_for_crate(k.short_name(), k.version());
     let repo_report = repo_report.as_ref().map(|r| r.result());
+    let repo_is_fine = repo_report.as_ref().is_some_and(|r| r.has_a_good_tag && !r.unclear_vcs_info);
+    let files_are_ok = repo_report.as_ref().is_some_and(|r| r.all_files_verified);
 
-    if !repo_report.as_ref().is_some_and(|r| r.has_a_good_tag) {
+    if !repo_is_fine {
         if k.repository_vcs_info().1.is_none() {
             warnings.insert(Warning::VCSInfoMissing);
         } else {
-            let files_are_ok = repo_report.as_ref().is_some_and(|r| r.all_files_verified);
             // we check git repo in the background, so first release may not have it indexed yet
             // so only complain about crates with multiple releases
             let indxing_failed = all.versions().len() > 1 && !k.has_path_in_repo() && !warnings.contains(&Warning::NoRepositoryProperty) && !warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_)));

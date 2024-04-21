@@ -30,6 +30,9 @@ repo_url = { version = "0.3.3", path = "../repo_url" }
 similar = "2.5.0"
 chrono.workspace = true
 unicode-normalization = "0.1.21"
+cargo-lock = "9.0.0"
+toml = "0.8.12"
+deunicode = "1.4.4"
 
 [dev-dependencies]
 repo_url = { path = "../repo_url", version = "0.3.3" }

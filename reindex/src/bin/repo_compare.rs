@@ -89,7 +89,7 @@ async fn main_loop(kitchen_sink: Arc<KitchenSink>, crate_origins: Vec<Origin>) -
     let kitchen_sink = &kitchen_sink;
     futures::stream::iter(crate_origins.into_iter().enumerate()).for_each_concurrent(3, move |(i, origin)| async move {
         log::debug!("{i} {origin:?}…");
-        if let Err(e) = timeout(format!("comp-{origin:?}"), 100, do_crate(kitchen_sink.clone(), db.clone(), &origin)).await {
+        if let Err(e) = timeout(format!("comp-{origin:?}"), 200, do_crate(kitchen_sink.clone(), db.clone(), &origin)).await {
             log::error!("Failed {}: {e}", origin.package_name_icase());
             for c in e.chain() {
                 log::error!("  • {c}");
@@ -108,16 +108,24 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
         return Ok(()); // TODO: mark as lacking repo
     };
 
-    if let Ok(report) = db.report_for(k.short_name(), k.version()).inspect_err(|e| warn!("{e}")) {
-        if report.version >= 13 || (report.version >= 11 && report.verified_files > 0 && report.verified_files + 1 >= report.tried_files) {
+    if let Ok(report) = db.report_for(k.short_name(), k.version()).inspect_err(|e| warn!("old report for {}: {e}", k.short_name())) {
+        if report.version >= 23 || (report.version >= 15 && report.result().all_files_verified) {
             debug!("Existing report for {}: {:#?}", k.short_name(), report.result());
+            for m in report.messages().0 {
+                if m.important || m.issue.is_fatal() {
+                    info!("{}@{}: {}", k.short_name(), k.version(), m.issue.message());
+                    if m.issue.is_fatal() {
+                        break;
+                    }
+                }
+            }
             return Ok(());
         }
         log::info!("Old report {report:#?} trying again");
     }
 
     let (path_in_repo, sha1) = k.repository_vcs_info();
-    log::info!("{}", repo_url.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()));
+    log::info!("Comparing {} with {}@{}", repo_url.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()), k.short_name(), k.version());
 
     let tarball = kitchen_sink.download_crate_tarball(k.short_name(), k.version()).await?;
 
@@ -129,6 +137,17 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
         ko.init(&repo_url, &stop)?;
         let report = ko.check(&stop)?;
         db.save_report_for(&report, k.short_name(), k.version())?;
+        if !report.result().all_files_verified {
+            log::warn!("NEW REPORT: {}@{} not verified: {report:#?}", k.short_name(), k.version());
+            for m in report.messages().0 {
+                if m.important || m.issue.is_fatal() {
+                    info!("{}@{}: {}", k.short_name(), k.version(), m.issue.message());
+                    if m.issue.is_fatal() {
+                        break;
+                    }
+                }
+            }
+        }
         Ok(())
     }).await?
 }

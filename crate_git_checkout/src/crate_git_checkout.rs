@@ -21,7 +21,7 @@ pub use git2;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Git")]
+    #[error("Git {:?}/{:?}", _0.class(), _0.code())]
     Git(#[from] #[source] git2::Error),
     #[error("Cargo.toml")]
     Toml(#[from] #[source] cargo_toml::Error),
@@ -29,61 +29,160 @@ pub enum Error {
     Aborted,
     #[error("Forbidden URL")]
     ForbiddenURL,
-    #[error("Broken repo?")]
-    BrokenRepo,
+    #[error("Broken repo: {0}")]
+    BrokenRepo(&'static str),
     #[error("No disk space")]
     NoDiskSpace,
 }
 
 const HECK_NO: &[&str] = &[
+    "http://www.coturnix.fr/darcs/ykcryptsetup", // crash
+    "https://dev.spacekookie.de/kookie/nomicon/src/development/tools/cargo-workspace2", // crash
+    "https://g.tylerm.dev/tylermurphy534/leak_memory", // crash
+    "https://git.radial.gg/lily/lid", // crash
+    "https://gitea.nebulanet.cc/Acrimon/actl", // crash
+    "https://gitea.pep.foundation/pEp.foundation/pEpEngineSequoiaBackend", // crash
+    "https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/tree/master/gst-plugin", // crash
+    "https://www.jeanzh.com/", // crash
+    "https://github.com/aptos-labs/aptos-core.git",
+    "https://github.com/groncoin/gringron.git",
+    "https://gihtub.com/HumanEntity/wave_function_collapse.git",
+    "https://github.com/jkristell/feather-f405.git",
+    "https://github.com/algesten/hreq.git",
+    "https://github.com/arcnmx/ddc-rs.git",
+    "https://github.com/azure/azure-sdk-for-rust.git",
     "https://github.com/facebook/hhvm.git",
+    "https://github.com/fadedbee/turnstile.git",
+    "https://github.com/gilnaa/ptsd.git",
     "https://github.com/github.com/clbexchange/certified-token-list.git",
     "https://github.com/github.com/supercolony-net/openbrush-contracts.git",
-    "https://github.com/paomianzuis/rust-numerical-library.git",
+    "https://github.com/gwihlidal/meshopt-rs.git",
     "https://github.com/hyperledger/indy-sdk.git",
+    "https://github.com/janonard/lv2rs-reservation.git",
+    "https://github.com/khonsulabs/kludgine.git",
+    "https://github.com/marmistrz/tokio-ctrlc-error.git",
+    "https://github.com/mwatelescope/mwa_hyperdrive.git",
+    "https://github.com/nical/lyon.git",
+    "https://github.com/noostech/dose.git",
+    "https://github.com/paomianzuis/rust-numerical-library.git",
+    "https://github.com/parkuman/roggle.git",
+    "https://github.com/sile/hls_m3u8.git",
+    "https://github.com/trussed-dev/interchange.git",
+    "https://github.com/wasmerio/ate.git",
+    "https://github.com/yangkx-1024/mmkv.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
-    "https://github.com/microsoft/windows-rs.git",
-    "https://github.com/radialhuman/rust.git",
-    "https://github.com/iron-fish/ironfish.git",
-    "https://github.com/ramirezmike/not_snake_game.git",
-    "https://github.com/nervjs/taro.git",
-    "https://github.com/awslabs/aws-sdk-rust.git",
-    "https://github.com/vandenheuvel/relp.git",
-    "https://github.com/yangkx-1024/mmkv.git",
-    "https://github.com/mechiru/google-api-proto.git",
-    "https://github.com/rust-lang/rust.git",
-    "https://github.com/atsam-rs/atsam-pac.git",
-    "https://github.com/singularity-data/risingwave.git",
-    "https://github.com/azyobuzin/rust-oauthcli.git",
+    "https://github.com/acheul/louvre.git",
+    "https://github.com/aevyrie/bevy_mod_bounding.git",
+    "https://github.com/alsa-project/hitaki-rs.git",
+    "https://github.com/anarchy1n/c-arrow.git",
     "https://github.com/andrewdavidmackenzie/flow.git",
+    "https://github.com/aneeshdurg/hostfile.git",
+    "https://github.com/ascendingcreations/axumsessionsauth.git",
+    "https://github.com/atsam-rs/atsam-pac.git",
+    "https://github.com/atsamd-rs/atsamd.git",
+    "https://github.com/attilio-oliva/converter-buddy.git",
+    "https://github.com/awslabs/avp-local-agent.git",
+    "https://github.com/awslabs/aws-sdk-rust.git",
+    "https://github.com/azyobuzin/rust-oauthcli.git",
+    "https://github.com/bk-rs/golang-rs.git",
+    "https://github.com/bpetit/rs-docker-sync.git",
     "https://github.com/bytecodealliance/wasmtime.git",
+    "https://github.com/calyxir/calyx.git",
+    "https://github.com/changecaps/ike.git",
     "https://github.com/cloudpeers/xbuild.git",
+    "https://github.com/cognoscan/dynamic-lru-cache.git",
+    "https://github.com/divad1196/github_submodule_hook.git",
+    "https://github.com/donaldwhyte/double.git",
+    "https://github.com/doumanash/os-sync.git",
+    "https://github.com/efm32-rs/efm32gg-pacs.git",
     "https://github.com/embali/enimda-rs.git",
-    "https://github.com/gkkachi/firestore-grpc.git",
-    "https://github.com/hkalbasi/rust.git",
-    "https://github.com/kanidm/webauthn-rs.git",
-    "https://github.com/khonsulabs/bonsaidb.git",
-    "https://github.com/lumen/lumen.git",
+    "https://github.com/embarkstudios/physx-rs.git",
+    "https://github.com/embarkstudios/rust-gpu.git",
+    "https://github.com/entropyxyz/entropy-tss-placeholder.git",
+    "https://github.com/erikbrinkman/gambit-parser-rs.git",
+    "https://github.com/erikh/cpuburn.git",
     "https://github.com/facebook/hhvm.git",
+    "https://github.com/get-eventually/eventually-rs.git",
+    "https://github.com/get-eventually/eventually-rs.git",
+    "https://github.com/gkkachi/firestore-grpc.git",
+    "https://github.com/grantshandy/nominatim-rs.git",
+    "https://github.com/hkalbasi/rust.git",
+    "https://github.com/hyperchain/hyperchain.git",
+    "https://github.com/inanna-malick/tracing-honeycomb.git",
+    "https://github.com/iron-fish/ironfish.git",
+    "https://github.com/justjanne/fcmlib.git",
+    "https://github.com/kanidm/webauthn-rs.git",
+    "https://github.com/katyo/msdfgen-rs.git",
+    "https://github.com/khonsulabs/bonsaidb.git",
+    "https://github.com/kuchiki-rs/kuchiki.git",
+    "https://github.com/kuchiki-rs/kuchiki.git",
+    "https://github.com/kuleuven-cosic/scale-mamba.git",
+    "https://github.com/kylemayes/ktm5e-dice.git",
+    "https://github.com/larsmbergvall/ray-debug.git",
+    "https://github.com/letterlock/brr.git",
+    "https://github.com/lumen/lumen.git",
     "https://github.com/materializeinc/materialize.git",
+    "https://github.com/mattrob33/morph_gnt_rust.git",
+    "https://github.com/maxall41/rustsasa.git",
+    "https://github.com/mdsteele/rust-msi.git",
+    "https://github.com/mechiru/google-api-proto.git",
+    "https://github.com/mgree/ffs.git",
+    "https://github.com/microsoft/windows-rs.git",
+    "https://github.com/mmatvein/libliquidfun-sys.git",
     "https://github.com/narigo/keepass-diff.git",
     "https://github.com/nathan7/libfringe.git",
-    "https://github.com/open-flash/swf-tree.git",
+    "https://github.com/nervjs/taro.git",
+    "https://github.com/nirklav/task_queue.git",
     "https://github.com/nokia/not-perf.git",
+    "https://github.com/nuqlear/rmb.git",
+    "https://github.com/oliver-giersch/closure.git",
+    "https://github.com/open-flash/swf-tree.git",
+    "https://github.com/openanolis/dragonball-sandbox.git",
     "https://github.com/paomianzuis/rust-numerical-library.git",
+    "https://github.com/parallelchain-io/pchain-client-rust.git",
+    "https://github.com/pepelzorro/ad9361-rs.git",
     "https://github.com/pylon-protocol/pylon-core-contracts.git",
-    "https://github.com/kuleuven-cosic/scale-mamba.git",
-    "https://github.com/ruffle-rs/ruffle.git",
+    "https://github.com/race-game/race.git",
+    "https://github.com/radialhuman/rust.git",
     "https://github.com/ramirezmike/not_snake_game.git",
+    "https://github.com/ramirezmike/not_snake_game.git",
+    "https://github.com/rconan/m2-ctrl.git",
+    "https://github.com/reem/rust-co.git",
+    "https://github.com/rerun-io/re_arrow2.git",
+    "https://github.com/ruffle-rs/ruffle.git",
     "https://github.com/rusoto/rusoto.git",
-    "https://github.com/changecaps/ike.git",
+    "https://github.com/rust-lang/rust.git",
+    "https://github.com/sabinchitrakar/sd-rs.git",
+    "https://github.com/sebadob/cryptr.git",
     "https://github.com/sebcrozet/nphysics.git",
+    "https://github.com/second-state/sewup.git",
     "https://github.com/servo/servo.git",
+    "https://github.com/shurizzle/tokio-switching-sleep.git",
+    "https://github.com/siku2/rust-monaco.git",
     "https://github.com/singularity-data/risingwave.git",
+    "https://github.com/singularity-data/risingwave.git",
+    "https://github.com/smups/rustronomy-fits.git",
+    "https://github.com/solana-labs/sealevel.git",
     "https://github.com/swc-project/swc.git",
+    "https://github.com/taborkelly/csv2qr.git",
     "https://github.com/tailhook/vagga.git",
+    "https://github.com/tetcoin/tetcore.git",
+    "https://github.com/theawiteb/data2sound.git",
+    "https://github.com/timleslie/sparse_graph.git",
+    "https://github.com/tnahs/readstor.git",
     "https://github.com/tock/tock.git",
+    "https://github.com/tree-sitter/tree-sitter-haskell.git",
+    "https://github.com/truelayer/reqwest-middleware.git",
+    "https://github.com/utherii/cargo-doc-l10n.git",
+    "https://github.com/vandenheuvel/relp.git",
+    "https://github.com/vaticle/typedb-protocol.git",
+    "https://github.com/vaticle/typedb-protocol.git",
+    "https://github.com/vosen/toml_document.git",
+    "https://github.com/wasmedge/elasticsearch-rs-wasi.git",
+    "https://github.com/ximea-gmbh/xiapi-sys.git",
+    "https://github.com/yangkx-1024/mmkv.git",
+    "https://github.com/yds12/tarsila.git",
 ];
 
 mod iter;
@@ -135,7 +234,7 @@ impl<'r> ConnectedRemote<'r> {
     pub fn ls(&self) -> Result<Vec<(SmolStr, [u8; 20])>, Error> {
         let references = self.connection.list()?;
 
-        Ok(references.into_iter().filter_map(|r| {
+        Ok(references.iter().filter_map(|r| {
             let name = r.name();
             if let Some(("pulls" | "pull" | "pipelines" | "reviewable" | "merge-requests", _)) = name.strip_prefix("refs/").and_then(|rest| rest.split_once('/')) {
                 return None;
@@ -147,12 +246,12 @@ impl<'r> ConnectedRemote<'r> {
 
     pub fn default_branch(&self) -> Result<SmolStr, Error> {
         let default_branch = self.connection.default_branch()?;
-        let default_branch = default_branch.as_str().ok_or(Error::BrokenRepo)?;
+        let default_branch = default_branch.as_str().ok_or(Error::BrokenRepo("default branch is not a string"))?;
         Ok(default_branch.into())
     }
 
     pub fn url(&self) -> Result<&str, Error> {
-        self.connection.url().ok_or(Error::BrokenRepo)
+        self.connection.url().ok_or(Error::BrokenRepo("no URL on git connection"))
     }
 }
 
@@ -166,16 +265,21 @@ pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, 
     }
 
     if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_commit()).inspect_err(|e| warn!("{repo_url:?}: {e}")).is_err() {
+        let repo_path = git_repo.path();
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
-        fetch_repository(&mut remote, opts, stop)?;
+        fetch_repository(&mut remote, repo_path, opts, stop)
+            .inspect_err(|e| if let Error::BrokenRepo(cause) = e {
+                error!("Deleting repo {cause}");
+                let _ = fs::remove_dir_all(repo_path);
+            })?;
     }
     Ok(git_repo)
 }
 
-pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, stop: &AtomicU32) -> Result<(), Error> {
+pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts: &CloneOptions, stop: &AtomicU32) -> Result<(), Error> {
     let url = remote.url()?;
 
-    if (opts.avoid_heavy_repos || opts.shallow_depth.is_none()) && HECK_NO.contains(&url) {
+    if HECK_NO.contains(&url) {
         return Err(Error::ForbiddenURL);
     }
 
@@ -187,7 +291,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
     }
 
     let mut shallow = opts.shallow_depth;
-    if shallow.is_none() && opts.avoid_heavy_repos && (ALWAYS_SHALLOW.contains(&url) || HECK_NO.contains(&url)) {
+    if shallow.is_none() && opts.avoid_heavy_repos && ALWAYS_SHALLOW.contains(&url) {
         shallow = Some(64);
     }
 
@@ -210,13 +314,17 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
 
     let mut f = FetchOptions::default();
     f.remote_callbacks(cbs);
-    if shallow.is_none() {
-        f.prune(git2::FetchPrune::On);
-    }
-    f.download_tags(AutotagOption::None);
+
     if let Some(d) = shallow {
+        f.prune(git2::FetchPrune::Off);
         f.depth(d as _);
     }
+
+    f.download_tags(if shallow.is_none() && opts.fetch_shas.is_empty() {
+        AutotagOption::Auto
+    } else {
+        AutotagOption::None
+    });
 
     let mut refspecs = vec![];
 
@@ -237,13 +345,46 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
     }
 
     debug!("Fetching {refspecs:?} from {url}");
-    if let Err(e) = remote.connection.fetch(&refspecs, Some(&mut f), None) {
-        error!("Git error: {e};");
-        // use git2::ErrorClass;
-        // if matches!(e.class(), ErrorClass::Invalid | ErrorClass::Net | ErrorClass::Ssl | ErrorClass::Submodule | ErrorClass::Ssh | ErrorClass::Filesystem) {
-        //     // let _ = remote.connection.disconnect();
-        //     // remote.connection.fetch(&refspecs, Some(&mut f), None)?;
-        // }
+    let res = remote.connection.fetch(&refspecs, Some(&mut f), None).or_else(|e| {
+        let mut retry = false;
+        if e.class() == git2::ErrorClass::Net && (e.message() == "unexpected packet type" || e.message().starts_with("error parsing")) {
+            refspecs.retain(|s| !s.contains("/hash/"));
+            if refspecs.is_empty() {
+                refspecs.push("HEAD".into());
+            }
+            retry = true;
+        } else if e.class() == git2::ErrorClass::Odb {
+            if let Some((oid, _)) = e.message().strip_prefix("object not found - no match for id (").and_then(|s| s.split_once(')')) {
+                refspecs.clear();
+                refspecs.push(format!("+{oid}:refs/remotes/origin/hash/{oid}"));
+                refspecs.push("HEAD".into());
+                retry = true;
+            }
+        }
+        if retry {
+            warn!("Retrying due to {e}: {refspecs:#?}");
+            let s = std::process::Command::new("git")
+                .current_dir(repo_path)
+                .args(["fetch", "--update-shallow", "--no-recurse-submodules",
+                    "--force", "--keep", "--no-auto-gc", "--deepen=10", "--update-head-ok", "origin"])
+                .args(&refspecs)
+                .status();
+            info!("Git fetch fallback: {s:?} {}", s.as_ref().is_ok_and(|s| s.success()));
+            match remote.connection.fetch(&refspecs, Some(&mut f), None) {
+                Err(e) => {
+                    error!("Unfixable: {e:?}");
+                    return Err(Error::BrokenRepo("protocol error, missing OIDs"));
+                },
+                Ok(()) => Ok(()),
+            }
+        } else {
+            Err(e.into())
+        }
+    });
+    if let Err(e) = res {
+        error!("Git error: {e} {e:?};");
+        // this is due to wrong sha
+        return Err(e);
     }
     let _ = remote.connection.update_tips(None, true, AutotagOption::None, None)
         .inspect_err(|e| warn!("update tips err: {e}"));
@@ -253,23 +394,29 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, opts: &CloneOptions, s
 
 /// at: tree, commit
 #[inline]
-pub fn iter_blobs<E, F>(repo: &Repository, at: Option<Oid>, cb: F) -> Result<(), E>
+pub fn iter_blobs<E, F>(repo: &Repository, try_start_path: Option<&str>, cb: F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
-    let tree = if let Some(oid) = at {
-        repo.find_tree(oid).map_err(Error::from)?
-    } else {
-        let head = repo.head().map_err(Error::from)?;
-        head.peel_to_tree().map_err(Error::from)?
-    };
-    iter_blobs_in_tree(repo, &tree, cb)
+    let head = repo.head().map_err(Error::from)?;
+    let tree = head.peel_to_tree().map_err(Error::from)?;
+    iter_blobs_in_tree(repo, &tree, try_start_path, cb)
 }
 
 #[inline]
-fn iter_blobs_in_tree<E, F>(repo: &Repository, tree: &Tree<'_>, mut cb: F) -> Result<(), E>
+fn iter_blobs_in_tree<E, F>(repo: &Repository, root_tree: &Tree<'_>, try_start_path: Option<&str>, mut cb: F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
-    iter_blobs_recurse(repo, tree, &mut String::with_capacity(500), &mut cb)?;
+    let new_tree;
+    let mut tree = root_tree;
+    let mut path = String::with_capacity(500);
+    if let Some(p) = try_start_path {
+        new_tree = tree.get_path(p.as_ref()).and_then(|e| e.to_object(repo)).and_then(|o| o.peel_to_tree());
+        if let Ok(new_tree) = &new_tree {
+            tree = new_tree;
+            path.push_str(p);
+        }
+    }
+    iter_blobs_recurse(repo, tree, &mut path, &mut cb)?;
     Ok(())
 }
 
@@ -280,7 +427,7 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
         let Some(name) = i.name() else { continue };
         match i.kind() {
             Some(ObjectType::Tree) => {
-                let sub = repo.find_tree(i.id()).map_err(Error::from)?;
+                let sub = i.to_object(repo).and_then(|o| o.peel_to_tree()).map_err(Error::from)?;
                 let pre_len = path.len();
                 path.reserve(name.len()+1);
                 if !path.is_empty() {
@@ -295,7 +442,7 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
                 if (i.filemode() & 0o0120000) == 0o0120000 {
                     continue;
                 }
-                cb(path, tree, name, repo.find_blob(i.id()).map_err(Error::from)?)?;
+                cb(path, tree, name, i.to_object(repo).and_then(|o| o.peel_to_blob()).map_err(Error::from)?)?;
             },
             _ => {},
         }
@@ -313,7 +460,7 @@ pub struct CloneOptions {
 }
 
 impl CloneOptions {
-    pub fn shallow(shallow: bool) -> Self {
+    #[must_use] pub fn shallow(shallow: bool) -> Self {
         Self {
             shallow_depth: shallow.then_some(64),
             avoid_heavy_repos: true,
@@ -366,11 +513,16 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
     };
 
     let url = &*checked_repo_url(repo_url)?;
+
+    if HECK_NO.contains(&url) {
+        return Err(Error::ForbiddenURL);
+    }
+
     let repo_path = base_path.join(&*urlencoding::encode(url));
 
     if let Ok(repo) = Repository::open(&repo_path) {
         let origin_url_matches = check_origin_url(&repo, url) || {
-            if let Err(_) = repo.remote("origin", url) {
+            if repo.remote("origin", url).is_err() {
                 repo.remote_set_url("origin", url)?;
             }
             check_origin_url(&repo, url)
@@ -399,7 +551,7 @@ fn check_origin_url(repo: &Repository, url: &str) -> bool {
 pub fn find_manifests(repo: &Repository, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let head = repo.head()?;
     let commit = head.peel_to_commit()?;
-    find_manifests_in_tree(repo, &commit, stop)
+    find_manifests_in_tree(repo, &commit, None, stop)
 }
 
 pub struct GitFS<'a, 'repo> {
@@ -408,49 +560,74 @@ pub struct GitFS<'a, 'repo> {
     pub root: &'a Tree<'repo>,
 }
 
-pub fn join_path(base: impl Into<PathBuf>, rel_path: impl AsRef<Path>) -> PathBuf {
+pub fn join_path(base: impl Into<PathBuf>, rel_path: impl AsRef<Path>) -> Option<PathBuf> {
     let mut path = base.into();
-    for c in rel_path.as_ref().components() {
+    let mut rest = rel_path.as_ref().components();
+    while let Some(c) = rest.next() {
         match c {
             std::path::Component::Prefix(_) |
-            std::path::Component::RootDir | // absolute paths for workspace dir are not portable
+            std::path::Component::RootDir => return None, // absolute paths for workspace dir are not portable
             std::path::Component::CurDir => continue,
             std::path::Component::ParentDir => { path.pop(); }, // Rust std has no normalize()
-            std::path::Component::Normal(sub) => { path.push(sub); },
+            std::path::Component::Normal(sub) => {
+                path.try_reserve(rest.as_path().as_os_str().len()).ok()?;
+                path.push(sub);
+            },
         }
     }
-    path
+    Some(path)
 }
 
 impl GitFS<'_, '_> {
-    fn abs_path(&self, rel_path: &str) -> PathBuf {
-        join_path(&self.current_dir, rel_path)
+    fn abs_path(&self, rel_path: &str) -> Option<PathBuf> {
+        join_path(self.current_dir, rel_path)
+    }
+
+    fn root_get_path(&self, path: &Path) -> io::Result<Object<'_>> {
+        let git_repo_path = if path.has_root() {
+            let mut iter = path.components();
+            iter.next(); // skip '/'
+            iter.as_path()
+        } else {
+            &path
+        };
+        if git_repo_path != Path::new("") { // get_path doesn't allow ""
+            self.root.get_path(git_repo_path)
+                .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?
+                .to_object(self.repo).map_err(|e| {
+                    io::Error::new(io::ErrorKind::InvalidData, e)
+                })
+        } else {
+            self.repo.find_object(self.root.id(), Some(ObjectType::Tree))
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+        }
     }
 }
 
 impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
     fn file_names_in(&self, dir_path: &str) -> Result<HashSet<Box<str>>, io::Error> {
-        let path = self.abs_path(dir_path);
-        let tree = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_tree())
-            .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+        let path = self.abs_path(dir_path).ok_or(io::ErrorKind::InvalidInput)?;
+        let tree = self.root_get_path(&path)?.peel_to_tree()
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
-        Ok(tree.into_iter().filter_map(|entry| {
+        let res = tree.into_iter().filter_map(|entry| {
             Some(entry.name()?.into())
-        }).collect())
+        }).collect::<HashSet<_>>();
+        Ok(res)
     }
 
     fn parse_root_workspace(&self, rel_path_hint: Option<&str>) -> Result<(Manifest<cargo_toml::Value>, PathBuf), cargo_toml::Error> {
         if let Some(rel_path) = rel_path_hint {
-            let mut path = self.abs_path(rel_path);
+            let mut path = self.abs_path(rel_path).ok_or(cargo_toml::Error::Other("bad path"))?;
             path.push("Cargo.toml");
-            let blob = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_blob())
-                .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+            let blob = self.root_get_path(&path)?.peel_to_blob()
+                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
             return Ok((Manifest::from_slice(blob.content())?, path));
         }
         // 8 because it's quadratic, and I can't be bothered to cache the parent dirs
         self.current_dir.ancestors().take(8).find_map(|dir| {
             let path = dir.join("Cargo.toml");
-            let blob = self.root.get_path(&path).and_then(|e| e.to_object(self.repo)).and_then(|o| o.peel_to_blob()).ok()?;
+            let blob = self.root_get_path(&path).ok()?.peel_to_blob().ok()?;
             let m = Manifest::from_slice(blob.content()).ok()?;
             m.workspace.is_some().then_some((m, path))
         }).ok_or_else(|| {
@@ -467,12 +644,12 @@ pub struct FoundManifest {
 }
 
 /// Path, tree Oid, parsed TOML
-pub fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
+pub fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, try_start_path: Option<&str>, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
     let start_tree = commit.tree()?;
     let commit_id = commit.id();
     let mut tomls = Vec::with_capacity(8);
     let mut warnings = Vec::new();
-    iter_blobs_in_tree::<Error, _>(repo, &start_tree, |inner_dir_path, inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, &start_tree, try_start_path, |inner_dir_path, inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
@@ -514,7 +691,7 @@ pub fn path_in_repo(repo: &Repository, crate_name: &str, stop: &AtomicU32) -> Re
 }
 
 fn path_in_repo_in_tree(repo: &Repository, commit: &Commit<'_>, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
-    Ok(find_manifests_in_tree(repo, commit, stop)?.0
+    Ok(find_manifests_in_tree(repo, commit, None, stop)?.0
         .into_iter()
         .find(|f| f.manifest.package.as_ref().is_some_and(|p| p.name == crate_name)))
 }
@@ -535,7 +712,7 @@ pub type PackageVersionTimestamps = HashMap<String, HashMap<String, PackageVersi
 
 pub fn local_tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(SmolStr, Result<Commit<'r>, Error>)>, Error> {
     let tags = repo.tag_names(None)?;
-    let mut tags: Vec<_> = tags.iter().filter_map(|n| n).collect();
+    let mut tags: Vec<_> = tags.iter().flatten().collect();
     // prefer v1.2.3 tags, avoid plain names
     tags.sort_by_key(|&tag_name| {
         let (has_prefix, name) = if let Some(n) = tag_name.strip_prefix(package_name) {
@@ -557,7 +734,7 @@ pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Resu
     for (_tag, commit) in local_tags(repo, package)?.into_iter().filter(|(t, _)| t.chars().any(|c| c.is_ascii_digit())).take(100) {
         let Ok(commit) = commit else { continue };
 
-        for f in find_manifests_in_tree(repo, &commit, stop)?.0 {
+        for f in find_manifests_in_tree(repo, &commit, None, stop)?.0 {
             if let Some(pkg) = f.manifest.package {
                 if pkg.name == package {
                     add_package(&mut package_versions, pkg, f.inner_path, &commit);
@@ -626,7 +803,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         // All deps in a repo, because we traverse history once per repo, not once per crate,
         // and because moving of deps between internal crates doesn't count.
         let mut older_deps = HashSet::with_capacity(100);
-        for f in find_manifests_in_tree(repo, &commit, stop)?.0 {
+        for f in find_manifests_in_tree(repo, &commit, None, stop)?.0 {
             // Find oldest occurence of each version, assuming it's a release date
             if let Some(pkg) = f.manifest.package {
                 add_package(&mut package_versions, pkg, f.inner_path, &commit);
@@ -677,7 +854,7 @@ pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Re
     let prefix = Path::new(f.as_ref().map_or("", |f| f.inner_path.as_str()));
     debug!("repo prefix of {} is {} [{commit_id}]", package.name, prefix.display());
 
-    iter_blobs_in_tree::<Error, _>(repo, &commit.tree()?, |base, _inner_tree, name, blob| {
+    iter_blobs_in_tree::<Error, _>(repo, &commit.tree()?, None, |base, _inner_tree, name, blob| {
         if stop.load(std::sync::atomic::Ordering::Relaxed) > 0 {
             return Err(Error::Aborted);
         }
@@ -739,7 +916,7 @@ fn is_readme_filename(path: &Path, package: Option<&Package>, is_correct_dir: bo
 
 #[test]
 fn join_path_test() {
-    assert_eq!(join_path("foo/bar", "../quz").to_str().unwrap(), "foo/quz");
+    assert_eq!(join_path("foo/bar", "../quz").unwrap().to_str().unwrap(), "foo/quz");
 }
 
 #[test]

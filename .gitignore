@@ -24,3 +24,5 @@ data/docker/
 data/tarballs
 *.mpbr
 data/rustsec/
+rust_usage_crates*.csv
+data/compr2/

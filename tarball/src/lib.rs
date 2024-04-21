@@ -1,18 +1,19 @@
-use unicode_normalization::UnicodeNormalization;
 use cargo_toml::{Manifest, Package};
+use deunicode::deunicode_char;
 use libflate::{deflate, gzip};
 use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
 use std::collections::HashSet;
-use std::io;
 use std::io::Read;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
+use unicode_normalization::UnicodeNormalization;
 
 pub mod comparator;
 mod option_hex;
@@ -38,6 +39,8 @@ pub enum UnarchiverError {
     RepositoryGone(String),
     #[error("JSON parse")]
     Parse(#[from] #[source] serde_json::Error),
+    #[error("Tarball<>git comparison failure")]
+    CompareError(#[source] comparator::ComprError),
     #[error("Untar timed out")]
     Timeout,
     #[error("Internal error: {0}")]
@@ -46,6 +49,16 @@ pub enum UnarchiverError {
     InvalidSymlink(PathBuf),
     #[error("Invalid path '{}': {}", _1.display(), _0)]
     InvalidPath(&'static str, PathBuf)
+}
+
+impl From<comparator::ComprError> for UnarchiverError {
+    fn from(err: comparator::ComprError) -> Self {
+        use comparator::ComprError::*;
+        match err {
+            InternalError(e) => Self::InternalError(e),
+            other => Self::CompareError(other),
+        }
+    }
 }
 
 fn read_archive_files<R: Read>(archive: R, crate_name: &str, ver: &str, mut cb: impl FnMut(&Path, Entry<'_, gzip::Decoder<R>>, bool) -> Result<(), UnarchiverError>, stop: &AtomicU32) -> Result<(), UnarchiverError> {
@@ -86,12 +99,20 @@ enum ReadAs {
 
 const MAX_FILE_SIZE: u64 = 50_000_000;
 
-pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: crate_git_checkout::Oid, crate_name: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
+pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: Option<&str>, crate_name: &str, stop: &AtomicU32) -> Result<CrateFilesSummary, UnarchiverError> {
     let mut collect = Collector::new(crate_name, 0, false);
-    crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, Some(path_in_tree), |path, _, name, blob| {
+    crate_git_checkout::iter_blobs::<UnarchiverError, _>(repo, path_in_tree, |path, _, name, blob| {
         if stop.load(Ordering::Relaxed) > 0 {
-            panic!("stop");
+            return Err(UnarchiverError::Timeout);
         }
+        let path = if let Some(prefix) = path_in_tree.map(Path::new) {
+            match Path::new(path).strip_prefix(prefix) {
+                Ok(p) => p,
+                Err(_) => return Err(UnarchiverError::InvalidPath("no prefix", path.into())),
+            }
+        } else {
+            Path::new(path)
+        };
 
         // FIXME: skip subdirectories that contain other crates
         let mut blob_content = blob.content();
@@ -165,7 +186,10 @@ impl ArchiveChecker {
 
         // case-insensitive comparison
         // ruin Unicode to reject suspiciously-similar file paths
-        if !self.dupe_paths_check.insert(safe_charset.nfkd().flat_map(|c| c.to_lowercase()).collect()) {
+        if !self.dupe_paths_check.insert(safe_charset.nfkd()
+            .flat_map(|c| c.to_lowercase())
+            .filter_map(|c| deunicode_char(c))
+            .collect()) {
             warn!("Duplicate path {path:?} among {:?}", self.dupe_paths_check);
             return Err("duplicate path");
         }
@@ -762,10 +786,9 @@ fn unpack_repo() {
     let repo = Repo::new("http://example.invalid/foo.git").unwrap();
     let checkout = crate_git_checkout::clone_repository(&repo, &test_repo_path, &CloneOptions::shallow(false), &AtomicU32::new(0)).unwrap();
     let f = crate_git_checkout::path_in_repo(&checkout, "crates-server", &AtomicU32::new(0)).unwrap().unwrap();
-    let tree_id = f.tree;
     let manifest = f.manifest;
 
-    let d = read_repo(&checkout, tree_id, "test", &AtomicU32::new(0)).unwrap();
+    let d = read_repo(&checkout, Some(&f.inner_path), "test", &AtomicU32::new(0)).unwrap();
     assert_eq!(d.manifest.package, manifest.package);
 
     assert_eq!(d.manifest.package.as_ref().unwrap().name, "crates-server");

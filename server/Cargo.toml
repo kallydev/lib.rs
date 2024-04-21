@@ -15,6 +15,7 @@ assets = [
     ["target/release/reindex_users", "usr/bin/", "755"],
     ["target/release/datadump", "usr/bin/", "755"],
     ["target/release/builder", "usr/bin/", "755"],
+    ["target/release/repo_compare", "usr/bin/", "755"],
     ["../data/page/*", "/var/lib/crates-server/page/", "644"],
     ["../data/git_crates.txt", "/var/lib/crates-server/", "644"],
     ["../data/category_overrides.txt", "/var/lib/crates-server/", "644"],

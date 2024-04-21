@@ -1415,7 +1415,7 @@ impl KitchenSink {
                     KitchenSinkErr::CrateNotFoundInRepo(package.as_str().into(), repo.canonical_git_url().into())
                 })?;
 
-            let mut meta = tarball::read_repo(&checkout, found.tree, origin.package_name_icase(), &stop)
+            let mut meta = tarball::read_repo(&checkout, Some(&found.inner_path), origin.package_name_icase(), &stop)
                 .map_err(|e| KitchenSinkErr::UnarchiverError(format!("repo for {origin:?} at tree {:?}/{}", found.commit, found.inner_path), e.into()))?;
             debug_assert_eq!(meta.manifest.package, found.manifest.package);
             let package = meta.manifest.package.as_mut().ok_or(KitchenSinkErr::NotAPackage(origin))?;
