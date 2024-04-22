@@ -212,7 +212,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             return Ok(());
         }
         let now = Instant::now();
-        if w.next_save_time < now {
+        if w.next_save_time > now {
             return Ok(());
         }
 
