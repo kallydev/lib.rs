@@ -1,7 +1,7 @@
 use actix_web::web::Bytes;
 use futures::channel::mpsc;
 use futures::sink::SinkExt;
-use futures::Stream;
+use futures::{Future, Stream};
 use std::io;
 
 pub struct Writer<T: 'static, E: 'static> {
@@ -10,9 +10,10 @@ pub struct Writer<T: 'static, E: 'static> {
 }
 
 impl<T, E: std::fmt::Display> Writer<T, E> {
-    pub fn fail(&mut self, error: E) {
+    pub fn fail(&mut self, error: E) -> impl Future<Output = ()> + '_ {
         eprintln!("async write aborted: {error}");
-        let _ = self.sender.send(Err(error));
+        let sent = self.sender.send(Err(error));
+        async move { let _ = sent.await; }
     }
 }
 

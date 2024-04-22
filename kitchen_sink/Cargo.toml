@@ -4,7 +4,7 @@ name = "kitchen_sink"
 version = "0.9.12"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
-rust-version = "1.70"
+rust-version = "1.77"
 
 [lib]
 name = "kitchen_sink"

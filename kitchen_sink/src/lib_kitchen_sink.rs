@@ -1861,7 +1861,7 @@ impl KitchenSink {
             return Ok(s);
         }
 
-        let ver = self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version).await?;
+        let ver = Box::pin(self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version)).await?;
         let sha = ver.vcs_info_git_sha1;
         if let Some(sha) = sha {
             let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
@@ -2588,7 +2588,7 @@ impl KitchenSink {
                     let suffix = name.rsplit(|c:char| c == '_' || c == '-').next().unwrap();
 
                     suffix != "internal" && suffix != "internals" &&
-                        valid_ns_prefixes.get(crate_name_namespace_prefix(name)).is_some()
+                        valid_ns_prefixes.contains(crate_name_namespace_prefix(name))
                 })
                 .filter(|c| dedup2.insert(c.origin.clone()))
                 .map(|c| {
@@ -3168,7 +3168,7 @@ impl KitchenSink {
                     return Err(KitchenSinkErr::GitCrateNotAllowed(origin.clone()));
                 }
 
-                let res = blocking::awatch(format!("reindexing-repo-{origin:?}"), self.rich_crate_version_from_repo(origin)).await
+                let res = Box::pin(blocking::awatch(format!("reindexing-repo-{origin:?}"), self.rich_crate_version_from_repo(origin))).await
                     .kontext("Error while obtaining crate from a repository")?;
                 (res, 0)
             },
@@ -4924,9 +4924,9 @@ impl KitchenSink {
             watch("topcc", async {
                 let (total_count, _) = self.category_crate_count(slug).await.kontext("Can't get category crate count")?;
                 let wanted_num = if sort_order == SortOrder::Quality {
-                    (total_count * 2 / 3 + 50).max(105).min(3000)
+                    (total_count * 2 / 3 + 50).clamp(105, 3000)
                 } else {
-                    (total_count / 2 + 25).max(100).min(1000)
+                    (total_count / 2 + 25).clamp(100, 1000)
                 };
 
                 let mut crates = if slug == "uncategorized" {

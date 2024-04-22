@@ -69,9 +69,7 @@ impl CrateOwner {
         match self.kind {
             OwnerKind::User => name,
             OwnerKind::Team => {
-                let Some((login, team)) = self.crates_io_login.strip_prefix("github:").and_then(|r| r.split_once(':')) else {
-                    return None;
-                };
+                let (login, team) = self.crates_io_login.strip_prefix("github:")?.split_once(':')?;
                 let normalized_login = &*minimized_identifier(login);
                 if let Some(name) = name {
                     // teams get crappy names

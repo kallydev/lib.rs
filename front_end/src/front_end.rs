@@ -237,7 +237,7 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
     })).await;
     let more_crates = more_crates.iter().filter_map(|res| res.as_deref())
         .map(|k| (k.origin(), k)).collect();
-    stuff.add_additional_crates(more_crates);
+    stuff.add_additional_crates(&more_crates);
 
     let c = features_page::FeaturesPage::new(stuff, renderer, ver, kitchen_sink, &urler).context("Features data gathering")?;
     templates::features_html(out, &urler, &c)?;

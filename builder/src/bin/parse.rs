@@ -108,7 +108,7 @@ pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Ite
     let mut outs = VecDeque::new();
     let mut errs = VecDeque::new();
 
-    lines.into_iter().map(move |line| {
+    lines.into_iter().filter_map(move |line| {
         match line {
             Line::StdOut(l) => {
                 if l == DIVIDER {
@@ -133,7 +133,7 @@ pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Ite
             },
         }
 
-        if outs.len() > 0 && errs.len() > 0 {
+        if !outs.is_empty() && !errs.is_empty() {
             match parse_analysis(&outs.pop_front().unwrap(), &errs.pop_front().unwrap()) {
                 Ok(f) => return Some(f),
                 Err(e) => {
@@ -142,7 +142,7 @@ pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Ite
             }
         }
         None
-    }).flatten()
+    })
 }
 
 #[cfg(test)]

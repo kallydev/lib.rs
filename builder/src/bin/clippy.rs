@@ -121,7 +121,7 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, opts: &BatchOptions<
     std::fs::create_dir_all(job_workdir).context("Can't make batch workdir")?;
     let _ = chownperm(job_workdir, true).inspect_err(|e| warn!("can't chown workdir {e}"));
 
-    make_workspace(&crates, batch, job_workdir, JOB_REL_DIR.as_ref()).await.context("Error making ws")?;
+    make_workspace(crates, batch, job_workdir, JOB_REL_DIR.as_ref()).await.context("Error making ws")?;
 
     let mut by_crate = HashMap::default();
     std::thread::scope(|s| {
@@ -306,7 +306,7 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
                 code.push(' ');
                 code.push_str(ty);
                 message.clear();
-            } if let Some(ty) = message.strip_prefix("declaration of an `unsafe` ") {
+            } else if let Some(ty) = message.strip_prefix("declaration of an `unsafe` ") {
                 code.push_str(" decl");
                 code.push_str(ty);
                 message.clear();
@@ -431,14 +431,11 @@ impl Batch<'_> {
         if let Some(l) = crate_version.links() {
             self.links.insert(l.into());
         }
-        self.batch.insert(krate.name().into(), CrateToRun {
-            version,
-            krate,
-        });
+        self.batch.insert(krate.name().into(), CrateToRun { krate, version });
 
         self.add_dependencies(crate_version).await?;
 
-        return Ok(AddResult::Added(origin));
+        Ok(AddResult::Added(origin))
     }
 
     async fn add_dependencies(&mut self, crate_version: &Version) -> Result<(), anyhow::Error> {
@@ -446,7 +443,7 @@ impl Batch<'_> {
             if self.batch.contains_key(dep.crate_name()) {
                 continue;
             }
-            if let Some(c) = self.lookup.get(&*dep.crate_name().as_ascii_lowercase()) {
+            if let Some(c) = self.lookup.get(&dep.crate_name().as_ascii_lowercase()) {
                 let req = VersionReq::parse(dep.requirement())?;
                 if let Some(dep_ver) = c.versions().iter().rev().take(50).find(|&v| !v.is_yanked() && v.version().parse().ok().is_some_and(|v| req.matches(&v))) {
                     match Box::pin(self.add_one(dep_ver)).await {
@@ -483,7 +480,7 @@ impl Batch<'_> {
                     let mut candidates: Vec<_> = rev.rev_dep_names_default.iter()
                         .take(150)
                         .filter_map(|rev_name| {
-                            self_mut.borrow().lookup.get(&*rev_name.as_ascii_lowercase())
+                            self_mut.borrow().lookup.get(&rev_name.as_ascii_lowercase())
                         })
                         .filter_map(|rev| {
                             // take 5few latest to avoid linearly searching and parsing too much
@@ -542,7 +539,7 @@ impl Batch<'_> {
                 let existing = self.batch.get(d.crate_name())?;
                 new_deps -= 1;
                 let req = d.requirement();
-                if req.starts_with("=") || req.contains(',') {
+                if req.starts_with('=') || req.contains(',') {
                     new_deps += 2; // increase cost of problematic requirements
                 }
                 Some((existing, req.parse::<VersionReq>().ok()?))
@@ -579,14 +576,14 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
-    docker.build(&DOCKERFILE)?;
+    docker.build(DOCKERFILE)?;
     let mut batch = Batch {
         batch: Default::default(),
         already_tried: Default::default(),
         already_tried_ver: Default::default(),
         borked: Default::default(),
         links: Default::default(),
-        kitchen_sink: &*crates,
+        kitchen_sink: &crates,
         clippy_db: &clippy_db,
         lookup: &*crates.index()?.crates_io_crates()?,
     };
@@ -669,7 +666,7 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
                 match build_batch(std::slice::from_ref(c), docker, quick_opts, crates).await {
                     Ok(redone) => {
                         save_batch_results(&redone, clippy_db, build_db)?;
-                        if !redone.contains_key(&key) {
+                        if !redone.contains_key(key) {
                             batch.borked.insert(c.krate.name().into());
                             error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
                             let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
@@ -763,7 +760,7 @@ fn rewrite_dep_cargo_toml(crates: &KitchenSink, in_dir: &Path) -> Result<bool, a
 
     // while we have it, we may as well check it
     if let Some(package) = &manifest.package {
-        crates.index_msrv_from_manifest(&Origin::from_crates_io_name(&package.name()), &manifest)?;
+        crates.index_msrv_from_manifest(&Origin::from_crates_io_name(package.name()), &manifest)?;
     }
 
     // skip building proc macros directly
@@ -845,7 +842,7 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], host_
     let _ = std::fs::create_dir_all(host_dest_dir);
     let crates = try_join_all(crates.iter().map(|c| async move {
         debug!("decompressing https://lib.rs/crates/{} to {host_dest_dir:?}", c.krate.name());
-        kitchen_sink.decompress_crate_tarball(&c.krate.name(), &c.version.to_string(), host_dest_dir).await?;
+        kitchen_sink.decompress_crate_tarball(c.krate.name(), &c.version.to_string(), host_dest_dir).await?;
         let subdir = format!("{}-{}", c.krate.name(), c.version);
         if subdir.contains(['"', '%', '[', '*', '?', '/', '\\']) || subdir.contains("..") {
             anyhow::bail!("hacky crate name {subdir}");

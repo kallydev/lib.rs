@@ -47,7 +47,7 @@ pub fn running() -> Result<(), KitchenSinkErr> {
 pub struct Stop(Arc<AtomicU32>);
 
 impl Stop {
-    pub fn new() -> (Self, Arc<AtomicU32>) {
+    #[must_use] pub fn new() -> (Self, Arc<AtomicU32>) {
         let a = Arc::new(AtomicU32::new(0));
         (Self(a.clone()), a)
     }

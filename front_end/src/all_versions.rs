@@ -215,7 +215,7 @@ impl<'a> AllVersions<'a> {
                         Some(prev_v) => {
                             // both versions have the same crate
                             for (k, new) in new_v {
-                                if prev_v.get(k).is_none() && deps_upgraded.len() < MAX_CHANGES {
+                                if !prev_v.contains_key(k) && deps_upgraded.len() < MAX_CHANGES {
                                     deps_upgraded.push((new_k.into_inner(), new.to_string().into(), None));
                                 }
                             }
@@ -227,7 +227,7 @@ impl<'a> AllVersions<'a> {
                 }
                 if deps_removed.len() < MAX_CHANGES {
                     deps_removed.extend(prev.into_keys()
-                        .filter(|k| required_deps.get(k).is_none())
+                        .filter(|k| !required_deps.contains_key(k))
                         .take(MAX_CHANGES)
                         .map(|k| k.into_inner()));
                 }

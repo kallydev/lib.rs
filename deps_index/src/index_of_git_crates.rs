@@ -22,7 +22,7 @@ impl LocalGitCratesIndex {
     }
 
     pub fn has(&self, origin: &Origin) -> bool {
-        self.index.get(origin).is_some()
+        self.index.contains(origin)
     }
 
     pub fn crates(&self) -> impl Iterator<Item = &Origin> {

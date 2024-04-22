@@ -282,9 +282,10 @@ impl CrateSearchIndex {
         let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2)).join(" ");
         let results = self.search(&query_text, limit, QueryType::Relevance)?;
 
-        let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") } else if query_text.contains(' ') { query_text.replace('-', " OR ") } else {
-            return Ok(results);
-        };
+        let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") }
+            else if query_text.contains('-') { query_text.replace('-', " OR ") }
+            else { return Ok(results); };
+
         if results.crates.len() >= limit && results.crates[0].crate_base_score > 0.4 {
             return Ok(results);
         }
@@ -678,7 +679,7 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     // Boost best-ranking and most-popular crates, because sometimes they lack keywords and their relevance is meh
     let better_half = (docs.len() / 3).min(50);
     if better_half > 5 {
-        let take = (limit / 70).max(1).min(3);
+        let take = (limit / 70).clamp(1, 3);
         let better_half = &docs[..better_half];
         let max_downloads_in_top = better_half.iter().map(|c| c.monthly_downloads).max().unwrap_or(0);
         let max_ranking_in_top = better_half.iter().map(|c| c.crate_base_score).max_by(f32::total_cmp).unwrap_or(0.);

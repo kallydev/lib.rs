@@ -419,7 +419,7 @@ impl<'a> FeaturesPageCollector<'a> {
             .collect()
     }
 
-    pub(crate) fn add_additional_crates(&mut self, more_crates: HashMap<&'a Origin, &'a RichCrateVersion>) {
+    pub(crate) fn add_additional_crates(&mut self, more_crates: &HashMap<&'a Origin, &'a RichCrateVersion>) {
         let mut unique_comments = HashSet::default();
         for feature in self.features.values_mut() {
             if feature.comment.is_empty() && !feature.f.enables_deps.is_empty() {

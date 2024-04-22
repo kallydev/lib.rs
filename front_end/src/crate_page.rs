@@ -898,7 +898,7 @@ impl<'a> CratePage<'a> {
                 CATEGORIES
                     .from_slug(slug).0.into_iter()
                     .filter(|c| {
-                        if seen.get(&c.slug).is_some() {
+                        if seen.contains(&c.slug) {
                             return false;
                         }
                         seen.insert(&c.slug);

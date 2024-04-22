@@ -114,7 +114,7 @@ impl ArchiveChecker {
         }
     }
 
-    pub fn is_safe_file<'h, R: Read>(&mut self, entry: &'h Entry<'_, R>) -> Result<bool, UnarchiverError> {
+    pub fn is_safe_file<R: Read>(&mut self, entry: &Entry<'_, R>) -> Result<bool, UnarchiverError> {
         let header = entry.header();
         match header.entry_type() {
             EntryType::Regular | EntryType::Char => {}, // ok
@@ -236,7 +236,7 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
 
         let size = file.size();
         let path = file.path()?;
-        let Ok(relpath) = path.strip_prefix(&prefix) else {
+        let Ok(relpath) = path.strip_prefix(prefix) else {
             warn!("unexpected path prefix {path:?} for {crate_name} {ver}");
             return Err(UnarchiverError::InvalidPath("not in dir", path.into_owned()));
         };
@@ -266,7 +266,7 @@ pub struct CrateFilesSummary {
     pub decompressed_size: u64,
     pub is_nightly: bool,
 
-    /// From .cargo_vcs_info.json, or polyfilled from checkout
+    /// From `.cargo_vcs_info.json`, or polyfilled from checkout
     pub path_in_repo: Option<String>,
     pub vcs_info_git_sha1: Option<[u8; 20]>,
 
@@ -484,9 +484,8 @@ impl Collector {
     }
 
     fn finish(mut self) -> Result<CrateFilesSummary, UnarchiverError> {
-        let mut manifest = match self.manifest {
-            Some(m) => m,
-            None => return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "))),
+        let Some(mut manifest) = self.manifest else {
+            return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")));
         };
 
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;

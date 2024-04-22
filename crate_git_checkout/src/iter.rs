@@ -20,7 +20,7 @@ struct Generation<'repo> {
 }
 
 impl<'repo> HistoryIter<'repo> {
-    pub fn new(start: Commit<'repo>) -> Self {
+    #[must_use] pub fn new(start: Commit<'repo>) -> Self {
         let mut to_visit = BinaryHeap::with_capacity(16);
         to_visit.push(Generation{
             commit:start,

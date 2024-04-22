@@ -495,7 +495,7 @@ status = \"deprecated\"
                 Warning::VCSInfoMissing => {
                     extended_desc = Some("To protect against supply chain attacks similar to [CVE-2024-3094](https://tukaani.org/xz-backdoor/), lib.rs will soon start flagging non-reproducible packages without public source code as suspicious. Currently only git repositories are supported (but may be hosted anywhere, not just GitHub). If you'd like a different SCM supported, please file a feature request.");
                     (MED, "The Cargo package has no git commit information".into(),
-                        format!("Before publishing a package, make sure all packaged files are committed to the repository, and there are no \"dirty\" files. Push this commit to crate's public repository.").into(),
+                        "Before publishing a package, make sure all packaged files are committed to the repository, and there are no \"dirty\" files. Push this commit to crate's public repository.".into(),
                         Some(("More info".into(), "https://users.rust-lang.org/t/psa-check-if-your-cargo-crates-are-clean-and-tagged/109264".into()))
                     )
                 },
@@ -540,7 +540,7 @@ fn markdown_escape_code<'a>(s: impl Into<Cow<'a, str>>) -> Cow<'a, str> {
     markdown_escape_n(s.into(), markdown_special_code_char)
 }
 
-fn markdown_escape_n<'a>(s: Cow<'a, str>, markdown_special_char: fn(u8) -> bool) -> Cow<'a, str> {
+fn markdown_escape_n(s: Cow<'_, str>, markdown_special_char: fn(u8) -> bool) -> Cow<'_, str> {
     if s.as_bytes().iter().copied().any(markdown_special_char) {
         Cow::Owned(s.chars().flat_map(|c| {
             if let Ok(b) = c.try_into() {

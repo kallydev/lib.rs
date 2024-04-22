@@ -896,7 +896,7 @@ impl Weight {
             // if visible, the guess matches explicit sources, so it's a good guess
             if self.sources.contains(Sources::GUESS) && self.visible { 5 } else if src_num > 1 { 2 } else { 0 };
 
-        self.weight * f32::from(1 + score.max(0).min(MAX_SCORE)) / f32::from(1 + MAX_SCORE)
+        self.weight * f32::from(1 + score.clamp(0, MAX_SCORE)) / f32::from(1 + MAX_SCORE)
     }
 }
 

@@ -1224,7 +1224,7 @@ impl KeywordInsert {
         let mut make_visible = conn.prepare_cached("UPDATE keywords SET visible = 2 WHERE id = ?1")?;
 
         for (cond, stopwords) in COND_STOPWORDS.iter() {
-            if self.keywords.get(*cond).is_some() {
+            if self.keywords.contains_key(*cond) {
                 match stopwords {
                     Some(stopwords) => for stop in *stopwords {
                         if let Some(k) = self.keywords.get_mut(*stop) {

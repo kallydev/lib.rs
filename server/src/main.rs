@@ -2058,7 +2058,7 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             let crates = state.crates.load();
             if let Err(e) = front_end::render_sitemap(&mut w, &crates).await {
                 if let Ok(mut w) = w.into_inner() {
-                    w.fail(e.into());
+                    w.fail(e.into()).await;
                 }
             }
         }

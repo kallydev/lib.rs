@@ -82,6 +82,7 @@ cast_possible_wrap = "allow" # that's why I cast
 cast_precision_loss = "allow"
 missing_errors_doc = "allow" # struct Error documents it
 missing_panics_doc = "allow" # too much work
+implicit_hasher = "allow" # ahash all the way
 ignored_unit_patterns = "allow" # don't care
 redundant_closure_for_method_calls = "allow" # often makes code longer
 if_not_else = "allow" # I put common case first

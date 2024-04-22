@@ -100,7 +100,7 @@ async fn main_loop(kitchen_sink: Arc<KitchenSink>, crate_origins: Vec<Origin>) -
 }
 
 async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &Origin) -> Result<(), anyhow::Error> {
-    let k = kitchen_sink.rich_crate_version_async(&origin).await?; // TODO should prefer stable
+    let k = kitchen_sink.rich_crate_version_async(origin).await?; // TODO should prefer stable
     if k.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
         return Ok(());
     }
