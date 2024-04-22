@@ -1028,9 +1028,8 @@ impl<'a> CratePage<'a> {
                     .map_err(|e| warn!("bad dep not counted: {name} {e}")).ok()?;
                 Some((krate, name, depinf, semver))
             }))
-            .buffer_unordered(8)
-            .filter_map(|res| async move { res })
-            .for_each(|(krate, name, depinf, semver)| {
+            .filter_map(|res| res)
+            .for_each_concurrent(8, |(krate, name, depinf, semver)| {
                 let commonality = stats.version_global_popularity(&name, &semver).expect("depsstats").unwrap_or(0.);
                 let is_heavy_build_dep = matches!(&*name, "bindgen" | "clang-sys" | "cmake" | "cc" if depinf.enabled_by_default); // you deserve full weight of it
 
