@@ -789,8 +789,8 @@ fn parse_crates(file: impl Read) -> Result<CratesMap, BoxErr> {
     let mut out = HashMap::with_capacity(NUM_CRATES);
     for r in csv.records() {
         let r = r?;
-        let id: CrateId = r.get(5).and_then(|s| s.parse().ok()).context("bad record1")?;
-        let name = r.get(8).context("bad record2")?;
+        let id: CrateId = r.get(4).and_then(|s| s.parse().ok()).context("bad record1")?;
+        let name = r.get(7).context("bad record2")?;
         debug_assert!(Origin::try_from_crates_io_name(name).is_some(), "bad name: {name:?}' cio_id={id} {r:?}");
         out.insert(id, name.into());
     }
