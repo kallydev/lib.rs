@@ -3,16 +3,16 @@ use cargo_toml::Manifest;
 use chrono::{DateTime, Utc};
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
 use itertools::Itertools;
-use kitchen_sink::{CResult, CrateVersion, DepsStats, Edition, KitchenSink, MaintenanceStatus, RichCrate, RichCrateVersion, RichDep, VersionReq, Warning};
+use kitchen_sink::{comparator::Report, CResult, CrateVersion, DepsStats, Edition, KitchenSink, MaintenanceStatus, RichCrate, RichCrateVersion, RichDep, VersionReq, Warning};
 use log::error;
 use rich_crate::ManifestExt;
 use semver::{Op, Version as SemVer};
 use std::collections::BTreeSet;
 use util::SmolStr;
 
-pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<HashSet<Warning>> {
+pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<(HashSet<Warning>, Option<Report>)> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
-        return Ok([Warning::CryptocurrencyBS].into_iter().collect());
+        return Ok(([Warning::CryptocurrencyBS].into_iter().collect(), None));
     }
 
     let mut warnings = c.rich_crate_warnings(k.origin()).await?;
@@ -33,7 +33,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if let Some(reason) = is_squatspam(k) {
         warnings.retain(|w| !matches!(w, Warning::NoKeywords | Warning::NoCategories | Warning::NoRepositoryProperty));
         warnings.insert(Warning::Reserved(reason.into()));
-        return Ok(warnings);
+        return Ok((warnings, None));
     }
 
     let bad_ver = all.versions().iter()
@@ -50,22 +50,27 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         Some((v.num.parse::<SemVer>().ok()?, v))
     }).collect::<Vec<_>>();
 
-    let repo_report = c.repo_comparison_report_for_crate(k.short_name(), k.version());
-    let repo_report = repo_report.as_ref().map(|r| r.result());
-    let repo_is_fine = repo_report.as_ref().is_some_and(|r| r.has_a_good_tag && !r.unclear_vcs_info);
-    let files_are_ok = repo_report.as_ref().is_some_and(|r| r.all_files_verified);
+    let mut repo_report = c.repo_comparison_report_for_crate(k.short_name(), k.version());
+    let comp_result = repo_report.as_ref().map(|r| r.result());
+    let repo_is_fine = comp_result.as_ref().is_some_and(|r| r.has_a_good_tag && !r.unclear_vcs_info);
+    let files_are_ok = comp_result.as_ref().is_some_and(|r| r.all_files_verified);
+    let not_found_in_repo = comp_result.as_ref().is_some_and(|r| !r.all_files_verified && r.unclear_vcs_info);
 
-    if !repo_is_fine {
-        if k.repository_vcs_info().1.is_none() {
+    if !files_are_ok || !repo_is_fine {
+        if !repo_is_fine && k.repository_vcs_info().1.is_none() {
             warnings.insert(Warning::VCSInfoMissing);
-        } else {
+        } else if repo_report.is_none() && !files_are_ok {
             // we check git repo in the background, so first release may not have it indexed yet
             // so only complain about crates with multiple releases
-            let indxing_failed = all.versions().len() > 1 && !k.has_path_in_repo() && !warnings.contains(&Warning::NoRepositoryProperty) && !warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_)));
-            if !files_are_ok && indxing_failed {
+            let reported_already = warnings.contains(&Warning::NoRepositoryProperty) || warnings.iter().any(|w| matches!(w, Warning::ErrorCloning(_)));
+            let repo_check_failed = not_found_in_repo || (all.versions().len() > 1 && !k.has_path_in_repo());
+            if !reported_already && repo_check_failed {
                 warnings.insert(Warning::NotFoundInRepo);
             }
         }
+    }
+    if files_are_ok { // hide pedantic reports
+        repo_report = None;
     }
 
     // This uses dates, not semvers, because we care about crates giving signs of life,
@@ -120,6 +125,11 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
                 warnings.insert(Warning::StaleRelease(days_since, false, (days_since / stale_after).min(3) as u8));
             }
         }
+    }
+
+    // don't bother about old crates for now
+    if k.maintenance() == MaintenanceStatus::Deprecated || latest_stable.as_ref().is_some_and(|(_, reldate)| now.signed_duration_since(*reldate).num_days() > 365*2) {
+        repo_report = None;
     }
 
     // Some crates are internal details and don't need to be listed in a category
@@ -184,7 +194,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if estimated_real_msrv >= 60 {
         warn_unused_features(&manifest, &mut warnings);
     }
-    Ok(warnings)
+    Ok((warnings, repo_report))
 }
 
 fn warn_unused_features(manifest: &Manifest, warnings: &mut HashSet<Warning>) {
@@ -203,6 +213,7 @@ fn find_most_recent_release<'a>(versions: &'a [(SemVer, &CrateVersion)], pre: bo
 }
 
 async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink) {
+    let mut lax_dep_warned = false;
     for richdep in dependencies {
         let req_str = richdep.dep.req().trim();
         let origin = richdep.origin();
@@ -226,7 +237,8 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
                 }
             }
 
-            if !its_fine {
+            if !its_fine && !lax_dep_warned {
+                lax_dep_warned = true; // this is a boring common issue
                 warnings.insert(Warning::LaxRequirement(origin, req_str.into(), uses_zero_semver_minor_versioning));
             }
         }

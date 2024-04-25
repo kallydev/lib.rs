@@ -5,7 +5,7 @@ use futures::stream::StreamExt;
 use futures::Stream;
 use itertools::Itertools;
 use kitchen_sink::{
-    ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning
+    comparator, ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning
 };
 use log::{debug, warn};
 use render_readme::{Links, LinksContext, Renderer};
@@ -107,7 +107,7 @@ impl<'a> MaintainerDashboard<'a> {
         })
     }
 
-    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>)> + '_ {
+    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>)> + '_ {
         futures::stream::iter(rows)
             .map(move |row| async move {
                 let origin = row.origin;
@@ -115,8 +115,8 @@ impl<'a> MaintainerDashboard<'a> {
                 let cw = timeout_at(deadline.into(), Box::pin(async {
                     let c = kitchen_sink.rich_crate_version_async(&origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
                     let all = kitchen_sink.rich_crate_async(&origin).await?;
-                    let w = validator::warnings_for_crate(kitchen_sink, &c, &all).await?;
-                    Ok::<_, CError>((c, all, w))
+                    let (w, r) = validator::warnings_for_crate(kitchen_sink, &c, &all).await?;
+                    Ok::<_, CError>((c, all, w, r))
                 })).await.map_err(CError::from).and_then(|x| x);
                 (origin, crate_ranking, cw)
             })
@@ -218,8 +218,8 @@ impl<'a> MaintainerDashboard<'a> {
     }
 }
 
-async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant, rend: &RendCtx) -> (Origin, f32, Vec<StructuredWarning>) {
-    let (k, _all, w) = match res {
+async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant, rend: &RendCtx) -> (Origin, f32, Vec<StructuredWarning>) {
+    let (k, _all, w, repo_report) = match res {
         Ok(res) => res,
         Err(e) => {
             rend.set_incomplete();
@@ -245,12 +245,14 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
             MaintenanceStatus::LookingForMaintainer => 0.1,
             MaintenanceStatus::Deprecated => 0.01,
         };
+        const LOW: u8 = 1;
+        const MED: u8 = 2;
+        const HI: u8 = 3;
+        // repetitive fix suggestions feel patronizing
+        let mut fixes_dedupe_combined = HashSet::default();
         let mut warnings = Vec::with_capacity(w.len());
         for w in w.into_iter().filter(|w| !matches!(w, Warning::BrokenLink(..))) { // FIXME: BrokenLink these are unreliable ;(
             let mut extended_desc = None;
-            const LOW: u8 = 1;
-            const MED: u8 = 2;
-            const HI: u8 = 3;
             // severity = higher is worse/more severe
             let (severity, title, desc, url) = match w {
                 Warning::NoRepositoryProperty => (HI,
@@ -519,6 +521,101 @@ status = \"deprecated\"
             };
             debug_assert!(!title.contains('\\') && !title.contains('`'), "title is not markdown {title} {origin:?}");
             warnings.push(StructuredWarning { title, desc, extended_desc, url, severity });
+        }
+        if let Some(repo_report) = &repo_report {
+            let mut fixes_dedupe = HashSet::default();
+            let mut got_important_fix = false;
+            let res = repo_report.result();
+            if !res.all_files_verified { // TODO: also show smaller problems
+                use std::fmt::Write;
+                let mut desc = String::new();
+                if repo_report.tried_files > 0 {
+                    let ok_files = repo_report.verified_files + repo_report.skipped_files;
+                    if ok_files == repo_report.tried_files {
+                        writeln!(&mut desc, "Partially verified {ok_files} file{} (includes {} Cargo-generated).\n",
+                            if repo_report.tried_files != 1 {"s"} else {""}, repo_report.skipped_files).unwrap();
+                    } else {
+                        writeln!(&mut desc, "Verified {ok_files} out of {} file{} (includes {} Cargo-generated).\n",
+                            repo_report.tried_files, if repo_report.tried_files != 1 {"s"} else {""}, repo_report.skipped_files).unwrap();
+                    }
+                } else {
+                    desc.push_str("Could not check any files\n\n");
+                }
+
+                let (msgs, paths) = repo_report.messages();
+                for msg in &msgs {
+                    writeln!(&mut desc, " * {}", markdown_escape(msg.issue.message())).unwrap();
+                    if let Some(fix) = msg.fix_markdown.as_deref() {
+                        if msg.important || !got_important_fix {
+                            if (msg.important || !fixes_dedupe_combined.contains(fix)) && fixes_dedupe.insert(fix) {
+                                writeln!(&mut desc, "   - {fix}").unwrap();
+                                got_important_fix |= msg.important;
+                            }
+                        }
+                    }
+                }
+                if !paths.is_empty() {
+                    desc.push_str("\n\nFiles in the crates.io crate compared to the repository:\n\n");
+                    let mut paths: Vec<_> = paths.iter().map(|(p, r)| (&**p, &**r)).collect();
+                    paths.sort_by(|a, b| a.0.cmp(&b.0));
+
+                    for (dir, entries) in paths {
+                        use std::fmt::Write;
+                        let is_root = dir.as_os_str() == "" || entries.len() == 1;
+                        if !is_root {
+                            writeln!(&mut desc, " * `{}/`", markdown_escape_code(dir.to_string_lossy())).unwrap();
+                        }
+                        for (m, file_name) in entries.iter().take(20) {
+                            let message = match m.issue {
+                                comparator::Issue::NotFoundInRepo(_) => "not found.".into(),
+                                comparator::Issue::FoundInRepoButNotAtPath(_) => "exists, but elsewhere in the repo.".into(),
+                                comparator::Issue::FileDiffersFromRepo(_) => "does not match the repository.".into(),
+                                _ => m.issue.message(),
+                            };
+                            writeln!(&mut desc, "{} * `{}` {}",
+                                if is_root { "" } else { "  " },
+                                markdown_escape_code(file_name.to_string_lossy()),
+                                markdown_escape(message)).unwrap();
+                        }
+                    }
+                }
+                desc.push_str("\n\n");
+                for r in &repo_report.repos_used {
+                    use std::fmt::Write;
+                    let sha1 = hex::encode(&r.sha1);
+
+                    if let Some(c) = &r.crate_path {
+                        if c != "" {
+                            write!(&mut desc, "Looked for the crate in `{}/`. ", markdown_escape_code(c)).unwrap();
+                        }
+                    }
+
+                    desc.push_str("Fetched ");
+                    if let Some(sub) = &r.submodule_path {
+                        write!(&mut desc, "submodule `{}` from ", markdown_escape_code(sub)).unwrap();
+                    }
+
+                    write!(&mut desc, "`{}` ", markdown_escape_code(&r.url)).unwrap();
+                    if let Some(tag) = &r.tag {
+                        write!(&mut desc, "tagged `{}` ({sha1})", markdown_escape_code(tag)).unwrap();
+                    } else {
+                        desc.push_str(&sha1);
+                    }
+                    desc.push_str(".\n\n");
+                }
+                if let Some(d) = repo_report.created_at {
+                    writeln!(&mut desc, "Checked on {}", d.date_naive()).unwrap();
+                }
+                fixes_dedupe_combined.extend(fixes_dedupe.into_iter().map(Box::from));
+                warnings.push(StructuredWarning {
+                    title: if res.unclear_vcs_info { "Failed to verify create's content against its repository" } else { "Published crate doesn't match its repository" }.into(),
+                    desc: desc.into(),
+                    extended_desc: Some("This check is experimental."),
+                    url: Some(("Forum thread".into(), "https://internals.rust-lang.org/t/verifying-that-crate-files-match-the-git-repository/20587/1".into())),
+                    severity: if repo_report.verified_files <= (repo_report.tried_files + repo_report.skipped_files)/2 { HI }
+                        else if !res.unclear_vcs_info { MED } else { LOW },
+                });
+            }
         }
         (origin, crate_ranking, warnings)
     }
