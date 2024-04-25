@@ -10,7 +10,7 @@ name = "search_index"
 path = "src/lib_search_index.rs"
 
 [dependencies]
-tantivy = "0.21.1"
+tantivy = "0.22"
 rich_crate = { path = "../rich_crate" }
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
@@ -25,7 +25,6 @@ log = "0.4.20"
 deunicode = "1.4.2"
 rust-stemmers = "1.2.0"
 once_cell = "1.19.0"
-zstd-sys = "=2.0.9" # https://github.com/gyscos/zstd-rs/issues/270
 
 [lints]
 workspace = true

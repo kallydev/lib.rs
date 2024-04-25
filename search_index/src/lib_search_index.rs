@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use tantivy::collector::TopDocs;
 use tantivy::query::{FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, QueryParserError, TermQuery};
-use tantivy::schema::*;
+use tantivy::schema::{TantivyDocument as Document, OwnedValue as Value, FAST, Field, IndexRecordOption, STORED, STRING, SchemaBuilder, Term, TextFieldIndexing, TextOptions};
 use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
 use util::{crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, CowAscii, SmolStr};
@@ -202,7 +202,7 @@ impl CrateSearchIndex {
         }))?;
 
         let docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
-            let doc = searcher.doc(doc_address)?;
+            let doc: Document = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
             let crate_name = SmolStr::from(get_as_str(doc.get_first(self.crate_name_field)));
             let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
@@ -246,7 +246,7 @@ impl CrateSearchIndex {
         );
         let mut the_doc = searcher.search(&query, &TopDocs::with_limit(1))?;
         let Some((_, the_doc_addr)) = the_doc.pop() else { error!("not found {crate_name}"); return Ok(vec![]) };
-        let the_doc = searcher.doc(the_doc_addr)?;
+        let the_doc: Document = searcher.doc(the_doc_addr)?;
 
         let query = MoreLikeThisQuery::builder()
             .with_min_term_frequency(1)
@@ -271,7 +271,7 @@ impl CrateSearchIndex {
         similar_docs.into_iter()
             .filter(move |&(_, addr)| addr != the_doc_addr)
             .map(move |(similarity, addr)| {
-                let doc = searcher.doc(addr)?;
+                let doc: Document = searcher.doc(addr)?;
                 let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
                 Ok((origin, similarity))
             }).collect()
