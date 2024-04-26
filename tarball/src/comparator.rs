@@ -133,109 +133,109 @@ pub enum Issue {
 impl Issue {
     #[must_use] pub fn is_fatal(&self) -> bool {
         match self {
-            Issue::NoSha1InPackage => false,
-            Issue::NoPathInPackage => false,
-            Issue::PathInRepoNotDiscovered => false,
-            Issue::NoMatchingTag => false,
-            Issue::NoMatchingTagForVer(_) => false,
-            Issue::NoMatchingTagForSha { .. } => false,
+            Self::NoSha1InPackage => false,
+            Self::NoPathInPackage => false,
+            Self::PathInRepoNotDiscovered => false,
+            Self::NoMatchingTag => false,
+            Self::NoMatchingTagForVer(_) => false,
+            Self::NoMatchingTagForSha { .. } => false,
             // the search is done on a partial fetch, so it could have been found later
-            Issue::PackageNotFoundInRepo => false,
-            Issue::PackageNotFoundAtKnownPath => false,
-            Issue::PackageVersionNotFoundInRepo => false,
-            Issue::SearchedRepoForReleases => false,
-            Issue::SearchedRepoForCommit => false,
-            Issue::UsedHeadCommitAsFallback => false,
-            Issue::CargoMovedFile(_) => false,
-            Issue::TagWrongSha(_) => false,
-            Issue::ShaNotInHeadBranch(_) => false,
-            Issue::ShaNotFoundInRepo(_) => false,
-            Issue::SkippedGitModulePath(_) => false,
-            Issue::ManifestFuzzyDiffers => false,
-            Issue::RepoIncompatibility(_) => false,
+            Self::PackageNotFoundInRepo => false,
+            Self::PackageNotFoundAtKnownPath => false,
+            Self::PackageVersionNotFoundInRepo => false,
+            Self::SearchedRepoForReleases => false,
+            Self::SearchedRepoForCommit => false,
+            Self::UsedHeadCommitAsFallback => false,
+            Self::CargoMovedFile(_) => false,
+            Self::TagWrongSha(_) => false,
+            Self::ShaNotInHeadBranch(_) => false,
+            Self::ShaNotFoundInRepo(_) => false,
+            Self::SkippedGitModulePath(_) => false,
+            Self::ManifestFuzzyDiffers => false,
+            Self::RepoIncompatibility(_) => false,
 
-            Issue::ManifestWithoutPackage => true,
-            Issue::MismatchedFeatures => true,
-            Issue::MismatchedProduct(_) => true,
-            Issue::MismatchedPackage(_) => true,
-            Issue::MismatchedDependency(_) => true,
-            Issue::ManifestNotCompared => true, // Unused
-            Issue::ManifestOrigMissing => true,
-            Issue::ManifestCargoMissing => true,
-            Issue::CargoLockNonUtf8 => true,
-            Issue::CargoLockParsingError(_) => true,
-            Issue::ManifestParsingError(_) => true,
-            Issue::FileTooLarge(_) => true,
-            Issue::NonUtf8Path(_) => true,
-            Issue::TarSizeInvalid(_) => true,
-            Issue::InvalidPath(_) => true,
-            Issue::InvalidGitPath { .. } => true,
-            Issue::BrokenSubmodulePath(_) => true,
-            Issue::FileDiffersFromRepo(p) if p.as_os_str() == "Cargo.lock" => false,
-            Issue::FileDiffersFromRepo(_) => true,
-            Issue::FatalError(_) => true,
-            Issue::RepositoryGone(_) => true,
-            Issue::TooManyErrors => true,
+            Self::ManifestWithoutPackage => true,
+            Self::MismatchedFeatures => true,
+            Self::MismatchedProduct(_) => true,
+            Self::MismatchedPackage(_) => true,
+            Self::MismatchedDependency(_) => true,
+            Self::ManifestNotCompared => true, // Unused
+            Self::ManifestOrigMissing => true,
+            Self::ManifestCargoMissing => true,
+            Self::CargoLockNonUtf8 => true,
+            Self::CargoLockParsingError(_) => true,
+            Self::ManifestParsingError(_) => true,
+            Self::FileTooLarge(_) => true,
+            Self::NonUtf8Path(_) => true,
+            Self::TarSizeInvalid(_) => true,
+            Self::InvalidPath(_) => true,
+            Self::InvalidGitPath { .. } => true,
+            Self::BrokenSubmodulePath(_) => true,
+            Self::FileDiffersFromRepo(p) if p.as_os_str() == "Cargo.lock" => false,
+            Self::FileDiffersFromRepo(_) => true,
+            Self::FatalError(_) => true,
+            Self::RepositoryGone(_) => true,
+            Self::TooManyErrors => true,
 
-            Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock" => false,
-            Issue::NotFoundInRepo(_) => true,
+            Self::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock" => false,
+            Self::NotFoundInRepo(_) => true,
 
-            Issue::FoundInRepoButNotAtPath(p) if p.as_os_str().eq_ignore_ascii_case("README.md") || p.as_os_str().eq_ignore_ascii_case("LICENSE") || p.as_os_str() == "Cargo.lock" => false,
-            Issue::FoundInRepoButNotAtPath(_) => true,
+            Self::FoundInRepoButNotAtPath(p) if p.as_os_str().eq_ignore_ascii_case("README.md") || p.as_os_str().eq_ignore_ascii_case("LICENSE") || p.as_os_str() == "Cargo.lock" => false,
+            Self::FoundInRepoButNotAtPath(_) => true,
 
-            Issue::FetchError(_) => false,
+            Self::FetchError(_) => false,
         }
     }
 
     #[must_use] pub fn message(&self) -> Cow<'_, str> {
         match self {
-            Issue::FatalError(msg) => msg.into(),
-            Issue::FetchError(msg) => format!("Repository fetch error: {msg}.").into(),
-            Issue::RepositoryGone(msg) => format!("Repository doesn't exist: {msg}.").into(),
-            Issue::MismatchedProduct(msg) |
-            Issue::MismatchedPackage(msg) => format!("Manifest properties don't match: {msg}.").into(),
-            Issue::MismatchedDependency(msg) => format!("Dependencies don't match: {msg}.").into(),
-            Issue::ManifestWithoutPackage => "Cargo.toml could not be parsed, missing [package]".into(),
-            Issue::MismatchedFeatures => "Cargo.toml and Cargo.toml.orig had different [features]".into(),
-            Issue::ManifestNotCompared => "<unused>".into(),
-            Issue::ManifestOrigMissing => "Cargo.toml.orig from the crate tarball could not be verified.".into(),
-            Issue::ManifestCargoMissing => "Cargo.toml not found in the crate tarball.".into(),
-            Issue::ManifestParsingError(msg) => format!("Cargo.toml parse error: {msg}.").into(),
-            Issue::CargoLockParsingError(msg) => format!("Cargo.lock parse error: {msg}.").into(),
-            Issue::ManifestFuzzyDiffers => "Cargo.toml.orig from crates.io is not an exact match with the repository.".into(),
-            Issue::FileTooLarge(p) if p.as_os_str() == "Cargo.lock" => "Cargo.lock was suspiciously large.".into(),
-            Issue::FileTooLarge(p) if p.as_os_str() == "Cargo.toml" => "Cargo.toml was suspiciously large.".into(),
-            Issue::FileTooLarge(p) if p.as_os_str() == ".cargo_vcs_info.json" => ".cargo_vcs_info.json was suspiciously large.".into(),
-            Issue::FileTooLarge(p) => format!("File '{}' was too large", p.display()).into(),
-            Issue::NonUtf8Path(p) => format!("Crate tarball contained a non-UTF-8 path: '{p}'.").into(),
-            Issue::TarSizeInvalid(p) => format!("Crate tarball contained path '{}' with incorrect file size metadata", p.display()).into(),
-            Issue::InvalidPath(p) => format!("Crate tarball contained a malformed or forbidden path: '{}'", p.display()).into(),
-            Issue::InvalidGitPath(reason, path) => format!("Crate repo contained a malformed or forbidden path ({reason}): '{}'", path.display()).into(),
-            Issue::BrokenSubmodulePath(p) => format!("Repository had submodule with an invalid or unsupported path: '{}'", p.display()).into(),
-            Issue::RepoIncompatibility(msg) => format!("Git repo: {msg}.").into(),
-            Issue::CargoLockNonUtf8 => "Cargo.lock is not a text file.".into(),
-            Issue::NotFoundInRepo(p) => format!("File '{}' has not been found in the repository", p.display()).into(),
-            Issue::CargoMovedFile(p) => format!("File '{}' has been found, but Cargo packaged it in a different location", p.display()).into(),
-            Issue::FoundInRepoButNotAtPath(p) => format!("File '{}' has been found in the repository at the expected location", p.display()).into(),
-            Issue::FileDiffersFromRepo(p) => format!("File '{}' in the published crate is different than the same file in the repository", p.display()).into(),
-            Issue::TagWrongSha(tag) => format!("Crate tarball has been published from a different commit than the commit tagged by git tag '{tag}'.").into(),
-            Issue::ShaNotInHeadBranch(n) => format!("Crate tarball has been published from a commit that is not in the main branch (searched {n} commits deep).").into(),
-            Issue::ShaNotFoundInRepo(sha1) => format!("Crate tarball has been published from the commit {}, which is not in the repository.", hex::encode(sha1)).into(),
-            Issue::SkippedGitModulePath(git) => format!("Skipped .git link for submodule '{git}.").into(),
-            Issue::TooManyErrors => "Too many errors.".into(),
+            Self::FatalError(msg) => msg.into(),
+            Self::FetchError(msg) => format!("Repository fetch error: {msg}.").into(),
+            Self::RepositoryGone(msg) => format!("Repository doesn't exist: {msg}.").into(),
+            Self::MismatchedProduct(msg) |
+            Self::MismatchedPackage(msg) => format!("Manifest properties don't match: {msg}.").into(),
+            Self::MismatchedDependency(msg) => format!("Dependencies don't match: {msg}.").into(),
+            Self::ManifestWithoutPackage => "Cargo.toml could not be parsed, missing [package]".into(),
+            Self::MismatchedFeatures => "Cargo.toml and Cargo.toml.orig had different [features]".into(),
+            Self::ManifestNotCompared => "<unused>".into(),
+            Self::ManifestOrigMissing => "Cargo.toml.orig from the crate tarball could not be verified.".into(),
+            Self::ManifestCargoMissing => "Cargo.toml not found in the crate tarball.".into(),
+            Self::ManifestParsingError(msg) => format!("Cargo.toml parse error: {msg}.").into(),
+            Self::CargoLockParsingError(msg) => format!("Cargo.lock parse error: {msg}.").into(),
+            Self::ManifestFuzzyDiffers => "Cargo.toml.orig from crates.io is not an exact match with the repository.".into(),
+            Self::FileTooLarge(p) if p.as_os_str() == "Cargo.lock" => "Cargo.lock was suspiciously large.".into(),
+            Self::FileTooLarge(p) if p.as_os_str() == "Cargo.toml" => "Cargo.toml was suspiciously large.".into(),
+            Self::FileTooLarge(p) if p.as_os_str() == ".cargo_vcs_info.json" => ".cargo_vcs_info.json was suspiciously large.".into(),
+            Self::FileTooLarge(p) => format!("File '{}' was too large", p.display()).into(),
+            Self::NonUtf8Path(p) => format!("Crate tarball contained a non-UTF-8 path: '{p}'.").into(),
+            Self::TarSizeInvalid(p) => format!("Crate tarball contained path '{}' with incorrect file size metadata", p.display()).into(),
+            Self::InvalidPath(p) => format!("Crate tarball contained a malformed or forbidden path: '{}'", p.display()).into(),
+            Self::InvalidGitPath(reason, path) => format!("Crate repo contained a malformed or forbidden path ({reason}): '{}'", path.display()).into(),
+            Self::BrokenSubmodulePath(p) => format!("Repository had submodule with an invalid or unsupported path: '{}'", p.display()).into(),
+            Self::RepoIncompatibility(msg) => format!("Git repo: {msg}.").into(),
+            Self::CargoLockNonUtf8 => "Cargo.lock is not a text file.".into(),
+            Self::NotFoundInRepo(p) => format!("File '{}' has not been found in the repository", p.display()).into(),
+            Self::CargoMovedFile(p) => format!("File '{}' has been found, but Cargo packaged it in a different location", p.display()).into(),
+            Self::FoundInRepoButNotAtPath(p) => format!("File '{}' has been found in the repository at the expected location", p.display()).into(),
+            Self::FileDiffersFromRepo(p) => format!("File '{}' in the published crate is different than the same file in the repository", p.display()).into(),
+            Self::TagWrongSha(tag) => format!("Crate tarball has been published from a different commit than the commit tagged by git tag '{tag}'.").into(),
+            Self::ShaNotInHeadBranch(n) => format!("Crate tarball has been published from a commit that is not in the main branch (searched {n} commits deep).").into(),
+            Self::ShaNotFoundInRepo(sha1) => format!("Crate tarball has been published from the commit {}, which is not in the repository.", hex::encode(sha1)).into(),
+            Self::SkippedGitModulePath(git) => format!("Skipped .git link for submodule '{git}.").into(),
+            Self::TooManyErrors => "Too many errors.".into(),
 
-            Issue::NoSha1InPackage => "The crates.io package has no commit hash associated with it.".into(),
-            Issue::NoPathInPackage => "The crates.io package has no information about its path inside its repository.".into(),
-            Issue::PathInRepoNotDiscovered => "Could not discover crate's location in its repository (via tags).".into(),
-            Issue::NoMatchingTag => "There is no tag matching package's commit hash.".into(),
-            Issue::NoMatchingTagForVer(ver) => format!("There is no matching git tag containing version '{ver}'.").into(),
-            Issue::NoMatchingTagForSha { sha1 } => format!("The package has been published from commit {}, but there is not tag for this commit", hex::encode(sha1)).into(),
-            Issue::PackageNotFoundInRepo => "Could not find Cargo.toml for this package in its repo (via tags).".into(),
-            Issue::PackageNotFoundAtKnownPath => "Could not find Cargo.toml for this package in its repo (via vcs info).".into(),
-            Issue::PackageVersionNotFoundInRepo => "Found a Cargo.toml for this package in its repo (via tags), but the version was different.".into(),
-            Issue::SearchedRepoForReleases => "Had to search content of all git tags due to lack of commit/path information in the package.".into(),
-            Issue::SearchedRepoForCommit => "Had to perform fuzzy search of the head branch due to lack of commit information in the package.".into(),
-            Issue::UsedHeadCommitAsFallback => "Could not find any matching commit in the repository. Used latest commit as a fallback. The results may be incorrect.".into(),
+            Self::NoSha1InPackage => "The crates.io package has no commit hash associated with it.".into(),
+            Self::NoPathInPackage => "The crates.io package has no information about its path inside its repository.".into(),
+            Self::PathInRepoNotDiscovered => "Could not discover crate's location in its repository (via tags).".into(),
+            Self::NoMatchingTag => "There is no tag matching package's commit hash.".into(),
+            Self::NoMatchingTagForVer(ver) => format!("There is no matching git tag containing version '{ver}'.").into(),
+            Self::NoMatchingTagForSha { sha1 } => format!("The package has been published from commit {}, but there is not tag for this commit", hex::encode(sha1)).into(),
+            Self::PackageNotFoundInRepo => "Could not find Cargo.toml for this package in its repo (via tags).".into(),
+            Self::PackageNotFoundAtKnownPath => "Could not find Cargo.toml for this package in its repo (via vcs info).".into(),
+            Self::PackageVersionNotFoundInRepo => "Found a Cargo.toml for this package in its repo (via tags), but the version was different.".into(),
+            Self::SearchedRepoForReleases => "Had to search content of all git tags due to lack of commit/path information in the package.".into(),
+            Self::SearchedRepoForCommit => "Had to perform fuzzy search of the head branch due to lack of commit information in the package.".into(),
+            Self::UsedHeadCommitAsFallback => "Could not find any matching commit in the repository. Used latest commit as a fallback. The results may be incorrect.".into(),
         }
     }
 }
@@ -526,7 +526,7 @@ impl Report {
                 Issue::MismatchedFeatures => None,
                 Issue::MismatchedProduct(_) => None,
                 Issue::MismatchedPackage(_) => (!repo_may_be_bad || needs_valid_repo_tag).then(|| format!("If you have a monorepo, you can use git tags in format `cratename/v{}`", safe_markdown_code(self.crate_version.as_deref().unwrap_or("1.2.3"))).into()),
-                Issue::MismatchedDependency(_) => (!sha1_may_be_bad || needs_valid_repo_tag).then(|| format!("Make sure to commit and tag after updating `Cargo.toml`").into()),
+                Issue::MismatchedDependency(_) => (!sha1_may_be_bad || needs_valid_repo_tag).then(|| "Make sure to commit and tag after updating `Cargo.toml`".into()),
                 Issue::ManifestNotCompared => None,
                 Issue::ManifestOrigMissing => None,
                 Issue::ManifestCargoMissing => None,
@@ -569,7 +569,7 @@ impl Report {
                 (!m.important, !m.issue.is_fatal())
             });
             if let VerificationFailure(path) = section {
-                if issues.len() > 0 {
+                if !issues.is_empty() {
                     let issue = issues.swap_remove(0);
                     by_path.entry(path.parent().unwrap_or(Path::new("")))
                         .or_insert_with(Vec::new)
@@ -612,12 +612,7 @@ impl Report {
             self.tried_files == self.verified_files + self.skipped_files
         };
 
-        ReportResult {
-            all_files_verified,
-            has_a_good_tag,
-            unclear_vcs_info,
-            cargo_lock_skipped,
-        }
+        ReportResult { all_files_verified, unclear_vcs_info, has_a_good_tag, cargo_lock_skipped }
     }
 }
 
@@ -838,48 +833,44 @@ impl<'a> Comparator<'a> {
             let maybe_commit = Oid::from_bytes(sha1).and_then(|oid| git_repo.find_commit(oid))
                 .inspect_err(|e| debug!("sha1's commit == {e}"));
             let keep_the_sha = if let Ok(commit) = maybe_commit {
-                match self.path_in_repo.as_deref() {
-                    Some(path) => {
-                        let tree = commit.tree().inspect_err(|e| debug!("bad tree of commit {sha1:?} == {e}"))?;
-                        if let Ok(item) = tree.get_path(&Path::new(path).join("Cargo.toml")) {
-                            debug!("There is a {path}/Cargo.toml");
-                            match item.to_object(&git_repo).and_then(|o| o.peel_to_blob()) {
-                                Ok(blob) => match Manifest::from_slice(blob.content()) {
-                                    Ok(manif) => if manif.package.as_ref().map(|p| p.name()).is_some_and(|n| n == self.crate_name) {
-                                        true
-                                    } else {
-                                        self.report.push(Issue::PackageNotFoundAtKnownPath);
-                                        self.path_in_repo = None;
-                                        true
-                                    },
-                                    Err(err) => {
-                                        self.report.push(Issue::ManifestParsingError(err.to_string()));
-                                        false
-                                    },
+                if let Some(path) = self.path_in_repo.as_deref() {
+                    let tree = commit.tree().inspect_err(|e| debug!("bad tree of commit {sha1:?} == {e}"))?;
+                    if let Ok(item) = tree.get_path(&Path::new(path).join("Cargo.toml")) {
+                        debug!("There is a {path}/Cargo.toml");
+                        match item.to_object(&git_repo).and_then(|o| o.peel_to_blob()) {
+                            Ok(blob) => match Manifest::from_slice(blob.content()) {
+                                Ok(manif) => if manif.package.as_ref().map(|p| p.name()).is_some_and(|n| n == self.crate_name) {
+                                    true
+                                } else {
+                                    self.report.push(Issue::PackageNotFoundAtKnownPath);
+                                    self.path_in_repo = None;
+                                    true
                                 },
                                 Err(err) => {
-                                    debug!("Can't read {path}/Cargo.toml: {err}");
+                                    self.report.push(Issue::ManifestParsingError(err.to_string()));
                                     false
                                 },
-                            }
-                        } else {
-                            self.report.push(Issue::PackageNotFoundAtKnownPath);
-                            false
+                            },
+                            Err(err) => {
+                                debug!("Can't read {path}/Cargo.toml: {err}");
+                                false
+                            },
                         }
-                    },
-                    None => {
-                        debug!("got sha1, but no path in repo");
-                        true // keep the sha, search for the path later
-                    },
+                    } else {
+                        self.report.push(Issue::PackageNotFoundAtKnownPath);
+                        false
+                    }
+                } else {
+                    debug!("got sha1, but no path in repo");
+                    true // keep the sha, search for the path later
                 }
             } else {
                 if tags_match_sha1 {
                     // if there's a correct tag, it's our fault we didn't get it
                     let _ = std::fs::remove_dir_all(repo_path);
                     return Err(ComprError::BrokenRepo("tag fetch failed"));
-                } else {
-                    self.report.push(Issue::ShaNotFoundInRepo(*sha1));
                 }
+                self.report.push(Issue::ShaNotFoundInRepo(*sha1));
                 false
             };
             if !keep_the_sha {
@@ -1067,9 +1058,8 @@ impl<'a> Comparator<'a> {
                             if bits_remaining == 0 {
                                 info!("Found a perfect match for the commit in {}", self.crate_name);
                                 break;
-                            } else {
-                                debug!("Found approx match ({best_score}) for the commit in {}", self.crate_name);
                             }
+                            debug!("Found approx match ({best_score}) for the commit in {}", self.crate_name);
                         }
                     }
                 }
@@ -1202,7 +1192,7 @@ impl<'a> Comparator<'a> {
                         } else if score == 0 {
                             score += 1; // always return non-0 score if there's any match for dead_ends
                         }
-                        *bits_remaining = *bits_remaining & !mask;
+                        *bits_remaining &= !mask;
                     }
                 },
                 _ => continue,
@@ -1212,7 +1202,7 @@ impl<'a> Comparator<'a> {
             }
         }
         if score == 0 {
-            if let Some(sha) = tree.id().as_bytes().try_into().ok() {
+            if let Ok(sha) = tree.id().as_bytes().try_into() {
                 if dead_ends.len() > 1000 {
                     let mut n = true;
                     dead_ends.retain(|_| { n = !n; n });
@@ -1347,7 +1337,7 @@ impl<'a> Comparator<'a> {
                     continue;
                 }
 
-                if file_name == ".git" && size < 400 && tar_rel_path.parent().is_some_and(|s_path| self.repos.submodules.get(s_path).is_some()) {
+                if file_name == ".git" && size < 400 && tar_rel_path.parent().is_some_and(|s_path| self.repos.submodules.contains_key(s_path)) {
                     if let Ok(s) = std::str::from_utf8(&file_data) {
                         if s.starts_with("gitdir: ") {
                             self.report.push(Issue::SkippedGitModulePath(s.into()));
@@ -1548,7 +1538,7 @@ impl<'a> Comparator<'a> {
 
     fn complete_and_compare_manifests(&mut self, tar_file_paths: &[String]) {
         if let Some(manif) = &mut self.manifest_published {
-            let fs = PathsFs { tar_file_paths: &tar_file_paths };
+            let fs = PathsFs { tar_file_paths };
             // Required by autobins, etc.
             if let Err(e) = manif.complete_from_abstract_filesystem::<cargo_toml::Value, _>(&fs, None) {
                  self.report.push(Issue::ManifestParsingError(e.to_string()));
@@ -1609,7 +1599,7 @@ impl<'a> Comparator<'a> {
         let mut orig_bin: Vec<_> = morig.bin.iter().collect();
         orig_bin.sort_by(|a, b| a.path.cmp(&b.path).then(a.name.cmp(&b.name)));
 
-        for (pub_bin, orig_bin) in mpub.bin.iter().zip(&morig.bin) {
+        for (pub_bin, orig_bin) in pub_bin.into_iter().zip(orig_bin) {
             if let Err(issue) = Self::compare_product("bin", Some(pub_bin), Some(orig_bin)) {
                 self.report.push(issue);
             }
@@ -1835,12 +1825,9 @@ impl<'a> Comparator<'a> {
                             debug!("Found submodule {name} at {}/ == {} @ {}", new.key().display(), url, hex::encode(commit_hash));
                             if url.starts_with(['.','/']) { // submodule url can be a relative path! relative to parent repo URL!
                                 if let Some(root_repo) = self.report.repos_used.get(0) {
-                                    url = match crate_git_checkout::join_path(root_repo.url.as_str().trim_end_matches(".git"), Path::new(&url)) {
-                                        Some(url) => url.to_string_lossy().into_owned(),
-                                        None => {
-                                            self.report.push(Issue::InvalidGitPath("bad submodule path".into(), url.into()));
-                                            continue;
-                                        },
+                                    url = if let Some(url) = crate_git_checkout::join_path(root_repo.url.as_str().trim_end_matches(".git"), Path::new(&url)) { url.to_string_lossy().into_owned() } else {
+                                        self.report.push(Issue::InvalidGitPath("bad submodule path".into(), url.into()));
+                                        continue;
                                     };
                                 }
                                 info!("Used relative submodule URL for {name} -> {url}");
@@ -2103,7 +2090,7 @@ impl AbstractFilesystem for PathsFs<'_> {
     fn file_names_in(&self, str_rel_path: &str) -> Result<StdHashSet<Box<str>>, io::Error> {
         let mut rel_path = Path::new(str_rel_path);
         let mut comp = rel_path.components();
-        while let Some(Component::CurDir) = comp.next() {
+        while comp.next() == Some(Component::CurDir) {
             rel_path = comp.as_path();
         }
         let res = self.tar_file_paths.iter()

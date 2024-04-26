@@ -312,7 +312,7 @@ impl<'a> AllVersions<'a> {
         for i in &mut version_history {
             i.dl.perc = i.dl.num as f32 / dl_max * 100.0;
             i.dl.str = crate::format_downloads(i.dl.num);
-            i.dl.num_width = 4. + 7. * (i.dl.str.0.len() + i.dl.str.1.len()) as f32; // approx visual width of the number
+            i.dl.num_width = 7.0f32.mul_add((i.dl.str.0.len() + i.dl.str.1.len()) as f32, 4.); // approx visual width of the number
         }
 
         let mut limit_link_spam = HashMap::default();

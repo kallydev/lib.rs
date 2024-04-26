@@ -46,9 +46,9 @@ impl Serialize for UserType {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where S: Serializer {
         serializer.serialize_str(match *self {
-            UserType::User => "user",
-            UserType::Org => "org",
-            UserType::Bot => "bot",
+            Self::User => "user",
+            Self::Org => "org",
+            Self::Bot => "bot",
         })
     }
 }

@@ -515,7 +515,7 @@ impl Reindexer {
             })).await
             .into_iter().map(|(is_optional, pop)| {
                 if pop.matches_latest {1.0} // don't penalize pioneers
-                else if is_optional {0.8 + pop.pop * 0.2} // not a big deal when it's off
+                else if is_optional {pop.pop.mul_add(0.2, 0.8)} // not a big deal when it's off
                 else {pop.pop}
             })
             .collect();

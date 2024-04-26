@@ -844,12 +844,9 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
         let state = state2.clone();
         if let Ok(url) = rt_run_timeout(&state2.rt, "gc", 60, async move {
             let crates = state.crates.load();
-            let k = match crates.rich_crate_version_async(&o).await {
-                Ok(k) => k,
-                Err(_) => {
-                    let o = Origin::from_crates_io_name(&invert_hyphens(o.package_name_icase()));
-                    crates.rich_crate_version_async(&o).await?
-                },
+            let k = if let Ok(k) = crates.rich_crate_version_async(&o).await { k } else {
+                let o = Origin::from_crates_io_name(&invert_hyphens(o.package_name_icase()));
+                crates.rich_crate_version_async(&o).await?
             };
             let r = k.repository().context("no repo")?;
 
@@ -1438,16 +1435,13 @@ impl<'k> RenderLock<'k> {
     }
 
     async fn lock(&self) -> Result<RenderLockGuard<'k, '_>, ServerError> {
-        let guard = match self.lock.try_lock() {
-            Ok(g) => g,
-            Err(_) => {
-                debug!("throttling rendering of {}, because one is already running", self.key);
-                timeout(Duration::from_secs(125), self.lock.lock()).await
-                    .map_err(|_| {
-                        PAGES_RENDER.lock().unwrap().remove(self.key);
-                        anyhow!("Timed out waiting for cache lock of {}", self.key)
-                    })?
-            },
+        let guard = if let Ok(g) = self.lock.try_lock() {g} else {
+            debug!("throttling rendering of {}, because one is already running", self.key);
+            timeout(Duration::from_secs(125), self.lock.lock()).await
+                .map_err(|_| {
+                    PAGES_RENDER.lock().unwrap().remove(self.key);
+                    anyhow!("Timed out waiting for cache lock of {}", self.key)
+                })?
         };
         Ok(RenderLockGuard {
             key: self.key,
@@ -1610,12 +1604,14 @@ impl Rendered {
             Page::Redirect(..) => return Ok(()),
         };
         let mut out = Vec::with_capacity(body.len() / 6 + 1000);
-        let mut params = brotli::enc::BrotliEncoderParams::default();
-        params.quality = 11;
-        params.size_hint = body.len();
-        params.high_entropy_detection_quality = 0;
-        params.large_window = false;
-        params.appendable = false;
+        let params = brotli::enc::BrotliEncoderParams {
+            quality: 11,
+            size_hint: body.len(),
+            high_entropy_detection_quality: 0,
+            large_window: false,
+            appendable: false,
+            ..Default::default()
+        };
         brotli::enc::BrotliCompress(&mut body.as_slice(), &mut out, &params)?;
         log::debug!("br-compressed {} to {}", body.len(), out.len());
         *body = out;
@@ -2242,7 +2238,7 @@ fn minify_html(page: &mut Vec<u8>) {
     blocking::watch("minify", || {
         let mut m = html_minifier::HTMLMinifier::new();
         // digest wants bytes anyway
-        if let Ok(()) = m.digest(&page) {
+        if matches!(m.digest(&page), Ok(())) {
             let out = m.get_html();
             page.clear();
             page.extend_from_slice(out);

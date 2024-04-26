@@ -4,6 +4,7 @@ name = "crate_db"
 version = "0.4.15"
 authors = ["Kornel <kornel@geekhood.net>"]
 description = "Internal index of crates used by crates.rs"
+publish = false
 
 [lib]
 name ="crate_db"

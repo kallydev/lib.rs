@@ -3,6 +3,7 @@ edition = "2021"
 name = "github_info"
 version = "0.9.3"
 authors = ["Kornel <kornel@geekhood.net>"]
+publish = false
 
 [lib]
 name = "github_info"

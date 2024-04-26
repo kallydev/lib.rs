@@ -46,8 +46,8 @@ impl std::fmt::Display for GitError {
     #[cold]
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
-            GitError::IncompleteUrl => f.write_str("Incomplete URL"),
-            GitError::InvalidUrl(e) => e.fmt(f),
+            Self::IncompleteUrl => f.write_str("Incomplete URL"),
+            Self::InvalidUrl(e) => e.fmt(f),
         }
     }
 }
@@ -117,7 +117,7 @@ impl Repo {
 
     /// Enum with details of git hosting service
     #[must_use]
-    pub fn host(&self) -> &Repo { self }
+    pub fn host(&self) -> &Self { self }
 
     /// Enum with details of git hosting service
     #[must_use]

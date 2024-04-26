@@ -407,12 +407,9 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 
     for (crate_id, name) in crates {
         let has_multiple_owners = owners.get(crate_id).is_some_and(|o| o.len() > 1);
-        let vers = match versions.get(crate_id) {
-            Some(v) => v,
-            None => {
-                eprintln!("Bad crate? {crate_id} {name}");
-                continue;
-            },
+        let Some(vers) = versions.get(crate_id) else {
+            eprintln!("Bad crate? {crate_id} {name}");
+            continue;
         };
         let mut releases_from_oldest: Vec<_> = vers.iter().map(|v| {
             (v.id, MiniDate::new(v.created_at.date_naive()), &v.num)
@@ -565,12 +562,9 @@ fn process_owners(crates: &CratesMap, owners: CrateOwners, teams: &Teams, users:
                         if o.owner_id.get() == 362 {
                             return None;
                         }
-                        let u = match teams.get(&o.owner_id) {
-                            Some(t) => t,
-                            None => {
-                                eprintln!("warning: id {} is not in teams (len={}). Bad obj: {o:?} {origin:?}", o.owner_id, teams.len());
-                                return None;
-                            },
+                        let Some(u) = teams.get(&o.owner_id) else {
+                            eprintln!("warning: id {} is not in teams (len={}). Bad obj: {o:?} {origin:?}", o.owner_id, teams.len());
+                            return None;
                         };
                         CrateOwner {
                             crates_io_login: u.login.clone(),

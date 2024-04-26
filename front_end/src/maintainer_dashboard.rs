@@ -556,7 +556,7 @@ status = \"deprecated\"
                 if !paths.is_empty() {
                     desc.push_str("\n\nFiles in the crates.io crate compared to the repository:\n\n");
                     let mut paths: Vec<_> = paths.iter().map(|(p, r)| (&**p, &**r)).collect();
-                    paths.sort_by(|a, b| a.0.cmp(&b.0));
+                    paths.sort_by(|a, b| a.0.cmp(b.0));
 
                     for (dir, entries) in paths {
                         use std::fmt::Write;
@@ -581,10 +581,10 @@ status = \"deprecated\"
                 desc.push_str("\n\n");
                 for r in &repo_report.repos_used {
                     use std::fmt::Write;
-                    let sha1 = hex::encode(&r.sha1);
+                    let sha1 = hex::encode(r.sha1);
 
                     if let Some(c) = &r.crate_path {
-                        if c != "" {
+                        if !c.is_empty() {
                             write!(&mut desc, "Looked for the crate in `{}/`. ", markdown_escape_code(c)).unwrap();
                         }
                     }

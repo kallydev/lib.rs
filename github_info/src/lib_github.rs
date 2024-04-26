@@ -53,7 +53,7 @@ impl Error {
     #[must_use]
     pub fn context(self, ctx: &'static str) -> Self {
         match self {
-            Error::Json(e, _) => Error::Json(e, Some(ctx)),
+            Self::Json(e, _) => Self::Json(e, Some(ctx)),
             as_is => as_is,
         }
     }

@@ -2129,7 +2129,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             if *score > 0. || add > 0. { trace!(" | {slug} = {score}*{mul}+{add}"); }
             *score *= mul.powf(match_relevance);
             if add > 0. || mul > 1. {
-                *score += add * match_relevance + 0.000001;
+                *score += add.mul_add(match_relevance, 0.000001);
             }
         }
     }

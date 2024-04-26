@@ -188,7 +188,7 @@ impl ArchiveChecker {
         // ruin Unicode to reject suspiciously-similar file paths
         if !self.dupe_paths_check.insert(safe_charset.nfkd()
             .flat_map(|c| c.to_lowercase())
-            .filter_map(|c| deunicode_char(c))
+            .filter_map(deunicode_char)
             .collect()) {
             warn!("Duplicate path {path:?} among {:?}", self.dupe_paths_check);
             return Err("duplicate path");
@@ -703,6 +703,7 @@ fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
     None
 }
 
+#[allow(clippy::unnested_or_patterns)]
 fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
     if let Some(file_name) = path.file_name() {
         if file_name == "configure" && data.starts_with(b"#! /bin/sh") {

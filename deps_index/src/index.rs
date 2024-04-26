@@ -150,7 +150,7 @@ impl IVersion for Manifest {
 }
 
 impl ICrate for Manifest {
-    type Ver = Manifest;
+    type Ver = Self;
     fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
         let enable_deps = self.dependencies.iter()
             .chain(&self.build_dependencies)
@@ -393,8 +393,7 @@ impl Index {
         use std::hash::{Hash, Hasher};
         let mut hasher = util::FxHasher::default();
 
-        let l = self.crates_io_crates()?;
-        for v in l.get_res(name)?.versions() {
+        for v in self.crates_io_crates()?.get_res(name)?.versions() {
             v.checksum().hash(&mut hasher);
             v.is_yanked().hash(&mut hasher);
         }

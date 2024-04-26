@@ -346,7 +346,7 @@ impl UserDb {
             // sqrt to dampen the winner-takes-all power curve.
             // the value is unbounded, scaled by a fudge factor to roughly similar range as original rank.
             let popularity_factor = (f64::from(user_count.min(10)) / 10.) + f64::from(user_count).sqrt() / 20.;
-            let rank2 = rank1 + rank1_given * popularity_factor;
+            let rank2 = rank1_given.mul_add(popularity_factor, rank1);
             // rank3 is the trust relationship again, two levels removed. full page-rank doesn't make sense here, as trust isn't perfectly transitive.
             // the max is because not all users collaborate, but may still be trusted themselves.
             // At this point it can loop (user_a -> user_b -> user_a) and amplify itself, so it's capped.

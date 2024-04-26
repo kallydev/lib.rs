@@ -177,17 +177,17 @@ impl DepVisitor {
     }
 
     #[inline]
-    pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
+    pub(crate) fn start(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut Self, &ArcDepSetInterned, AddDepsAs)) {
         self.recurse_inner(dep, AddDepsAs { direct: true, ..depinf }, cb);
     }
 
     #[inline]
-    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
+    pub(crate) fn recurse(&mut self, dep: &Dep, depinf: AddDepsAs, cb: impl FnMut(&mut Self, &ArcDepSetInterned, AddDepsAs)) {
         self.recurse_inner(dep, AddDepsAs { direct: false, ..depinf }, cb);
     }
 
     #[inline]
-    fn recurse_inner(&mut self, dep: &Dep, depinf: AddDepsAs, mut cb: impl FnMut(&mut DepVisitor, &ArcDepSetInterned, AddDepsAs)) {
+    fn recurse_inner(&mut self, dep: &Dep, depinf: AddDepsAs, mut cb: impl FnMut(&mut Self, &ArcDepSetInterned, AddDepsAs)) {
         cb(self, &dep.runtime, depinf);
         let ty = if depinf.ty == DepTy::Dev { DepTy::Dev } else { DepTy::Build };
         if let Some(build) = &dep.build {
@@ -353,8 +353,8 @@ fn flatten_set(depset: &ArcDepSetInterned, depinf: AddDepsAs, collected: &mut Fx
                     better = true;
                 }
                 if depinf.direct && !old.direct {
-                    better = true;
                     old.direct = true;
+                    better = true;
                 }
                 if old.ty == DepTy::Dev && depinf.ty != DepTy::Dev {
                     better = true;

@@ -214,7 +214,7 @@ pub struct TextFromSourceCode {
 impl ModuleScrape {
     pub fn from_file(file_stem: &str, source: &str) -> Result<Self, syn::Error> {
         let syntax_tree: File = syn::parse_str(source)?;
-        let mut f = ModuleScrape { file_stem: file_stem.into(), items: vec![] };
+        let mut f = Self { file_stem: file_stem.into(), items: vec![] };
         let mut tmp = ModuleScraper { inner: &mut f, in_parent_vis: vec![], in_parent_name: vec![] };
         tmp.visit_file(&syntax_tree);
         for i in tmp.inner.items.iter().filter(|i| !i.features.is_empty()) {

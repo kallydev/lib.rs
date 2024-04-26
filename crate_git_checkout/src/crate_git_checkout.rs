@@ -374,7 +374,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
                 Err(e) => {
                     error!("Unfixable: {e:?}");
                     let _ = fs::remove_dir_all(repo_path);
-                    return Err(Error::BrokenRepo("protocol error, missing OIDs"));
+                    Err(Error::BrokenRepo("protocol error, missing OIDs"))
                 },
                 Ok(()) => Ok(()),
             }
@@ -505,12 +505,9 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
 
     // ensure one clone per dir at a time
     let lock = repo_access_lock(repo_url)?;
-    let _lock = match lock.try_lock() {
-        Ok(l) => l,
-        Err(_) => {
-            info!("Alredy busy with checkout of {repo_url:?}");
-            lock.lock().unwrap()
-        },
+    let _lock = if let Ok(l) = lock.try_lock() { l } else {
+        info!("Alredy busy with checkout of {repo_url:?}");
+        lock.lock().unwrap()
     };
 
     let url = &*checked_repo_url(repo_url)?;
@@ -590,7 +587,7 @@ impl GitFS<'_, '_> {
             iter.next(); // skip '/'
             iter.as_path()
         } else {
-            &path
+            path
         };
         if git_repo_path != Path::new("") { // get_path doesn't allow ""
             self.root.get_path(git_repo_path)

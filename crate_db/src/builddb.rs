@@ -102,7 +102,8 @@ impl CompatRanges {
         self.required_deps.iter().map(|(k,(v, r))| (&**k, (v,*r)))
     }
 
-    #[must_use] pub fn has_ever_built(&self) -> bool {
+    #[must_use]
+    pub fn has_ever_built(&self) -> bool {
         self.has_ever_built
     }
 
@@ -224,35 +225,35 @@ impl Compat {
     #[must_use]
     pub fn from_str(s: &str) -> Self {
         match s {
-            "Y" => Compat::VerifiedWorks,
-            "y" => Compat::ProbablyWorks,
-            "n" => Compat::BrokenDeps,
-            "D" => Compat::BrokenDepsLikely,
-            "N" => Compat::SuspectedIncompatible,
-            "x" => Compat::LikelyIncompatible,
-            "X" => Compat::DefinitelyIncompatible,
+            "Y" => Self::VerifiedWorks,
+            "y" => Self::ProbablyWorks,
+            "n" => Self::BrokenDeps,
+            "D" => Self::BrokenDepsLikely,
+            "N" => Self::SuspectedIncompatible,
+            "x" => Self::LikelyIncompatible,
+            "X" => Self::DefinitelyIncompatible,
             _ => panic!("bad compat str {s}"),
         }
     }
 
     #[must_use] pub fn successful(&self) -> bool {
-        matches!(self, Compat::VerifiedWorks | Compat::ProbablyWorks)
+        matches!(self, Self::VerifiedWorks | Self::ProbablyWorks)
     }
 
     #[must_use] pub fn certainity(&self) -> u8 {
         match self {
-            Compat::DefinitelyIncompatible => 6,
-            Compat::VerifiedWorks => 5,
-            Compat::LikelyIncompatible => 4,
-            Compat::SuspectedIncompatible => 3,
-            Compat::BrokenDepsLikely => 2,
-            Compat::BrokenDeps => 1,
-            Compat::ProbablyWorks => 0,
+            Self::DefinitelyIncompatible => 6,
+            Self::VerifiedWorks => 5,
+            Self::LikelyIncompatible => 4,
+            Self::SuspectedIncompatible => 3,
+            Self::BrokenDepsLikely => 2,
+            Self::BrokenDeps => 1,
+            Self::ProbablyWorks => 0,
         }
     }
 
     #[must_use]
-    pub fn is_better(&self, other: &Compat) -> bool {
+    pub fn is_better(&self, other: &Self) -> bool {
         (self.successful() && !other.successful()) || (self.successful() == other.successful() && self.certainity() > other.certainity())
     }
 

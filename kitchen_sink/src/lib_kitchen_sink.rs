@@ -306,6 +306,7 @@ pub enum KitchenSinkErr {
 impl KitchenSinkErr {
     #[cold]
     #[track_caller]
+    #[must_use]
     pub fn kontext(self, msg: impl Into<Box<str>>) -> Self {
         let msg = msg.into();
         debug!("error: {} {msg} {self}", std::panic::Location::caller());
@@ -333,7 +334,7 @@ pub trait AKontext<T>: Sized {
 
 impl<T> Kontext<T> for Result<T, KitchenSinkErr> {
     #[track_caller]
-    fn kontext(self, msg: impl Into<Box<str>>) -> Result<T, KitchenSinkErr> {
+    fn kontext(self, msg: impl Into<Box<str>>) -> Self {
         match self {
             Ok(v) => Ok(v),
             Err(e) => Err(e.kontext(msg)),
@@ -351,6 +352,7 @@ impl<T, E> AKontext<T> for Result<T, E> where Arc<E>: Into<KitchenSinkErr> {
     }
 }
 
+#[must_use]
 fn panic_to_str(s: Box<dyn std::any::Any + Send>) -> String {
     if let Some(s) = s.downcast_ref::<&str>() {
         (*s).to_string()
@@ -493,12 +495,9 @@ impl RefUnwindSafe for KitchenSink {}
 impl KitchenSink {
     /// Use env vars to find data directory and config
     pub async fn new_default() -> CResult<Self> {
-        let github_token = match env::var("GITHUB_TOKEN") {
-            Ok(t) => t,
-            Err(_) => {
-                warn!("warning: Environment variable GITHUB_TOKEN is not set.\nGet token from https://github.com/settings/tokens and export GITHUB_TOKEN=…\nWithout it some requests will fail and new crates won't be analyzed properly.");
-                String::new()
-            },
+        let github_token = if let Ok(t) = env::var("GITHUB_TOKEN") { t } else {
+            warn!("warning: Environment variable GITHUB_TOKEN is not set.\nGet token from https://github.com/settings/tokens and export GITHUB_TOKEN=…\nWithout it some requests will fail and new crates won't be analyzed properly.");
+            String::new()
         };
         let data_path = Self::data_path().kontext("can't get data path")?;
         Self::new(&data_path, &github_token).await
@@ -603,22 +602,19 @@ impl KitchenSink {
     }
 
     pub fn data_path() -> Result<PathBuf, KitchenSinkErr> {
-        match env::var("CRATES_DATA_DIR") {
-            Ok(d) => {
-                if !Path::new(&d).join("crate_data.db").exists() {
-                    return Err(KitchenSinkErr::CacheDbMissing(d));
+        if let Ok(d) = env::var("CRATES_DATA_DIR") {
+            if !Path::new(&d).join("crate_data.db").exists() {
+                return Err(KitchenSinkErr::CacheDbMissing(d));
+            }
+            Ok(d.into())
+        } else {
+            for path in &["../data", "./data", "/var/lib/crates.rs/data", "/www/crates.rs/data"] {
+                let path = Path::new(path);
+                if path.exists() && path.join("crate_data.db").exists() {
+                    return Ok(path.to_owned());
                 }
-                Ok(d.into())
-            },
-            Err(_) => {
-                for path in &["../data", "./data", "/var/lib/crates.rs/data", "/www/crates.rs/data"] {
-                    let path = Path::new(path);
-                    if path.exists() && path.join("crate_data.db").exists() {
-                        return Ok(path.to_owned());
-                    }
-                }
-                Err(KitchenSinkErr::CratesDataDirEnvVarMissing)
-            },
+            }
+            Err(KitchenSinkErr::CratesDataDirEnvVarMissing)
         }
     }
 
@@ -726,8 +722,8 @@ impl KitchenSink {
             *score *= 0.2 + rank.unwrap_or(0.);
             if let Ok(Some(t)) = traction {
                 // it's easy to double if you had only 1 user
-                let growth_smoothed = 100. + t.growth.min(2.) * f64::from((1 + t.active_users).min(50));
-                *score *= growth_smoothed * t.growth.min(1.05).powf(3.) * t.external_usage * t.former_glory;
+                let growth_smoothed = t.growth.min(2.).mul_add(f64::from((1 + t.active_users).min(50)), 100.);
+                *score *= growth_smoothed * t.growth.min(1.05).powi(3) * t.external_usage * t.former_glory;
             }
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
@@ -1096,7 +1092,7 @@ impl KitchenSink {
                 }
                 &r.package
             },
-            _ => unreachable!(),
+            Origin::CratesIo(_) => unreachable!(),
         };
 
         let versions: Vec<_> = self.crate_db.crate_versions(origin).await
@@ -1304,31 +1300,28 @@ impl KitchenSink {
             trace!("rich_crate_version_async MISS {:?}", origin);
         }
 
-        let mut data = match self.rich_crate_version_data_derived(origin, allow_stale).kontext("Crate cache is busted")? {
-            Some(data) => data,
-            None => {
-                if !self.crate_exists(origin) {
-                    warn!("tried to fetch non-existent crate? {origin:?}");
-                    return Err(KitchenSinkErr::CrateNotFound(origin.clone()));
-                }
-                if allow_stale {
-                    let _ = self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| {
-                        error!("posting event: {e}; {origin:?} needs reindexing");
-                    });
-                    return Err(KitchenSinkErr::CacheExpired);
-                } else {
-                    debug!("Getting/indexing {:?}", origin);
-                    let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
-                        KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
-                    })).await.map_err(|e| {
-                        KitchenSinkErr::Context(format!("The server needs to reload data of {}, but is currently too busy reloading other crates", origin.package_name_icase()).into(), e.into())
-                    })?;
-                    timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
-                        .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
-                        .kontext("Error during reindexing of the crate")?;
-                }
-                self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?
-            },
+        let mut data = if let Some(data) = self.rich_crate_version_data_derived(origin, allow_stale).kontext("Crate cache is busted")? { data } else {
+            if !self.crate_exists(origin) {
+                warn!("tried to fetch non-existent crate? {origin:?}");
+                return Err(KitchenSinkErr::CrateNotFound(origin.clone()));
+            }
+            if allow_stale {
+                let _ = self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| {
+                    error!("posting event: {e}; {origin:?} needs reindexing");
+                });
+                return Err(KitchenSinkErr::CacheExpired);
+            }
+
+            debug!("Getting/indexing {:?}", origin);
+            let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
+                KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
+            })).await.map_err(|e| {
+                KitchenSinkErr::Context(format!("The server needs to reload data of {}, but is currently too busy reloading other crates", origin.package_name_icase()).into(), e.into())
+            })?;
+            timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
+                .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
+                .kontext("Error during reindexing of the crate")?;
+            self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?
         };
 
         self.refresh_crate_data(&mut data);
@@ -2243,10 +2236,7 @@ impl KitchenSink {
                 .trim_end_matches('/')
         }
 
-        match (a, b) {
-            (Some(a), Some(b)) if crate_name_fuzzy_eq(trim(a), trim(b)) => true,
-            _ => false,
-        }
+        matches!((a, b), (Some(a), Some(b)) if crate_name_fuzzy_eq(trim(a), trim(b)))
     }
 
     #[inline(never)]
@@ -2495,7 +2485,7 @@ impl KitchenSink {
                 for (i, o) in in_repo.iter().enumerate() {
                     let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
                     if rank > 0.2 {
-                        *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3+i) as f32);
+                        *scored.entry(o).or_insert(0.) += rank.mul_add(3. / (3+i) as f32, 1.);
                     } else if rank != 0. {
                         scored.remove(o);
                     }
@@ -2506,7 +2496,7 @@ impl KitchenSink {
         for (i, o) in replacements.iter().enumerate() {
             let rank = self.crate_db.crate_rank(o).await.unwrap_or(0.) as f32;
             if rank > 0.2 {
-                *scored.entry(o).or_insert(0.) += 1. + rank * (3. / (3 + i) as f32);
+                *scored.entry(o).or_insert(0.) += rank.mul_add(3. / (3 + i) as f32, 1.);
             } else if rank != 0. {
                 scored.remove(o);
             }
@@ -2647,12 +2637,9 @@ impl KitchenSink {
             let c = timeout("top category", 3, self.top_crates_in_category(slug, SortOrder::Quality, rend)).await?;
             Ok::<_, KitchenSinkErr>((c, slug))
         }))).await;
-        cats.into_iter().filter_map(|cats| match cats {
-            Ok(c) => Some(c),
-            Err(_) => {
-                rend.set_incomplete();
-                None
-            }
+        cats.into_iter().filter_map(|cats| if let Ok(c) = cats { Some(c) } else {
+            rend.set_incomplete();
+            None
         }).filter_map(|(cat, slug)| {
             cat.iter().position(|o| o == crate_origin).map(|pos| {
                 (pos as u32 +1, slug)
@@ -3232,7 +3219,7 @@ impl KitchenSink {
             }
         }
 
-        let can_capitalize = words.get(&first_capital).is_some();
+        let can_capitalize = words.contains_key(&first_capital);
         if let Some((name, _)) = words.into_iter().max_by_key(|&(_, v)| v) {
             name
         } else if can_capitalize {
@@ -3667,12 +3654,9 @@ impl KitchenSink {
 
             for (dep_compat, dep_origin, reqs) in deps.into_iter().flatten() {
                 for (crate_ver, req) in reqs {
-                    let c = match c.get_mut(&crate_ver) {
-                        Some(c) => c,
-                        None => {
-                            c.insert((*crate_ver).clone(), Default::default());
-                            c.get_mut(&crate_ver).unwrap()
-                        },
+                    let c = if let Some(c) = c.get_mut(&crate_ver) { c } else {
+                        c.insert((*crate_ver).clone(), Default::default());
+                        c.get_mut(&crate_ver).unwrap()
                     };
 
                     // make note of dependencies that affect their dependee's msrv
@@ -3834,18 +3818,12 @@ impl KitchenSink {
         let a_repo_owner = a.repository().and_then(|r| r.github_host()).map(|gh| &*gh.owner);
         let have_same_repo_owner = {
             let b_repo_owner = b.repository().and_then(|r| r.github_host()).map(|gh| &*gh.owner);
-            match (a_repo_owner, b_repo_owner) {
-                (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => true,
-                _ => false
-            }
+            matches!((a_repo_owner, b_repo_owner), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
         };
         if have_same_repo_owner {
             commonalities += 1;
         }
-        let have_same_homepage = match (a.homepage(), b.homepage()) {
-            (Some(a), Some(b)) if a.trim_end_matches('/') == b.trim_end_matches('/') => true,
-            _ => false,
-        };
+        let have_same_homepage = matches!((a.homepage(), b.homepage()), (Some(a), Some(b)) if a.trim_end_matches('/') == b.trim_end_matches('/'));
         if have_same_homepage {
             commonalities += 1;
         }
@@ -4778,10 +4756,10 @@ impl KitchenSink {
                         // if the sole user is dying, this crate is too
                         let w = f64::from(res.active_users);
                         if parent_res.former_glory < res.former_glory {
-                            res.former_glory = (res.former_glory * w + parent_res.former_glory) / (w + 1.);
+                            res.former_glory = res.former_glory.mul_add(w, parent_res.former_glory) / (w + 1.);
                         }
                         if parent_res.growth < res.growth {
-                            res.growth = (res.growth * w + parent_res.growth) / (w + 1.);
+                            res.growth = res.growth.mul_add(w, parent_res.growth) / (w + 1.);
                         }
                     }
                 }
@@ -4801,9 +4779,8 @@ impl KitchenSink {
 
     #[inline(never)]
     fn indirect_to_direct_dep_ratio(&self, origin: &Origin, stats: &DepsStats) -> Result<(u32, f64), KitchenSinkErr> {
-        let deps = match stats.crates_io_dependents_stats_of(origin) {
-            Some(d) => d,
-            None => return Ok((0, 0.9)),
+        let Some(deps) = stats.crates_io_dependents_stats_of(origin) else {
+            return Ok((0, 0.9))
         };
         let direct_rev_deps = deps.direct.all();
 
@@ -4830,10 +4807,10 @@ impl KitchenSink {
         let min_relevant_users = 10 + 30u16.saturating_sub(peak_active_users);
         let mut former_glory = 1f64.min(f64::from(current_active_users + min_relevant_users + 1) / f64::from(peak_active_users + min_relevant_users));
 
-        former_glory = former_glory * indirect_to_direct_ratio + (1. - indirect_to_direct_ratio);
+        former_glory = former_glory.mul_add(indirect_to_direct_ratio, 1. - indirect_to_direct_ratio);
         // if it's being mostly removed, accelerate its demise. laplace smoothed for small crates
         let removals_fraction = 1. - f64::from(current_active.expired_total + 10) / f64::from(current_active.removed_total + current_active.expired_total + 10);
-        let mut powf = 1.0 + removals_fraction * 0.7;
+        let mut powf = removals_fraction.mul_add(0.7, 1.0);
         let mut growth = 1.0;
         // compare to last quarter, smoothed
         let prev_sample = depender_changes.len().saturating_sub(6);

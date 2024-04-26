@@ -1302,11 +1302,11 @@ exit failure
 "##;
 
     let res = parse_analyses(out, err);
-    assert!(res[0].crates.get(&(None, "vector2d".into(), "2.2.0".parse().unwrap(), Compat::VerifiedWorks, "ok".into())).is_some(), "{res:#?}");
+    assert!(res[0].crates.contains(&(None, "vector2d".into(), "2.2.0".parse().unwrap(), Compat::VerifiedWorks, "ok".into())), "{res:#?}");
     assert!((res[0].check_time.unwrap() - 0.880) < 0.001);
-    assert!(res[0].crates.get(&(Some(30), "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::DefinitelyIncompatible, "edition 2018".into())).is_some(), "{res:#?}");
-    assert!(res[1].crates.get(&(None, "vector2d".into(), "2.2.0".parse().unwrap(), Compat::VerifiedWorks, "ok".into())).is_some(), "{res:#?}");
-    assert!(res[1].crates.get(&(Some(30), "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::DefinitelyIncompatible, "edition 2018".into())).is_some(), "{res:#?}");
-    assert!(res[2].crates.get(&(None, "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::SuspectedIncompatible, "function-like proc macros are currently unstable (see issue #38356)".into())).is_some(), "{res:#?}");
-    assert!(res[2].crates.get(&(None, "toplevelcrate".into(), "1.0.1-testcrate".parse().unwrap(), Compat::BrokenDeps, "proc_vector2d@1.0.2: function-like proc macros are currently unstable (see issue #38356)".into())).is_some(), "{res:#?}");
+    assert!(res[0].crates.contains(&(Some(30), "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::DefinitelyIncompatible, "edition 2018".into())), "{res:#?}");
+    assert!(res[1].crates.contains(&(None, "vector2d".into(), "2.2.0".parse().unwrap(), Compat::VerifiedWorks, "ok".into())), "{res:#?}");
+    assert!(res[1].crates.contains(&(Some(30), "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::DefinitelyIncompatible, "edition 2018".into())), "{res:#?}");
+    assert!(res[2].crates.contains(&(None, "proc_vector2d".into(), "1.0.2".parse().unwrap(), Compat::SuspectedIncompatible, "function-like proc macros are currently unstable (see issue #38356)".into())), "{res:#?}");
+    assert!(res[2].crates.contains(&(None, "toplevelcrate".into(), "1.0.1-testcrate".parse().unwrap(), Compat::BrokenDeps, "proc_vector2d@1.0.2: function-like proc macros are currently unstable (see issue #38356)".into())), "{res:#?}");
 }

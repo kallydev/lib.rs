@@ -104,7 +104,6 @@ pub struct Version<'a> {
     pub created_at: DateTime<Utc>,
 }
 
-///
 #[derive(Debug, Default)]
 struct ReleaseCounts {
     total: u32,
@@ -995,7 +994,7 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn svg_path_for_slice(start: u32, len: u32, total: u32, diameter: u32) -> String {
         fn coords(val: u32, total: u32, radius: f64) -> (f64, f64) {
-            ((2. * PI * f64::from(val) / f64::from(total)).sin() * radius + radius, (PI + 2. * PI * f64::from(val) / f64::from(total)).cos() * radius + radius)
+            ((2. * PI * f64::from(val) / f64::from(total)).sin().mul_add(radius, radius), (PI + 2. * PI * f64::from(val) / f64::from(total)).cos().mul_add(radius, radius))
         }
         let radius = diameter / 2;
         let big_arc = len > total / 2;
@@ -1142,7 +1141,7 @@ pub struct DepsSize {
 
 type LanguageStats = Vec<(Language, Lines, (u32, u32))>;
 
-fn plural(n: u32) -> &'static str {
+const fn plural(n: u32) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 

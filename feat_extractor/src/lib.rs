@@ -476,7 +476,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                             added_as_visible = true;
                         }
                         let w3 = if had_a_stopword { 1.01 } else { 1.2 } * synonym_weight *
-                            (kw.weight * prev_w.weight * prev_prev_w.weight).powf(1./3.); // geomean
+                            (kw.weight * prev_w.weight * prev_prev_w.weight).cbrt(); // geomean
                         let kw3 = Weight::new(w3, vis, (prev_prev_w.sources & prev_w.sources & kw.sources) | Sources::DERIVED);
                         keywords_out.insert(s, kw3);
                     }
@@ -837,7 +837,7 @@ bitflags! {
 
 impl Sources {
     #[must_use] pub fn visible(self) -> bool {
-        self.intersects(Sources::KEYWORDS | Sources::DESCRIPTION | Sources::README | Sources::DOCS | Sources::REPO_META)
+        self.intersects(Self::KEYWORDS | Self::DESCRIPTION | Self::README | Self::DOCS | Self::REPO_META)
     }
 }
 
@@ -860,10 +860,10 @@ impl Weight {
         }
     }
 
-    pub fn combine(&mut self, mut other: Weight) {
+    pub fn combine(&mut self, mut other: Self) {
         let min_w = self.weight.min(other.weight);
         let max_w = self.weight.max(other.weight);
-        self.weight = max_w + min_w * 0.3;
+        self.weight = min_w.mul_add(0.3, max_w);
 
         if self.sources.contains(Sources::DERIVED) && !other.sources.contains(Sources::DERIVED) && other.sources.visible() {
             self.sources.remove(Sources::DERIVED);

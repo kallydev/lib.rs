@@ -328,7 +328,7 @@ impl CrateDb {
                 })
                 .collect()
         } else {
-            let cat_w = 0.2 + 0.2 * c.manifest.package().keywords().len() as f64;
+            let cat_w = 0.2f64.mul_add(c.manifest.package().keywords().len() as f64, 0.2);
             let mut candidates = Self::candidate_crate_categories_tx(conn, c.origin)?;
             for w in candidates.values_mut() {
                 *w = (*w * cat_w).min(0.99);

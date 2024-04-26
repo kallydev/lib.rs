@@ -770,7 +770,7 @@ fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: 
     for doc in docs.iter_mut() {
         doc.score = if query_type == QueryType::Relevance {
             // if it's a popular crate, it's more likely it was meant to be exact search
-            let quality_crate_bonus = if doc.crate_base_score > 0.33 { 0.3 + doc.crate_base_score.powi(2) } else { 0. };
+            let quality_crate_bonus = if doc.crate_base_score > 0.33 { doc.crate_base_score.mul_add(doc.crate_base_score, 0.3) } else { 0. };
             let match_multiplier = quality_crate_bonus + if query_is_specific { 1.8 } else { 1.1 };
 
             if doc.exact_match && doc.crate_base_score > 0.1 {

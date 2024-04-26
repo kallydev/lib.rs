@@ -5,6 +5,7 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 default-run = "builder"
 autobins = false
+publish = false
 
 [[bin]]
 path = "src/bin/builder.rs"

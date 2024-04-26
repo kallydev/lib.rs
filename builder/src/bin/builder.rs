@@ -215,12 +215,9 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                 } else {
                     possible_rusts.min_by_key(|&(_, &minor)| (i32::from(minor) - i32::from(best_ver)).abs())
                 };
-                let rustc_idx = match maybe_rustc_idx {
-                    Some((idx, _)) => idx,
-                    None => {
-                        debug!("Can't find rust for {}@{}, because it needs r{}-{}, but only got {:?}", x.crate_name, x.version, min_ver, max_ver, available_rust_versions);
-                        return None;
-                    },
+                let Some((rustc_idx, _)) = maybe_rustc_idx else {
+                    debug!("Can't find rust for {}@{}, because it needs r{}-{}, but only got {:?}", x.crate_name, x.version, min_ver, max_ver, available_rust_versions);
+                    return None;
                 };
 
                 // it's better to make multiple passes, and re-evaluate the crate after pass/fail of this version

@@ -428,7 +428,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
 
     // Low numbers are just bots/noise.
     let downloads = (f64::from(cr.downloads_per_month) - 150.).max(0.) + 150.;
-    let downloads_cleaned = external_usage * (f64::from(cr.downloads_per_month_minus_most_downloaded_user) / if is_app_only { 1. } else { 2. } - 50.).max(0.) + 50.;
+    let downloads_cleaned = external_usage.mul_add((f64::from(cr.downloads_per_month_minus_most_downloaded_user) / if is_app_only { 1. } else { 2. } - 50.).max(0.), 50.);
     // distribution of downloads follows power law.
     // apps have much harder to get high download numbers.
     let pop = (downloads.log2() - 6.0).max(0.) / (if is_app_only { 5. } else { 6. });
@@ -443,7 +443,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     }
 
     // downloads are a smaller part of the score for brand new crates, since they're expected to grow slowly
-    let max_download_score = 10. + 7. * (crate_age as f64 / 365.).min(1.);
+    let max_download_score = 7.0f64.mul_add((crate_age as f64 / 365.).min(1.), 10.);
     score.score_f("Downloads (cleaned)", max_download_score, pop_cleaned);
 
     if crate_age < 30 {
@@ -553,7 +553,7 @@ pub struct OverallScoreInputs {
     }
 
     let excels = base_score.max(temp_score);
-    let mut score = base_score * 0.4 + temp_score * 0.5 + if excels > 0.3 { excels * 0.1 } else { 0. };
+    let mut score = base_score.mul_add(0.4, temp_score * 0.5) + if excels > 0.3 { excels * 0.1 } else { 0. };
 
     // The scores are averages of many individual properties, which gives them a normal distribution.
     // Due to sturgeon's law, this normal is centered close to 0.

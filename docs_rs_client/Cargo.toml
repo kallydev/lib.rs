@@ -3,6 +3,7 @@ edition = "2021"
 name = "docs_rs_client"
 version = "0.4.2"
 authors = ["Kornel <kornel@geekhood.net>"]
+publish = false
 
 [lib]
 name = "docs_rs_client"

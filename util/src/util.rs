@@ -20,7 +20,7 @@ pub trait CowAscii {
 
 impl<'a> CowAscii for Cow<'a, str> {
     #[inline]
-    fn as_ascii_lowercase(&self) -> Cow<'a, str> {
+    fn as_ascii_lowercase(&self) -> Self {
         match (**self).as_ascii_lowercase() {
             Cow::Borrowed(_) => self.clone(),
             Cow::Owned(o) => Cow::Owned(o),
@@ -28,7 +28,7 @@ impl<'a> CowAscii for Cow<'a, str> {
     }
 
     #[inline]
-    fn as_ascii_uppercase(&self) -> Cow<'a, str> {
+    fn as_ascii_uppercase(&self) -> Self {
         match (**self).as_ascii_uppercase() {
             Cow::Borrowed(_) => self.clone(),
             Cow::Owned(o) => Cow::Owned(o),
@@ -36,7 +36,7 @@ impl<'a> CowAscii for Cow<'a, str> {
     }
 
     #[inline]
-    fn as_ascii_normalized<F>(&self, normalize: F) -> Cow<'a, str> where F: Fn(u8) -> u8 {
+    fn as_ascii_normalized<F>(&self, normalize: F) -> Self where F: Fn(u8) -> u8 {
         match (**self).as_ascii_normalized(normalize) {
             Cow::Borrowed(_) => self.clone(),
             Cow::Owned(o) => Cow::Owned(o),

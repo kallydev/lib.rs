@@ -262,11 +262,11 @@ impl<'a> CratePageRevDeps<'a> {
         for i in &mut ver {
             i.perc = (f64::from(i.num) / rev_max * 100.0) as f32;
             i.num_str = self.format_number(i.num);
-            i.num_width = 4. + 7. * i.num_str.len() as f32; // approx visual width of the number
+            i.num_width = 7.0f32.mul_add(i.num_str.len() as f32, 4.); // approx visual width of the number
 
             i.dl.perc = (f64::from(i.dl.num) / dl_max * 100.0) as f32;
             i.dl.str = self.downloads(i.dl.num);
-            i.dl.num_width = 4. + 7. * (i.dl.str.0.len() + i.dl.str.1.len()) as f32; // approx visual width of the number
+            i.dl.num_width = 7.0f32.mul_add((i.dl.str.0.len() + i.dl.str.1.len()) as f32, 4.); // approx visual width of the number
         }
         ver
     }
@@ -305,8 +305,8 @@ impl<'a> CratePageRevDeps<'a> {
                 removed_height: (removed * adds_chart_height / added_removed_max) as _,
                 year: ch.year,
 
-                label_inside: (f64::from(ch.running_total()).log10().ceil() * 5.8 + 7.) < running_totals_height,
-                users_label_inside: (f64::from(ch.users_total).log10().ceil() * 5.8 + 7.) < users_totals_height,
+                label_inside: f64::from(ch.running_total()).log10().ceil().mul_add(5.8, 7.) < running_totals_height,
+                users_label_inside: f64::from(ch.users_total).log10().ceil().mul_add(5.8, 7.) < users_totals_height,
             }
         }).collect();
 

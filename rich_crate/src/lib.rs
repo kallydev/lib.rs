@@ -28,13 +28,13 @@ struct OriginStringified(String);
 impl TryFrom<OriginStringified> for Origin {
     type Error = &'static str;
     fn try_from(value: OriginStringified) -> Result<Self, Self::Error> {
-        Ok(Origin::from_str(value.0))
+        Ok(Self::from_str(value.0))
     }
 }
 
 impl From<Origin> for OriginStringified {
     fn from(val: Origin) -> Self {
-        OriginStringified(val.to_str())
+        Self(val.to_str())
     }
 }
 
@@ -42,9 +42,9 @@ impl fmt::Debug for Origin {
     #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Origin::CratesIo(name) => write!(f, "Origin( lib.rs/crates/{name} )"),
-            Origin::GitHub(r) => write!(f, "Origin( github.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
-            Origin::GitLab(r) => write!(f, "Origin( gitlab.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
+            Self::CratesIo(name) => write!(f, "Origin( lib.rs/crates/{name} )"),
+            Self::GitHub(r) => write!(f, "Origin( github.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
+            Self::GitLab(r) => write!(f, "Origin( gitlab.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
         }
     }
 }
@@ -64,7 +64,7 @@ impl Origin {
     #[must_use]
     pub fn try_from_crates_io_name(name: &str) -> Option<Self> {
         if Self::is_valid_crate_name(name) {
-            Some(Origin::CratesIo(name.as_ascii_lowercase().into()))
+            Some(Self::CratesIo(name.as_ascii_lowercase().into()))
         } else {
             None
         }
@@ -77,12 +77,12 @@ impl Origin {
 
     #[inline]
     pub fn from_github(repo: SimpleRepo, package: impl Into<SmolStr>) -> Self {
-        Origin::GitHub(Box::new(RepoPackage { repo, package: package.into() }))
+        Self::GitHub(Box::new(RepoPackage { repo, package: package.into() }))
     }
 
     #[inline]
     pub fn from_gitlab(repo: SimpleRepo, package: impl Into<SmolStr>) -> Self {
-        Origin::GitLab(Box::new(RepoPackage { repo, package: package.into() }))
+        Self::GitLab(Box::new(RepoPackage { repo, package: package.into() }))
     }
 
     #[inline]
@@ -120,9 +120,9 @@ impl Origin {
     #[must_use]
     pub fn to_str(&self) -> String {
         match *self {
-            Origin::CratesIo(ref s) => format!("crates.io:{s}"),
-            Origin::GitHub(ref r) => format!("github:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
-            Origin::GitLab(ref r) => format!("gitlab:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
+            Self::CratesIo(ref s) => format!("crates.io:{s}"),
+            Self::GitHub(ref r) => format!("github:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
+            Self::GitLab(ref r) => format!("gitlab:{}/{}/{}", r.repo.owner, r.repo.repo, r.package),
         }
     }
 
@@ -130,23 +130,23 @@ impl Origin {
     #[must_use]
     pub fn package_name_icase(&self) -> &str {
         match self {
-            Origin::CratesIo(s) => s,
-            Origin::GitHub(r) | Origin::GitLab(r) => &r.package,
+            Self::CratesIo(s) => s,
+            Self::GitHub(r) | Self::GitLab(r) => &r.package,
         }
     }
 
     #[inline]
     #[must_use] pub fn is_crates_io(&self) -> bool {
-        matches!(self, Origin::CratesIo(_))
+        matches!(self, Self::CratesIo(_))
     }
 
     #[inline]
     #[must_use]
     pub fn repo(&self) -> Option<(Repo, SmolStr)> {
         match self {
-            Origin::CratesIo(_) => None,
-            Origin::GitHub(r) => Some((Repo::GitHub(r.repo.clone()), SmolStr::from(&*r.package))),
-            Origin::GitLab(r) => Some((Repo::GitLab(r.repo.clone()), SmolStr::from(&*r.package))),
+            Self::CratesIo(_) => None,
+            Self::GitHub(r) => Some((Repo::GitHub(r.repo.clone()), SmolStr::from(&*r.package))),
+            Self::GitLab(r) => Some((Repo::GitLab(r.repo.clone()), SmolStr::from(&*r.package))),
         }
     }
 
@@ -154,8 +154,8 @@ impl Origin {
     #[must_use]
     pub fn simple_repo(&self) -> Option<(&SimpleRepo, &str)> {
         match self {
-            Origin::CratesIo(_) => None,
-            Origin::GitHub(r) | Origin::GitLab(r) => Some((&r.repo, &r.package)),
+            Self::CratesIo(_) => None,
+            Self::GitHub(r) | Self::GitLab(r) => Some((&r.repo, &r.package)),
         }
     }
 
@@ -163,9 +163,9 @@ impl Origin {
     #[must_use]
     pub fn into_repo(self) -> Option<(Repo, SmolStr)> {
         match self {
-            Origin::CratesIo(_) => None,
-            Origin::GitHub(r) => Some((Repo::GitHub(r.repo), r.package)),
-            Origin::GitLab(r) => Some((Repo::GitLab(r.repo), r.package)),
+            Self::CratesIo(_) => None,
+            Self::GitHub(r) => Some((Repo::GitHub(r.repo), r.package)),
+            Self::GitLab(r) => Some((Repo::GitLab(r.repo), r.package)),
         }
     }
 }

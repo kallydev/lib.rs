@@ -69,6 +69,7 @@ keyword_idents = "deny"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -100 }
+suboptimal_flops = "warn"
 borrow_interior_mutable_const = "deny" # yikes
 doc_markdown = "allow" # too many false positives
 manual_range_contains = "allow" # range contains looks awful
@@ -107,6 +108,10 @@ many_single_char_names = "allow" # I know what I'm doing
 zero_prefixed_literal = "allow" # I know it's not octal
 inline_always = "allow" # I know what I'm doing
 no_effect_underscore_binding = "allow" # cmon, they're already unused
+naive_bytecount = "allow" # libstd should have this built-in
+redundant_pub_crate = "allow" # I don't like ambiguous pub
+missing_const_for_fn = "allow" # buggy: this shouldn't warn when self is non-const-constructible
+enum_glob_use = "allow" # autofix breaks tests that use the variants, plus I like the glob
 
 [profile.dev]
 opt-level = 1

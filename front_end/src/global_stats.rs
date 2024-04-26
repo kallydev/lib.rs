@@ -321,10 +321,10 @@ fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> 
 
 
 impl Vs {
-    pub fn fg(n: usize) -> &'static str {
+    #[must_use] pub fn fg(n: usize) -> &'static str {
         if n&1 != 0 { "#fff" } else { "#000" }
     }
-    pub fn bg(n: usize) -> &'static str {
+    #[must_use] pub fn bg(n: usize) -> &'static str {
         const PAL: &[&str] = &[
            "#e4f1f0",      //$azure-web:
            "#197278",      //$caribbean-current:
@@ -552,7 +552,7 @@ pub struct TreeBox {
 
 impl TreeBox {
     #[must_use] pub(crate) fn line_y(&self, nth: usize) -> f64 {
-        self.bounds.y + 1. + self.font_size * 1.1 * (nth+1) as f64
+        (self.font_size * 1.1).mul_add((nth+1) as f64, self.bounds.y + 1.)
     }
     #[must_use] pub(crate) fn can_fit_count(&self) -> bool {
         self.line_y(self.label.lines().count()) + 1. - self.bounds.y < self.bounds.h
@@ -719,12 +719,12 @@ fn postprocess_treebox_items(items: &mut [TreeBox]) {
     ];
     let len = items.len() as f32;
     for (i, item) in &mut items.iter_mut().enumerate() {
-        let x = 0.8 + (i as f32 / len) * 0.2;
+        let x = (i as f32 / len).mul_add(0.2, 0.8);
         let c = colors[i % colors.len()];
         let c = [
-            (c[0] as f32 * x + (1. - x) * 200.) as u8,
-            (c[1] as f32 * x + (1. - x) * 100.) as u8,
-            (c[2] as f32 * x + (1. - x) * 200.) as u8,
+            (c[0] as f32).mul_add(x, (1. - x) * 200.) as u8,
+            (c[1] as f32).mul_add(x, (1. - x) * 100.) as u8,
+            (c[2] as f32).mul_add(x, (1. - x) * 200.) as u8,
         ];
         let mut l = lab::Lab::from_rgb(&c);
         l.l = (l.l + 90.) * 0.5; // fix my bad palette
@@ -855,7 +855,7 @@ impl Histogram {
     pub(crate) fn new(data: kitchen_sink::StatsHistogram, greater_mode: bool, bucket_thresholds: &[u32], label: fn(u32) -> String) -> Self {
         let mut data: Vec<_> = data.into_iter().collect();
         data.sort_unstable_by_key(|d| d.0);
-        let mut data = data.drain(..).fuse().peekable();
+        let mut data = data.into_iter().fuse().peekable();
 
         fn make_bucket(mut b: Bucket, (key, (size, mut val)): (u32, (u32, Vec<String>))) -> Bucket {
             debug_assert!(size as usize >= val.len());
@@ -869,6 +869,7 @@ impl Histogram {
             b
         }
 
+        #[allow(clippy::unused_peekable)] // used
         let mut buckets: Vec<_> = bucket_thresholds.windows(2)
             .map(|thr_pair| (thr_pair[0], thr_pair[1]))
             .chain(std::iter::once((bucket_thresholds.last().copied().unwrap(), !0)))

@@ -524,7 +524,7 @@ impl ManifestExt for Manifest {
                     Target::Cfg(Cfg::All(t) | Cfg::Any(t)) => t.as_slice(),
                     Target::Cfg(Cfg::Not(t)) => std::slice::from_ref(&**t),
                     Target::Cfg(t) => std::slice::from_ref(t),
-                    _ => &[],
+                    Target::Triple{ .. } => &[],
                 }
             }
             fn stringy_cfg(t: &Cfg<SmolStr>) -> &str {

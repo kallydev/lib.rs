@@ -88,20 +88,17 @@ impl Fetcher {
     }
 
     async fn lock(&self, url: &str) -> Result<SemaphorePermit<'_>, Error> {
-        match self.sem.try_acquire() {
-            Ok(s) => {
-                log::info!("REQ (start) {url}");
-                Ok(s)
-            },
-            Err(_) => {
-                log::info!("REQ (waiting up to {}s) {url}", self.sem_timeout);
-                let now = std::time::Instant::now();
-                let s = timeout(Duration::from_secs(self.sem_timeout.into()), self.sem.acquire()).await
-                    .map_err(|_| format!("waiting to start {url}"))?
-                    .map_err(|e| Error::Timeout(e.to_string()))?;
-                log::debug!("REQ (starts after {}ms) {url}", now.elapsed().as_millis() as u32);
-                Ok(s)
-            },
+        if let Ok(s) = self.sem.try_acquire() {
+            log::info!("REQ (start) {url}");
+            Ok(s)
+        } else {
+            log::info!("REQ (waiting up to {}s) {url}", self.sem_timeout);
+            let now = std::time::Instant::now();
+            let s = timeout(Duration::from_secs(self.sem_timeout.into()), self.sem.acquire()).await
+                .map_err(|_| format!("waiting to start {url}"))?
+                .map_err(|e| Error::Timeout(e.to_string()))?;
+            log::debug!("REQ (starts after {}ms) {url}", now.elapsed().as_millis() as u32);
+            Ok(s)
         }
     }
 }

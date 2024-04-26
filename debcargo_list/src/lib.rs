@@ -32,12 +32,17 @@ unsafe impl Send for DebcargoList {}
 
 impl DebcargoList {
     pub fn new(cache_dir: &Path) -> Result<Self, Error> {
-        let index = match Index::new(cache_dir) {
-            Ok(i) => i,
-            Err(_) => {
-                let _ = std::fs::remove_dir_all(cache_dir.join("debcargo.git"));
+        let index = if let Ok(i) = Index::new(cache_dir) { i } else {
+            let git_dir = cache_dir.join("debcargo.git");
+            // gix picks the wrong branch name?
+            let _ = std::process::Command::new("git")
+                .args(["fetch", "--depth=1", "-t", "origin", "master:refs/heads/main"])
+                .current_dir(&git_dir)
+                .status();
+            if let Ok(i) = Index::new(cache_dir) { i } else {
+                let _ = std::fs::remove_dir_all(&git_dir);
                 Index::new(cache_dir)?
-            },
+            }
         };
 
         let list = Self { index, list: RwLock::default() };
@@ -80,7 +85,7 @@ impl DebcargoList {
 
 #[test]
 fn is_send() {
-    fn check<T: Send + Sync>() {}
+    const fn check<T: Send + Sync>() {}
     check::<DebcargoList>();
 }
 
