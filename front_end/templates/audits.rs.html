@@ -1,9 +1,9 @@
 @use crate::iter::IdentifyLast;
 @use crate::templates::base_html;
 @use crate::format_kbytes;
-@use crate::crev::AuditsPage;
-@use crate::crev::ReviewSet;
-@use crate::crev::Rating;
+@use crate::crev_audit::AuditsPage;
+@use crate::crev_audit::ReviewSet;
+@use crate::crev_audit::Rating;
 @use crate::Urler;
 
 @(url: &Urler, c: &AuditsPage<'_>)

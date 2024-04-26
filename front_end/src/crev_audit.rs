@@ -1,5 +1,5 @@
 use kitchen_sink::comparator;
-use crate::crev::vet::VetVersionRef;
+use crate::crev_audit::vet::VetVersionRef;
 use crate::urler::Urler;
 use crate::{templates, Page};
 use ahash::{HashMap, HashSet, HashSetExt};
