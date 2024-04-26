@@ -1,4 +1,5 @@
-use reqwest::header::HeaderMap;
+pub use reqwest::header::{self, HeaderMap};
+
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::time::Duration;
 use tokio::sync::SemaphorePermit;

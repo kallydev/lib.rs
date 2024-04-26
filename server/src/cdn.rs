@@ -1,5 +1,4 @@
-use crate::header::HeaderValue;
-use actix_web::http::header;
+use fetcher::header::{HeaderValue, AUTHORIZATION};
 use fetcher::Fetcher;
 
 pub(crate) struct Cdn {
@@ -12,7 +11,7 @@ impl Cdn {
         Ok(Self {
             purge_url: format!("https://api.cloudflare.com/client/v4/zones/{zone}/purge_cache"),
             fetcher: Fetcher::new_with_headers(5, [
-                (header::AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {bearer}"))?),
+                (AUTHORIZATION, HeaderValue::from_str(&format!("Bearer {bearer}"))?),
             ].into_iter().collect()),
         })
     }

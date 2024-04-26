@@ -48,9 +48,10 @@ chrono = { version = "0.4.22", default-features = false, features = ["std", "ser
 tracing = { version = "0.1.37", features = ["log-always"] }
 crates-index = { version = "=2.5.1", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.20", features = ["features"] }
-reqwest = { version = "0.11.24", features = ["blocking", "brotli", "gzip", "json"] }
+reqwest = { version = "0.12.4", features = ["blocking", "brotli", "gzip", "json"] }
 rusqlite = "0.31.0"
 itertools = "0.12"
+brotli = "5"
 heck = "0.5"
 
 [workspace.lints.rust]

@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 quick-error = "2"
 serde_json = "1.0.52"
-serde = { workspace = true }
+serde.workspace = true
 rusqlite.workspace = true
 thread_local = "1.0.1"
 tempfile = "3.1.0"
@@ -19,8 +19,8 @@ parking_lot = "0.12.0"
 ahash = "0.8.0"
 fetcher = { path = "../fetcher/" }
 blocking = { path = "../blocking/" }
-brotli = "4.0.0"
-tokio = { workspace = true }
+brotli.workspace = true
+tokio.workspace = true
 log = "0.4.14"
 tracing = "0.1.33"
 rayon = "1.9.0"
