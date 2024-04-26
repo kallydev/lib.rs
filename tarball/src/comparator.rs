@@ -515,8 +515,8 @@ impl Report {
                 Issue::PackageNotFoundAtKnownPath |
                 Issue::TooManyErrors |
                 Issue::PathInRepoNotDiscovered => (wrong_manifest || repo_may_be_bad).then_some("Make sure the `repository` URL in `Cargo.toml` is correct".into()),
-                Issue::NoMatchingTag => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !wrong_manifest && !repo_may_be_bad).zip(self.crate_version.as_deref()).map(|(r, ver)| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(r.sha1)).into()),
-                Issue::NoMatchingTagForVer(verstr) => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !wrong_manifest && !repo_may_be_bad).map(|r| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(verstr), hex::encode(r.sha1)).into()),
+                Issue::NoMatchingTag => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !wrong_manifest && !fuzzy_fallbacks && !repo_may_be_bad).zip(self.crate_version.as_deref()).map(|(r, ver)| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(r.sha1)).into()),
+                Issue::NoMatchingTagForVer(verstr) => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !fuzzy_fallbacks && !wrong_manifest && !repo_may_be_bad).map(|r| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(verstr), hex::encode(r.sha1)).into()),
                 Issue::NoMatchingTagForSha { sha1 } => self.crate_version.as_deref().filter(|_| needs_valid_repo_tag && !wrong_manifest && !repo_may_be_bad).map(|ver| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(sha1)).into()),
                 Issue::PackageVersionNotFoundInRepo => (!check_technical_error).then_some("Make sure to commit and tag after bumping the version number.".into()),
                 Issue::SearchedRepoForReleases => None,

@@ -365,14 +365,15 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
             warn!("Retrying due to {e}: {refspecs:#?}");
             let s = std::process::Command::new("git")
                 .current_dir(repo_path)
-                .args(["fetch", "--update-shallow", "--no-recurse-submodules",
-                    "--force", "--keep", "--no-auto-gc", "--deepen=10", "--update-head-ok", "origin"])
+                .args(["fetch", "--unshallow", "--no-recurse-submodules",
+                    "--force", "--keep", "--no-auto-gc", "--update-head-ok", "origin"])
                 .args(&refspecs)
                 .status();
             info!("Git fetch fallback: {s:?} {}", s.as_ref().is_ok_and(|s| s.success()));
             match remote.connection.fetch(&refspecs, Some(&mut f), None) {
                 Err(e) => {
                     error!("Unfixable: {e:?}");
+                    let _ = fs::remove_dir_all(repo_path);
                     return Err(Error::BrokenRepo("protocol error, missing OIDs"));
                 },
                 Ok(()) => Ok(()),

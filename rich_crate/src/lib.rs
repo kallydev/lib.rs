@@ -42,7 +42,7 @@ impl fmt::Debug for Origin {
     #[cold]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Origin::CratesIo(name) => write!(f, "Origin( lib.rs/{name} )"),
+            Origin::CratesIo(name) => write!(f, "Origin( lib.rs/crates/{name} )"),
             Origin::GitHub(r) => write!(f, "Origin( github.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
             Origin::GitLab(r) => write!(f, "Origin( gitlab.com/{}/{} {} )", r.repo.owner, r.repo.repo, r.package),
         }
