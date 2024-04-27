@@ -1861,18 +1861,25 @@ impl KitchenSink {
             return Ok(s);
         }
 
-        let ver = Box::pin(self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version)).await?;
-        let sha = ver.vcs_info_git_sha1;
-        if let Some(sha) = sha {
-            let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-            if let Some(Ok(repo)) = package.repository().map(Repo::new) {
-                let path_in_repo = match ver.path_in_repo {
-                    Some(p) => p,
-                    None => self.crate_db.path_in_repo(&repo, &package.name).await?.unwrap_or_default(),
-                };
-                let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
-                self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
-                return Ok(url);
+        let report = self.repo_comparison_report_for_crate(origin.package_name_icase(), crate_version);
+        // allow if there's no report (there won't be for older releases)
+        let has_unverified_files = report.as_ref().is_some_and(|r| !r.result().all_files_verified);
+        let mut sha = None;
+
+        if !has_unverified_files {
+            let ver = Box::pin(self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version)).await?;
+            sha = report.as_ref().and_then(|r| r.repos_used.get(0)).map(|r| r.sha1).or(ver.vcs_info_git_sha1);
+            if let Some(sha) = sha {
+                let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+                if let Some(Ok(repo)) = package.repository().map(Repo::new) {
+                    let path_in_repo = match ver.path_in_repo {
+                        Some(p) => p,
+                        None => self.crate_db.path_in_repo(&repo, &package.name).await?.unwrap_or_default(),
+                    };
+                    let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
+                    self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
+                    return Ok(url);
+                }
             }
         }
         let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.package_name_icase()), version = urlencoding::Encoded(crate_version));

@@ -443,6 +443,10 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
     let trusts = kitchen_sink.crate_owners_trust(&owners)?;
     let deprecated = kitchen_sink.is_marked_deprecated_reason(origin).map(|d| format!("is pre-marked as DEPRECATED because {d}")).unwrap_or_default();
+    let index = kitchen_sink.index()?.crates_io_crates()?;
+    let ver = index.highest_version_by_lowercase_name(&origin.package_name_icase().as_ascii_lowercase(), false).expect("ver/d");
+    let report = kitchen_sink.repo_comparison_report_for_crate(ver.name(), ver.version());
+    drop(index);
 
     writeln!(out, "<pre>{t:#?}
 rank: {r}
@@ -454,6 +458,8 @@ pop: {pop:#?}
     for (i, o) in owners.iter().enumerate() {
         writeln!(out, "tr={:0.2} {o:?} ", trusts.get(i).copied().unwrap_or(-1.))?;
     }
+
+    writeln!(out, "repo: {report:#?}")?;
     write!(out, "</pre>")?;
     Ok(())
 }

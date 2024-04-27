@@ -490,7 +490,6 @@ status = \"deprecated\"
                     let repo = k.repository_http_url();
                     let repo_url = repo.map_or(Cow::Borrowed("the crate's repo (which you need to specify)"), |r| r.project_url.into());
                     let repo_url_esc = markdown_escape(repo_url);
-                    extended_desc = Some("If it's a newly released crate, it's possible we haven't finished indexing the repository yet.");
                     (HI, "Could not find the crate in the repository".into(),
                         format!("Make sure the main branch of {repo_url_esc} contains the `Cargo.toml` for the crate. If you have forked the crate, change the repository property in `Cargo.toml` to your fork's URL.").into(), None)
                 },
