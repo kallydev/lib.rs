@@ -112,6 +112,14 @@ naive_bytecount = "allow" # libstd should have this built-in
 redundant_pub_crate = "allow" # I don't like ambiguous pub
 missing_const_for_fn = "allow" # buggy: this shouldn't warn when self is non-const-constructible
 enum_glob_use = "allow" # autofix breaks tests that use the variants, plus I like the glob
+option_if_let_else = "allow" # closure is way worse
+significant_drop_tightening = "allow" # cool idea, but as of 1.79 it's unusable
+significant_drop_in_scrutinee = "allow" # cool idea, but as of 1.79 it's unusable
+blocks_in_conditions = "allow" # don't complain about is_some_and
+or_fun_call = "allow" # https://github.com/rust-lang/rust-clippy/issues/12724
+case_sensitive_file_extension_comparisons = "allow" # makes code too ugly
+iter_on_single_items = "allow" # `[].into_iter()` is nicer
+collapsible_if = "allow" # long lines are not more readable
 
 [profile.dev]
 opt-level = 1
