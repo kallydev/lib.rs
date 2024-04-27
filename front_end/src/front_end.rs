@@ -81,6 +81,8 @@ pub struct Page {
     // Item URL + image variant
     og_image: Option<(String, &'static str)>,
     og_section: Option<String>,
+    og_type: Option<&'static str>,
+    username: Option<String>,
 
     /// for libs.rs redir
     absolute_urls: bool,
@@ -504,6 +506,7 @@ pub fn render_static_page(out: &mut Vec<u8>, title: String, page: &Markup, rende
         local_css_data: Some("main li {margin-top:0.25em;margin-bottom:0.25em}"),
         noindex: false,
         search_meta: true,
+        og_type: Some("article"),
         ..Default::default()
     }, templates::Html(html))?;
     Ok(())

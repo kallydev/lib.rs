@@ -297,6 +297,8 @@ impl<'a> AuthorPage<'a> {
             critical_css_data: Some(include_str!("../../style/public/author.css")),
             critical_css_dev_url: Some("/author.css"),
             noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
+            username: Some(self.aut.github.login.as_str().into()),
+            og_type: Some("profile"),
             ..Default::default()
         }
     }
