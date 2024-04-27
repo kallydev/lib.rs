@@ -458,7 +458,7 @@ impl Report {
 
                 Issue::NoMatchingTag => (!needs_vcs_info, if needs_vcs_info || sha1_may_be_bad { Tagging } else { Skip }),
                 Issue::NoMatchingTagForVer(_) => (!fetch_errors && !needs_vcs_info, if needs_vcs_info && !repo_may_be_bad { Tagging } else { Skip }),
-                Issue::NoMatchingTagForSha { .. } => (!needs_vcs_info && !fuzzy_fallbacks, if repo_may_be_bad || sha1_may_be_bad || repo_may_be_bad { Skip } else { Tagging }),
+                Issue::NoMatchingTagForSha { .. } => (!needs_vcs_info && !fuzzy_fallbacks, if sha1_may_be_bad || repo_may_be_bad { Skip } else { Tagging }),
                 Issue::TagWrongSha(_) => (!needs_vcs_info, if needs_vcs_info || repo_may_be_bad { Skip } else { Tagging }),
                 Issue::ShaNotFoundInRepo(_) => (!check_technical_error && !fetch_errors && !needs_vcs_info && !repo_may_be_bad, if repo_may_be_bad { Skip } else { VCS }),
 
@@ -633,7 +633,7 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 26,
+                version: 27,
                 crate_version: Some(ver.into()),
                 repos_used: Vec::new(),
                 issues: vec![],
