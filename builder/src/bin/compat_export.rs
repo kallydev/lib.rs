@@ -16,6 +16,8 @@ async fn main() {
     let mut all = all.keys().collect::<Vec<_>>();
     all.sort();
 
+    let mut errors_seen = 0;
+
     futures::stream::iter(all)
     .for_each_concurrent(4, |lowercased_name| async move {
         if stopped() {
@@ -32,7 +34,13 @@ async fn main() {
             return;
         }
         if let Err(e) = crate_compat(crates, &origin).await {
-            eprintln!("•• {}: {e}", origin.package_name_icase());
+            for e in e.chain() {
+                eprintln!("•• {}: {e}", origin.package_name_icase());
+            }
+            errors_seen += 1;
+            if errors_seen > 100 {
+                panic!("Too many errors");
+            }
         }
     }).await;
 }
