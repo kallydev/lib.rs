@@ -173,7 +173,7 @@
         @if c.banned {
           <h3>⛔️ This crate has been hidden ⛔️</h3>
         } else {
-          <h3>This page has been removed</h3>
+          <h3>Owner of this crate does not want it to be on lib.rs</h3>
         }
         @for r in &c.blocklist_actions {
           @if let ABlockAction::Ban{why,login} = r {
