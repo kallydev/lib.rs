@@ -134,8 +134,7 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
         let (path_in_repo, sha1) = k.repository_vcs_info();
 
         let mut ko = tarball::comparator::Comparator::new(k.short_name(), k.version(), &tarball, path_in_repo, sha1, kitchen_sink.git_checkout_path());
-        ko.init(&repo_url, &stop)?;
-        let report = ko.check(&stop)?;
+        let report = ko.check(&repo_url, &stop)?;
         db.save_report_for(&report, k.short_name(), k.version())?;
         if !report.result().all_files_verified {
             log::warn!("NEW REPORT: {}@{} not verified: {report:#?}", k.short_name(), k.version());

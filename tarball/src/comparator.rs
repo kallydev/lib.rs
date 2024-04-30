@@ -646,25 +646,6 @@ impl<'a> Comparator<'a> {
         }
     }
 
-    pub fn init(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), ComprError> {
-        blocking::block_in_place(format_args!("repo-ck-{repo_url:?}"), move || {
-            let res = self.get_repo(repo_url, stop);
-            self.result_to_report(res)?;
-            if self.repository_is_gone {
-                return Ok(());
-            }
-
-            if stop.load(Acquire) > 0 {
-                return Err(ComprError::Aborted);
-            }
-
-            debug_assert!(self.sha1.is_some());
-            let res = self.parse_gitmodules();
-            self.result_to_report(res)?;
-            Ok(())
-        })
-    }
-
     // TODO: recheck commit shas and path_in_repo by getting and comparing Cargo.toml
 
     fn get_repo(&mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<(), ComprError> {
@@ -1213,8 +1194,23 @@ impl<'a> Comparator<'a> {
         Ok(score)
     }
 
+    pub fn check(mut self, repo_url: &Repo, stop: &AtomicU32) -> Result<Report, ComprError> {
+        blocking::block_in_place(format_args!("repo-ck-{repo_url:?}"), || {
+            let res = self.get_repo(repo_url, stop);
+            self.result_to_report(res)?;
+            if self.repository_is_gone {
+                return Ok(());
+            }
 
-    pub fn check(mut self, stop: &AtomicU32) -> Result<Report, ComprError> {
+            if stop.load(Acquire) > 0 {
+                return Err(ComprError::Aborted);
+            }
+
+            debug_assert!(self.sha1.is_some());
+            let res = self.parse_gitmodules();
+            self.result_to_report(res)
+        })?;
+
         blocking::block_in_place(format!("repo-ck-{}", self.crate_name), move || {
             if !self.repository_is_gone {
                 let res = self.check_inner(stop);
@@ -1686,7 +1682,7 @@ impl<'a> Comparator<'a> {
 
         if let Some((p, o)) = pub_prod.zip(orig_prod) {
             if p.name != o.name {
-                warn!("Product name diff: {} {} orig {orig_prod:?}", p.name, o.name);
+                warn!("Product name diff: {:?} {:?} orig {orig_prod:?}", p.name, o.name);
             }
         }
         Ok(())
