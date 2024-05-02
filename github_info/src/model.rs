@@ -147,11 +147,20 @@ pub struct GitCommitAuthor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommitVerification {
+    #[serde(default)]
+    verified: bool,
+    // "reason": "valid",
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitCommit {
     pub author: GitCommitAuthor,
     pub committer: GitCommitAuthor,
     // pub message: String,
     pub comment_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verification: Option<CommitVerification>,
     // tree.sha
 }
 
