@@ -242,8 +242,8 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
             description: Some("How many packages there are? How many dependencies they have? Which crate is the oldest or biggest? Is Rust usage growing?".to_owned()),
             noindex: false,
             search_meta: true,
-            critical_css_data: Some(include_str!("../../style/public/home.css")),
-            critical_css_dev_url: Some("/home.css"),
+            critical_css_data: Some(include_str!("../../style/public/globalstats.css")),
+            critical_css_dev_url: Some("/globalstats.css"),
             ..Default::default()
         }, &dl, &stats, &urler)
     })?;
