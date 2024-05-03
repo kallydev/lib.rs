@@ -2663,6 +2663,10 @@ impl KitchenSink {
         running()?;
         let user = self.gh.user_by_login(&orig_user.login).await.map_err(|e| KitchenSinkErr::UserDb(e.to_string()))?
             .ok_or_else(|| KitchenSinkErr::AuthorNotFound(orig_user.login.clone()))?;
+        if orig_user.id.is_some_and(|id| id != user.id) {
+            warn!("User ID changed {} api={:?}; db={}", orig_user.login, orig_user.id, user.id);
+            return Ok(());
+        }
         if !self.user_db.email_has_github(&commit.email).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))? {
             info!("{} => {}", commit.email, user.login);
             self.user_db.index_user(&user, Some(&commit.email), commit.name.as_deref(), fetch_time, true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))?;
