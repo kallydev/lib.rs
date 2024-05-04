@@ -492,6 +492,7 @@ fn prepare_docker(docker: &mut Docker) -> Result<(), anyhow::Error> {
             writeln!(&mut dockerfile, "RUN rustup toolchain add {}", rustc_minor_ver_to_version(v))?;
         }
     }
+    writeln!(&mut dockerfile, "RUN rustup toolchain add nightly")?;
     dockerfile.push_str("RUN rustup toolchain list\nRUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env\n");
 
     docker.build(&dockerfile)?;
@@ -518,8 +519,8 @@ fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_chann
         let _ = std::fs::create_dir(&dir);
 
         let mut cargo_toml = format!(
-            "[package]\nname=\"_____\"\nversion=\"0.0.0\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"{}\"\n",
-            c.crate_name, c.version
+            "[package]\nname=\"_____\"\nversion=\"0.0.0\"\nrust-version=\"1.{}\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"{}\"\n",
+            c.rustc_ver, c.crate_name, c.version
         );
         for (c, v) in &c.required_deps {
             use std::fmt::Write;
@@ -562,7 +563,7 @@ fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_chann
             export CARGO_TARGET_DIR=/home/rustyuser/cargo_target/$rustver;
             {{
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
-                RUSTC_BOOTSTRAP=1 timeout 20 cargo +"$rustver" -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
+                RUSTC_BOOTSTRAP=1 timeout 20 cargo +nightly -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
                 RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
                 local rustfetchver="$rustver"
