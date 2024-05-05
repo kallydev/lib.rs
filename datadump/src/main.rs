@@ -195,7 +195,7 @@ async fn main() {
                         "categories.csv" | // got my own categories
                         "metadata.json" | "README.md" | // not relevant
                         "import.sql" | "export.sql" | "schema.sql" | // NoSQL
-                        "metadata.csv"
+                        "metadata.csv" | "default_versions.csv"
                         => eprintln!("skip"),
                         p => eprintln!("Ignored unexpected file {p}"),
                     };

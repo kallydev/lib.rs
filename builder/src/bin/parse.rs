@@ -764,6 +764,21 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (77, "slice_group_by"),
 (78, "io_error_from_try_reserve"),
 (78, "read_shared_stdin"),
+(79, "absolute_path"),
+(79, "cstr_count_bytes"),
+(79, "from_iterator_for_tuple"),
+(79, "generic_nonzero"),
+(79, "io_error_downcast"),
+(79, "nonzero_div_assign"),
+(79, "pointer_is_aligned"),
+(79, "proc_macro_byte_character"),
+(79, "proc_macro_c_str_literals"),
+(79, "slice_ptr_is_empty_nonnull"),
+(79, "slice_ptr_len"),
+(79, "slice_split_at_unchecked"),
+(79, "stdarch_neon_sha3"),
+(79, "unchecked_math"),
+(79, "utf8_chunks"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

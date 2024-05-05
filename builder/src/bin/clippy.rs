@@ -85,7 +85,7 @@ RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
 USER rustyuser
 WORKDIR /home/rustyuser
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain beta --verbose # 1.78b
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.78.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup component add clippy
 RUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env
