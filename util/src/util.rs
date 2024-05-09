@@ -6,6 +6,8 @@ pub use rustc_hash::FxHasher;
 pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxHasherBuilder>;
 pub type FxHashSet<V> = std::collections::HashSet<V, FxHasherBuilder>;
 
+pub mod error;
+
 mod push_in_cap;
 pub use push_in_cap::*;
 

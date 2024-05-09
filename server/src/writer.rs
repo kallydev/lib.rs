@@ -1,3 +1,4 @@
+use util::error::IntoIoError;
 use actix_web::web::Bytes;
 use futures::channel::mpsc;
 use futures::sink::SinkExt;
@@ -25,10 +26,7 @@ where E: Send + Sync + 'static
         let sent = self.sender.send(Ok(Bytes::copy_from_slice(d)));
         let _g = self.rt.enter();
         futures::executor::block_on(sent)
-            .map_err(|e| {
-                eprintln!("write failed: {e}");
-                io::Error::new(io::ErrorKind::BrokenPipe, e)
-            })?;
+            .map_err(|e| io::ErrorKind::BrokenPipe.into_io_error_with(e))?;
         Ok(len)
     }
 
@@ -40,10 +38,7 @@ where E: Send + Sync + 'static
         let flushed = self.sender.flush();
         let _g = self.rt.enter();
         futures::executor::block_on(flushed)
-            .map_err(|e| {
-                eprintln!("flush failed: {e}");
-                io::Error::new(io::ErrorKind::BrokenPipe, e)
-            })
+            .map_err(|e| io::ErrorKind::BrokenPipe.into_io_error_with(e))
     }
 }
 

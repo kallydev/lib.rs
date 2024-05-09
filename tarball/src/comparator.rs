@@ -1,3 +1,4 @@
+use util::error::IntoIoError;
 use ahash::{HashMap, HashSet};
 use cargo_toml::{AbstractFilesystem, Manifest, Product};
 use chrono::{DateTime, Utc};
@@ -2049,7 +2050,7 @@ impl CompareDb {
 
     pub fn report_for(&self, crate_name: &str, crate_version: &str) -> io::Result<Report> {
         let data = std::fs::read(self.path(crate_name, crate_version)?)?;
-        let mut report: Report = serde_json::from_slice(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        let mut report: Report = serde_json::from_slice(&data).map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
         if report.crate_version.is_none() {
             report.crate_version = Some(crate_version.into());
         }
@@ -2057,7 +2058,7 @@ impl CompareDb {
     }
 
     pub fn save_report_for(&self, report: &Report, crate_name: &str, crate_version: &str) -> io::Result<()> {
-        let data = serde_json::to_vec(report).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+        let data = serde_json::to_vec(report).map_err(|e| io::ErrorKind::InvalidInput.into_io_error_with(e))?;
         std::fs::write(self.path(crate_name, crate_version)?, data)
     }
 }

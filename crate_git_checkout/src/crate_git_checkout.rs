@@ -1,3 +1,4 @@
+use util::error::IntoIoError;
 pub use crate::iter::HistoryIter;
 use cargo_toml::{Inheritable, Manifest, Package};
 use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RepositoryInitOptions};
@@ -591,13 +592,11 @@ impl GitFS<'_, '_> {
         };
         if git_repo_path != Path::new("") { // get_path doesn't allow ""
             self.root.get_path(git_repo_path)
-                .map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?
-                .to_object(self.repo).map_err(|e| {
-                    io::Error::new(io::ErrorKind::InvalidData, e)
-                })
+                .map_err(|e| io::ErrorKind::NotFound.into_io_error_with(e))?
+                .to_object(self.repo).map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))
         } else {
             self.repo.find_object(self.root.id(), Some(ObjectType::Tree))
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+                .map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))
         }
     }
 }
@@ -606,7 +605,7 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
     fn file_names_in(&self, dir_path: &str) -> Result<HashSet<Box<str>>, io::Error> {
         let path = self.abs_path(dir_path).ok_or(io::ErrorKind::InvalidInput)?;
         let tree = self.root_get_path(&path)?.peel_to_tree()
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+            .map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
 
         let res = tree.into_iter().filter_map(|entry| {
             Some(entry.name()?.into())
@@ -619,7 +618,7 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
             let mut path = self.abs_path(rel_path).ok_or(cargo_toml::Error::Other("bad path"))?;
             path.push("Cargo.toml");
             let blob = self.root_get_path(&path)?.peel_to_blob()
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+                .map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
             return Ok((Manifest::from_slice(blob.content())?, path));
         }
         // 8 because it's quadratic, and I can't be bothered to cache the parent dirs
