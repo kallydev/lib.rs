@@ -58,7 +58,9 @@ impl<'a> AuthorPage<'a> {
 
         let social = kitchen_sink.github_social(&aut.github.login).await.unwrap_or_default();
 
-        let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter().partition(|c| c.invited_by_github_id.is_none());
+        let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter()
+            .filter(|r| r.deleted_at.is_none())
+            .partition(|c| c.invited_by_github_id.is_none());
         let founder_total = founder.len();
         let member_total = member.len();
         pick_top_n_unstable_by(&mut founder, 300, |a, b| b.latest_release.cmp(&a.latest_release));
@@ -87,6 +89,8 @@ impl<'a> AuthorPage<'a> {
             if krate.is_spam() || krate.is_yanked() {
                 continue;
             }
+            debug_assert!(ownership.deleted_at.is_none());
+
             let kw_base_relevance = if *updated_long_time_ago || krate.maintenance() == MaintenanceStatus::Deprecated { 0.5 } else { 2. };
             for (i, k) in krate.keywords().iter().enumerate() {
                 let k = synonyms.normalize(k, 1);
