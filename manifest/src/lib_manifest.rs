@@ -9,7 +9,7 @@ use toml_edit::{DocumentMut, Item, Table};
 use util::{PushString, SmolStr};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(debug_assertions, derive(PartialEq))]
+#[cfg_attr(debug_assertions, derive(PartialEq, Eq))]
 pub struct Detail {
     /// key=="" means before all of them (hack to avoid reindexing everything again)
     pub key: SmolStr,
@@ -17,7 +17,7 @@ pub struct Detail {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(debug_assertions, derive(PartialEq))]
+#[cfg_attr(debug_assertions, derive(PartialEq, Eq))]
 pub struct DetailedFeatures {
     pub features: Vec<Detail>,
 

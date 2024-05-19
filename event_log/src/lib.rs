@@ -100,7 +100,7 @@ pub struct EventBatch<'sub, T: DeserializeOwned + Serialize + Clone> {
 }
 
 impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
-    pub fn is_empty(&mut self) -> bool {
+    #[must_use] pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
 
@@ -174,7 +174,7 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
     pub async fn next_batch(&mut self, batch_size: usize) -> Result<EventBatch<'_, T>> {
         let mut wait = 2;
         loop {
-            let mut batch = blocking::block_in_place(format_args!("batch w={wait}"), || {
+            let batch = blocking::block_in_place(format_args!("batch w={wait}"), || {
                 self.fetch_batch(batch_size)
             })?;
             if !batch.is_empty() {

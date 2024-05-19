@@ -1766,11 +1766,10 @@ impl<'a> Comparator<'a> {
                     has_skipped = prev_equal.is_some();
                     prev_equal = Some(l);
                     continue;
-                } else {
-                    prev_equal = None;
-                    has_skipped = false;
-                    is_in_equal = true;
                 }
+                prev_equal = None;
+                has_skipped = false;
+                is_in_equal = true;
             } else {
                 is_in_equal = false;
             }
