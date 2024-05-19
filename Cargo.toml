@@ -50,7 +50,7 @@ crates-index = { version = "=2.5.1", default-features = false, features = ["git"
 cargo_toml = { version = "0.20", features = ["features"] }
 reqwest = { version = "0.12.4", features = ["blocking", "brotli", "gzip", "json"] }
 rusqlite = "0.31.0"
-itertools = "0.12"
+itertools = "0.13"
 brotli = "5"
 heck = "0.5"
 
