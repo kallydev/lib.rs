@@ -597,6 +597,23 @@ impl CrateDb {
         })
     }
 
+    pub async fn deleted_owners_of_crate(&self, origin: &Origin) -> FResult<Vec<u32>> {
+        let origin_str = origin.to_str();
+        self.with_read("owners_of_crate", move |conn| {
+            let mut query = conn.prepare_cached(r#"SELECT ac.github_id
+                FROM author_crates2 ac
+                JOIN crates c ON c.id = ac.crate_id
+                WHERE c.origin = ?1 AND ac.deleted_at IS NOT NULL
+                LIMIT 2000
+            "#).map_err(|e| Error::Db(e, "aoc"))?;
+            let q = query.query_map([&origin_str], |row| {
+                let github_id: u32 = row.get(0)?;
+                Ok(github_id)
+            })?;
+            Ok(q.filter_map(|x| x.map_err(|e| error!("by o={origin_str}: {e}")).ok()).collect())
+        }).await
+    }
+
     pub fn all_crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
         self.with_read("crates_of_author", move |conn| {
             let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), min(cv.created), deleted_at, c.ranking

@@ -575,7 +575,7 @@ impl KitchenSink {
             yearly: AllDownloads::new(data_path),
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).kontext("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
-            crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*14)).kontext("tmp1")?,
+            crates_io_owners_cache: TempCache::new(data_path.join("cio-owners.tmp"), Duration::from_secs(3600*24*7)).kontext("tmp1")?,
             crates_io_ids_to_github_mapping: TempCache::new(data_path.join("cio-ids.tmp"), Duration::ZERO).kontext("tmp1")?,
             depender_changes: TempCache::new(data_path.join("deps-changes3.tmp"), Duration::ZERO).kontext("tmp2")?,
             stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).kontext("tmp3")?,
@@ -4412,7 +4412,7 @@ impl KitchenSink {
         self.crate_db.all_crates_of_github_id(github_id).kontext("Getting crates by GitHub owner")
     }
 
-    fn owners_from_audit(current_owners: Vec<CrateOwner>, meta: CrateMetaFile) -> Vec<CrateOwner> {
+    fn owners_from_audit(current_owners: Vec<CrateOwner>, meta: CrateMetaFile, deleted_owners_github_ids: &[u32]) -> Vec<CrateOwner> {
         let mut current_owners_by_login: HashMap<_, _> = current_owners.into_iter().map(|o| (o.crates_io_login.to_ascii_lowercase(), o)).collect();
 
         // latest first
@@ -4429,8 +4429,12 @@ impl KitchenSink {
                     o.last_seen_at = Some(a.time);
                 }
             } else {
+                let github_id = a.user.github_id();
+                if github_id.is_some_and(|gh| deleted_owners_github_ids.contains(&gh)) {
+                    continue;
+                }
                 current_owners_by_login.insert(a.user.login.to_ascii_lowercase(), CrateOwner {
-                    github_id: a.user.github_id(),
+                    github_id,
                     kind: OwnerKind::User,
                     url: Some(format!("https://github.com/{}", a.user.login).into()),
                     crates_io_login: a.user.login,
@@ -4537,9 +4541,10 @@ impl KitchenSink {
                     owners.retain(|o| !not_a_personal_login(&o.crates_io_login));
                     owners
                 } else {
-                    let (current_owners, meta) = futures::try_join!(current_owners, self.crates_io_meta(crate_name))
+                    let deleted_owners = self.crate_db.deleted_owners_of_crate(origin).map(|res| res.kontext("Owners db borked"));
+                    let (current_owners, meta, deleted) = futures::try_join!(current_owners, self.crates_io_meta(crate_name), deleted_owners)
                         .kontext("Can't fetch crate audit from crates.io API")?;
-                    let mut res = Self::owners_from_audit(current_owners, meta);
+                    let mut res = Self::owners_from_audit(current_owners, meta, &deleted);
                     // TODO: check the db if the user was removed
                     res.iter_mut().for_each(|o| if not_a_personal_login(&o.crates_io_login) { o.not_a_person = true; });
                     res

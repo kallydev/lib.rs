@@ -43,7 +43,7 @@
               }
             }
           } else {
-            Member
+            @if *total_owners_count > 1 {Member} else {Maintainer}
             @if let Some(d) = r.invited_at {
               since @AuthorPage::format_month(&d)
               @if !k.is_yanked() && k.maintenance() != MaintenanceStatus::Deprecated && k.maintenance() != MaintenanceStatus::LookingForMaintainer && k.maintenance() != MaintenanceStatus::PassivelyMaintained {

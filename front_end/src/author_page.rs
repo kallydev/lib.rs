@@ -220,6 +220,14 @@ impl<'a> AuthorPage<'a> {
         self.rustacean.as_ref().and_then(|r| r.name.as_deref())
     }
 
+    pub(crate) fn co_owns_label(&self) -> &'static str {
+        if self.member_crates.iter().all(|c| c.total_owners_count == 1) {
+            "Took over"
+        } else {
+            "Co-owns"
+        }
+    }
+
     fn github_mastodon_link(&self) -> Option<(Cow<'_, str>, Cow<'_, str>)> {
         let s = self.social.iter().find(|i| i.provider == "mastodon")?;
         let url = Url::parse(&s.url).ok()?;
