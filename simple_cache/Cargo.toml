@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 quick-error = "2"
-serde_json = "1.0.52"
+serde_json = "1.0.117"
 serde.workspace = true
 rusqlite.workspace = true
 thread_local = "1.0.1"

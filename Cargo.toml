@@ -46,12 +46,12 @@ regex = { version = "1.10.0", default-features = false, features = ["std", "unic
 tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
 chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
 tracing = { version = "0.1.37", features = ["log-always"] }
-crates-index = { version = "=2.5.1", default-features = false, features = ["git", "parallel"] }
+crates-index = { version = "3.0.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.20", features = ["features"] }
 reqwest = { version = "0.12.4", features = ["blocking", "brotli", "gzip", "json"] }
 rusqlite = "0.31.0"
 itertools = "0.13"
-brotli = "5"
+brotli = "6"
 heck = "0.5"
 
 [workspace.lints.rust]
@@ -67,6 +67,8 @@ trivial_numeric_casts = "warn"
 # single_use_lifetimes = "warn" # it's buggy
 meta_variable_misuse = "warn"
 keyword_idents = "deny"
+redundant_lifetimes = "warn"
+unnameable_types = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -100 }

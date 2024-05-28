@@ -5,7 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-anyhow = "1.0.65"
+anyhow = "1.0.86"
 cargo_toml = { workspace = true }
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.5" }
 hex = { version = "0.4.3", features = ["serde"] }
@@ -23,16 +23,16 @@ manifest = { path = "../manifest" }
 blocking = { path = "../blocking" }
 sha1 = "0.10.6"
 crossbeam-channel = "0.5.12"
-gix-submodule = "0.10.0"
-gix-config = "0.36.0"
+gix-submodule = "0.11"
+gix-config = "0.37.0"
 ahash = "0.8.11"
 repo_url = { version = "0.3.3", path = "../repo_url" }
 similar = "2.5.0"
 chrono.workspace = true
 unicode-normalization = "0.1.21"
 cargo-lock = "9.0.0"
-toml = "0.8.12"
-deunicode = "1.4.4"
+toml = "0.8.14"
+deunicode = "1.6.0"
 
 [dev-dependencies]
 repo_url = { path = "../repo_url", version = "0.3.3" }
