@@ -191,7 +191,10 @@ impl ArchiveChecker {
             .filter_map(deunicode_char)
             .collect()) {
             warn!("Duplicate path {path:?} among {:?}", self.dupe_paths_check);
-            return Err("duplicate path");
+            let file_name = safe_charset.rsplit_once('/').map(|(_, x)| x).unwrap_or(safe_charset);
+            if !file_name.eq_ignore_ascii_case("readme.md") {
+                return Err("duplicate path");
+            }
         }
 
         let Some(file_name) = path.file_name() else {
