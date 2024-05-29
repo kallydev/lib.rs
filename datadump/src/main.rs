@@ -133,7 +133,7 @@ async fn main() {
                 date_of_file_str = date_of_file.to_string();
                 if last_fetch_job.as_ref().is_some_and(|j| j == &date_of_file_str) {
                     eprintln!("Already fetched dump from {date_of_file_str}; skipping");
-                    return Ok(None);
+                    return Ok::<_, BoxErr>(None);
                 }
 
                 eprintln!("Fetching from net with date {date_of_file_str}");
@@ -480,6 +480,9 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
             start_use.added += 1;
             // owners are supposed to add up to 1, so that a one crate with lots of owners doesn't create lots of users, only one "user"
             let owners = owners.get(&by_crate_id).map(Vec::as_slice).unwrap_or_default();
+            if owners.is_empty() {
+                continue;
+            }
             let per_owner_weight = 1. / owners.len() as f32;
             for o in owners {
                 *start_use.by_owner.entry((o.owner_id, o.owner_kind)).or_default() += per_owner_weight;
@@ -499,9 +502,11 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         let mut by_day: Vec<_> = by_day.into_iter().collect();
         by_day.sort_unstable_by_key(|a| a.0);
 
+        let versions = versions.get(&dep_crate_id).map(|v| v.as_slice()).unwrap_or_default();
         let crates_own_owners: HashSet<_> = owners.get(dep_crate_id).map(Vec::as_slice).unwrap_or_default()
             .iter().map(|o| (o.owner_id, o.owner_kind))
             .chain([(362.try_into().unwrap(), 1), (21274.try_into().unwrap(), 0)]) // rust-bus doesn't count
+            .chain(versions.iter().filter_map(|v| v.published_by).map(|by_id| (by_id, 0)))
             .collect();
         let mut users_aggregate = HashMap::<(NonZeroU32, u8), f64>::new();
         let deps_by_day = by_day.into_iter().map(|(at, DepChangeAggregator { added, removed, expired, by_owner })| {
@@ -706,6 +711,8 @@ struct CrateVersionRowMin {
     id: CrateVersionId,
     num: SmolStr, // ver
     yanked: bool,
+    // API audit calls are still needed to get yanks
+    published_by: Option<NonZeroU32>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -725,7 +732,7 @@ struct CrateVersionRow<'a> {
     #[serde(borrow)]
     links: Option<&'a str>,
     num: SmolStr, // ver
-    published_by: Option<u32>,
+    published_by: Option<NonZeroU32>,
     rust_version: Option<&'a str>,
     updated_at: &'a str,
     yanked: char,
@@ -746,6 +753,7 @@ fn parse_versions(file: impl Read) -> Result<VersionsMap, BoxErr> {
             id: row.id,
             num: row.num,
             yanked: row.yanked == 't',
+            published_by: row.published_by,
         });
     }
     Ok(out)
