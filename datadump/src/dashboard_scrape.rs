@@ -3,6 +3,7 @@ use std::io;
 use std::path::Path;
 
 pub async fn refresh_usage(path: &Path) -> Result<(), anyhow::Error> {
+    // https://p.datadoghq.com/sb/3a172e20-e9e1-11ed-80e3-da7ad0900002-973f4c1011257befa8598303217bfe3a
     let url = "https://p.datadoghq.com/dashboard/shared_widget_update/3a172e20-e9e1-11ed-80e3-da7ad0900002-973f4c1011257befa8598303217bfe3a/3303264091969212?preferred_time_frame=1w";
     let json = reqwest::get(url).await?.error_for_status()?.text().await?;
     let data = scrap(&json).ok_or_else(|| anyhow::format_err!("Can't find data in JSON\n{json}"))?;
@@ -11,9 +12,11 @@ pub async fn refresh_usage(path: &Path) -> Result<(), anyhow::Error> {
 }
 
 fn dump_csv(path: &Path, data: &HashMap<(u16, bool), u64>) -> io::Result<()> {
-    let csv: String = data.iter().map(|((ver, is_nightly), cnt)| {
+    let mut csv: Vec<String> = data.iter().map(|((ver, is_nightly), cnt)| {
         format!("{},{},{}\n", ver, if *is_nightly { "n" } else { "" }, cnt)
     }).collect();
+    csv.sort_unstable();
+    let csv = csv.into_iter().collect::<String>();
     std::fs::write(path, csv)
 }
 
