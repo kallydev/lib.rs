@@ -127,7 +127,7 @@ async fn main() {
                     if lastmod > Utc::now() - chrono::Duration::try_seconds(48 * 3600).unwrap() {
                         date_of_file = lastmod;
                     } else {
-                        anyhow::bail!("last-modified says {lastmod}; db dump became stale?");
+                        eprintln!("ERROR: last-modified says {lastmod}; db dump became stale?");
                     }
                 }
                 date_of_file_str = date_of_file.to_string();
