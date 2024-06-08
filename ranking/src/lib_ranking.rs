@@ -424,7 +424,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
         .map(|d| dep_score_base + d * (1.-dep_score_base))
         .product::<f32>());
 
-    let external_usage = cr.traction_stats.map_or(1., |t| t.external_usage);
+    let external_usage = cr.traction_stats.map_or(0.9, |t| t.external_usage);
 
     // Low numbers are just bots/noise.
     let downloads = (f64::from(cr.downloads_per_month) - 150.).max(0.) + 150.;
