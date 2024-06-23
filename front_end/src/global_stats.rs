@@ -27,6 +27,7 @@ pub struct GlobalStats {
 
     pub(crate) hs_releases: Histogram,
     pub(crate) hs_sizes: Histogram,
+    pub(crate) hs_bandwidth_sizes: Histogram,
     pub(crate) hs_deps1: Histogram,
     pub(crate) hs_deps2: Histogram,
     pub(crate) hs_rev_deps: Histogram,
@@ -156,7 +157,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
 
     let rev_deps = kitchen_sink.crates_io_all_rev_deps_counts().await?;
     let mut hs_rev_deps = Histogram::new(rev_deps, true,
-        &[0,1,2,5,15,50,100,250,500,750,1000,2500,5000,10000,15000,20000,50000],
+        &[0,1,2,5,15,50,100,300,1000,2500,5000,10000,20000,50000],
         |n| if n > 2 {format!("≥{n}")} else {n.to_string()});
 
     hs_rev_deps.buckets.iter_mut().take(5).for_each(|b| b.examples.truncate(5));
@@ -195,6 +196,13 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
 
     let start_week_offset = start.ordinal0() / 7;
     let total_crate_num = index.number_of_all_crates()? as u32;
+    let mut hs_bandwidth_sizes = Histogram::new(kitchen_sink.get_stats_histogram("bandwidth_sizes")?.expect("hs_bandwidth_sizes"), true, &[1,10,100,1_000,10_000,100_000,1_000_000,5_000_000,10_000_000], |n| {
+        let mut t = format_bytes((n as u64) * 1_000_000);
+        t.insert(0, '≥'); t
+    });
+
+    hs_bandwidth_sizes.buckets.iter_mut().enumerate().for_each(|(i, c)| c.examples.truncate(i+3)); // small = boring
+
     let mut tmp_sum = 0;
     let stats = GlobalStats {
         total_crate_num,
@@ -207,12 +215,12 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         dl_per_day_last_year: (downloads_last_year.0 / 5, downloads_last_year.1 / 2),
         max_downloads_per_week,
         dl_grid_line_every,
-
         hs_releases: Histogram::new(kitchen_sink.get_stats_histogram("releases")?.expect("hs_releases"), true, &[1,2,4,8,16,32,50,100,500], |n| if n > 2 {format!("≥{n}")} else {n.to_string()}),
-        hs_sizes: Histogram::new(kitchen_sink.get_stats_histogram("sizes")?.expect("hs_sizes"), true, &[1,10,50,100,500,1_000,5_000,10_000,20_000], |n| {
-            let mut t = format_bytes(n*1024);
+        hs_sizes: Histogram::new(kitchen_sink.get_stats_histogram("sizes")?.expect("hs_sizes"), false, &[1,10,50,100,500,1_000,5_000,10_000,50_000,150_000], |n| {
+            let mut t = format_bytes((n as u64) * 1_000);
             t.insert(0, '≤'); t
         }),
+        hs_bandwidth_sizes,
         hs_deps1, hs_deps2,
         hs_maintenance: Histogram::new(kitchen_sink.get_stats_histogram("maintenance")?.expect("hs_maintenance"), false, &[0, 1, 5, 26, 52, 52*2, 52*3, 52*5, 52*7, 52*10], |n| match n {
             0 => "one-off".to_string(),
@@ -813,7 +821,7 @@ fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start:
         *n = sum;
     }
     let mut hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
-    hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(6)); // normal amount of crates is boring
+    hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(5)); // normal amount of crates is boring
     Ok((total_owners_at_month, hs_owner_crates))
 }
 
@@ -924,11 +932,13 @@ impl Histogram {
     Numeric::english().format_int(num)
 }
 
-#[must_use] pub(crate) fn format_bytes(bytes: u32) -> String {
+#[must_use] pub(crate) fn format_bytes(bytes: u64) -> String {
     let (num, unit) = match bytes {
-        0..=1_000_000 => ((bytes + 999) / 1024, "KB"),
-        0..=9_999_999 => return format!("{}MB", f64::from((bytes + 250_000) / 500_000) * 0.5),
-        _ => ((bytes + 500_000) / 1_000_000, "MB"),
+        0..=        999_999 => ((bytes + 999) / 1000, "KB"),
+        0..=      9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
+        0..=    999_999_999 => ((bytes + 500_000) / 1_000_000, "MB"),
+        0..=999_999_999_999 => return format!("{}GB", ((bytes + 250_000_000) / 500_000_000) as f64 * 0.5),
+        _ => ((bytes + 500_000_000_000) / 1_000_000_000_000, "TB"),
     };
     format!("{}{unit}", Numeric::english().format_int(num))
 }

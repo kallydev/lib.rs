@@ -108,41 +108,47 @@
 <p>Lib.rs has indexed @stats.total_crate_num crates.</p>
 
     </section>
-    <section>
-        <h2>Histograms</h2>
+    <section id="crates-stats-histograms">
+        <h2>Dependencies</h2>
         <section id="num-deps">
             <h3>Number of direct dependencies</h3>
             <p>Number of libraries explicitly used by each crate. Includes dev, build-time and optional dependencies.</p>
             @:histogram_html(&stats.hs_deps1, 0, url, url_for_crate_name)
             @:histogram_html(&stats.hs_deps2, 5, url, url_for_crate_name)</section>
-        <section>
-            <h3>Crate size (KB)</h3>
-            <p>Amount of data downloaded as a compressed tarball. Size of code + bundled data files. Individual crate pages show size of uncompressed code.</p>
-            @:histogram_html(&stats.hs_sizes, 5, url, url_for_crate_name)</section>
-        <section>
-            <h3>Number of releases per crate</h3>
-            <p>Number of unique versions of each crate, excluding yanked versions.</p>
-            @:histogram_html(&stats.hs_releases, 5, url, versions_for_crate_name)</section>
-        <section id="crate-age">
-            <h3>Age</h3>
-            <p>Time since crate's first release.</p>
-            @:histogram_html(&stats.hs_age, 5, url, url_for_crate_name)</section>
-        <section>
-            <h3>How long a crate has been in development</h3>
-            <p>Time between its oldest and newest release.</p>
-            @:histogram_html(&stats.hs_maintenance, 5, url, versions_for_crate_name)</section>
-        <section>
-            <h3>Time without any updates</h3>
-            <p>Time since crate's most recent release. Keep in mind that some crates can be "done" and not need regular updates.</p>
-            @:histogram_html(&stats.hs_languish, 5, url, url_for_crate_name)</section>
         <section id="rev-deps">
             <h3>Number of transitive reverse dependencies (popularity)</h3>
             <p>How often each library crate is used as a dependency in other crates, directly or indirectly. Includes dev, build-time, and optional dependencies.</p>
             @:histogram_html(&stats.hs_rev_deps, 10, url, url_for_rev_deps)</section>
+        <h2>Development</h2>
+        <section id="crate-time-in-dev">
+            <h3>How long a crate has been in development</h3>
+            <p>Time between its oldest and newest release.</p>
+            @:histogram_html(&stats.hs_maintenance, 5, url, versions_for_crate_name)</section>
+        <section id="time-without-updates">
+            <h3>Time without any updates</h3>
+            <p>Time since crate's most recent release. Keep in mind that some crates can be "done" and not need regular updates.</p>
+            @:histogram_html(&stats.hs_languish, 5, url, url_for_crate_name)</section>
+        <section id="crate-age">
+            <h3>Age</h3>
+            <p>Time since crate's first release.</p>
+            @:histogram_html(&stats.hs_age, 5, url, url_for_crate_name)</section>
+        <section id="releases-per-crate">
+            <h3>Number of releases per crate</h3>
+            <p>Number of unique versions of each crate, excluding yanked versions.</p>
+            @:histogram_html(&stats.hs_releases, 5, url, versions_for_crate_name)</section>
         <section id="crates-per-user">
             <h3>Number of crates per user</h3>
             <p>How many crates a single account (user or team) owns. Excluding all other people in the world who have 0 crates.</p>
             @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crate_owner_by_github_login)</section>
+        <h2>Sizes</h2>
+        <section id="crate-sizes">
+            <h3>Crate size (KB)</h3>
+            <p>Amount of data downloaded as a compressed tarball. Size of code + bundled data files. Individual crate pages show size of uncompressed code.</p>
+            @:histogram_html(&stats.hs_sizes, 5, url, url_for_crate_name)</section>
+        <section id="crate-bandwidth">
+            <h3>Crate total bandwidth (GB)</h3>
+            <p>Amount of data downloaded as a compressed tarball &times; number of downloads per month.</p>
+            @:histogram_html(&stats.hs_bandwidth_sizes, 10, url, url_for_crate_name)</section>
     </section>
 
     <section id="categories">
