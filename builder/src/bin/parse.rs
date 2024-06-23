@@ -779,6 +779,20 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (79, "stdarch_neon_sha3"),
 (79, "unchecked_math"),
 (79, "utf8_chunks"),
+(80, "binary_heap_as_slice"),
+(80, "boxed_slice_into_iter"),
+(80, "boxed_str_from_iter"),
+(80, "byte_slice_trim_ascii"),
+(80, "div_duration"),
+(80, "ip_bits"),
+(80, "lazy_cell"),
+(80, "more_rc_default_impls"),
+(80, "non_null_convenience"),
+(80, "option_take_if"),
+(80, "seek_seek_relative"),
+(80, "size_of_prelude"),
+(80, "slice_flatten"),
+(80, "split_at_checked"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {

@@ -43,24 +43,18 @@ RUN rustup set profile minimal
 const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    35+4,
-    40+4,
-    45+4,
-    50+4,
-    55+4,
-    56+4,
-    58+4,
-    60+4,
-    62+4,
-    64+4,
-    66+4,
-    67+4,
-    68+4,
-    69+4,
-    70+4,
-    71+4,
-    72+4,
-    73+4,
+    40,
+    50,
+    55,
+    60,
+    65,
+    67,
+    69,
+    71,
+    73,
+    75,
+    77,
+    79,
 ];
 
 mod parse;
