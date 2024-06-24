@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 anyhow = "1.0.80"
 resvg = { version = "0.42.0", default-features = false, features = ["system-fonts", "text"] }

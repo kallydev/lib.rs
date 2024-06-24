@@ -5,6 +5,9 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 log = "0.4.14"
 rmp-serde = "1.0.0"

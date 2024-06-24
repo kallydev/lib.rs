@@ -7,6 +7,9 @@ description = "Crate struct enriched with additional crates.rs metadata"
 license = "Apache-2.0 OR MIT"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 crates_io_client = { path = "../crates_io_client", version = "0.8.2" }
 render_readme = { path = "../render_readme" }

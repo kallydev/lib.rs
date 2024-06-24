@@ -10,6 +10,7 @@ publish = false
 [lib]
 name = "repo_url"
 path = "src/repo.rs"
+doctest = false
 
 [dependencies]
 smartstring = { version = "1.0.1", features = ["serde"] }

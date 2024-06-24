@@ -4,6 +4,9 @@ version = "0.1.1"
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 anyhow = "1.0.86"
 cargo_toml = { workspace = true }

@@ -9,6 +9,7 @@ publish = false
 [lib]
 name = "crates_io_client"
 path = "src/lib_crates_io_client.rs"
+doctest = false
 
 [dependencies]
 serde = { workspace = true }

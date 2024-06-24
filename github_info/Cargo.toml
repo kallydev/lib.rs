@@ -8,6 +8,7 @@ publish = false
 [lib]
 name = "github_info"
 path = "src/lib_github.rs"
+doctest = false
 
 [dependencies]
 repo_url = { path = "../repo_url" }

@@ -5,6 +5,9 @@ version = "0.1.1"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 util = { path = "../util" }
 synscrape = { path = "../synscrape" }

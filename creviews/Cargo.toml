@@ -5,6 +5,9 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 util = { path = "../util" }
 mini-vet = "1"

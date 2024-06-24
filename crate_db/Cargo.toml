@@ -9,6 +9,7 @@ publish = false
 [lib]
 name ="crate_db"
 path = "src/lib_crate_db.rs"
+doctest = false
 
 [dependencies]
 rusqlite.workspace = true

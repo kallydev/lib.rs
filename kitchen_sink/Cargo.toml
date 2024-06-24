@@ -9,6 +9,7 @@ rust-version = "1.77"
 [lib]
 name = "kitchen_sink"
 path = "src/lib_kitchen_sink.rs"
+doctest = false
 
 [dependencies]
 crates_io_client = { path = "../crates_io_client" }

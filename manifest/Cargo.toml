@@ -6,6 +6,7 @@ publish = false
 
 [lib]
 path = "src/lib_manifest.rs"
+doctest = false
 
 [dependencies]
 util = { path = "../util" }

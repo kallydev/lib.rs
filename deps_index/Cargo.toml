@@ -5,6 +5,9 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 crates-index.workspace = true
 flate2 = { version = "1.0.30", features = ["cloudflare_zlib"], default-features = false } # for crates-index

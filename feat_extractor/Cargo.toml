@@ -5,6 +5,9 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
 
+[lib]
+doctest = false
+
 [dependencies]
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }

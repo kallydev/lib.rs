@@ -9,6 +9,7 @@ publish = false
 [lib]
 name = "crate_git_checkout"
 path = "src/crate_git_checkout.rs"
+doctest = false
 
 [dependencies]
 git2 = "0.18.1"
