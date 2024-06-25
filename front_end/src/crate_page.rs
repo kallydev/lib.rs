@@ -54,6 +54,7 @@ pub struct CratePage<'a> {
     pub(crate) markup: &'a Renderer,
     pub(crate) top_keyword: Option<(u32, String)>,
     pub(crate) crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
+    fediverse_creator: Option<String>,
     /// own, deps (tarball, uncompressed source); last one is sloc
     pub(crate) sizes: Option<CrateSizes>,
     pub(crate) lang_stats: Option<(usize, Stats)>,
@@ -188,11 +189,10 @@ impl<'a> CratePage<'a> {
         let has_reviews = !vet_reviews.is_empty() || !crev_reviews.is_empty();
 
         // trust >20 is about top 2000 authors
-        let min_trust = if has_verified_repository_link || has_reviews { 16. } else { 23. };
+        let min_trust = if has_verified_repository_link || has_reviews { 15. } else { 25. };
         let any_owner_is_trusted = crate_owners_and_contributors.0.iter().chain(&crate_owners_and_contributors.1).filter_map(|c| c.trust).any(move |t| t > min_trust);
-        // dl >1500 is top 15000 crates
-        let looks_barely_used = downloads_per_month_or_equivalent.unwrap_or(0) < 1500;
-        let nofollow = looks_barely_used && !any_owner_is_trusted;
+        let has_low_traffic = downloads_per_month_or_equivalent.unwrap_or(0) < 3500;
+        let nofollow = has_low_traffic && !any_owner_is_trusted;
 
         let mut suspicious_binary_files = blocking::block_in_place("sus", || kitchen_sink.get_suspicious_binary_files(origin, ver.version())).kontext("Checking for binaries in tarball")?;
         suspicious_binary_files.iter_mut().take(10).for_each(|f| {
