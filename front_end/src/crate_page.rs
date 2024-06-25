@@ -54,7 +54,7 @@ pub struct CratePage<'a> {
     pub(crate) markup: &'a Renderer,
     pub(crate) top_keyword: Option<(u32, String)>,
     pub(crate) crate_owners_and_contributors: (Vec<CrateAuthor>, Vec<CrateAuthor>, usize),
-    fediverse_creator: Option<String>,
+    fediverse_creators: Vec<String>,
     /// own, deps (tarball, uncompressed source); last one is sloc
     pub(crate) sizes: Option<CrateSizes>,
     pub(crate) lang_stats: Option<(usize, Stats)>,
@@ -194,6 +194,16 @@ impl<'a> CratePage<'a> {
         let has_low_traffic = downloads_per_month_or_equivalent.unwrap_or(0) < 3500;
         let nofollow = has_low_traffic && !any_owner_is_trusted;
 
+        let fediverse_creators = if !nofollow && !all_owners_match {
+            crate_owners_and_contributors.0.iter().chain(&crate_owners_and_contributors.1)
+                .filter(|o| o.owner).filter_map(|o| o.github_login())
+                .filter_map(|gh| kitchen_sink.rustacean_for_github_login(gh))
+                .filter_map(|r| r.mastodon().map(|(_, handle)| handle.to_string()))
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         let mut suspicious_binary_files = blocking::block_in_place("sus", || kitchen_sink.get_suspicious_binary_files(origin, ver.version())).kontext("Checking for binaries in tarball")?;
         suspicious_binary_files.iter_mut().take(10).for_each(|f| {
             if let Some(path) = f.path.to_str() {
@@ -216,6 +226,7 @@ impl<'a> CratePage<'a> {
             security_advisory_url,
             top_keyword,
             crate_owners_and_contributors,
+            fediverse_creators,
             all,
             ver,
             kitchen_sink,
@@ -276,6 +287,7 @@ impl<'a> CratePage<'a> {
             og_section: self.ver.category_slugs().get(0).map(|c| c.to_string()),
             og_image: (self.ver.origin().is_crates_io() && self.ver.description().is_some_and(|d| d.is_ascii())).then(|| (self.ver.short_name().to_string(), "c")),
             author,
+            fediverse_creators: self.fediverse_creators.clone(),
             ..Default::default()
         }
     }

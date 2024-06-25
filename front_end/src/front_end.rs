@@ -83,6 +83,7 @@ pub struct Page {
     og_section: Option<String>,
     og_type: Option<&'static str>,
     username: Option<String>,
+    fediverse_creators: Vec<String>,
 
     /// for libs.rs redir
     absolute_urls: bool,

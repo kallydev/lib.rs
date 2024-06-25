@@ -78,6 +78,9 @@
     @if let Some(ref a) = props.author {
       <meta name="article:author" content="@a">
     }
+    @for handle in &props.fediverse_creators {
+      <meta name="fediverse:creator" content="@handle">
+    }
     @if props.search_meta {
       <link title="Lib.rs" type="application/opensearchdescription+xml" rel=search href="@props.url_prefix()/opensearch.xml">
     }
