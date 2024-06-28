@@ -598,7 +598,7 @@ impl<'a> FeaturesPage<'a> {
         }
     }
 
-    pub(crate) fn if_is_dep<'x: 'a>(&'x self, f: &FeatExtra<'a>) -> Option<&DepMetaKindExtra<'a>> {
+    pub(crate) fn if_is_dep(&self, f: &FeatExtra<'a>) -> Option<&DepMetaKindExtra<'a>> {
         if f.f.explicit { None } else { self.collected.all_deps.get(f.f.key) }
     }
 

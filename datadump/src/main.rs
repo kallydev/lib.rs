@@ -176,7 +176,7 @@ async fn main() {
                             indexed_despammed_downloads = true;
                             filter_download_spam(crates, versions, &mut downloads);
                             eprintln!("Versions histogram");
-                            versions_histogram(crates, versions, &dependencies, &downloads, &ksink, date_of_file)
+                            versions_histogram(crates, versions, dependencies, &downloads, &ksink, date_of_file)
                                 .context("versions_histogram")?;
                             eprintln!("Indexing downloads for {} crates, {} dl-versions", versions.len(), downloads.len());
                             index_downloads(crates, versions, &downloads, &ksink);
@@ -188,7 +188,7 @@ async fn main() {
                     if let (Some(crates), Some(versions), Some(dependencies), Some(crate_owners), Some(date_of_file)) = (&crates, &versions, &dependencies, &crate_owners, date_of_file) {
                         indexed_active_rev_dependencies = true;
                         eprintln!("Indexing dependencies for {} crates", dependencies.len());
-                        index_active_rev_dependencies(crates, versions, &dependencies, crate_owners, &ksink, date_of_file)
+                        index_active_rev_dependencies(crates, versions, dependencies, crate_owners, &ksink, date_of_file)
                             .context("index_active_rev_dependencies")?;
                     }
                 }
@@ -440,7 +440,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
                     let sz = ver.crate_size?.get();
                     Some(dl.iter().copied()
                         .filter(|&(date, _, _)| date >= monthly_downloads_cutoff_date)
-                        .map(|(_, num, _)| num as u64 * sz)
+                        .map(|(_, num, _)| u64::from(num) * sz)
                         .sum::<u64>())
                 })
                 .sum::<u64>();
@@ -454,7 +454,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
                 bandwidth / 1_000_000
             };
             if bandwidth_size_mib > 0 {
-                insert_hist_item(&mut crate_bandwidth_sizes, bandwidth_size_mib.min(u32::MAX as _) as u32, name);
+                insert_hist_item(&mut crate_bandwidth_sizes, bandwidth_size_mib.min(u64::from(u32::MAX)) as u32, name);
             }
 
             if let Some(size) = latest.crate_size {
@@ -463,7 +463,7 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
                 } else {
                     size.get() / 1000
                 };
-                insert_hist_item(&mut crate_sizes, size_kib.min(u32::MAX as _) as u32, name);
+                insert_hist_item(&mut crate_sizes, size_kib.min(u64::from(u32::MAX)) as u32, name);
             }
 
             insert_hist_item(&mut num_deps, deps.get(&latest.id).map(|d| d.as_slice()).unwrap_or_default().len() as u32, name);
@@ -609,7 +609,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         let mut by_day: Vec<_> = by_day.into_iter().collect();
         by_day.sort_unstable_by_key(|a| a.0);
 
-        let versions = versions.get(&dep_crate_id).map(|v| v.as_slice()).unwrap_or_default();
+        let versions = versions.get(dep_crate_id).map(|v| v.as_slice()).unwrap_or_default();
         let crates_own_owners: HashSet<_> = owners.get(dep_crate_id).map(Vec::as_slice).unwrap_or_default()
             .iter().map(|o| (o.owner_id, o.owner_kind))
             .chain([(362.try_into().unwrap(), 1), (21274.try_into().unwrap(), 0)]) // rust-bus doesn't count

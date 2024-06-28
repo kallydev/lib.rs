@@ -2580,7 +2580,7 @@ impl KitchenSink {
                 .filter(|c| !dedup.contains(&c.origin))
                 .filter(|c| {
                     let name = c.origin.package_name_icase();
-                    let suffix = name.rsplit(|c:char| c == '_' || c == '-').next().unwrap();
+                    let suffix = name.rsplit(['_', '-']).next().unwrap();
 
                     suffix != "internal" && suffix != "internals" &&
                         valid_ns_prefixes.contains(crate_name_namespace_prefix(name))
@@ -3767,7 +3767,7 @@ impl KitchenSink {
 
         // See if there's a crate that is a prefix for this name (even if it doesn't share a repo)
         let mut rest = child.short_name();
-        while let Some((name, _)) = rest.rsplit_once(|c:char| c == '_' || c == '-') {
+        while let Some((name, _)) = rest.rsplit_once(['_', '-']) {
             rest = name;
             if let Some(origin) = Origin::try_from_crates_io_name(name) {
                 if index.crate_exists(&origin) {
@@ -4147,7 +4147,7 @@ impl KitchenSink {
             }
             if let Some(ref url) = author.url {
                 if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
-                    let login = rest.split(|c: char| c == '/' || c == ':').next().unwrap_or_default(); // ':' because user_by_github_login panics on it
+                    let login = rest.split(['/', ':']).next().unwrap_or_default(); // ':' because user_by_github_login panics on it
                     if let Ok(Some(gh)) = Box::pin(blocking::awatch(login, self.user_by_github_login(login))).await {
                         let id = gh.id;
                         ca.github = Some(gh);
@@ -5346,7 +5346,7 @@ fn crate_name_namespace_prefix(mut name: &str) -> &str {
 
     name
         .trim_start_matches("lib")
-        .split(|c: char| c == '_' || c == '-').find(|&n| n.len() > 1)
+        .split(['_', '-']).find(|&n| n.len() > 1)
         .unwrap_or(name)
 }
 

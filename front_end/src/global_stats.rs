@@ -197,7 +197,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let start_week_offset = start.ordinal0() / 7;
     let total_crate_num = index.number_of_all_crates()? as u32;
     let mut hs_bandwidth_sizes = Histogram::new(kitchen_sink.get_stats_histogram("bandwidth_sizes")?.expect("hs_bandwidth_sizes"), true, &[1,10,100,1_000,10_000,100_000,1_000_000,5_000_000,10_000_000], |n| {
-        let mut t = format_bytes((n as u64) * 1_000_000);
+        let mut t = format_bytes(u64::from(n) * 1_000_000);
         t.insert(0, '≥'); t
     });
 
@@ -217,7 +217,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         dl_grid_line_every,
         hs_releases: Histogram::new(kitchen_sink.get_stats_histogram("releases")?.expect("hs_releases"), true, &[1,2,4,8,16,32,50,100,500], |n| if n > 2 {format!("≥{n}")} else {n.to_string()}),
         hs_sizes: Histogram::new(kitchen_sink.get_stats_histogram("sizes")?.expect("hs_sizes"), false, &[1,10,50,100,500,1_000,5_000,10_000,50_000,150_000], |n| {
-            let mut t = format_bytes((n as u64) * 1_000);
+            let mut t = format_bytes(u64::from(n) * 1_000);
             t.insert(0, '≤'); t
         }),
         hs_bandwidth_sizes,

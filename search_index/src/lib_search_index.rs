@@ -45,7 +45,7 @@ pub struct CrateSearchIndex {
     monthly_downloads: Field,
     /// semver string
     crate_version: Field,
-    /// number in range 0..=SCORE_MAX denoting desirability of the crate
+    /// number in range `0..=SCORE_MAX` denoting desirability of the crate
     crate_score: Field,
 
     tantivy_index: Index,

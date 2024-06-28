@@ -465,7 +465,7 @@ pop: {pop:#?}
     Ok(())
 }
 
-pub async fn render_compat_page(out: &mut impl Write, all: RichCrate, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     let mut rustc_versions = HashSet::new();
     rustc_versions.insert(60);
     rustc_versions.insert(55);

@@ -180,7 +180,7 @@ fn roundtrip() {
 
 #[test]
 fn roundtrip_gh() {
-    assert!(32 <= std::mem::size_of::<Origin>());
+    assert!(32 <= size_of::<Origin>());
 
     let o1 = Origin::from_github(SimpleRepo { owner: "foo".into(), repo: "bar".into() }, "baz");
     let o3 = Origin::from_github(SimpleRepo { owner: "foo".into(), repo: "bar".into() }, "other_package");

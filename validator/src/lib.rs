@@ -133,7 +133,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     }
 
     // Some crates are internal details and don't need to be listed in a category
-    let last_word = k.short_name().rsplit(|c: char| c == '_' || c == '-').next().unwrap_or("");
+    let last_word = k.short_name().rsplit(['_', '-']).next().unwrap_or("");
     if k.is_proc_macro() || last_word == "impl" || last_word == "internal" {
         warnings.remove(&Warning::NoCategories);
         warnings.remove(&Warning::NoKeywords);

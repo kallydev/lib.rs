@@ -2100,6 +2100,7 @@ where
 
 #[inline]
 #[track_caller]
+#[allow(unexpected_cfgs)]
 fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output=Result<T, anyhow::Error>> + 'static + Send>>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
@@ -2117,6 +2118,7 @@ where
 
 #[tracing::instrument(level = "debug", skip(rt, secs, fut))]
 #[track_caller]
+#[allow(unexpected_cfgs)]
 #[inline]
 fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
 where
