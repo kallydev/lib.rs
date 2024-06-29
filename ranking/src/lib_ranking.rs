@@ -1,5 +1,6 @@
 #![allow(clippy::manual_range_contains)]
 
+use log::debug;
 use cargo_toml::Edition;
 use util::CowAscii;
 mod scorer;
@@ -27,6 +28,9 @@ pub struct CrateVersionInputs<'a> {
     pub stargazers_count: Option<u32>,
     pub open_issues_count: Option<u32>,
     pub crates_share_of_the_repo: f32,
+
+    /// How old contributor's account was when this version has been released
+    pub release_contributors: Vec<ExperienceAtReleaseDate>,
 
     pub edition: Edition,
     pub is_app: bool,
@@ -100,6 +104,21 @@ pub struct CrateTemporalInputs<'a> {
     /// trusting authors
     pub has_vet_trust: bool,
     pub has_crev_reviews: bool,
+}
+
+/// Used to calculate experience
+#[derive(Debug, Copy, Clone)]
+pub struct ExperienceAtReleaseDate {
+    /// days since first crate
+    pub rust_age: u32,
+    /// days since gh account creation
+    pub gh_age: u32,
+    /// contributon to the current crate, biased towards owners
+    pub contrib_weight: f64,
+    /// owner trust score from page-rank-like collaboration (crate_owners_trust())
+    /// - it's decreased for old releases, because the value is calculated on latest data
+    /// and not state at the time of the release
+    pub trust: f64,
 }
 
 pub struct Env {
@@ -302,8 +321,40 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
     let owners = cr.owners.len() as u32;
     // fudged fallback authors field is now optional
     let authors = (cr.authors.len() as u32).max(owners + if owners > 1 { 1 } else { 0 });
-    s.has("more than one owner", 6, owners > 1);
+    s.has("more than one owner", 4, owners > 1);
     s.n("authors", 4, authors);
+
+    // estimate of Rust experience - first release of the first crate is assumed to be worse
+    // than releases after programming for >1 year
+    // old GH accounts get small boost under assumption of some transferable experience from other langs
+    let mut score_sum = 0.;
+    let mut weight_sum = 0.;
+    for exp in &cr.release_contributors {
+        const RUST_EXP_AGE_MAX: u32 = 6*365;
+        const GH_EXP_AGE_MAX: u32 = 12*365;
+
+        let rust_age = exp.rust_age.min(RUST_EXP_AGE_MAX);
+        let gh_age = exp.gh_age.min(GH_EXP_AGE_MAX);
+
+        let rust_exp = rust_age.saturating_sub(365) * rust_age / RUST_EXP_AGE_MAX;
+        const RUST_EXP_MAX: u32 = RUST_EXP_AGE_MAX - 365;
+
+        let gh_exp = gh_age.saturating_sub(3*365) / 10;
+        const GH_EXP_MAX: u32 = GH_EXP_AGE_MAX.saturating_sub(3*365) / 10;
+
+        // trust level is computed from things that imply skills and experience
+        let exp_from_trust = (exp.trust / 200.).min(0.25);
+
+        let score = (rust_exp + gh_exp) as f64 / (RUST_EXP_MAX + GH_EXP_MAX) as f64 + exp_from_trust;
+
+        debug!("cio={rust_age}d + gh={gh_age}d = {score} * w={}", exp.contrib_weight);
+
+        score_sum += score.min(1.) * exp.contrib_weight;
+        weight_sum += exp.contrib_weight;
+    }
+
+    let overall_contributor_experience = score_sum / (weight_sum + 0.0001);
+    s.frac("experience", 6, overall_contributor_experience);
 
     // fallback assumes true, as otherwise it'd be github-centric
     let has_open_issues = cr.open_issues_count.unwrap_or(1) > 0;
@@ -352,7 +403,9 @@ pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
     score.group("README", 5, readme_score(cr.readme, cr.is_app));
     score.group("Code", 3, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
-    score.group("Authors/Owners", 3, authors_score(cr));
+    let a_score = authors_score(cr);
+    debug!("authors score: {a_score:?}");
+    score.group("Authors/Owners", 4, a_score);
 
     score
 }

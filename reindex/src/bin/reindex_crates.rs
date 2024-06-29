@@ -1,4 +1,5 @@
-use ahash::{HashSet, HashSetExt};
+use ahash::{HashMap, HashSet, HashSetExt};
+use chrono::prelude::*;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
 use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
@@ -9,11 +10,12 @@ use itertools::Itertools;
 use kitchen_sink::{
     running, stop, stopped, ArcRichCrateVersion, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity
 };
+use kitchen_sink::CrateAuthor;
 use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use rand::thread_rng;
-use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs};
+use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs, ExperienceAtReleaseDate};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
 use rich_crate::Dependency;
@@ -174,7 +176,7 @@ async fn main_indexing_loop(r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<I
     let seen_repos = Arc::new(Mutex::new(HashSet::new()));
     let repo_concurrency = Arc::new(tokio::sync::Semaphore::new(4));
     futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(8, move |(i, origin)| {
-        let mut tx = tx.clone();
+        let tx = tx.clone();
         let r = Arc::clone(&r);
         let renderer = Arc::clone(&renderer);
         let seen_repos = Arc::clone(&seen_repos);
@@ -429,6 +431,10 @@ impl Reindexer {
             run_timeout("dl", 20, Box::pin(crates.downloads_per_month(origin, false)))
         )?;
         let downloads_per_month = downloads_per_month.unwrap_or(0);
+        let versions = all.versions();
+
+        let latest_release_date = versions.iter().map(|v| v.created_at).max().expect("0 ver");
+        let release_contributors = data_for_contributor_experience(latest_release_date, &contrib_info.0, crates);
 
         let contributors_count = contrib_info.0.len() as u32;
         let is_repo_archived = github_repo.as_ref().is_some_and(|r| r.archived);
@@ -447,7 +453,7 @@ impl Reindexer {
                 manifest.badges.codecov.is_some() ||
                 manifest.badges.coveralls.is_some();
         let base_score = ranking::crate_score_version(&CrateVersionInputs {
-            versions: all.versions(),
+            versions,
             description: k.description().unwrap_or(""),
             readme: k.readme().map(|readme| {
                 renderer.page_node(&readme.markup, &LinksContext {
@@ -466,6 +472,7 @@ impl Reindexer {
             stargazers_count: github_repo.as_ref().map(|r| r.stargazers_count),
             repo_is_forked: github_repo.as_ref().is_some_and(|r| r.fork),
             crates_share_of_the_repo,
+            release_contributors,
 
             edition: package.edition(),
             total_code_lines,
@@ -600,6 +607,51 @@ impl Reindexer {
 
         Ok((downloads_per_month, score))
     }
+}
+
+fn data_for_contributor_experience(latest_release_date: DateTime<Utc>, contrib_info: &HashMap<u32, CrateAuthor>, crates: &KitchenSink) -> Vec<ExperienceAtReleaseDate> {
+    let release_age_frac = Utc::now().signed_duration_since(latest_release_date).num_days().max(0) as f64 / (365. * 2.);
+    let trust_relevance = 1. - release_age_frac.min(1.);
+
+    let release_contributors: Vec<_> = contrib_info.iter().filter_map(|(gh_id, c)| {
+        if !c.owner && c.contribution == 0. {
+            return None;
+        }
+        // if added as an owner after the code has been published,
+        // they couldn't have contributed to the released crate
+        if c.invited_at.is_some_and(|invited| invited > latest_release_date) {
+            return None;
+        }
+        // for crate ranking actual owners are more important; cap because contribs can vary by many orders of magnitude
+        let relative_contrib = (if c.owner { c.contribution + 1. } else { c.contribution / 4. }).sqrt().min(10.);
+        let trust = c.trust.unwrap_or(0.) * trust_relevance;
+
+        let account_created = c.github.as_ref()
+            .and_then(|g| DateTime::parse_from_rfc3339(g.created_at.as_deref()?).ok());
+
+        debug!("contributor {gh_id}: {} c={relative_contrib:0.2} trust={trust:0.2} gh={account_created:?}", c.name());
+
+        Some((*gh_id, relative_contrib, account_created, trust))
+    })
+    .filter_map(|(id, contrib_weight, joined_github, trust)| {
+        let earliest_crate = crates.all_crates_of_github_id(id).ok()?
+            .iter().map(|k| k.invited_at.unwrap_or(k.oldest_release)).min()?;
+
+        // experience at time of publishing the crate
+        let rust_age = latest_release_date.signed_duration_since(earliest_crate).num_days().max(0) as u32;
+        let gh_age = joined_github.map(|j| latest_release_date.signed_duration_since(j).num_days().max(0) as u32).unwrap_or(rust_age);
+
+        debug!("contributor {id}: gh={gh_age}d cio={rust_age}d as of {latest_release_date}");
+
+        Some(ExperienceAtReleaseDate {
+            contrib_weight,
+            rust_age,
+            gh_age,
+            trust,
+        })
+    })
+    .collect();
+    release_contributors
 }
 
 /// The premature deprecatio of the YAML crates made a mess.

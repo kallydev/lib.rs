@@ -1,5 +1,4 @@
 use anyhow::bail;
-use futures::try_join;
 use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
 use rand::seq::SliceRandom;
 use std::collections::HashSet;
