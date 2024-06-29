@@ -392,7 +392,7 @@ impl Batch<'_> {
 
         let origin = Origin::from_crates_io_name(crate_version.name());
 
-        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).await.unwrap_or(0.3);
+        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
         if rank < thread_rng().gen_range(0.2..0.4) {
             return Ok(AddResult::Sucks);
         }

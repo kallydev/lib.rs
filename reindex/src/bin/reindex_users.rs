@@ -106,7 +106,8 @@ async fn index_owner(crates: &KitchenSink, owner: &CrateOwner) -> Result<(), any
     let Some(github_id) = owner.github_id else { bail!("owner without github ID!? {owner:?}") };
     let Some(login) = owner.github_login() else { bail!("bad owner {owner:?}") };
 
-    let (mut owner_crates, orgs) = try_join!(crates.all_crates_of_github_id(github_id), crates.user_github_orgs(login))?;
+    let mut owner_crates = crates.all_crates_of_github_id(github_id)?;
+    let orgs = crates.user_github_orgs(login).await?;
 
     let oldest_crate = owner_crates.iter().filter_map(|c| c.invited_at).min();
     owner_crates.retain(|c| c.deleted_at.is_none());

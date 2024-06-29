@@ -9,8 +9,7 @@ use std::borrow::Cow;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
-use tokio::sync::{Mutex, MutexGuard};
-use tokio::time::timeout;
+use parking_lot::{Mutex, MutexGuard};
 use util::{CowAscii, SmolStr};
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
@@ -78,9 +77,9 @@ impl CrateDb {
     }
 
     #[inline(never)]
-    async fn get_conn(&self, context: &str) -> FResult<MutexGuard<'_, Option<Connection>>> {
-        let mut conn = timeout(Duration::from_secs(15), self.conn.lock()).await
-            .map_err(|e| Error::Other(format!("sqlite too busy for {context}: {e}")))?;
+    fn get_conn(&self, context: &str) -> FResult<MutexGuard<'_, Option<Connection>>> {
+        let mut conn = self.conn.try_lock_for(Duration::from_secs(15))
+            .ok_or_else(|| Error::Other(format!("sqlite too busy for {context}")))?;
         if conn.is_none() {
             *conn = Some(blocking::block_in_place(format_args!("conn {context}"), || {
                 Self::db(&self.url)
@@ -90,8 +89,8 @@ impl CrateDb {
     }
 
     #[inline]
-    async fn with_read<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&mut Connection) -> FResult<T> {
-        let mut conn = self.get_conn(context).await?;
+    fn with_read<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&mut Connection) -> FResult<T> {
+        let mut conn = self.get_conn(context)?;
         let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
         blocking::block_in_place(format_args!("read {context}"), move || {
             let now = std::time::Instant::now();
@@ -105,8 +104,8 @@ impl CrateDb {
     }
 
     #[inline]
-    async fn with_write<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&Connection) -> FResult<T> {
-        let mut conn = self.get_conn(context).await?;
+    fn with_write<F, T>(&self, context: &'static str, cb: F) -> FResult<T> where F: FnOnce(&Connection) -> FResult<T> {
+        let mut conn = self.get_conn(context)?;
         let conn = conn.as_mut().ok_or_else(|| Error::Other(String::new()))?; // can't happen
         blocking::block_in_place(format_args!("write {context}"), move || {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)
@@ -123,13 +122,13 @@ impl CrateDb {
     }
 
     #[inline]
-    pub async fn latest_crate_update_timestamp(&self) -> FResult<Option<u32>> {
+    pub fn latest_crate_update_timestamp(&self) -> FResult<Option<u32>> {
         self.with_read("latest_crate_update_timestamp", |conn| {
             Ok(none_rows(conn.query_row("SELECT max(created) FROM crate_versions", [], |row| row.get(0)))?)
-        }).await
+        })
     }
 
-    pub async fn crate_versions(&self, origin: &Origin) -> FResult<Vec<(SmolStr, u32)>> {
+    pub fn crate_versions(&self, origin: &Origin) -> FResult<Vec<(SmolStr, u32)>> {
         let origin = origin.to_str();
         self.with_read("crate_versions", move |conn| {
             let mut q = conn.prepare_cached("SELECT v.version, v.created FROM crates c JOIN crate_versions v ON v.crate_id = c.id WHERE c.origin = ?1")
@@ -138,23 +137,23 @@ impl CrateDb {
                 Ok((row.get_ref(0)?.as_str()?.into(), row.get(1)?))
             })?;
             Ok(res.collect::<Result<Vec<(SmolStr, u32)>>>()?)
-        }).await
+        })
     }
 
-    pub async fn before_index_latest(&self, origin: &Origin) -> FResult<()> {
+    pub fn before_index_latest(&self, origin: &Origin) -> FResult<()> {
         self.with_write("before_index_latest", |tx| {
             let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * 3) as u32;
             let mut mark_updated = tx.prepare_cached("UPDATE crates SET next_update = ?2 WHERE origin = ?1")?;
             mark_updated.execute((origin.to_str(), next_timestamp)).map_err(|e| Error::Db(e, "upd-l"))?;
             Ok(())
-        }).await
+        })
     }
 
     /// Add data of the latest version of a crate to the index
     /// Score is a ranking of a crate (0 = bad, 1 = great)
-    pub async fn index_latest(&self, c: CrateVersionData<'_>) -> FResult<DbDerived> {
+    pub fn index_latest(&self, c: CrateVersionData<'_>) -> FResult<DbDerived> {
         let origin = c.origin.to_str();
-        let mut insert_keyword = self.gather_crate_keywords(&c).await?;
+        let mut insert_keyword = self.gather_crate_keywords(&c)?;
 
         let mut out = String::with_capacity(200);
         let _ = write!(&mut out, "https://lib.rs/crates/{} ", if c.origin.is_crates_io() { c.origin.package_name_icase() } else { &origin });
@@ -237,14 +236,14 @@ impl CrateDb {
             mark_updated.execute((crate_id, next_timestamp))?;
             println!("{out}");
             Ok(categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>())
-        }).await?;
+        })?;
 
         Ok(DbDerived {
             categories,
         })
     }
 
-    async fn gather_crate_keywords(&self, c: &CrateVersionData<'_>) -> Result<KeywordInsert, Error> {
+    fn gather_crate_keywords(&self, c: &CrateVersionData<'_>) -> Result<KeywordInsert, Error> {
         let manifest = c.manifest;
         let package = manifest.package.as_ref().expect("package");
 
@@ -371,7 +370,7 @@ impl CrateDb {
     ///    finds location of the crate within the repo, adding extra precision to the
     ///    crate's repo URL (needed for e.g. GitHub README relative links), and adds
     ///    interesting relationship information for crates.
-    pub async fn index_repo_crates(&self, repo_url: &Repo, paths_and_names: impl Iterator<Item = (impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)>) -> FResult<()> {
+    pub fn index_repo_crates(&self, repo_url: &Repo, paths_and_names: impl Iterator<Item = (impl AsRef<str>, impl AsRef<str>, impl AsRef<str>)>) -> FResult<()> {
         let repo = repo_url.canonical_git_url();
         self.with_write("index_repo_crates", |tx| {
             let mut insert_repo = tx.prepare_cached("INSERT OR IGNORE INTO repo_crates (repo, path, crate_name, revision) VALUES (?1, ?2, ?3, ?4)")
@@ -385,10 +384,10 @@ impl CrateDb {
                     .map_err(|e| Error::Db(e, "repo rev insert"))?;
             }
             Ok(())
-        }).await
+        })
     }
 
-    pub async fn crates_in_repo(&self, repo: &Repo) -> FResult<Vec<SmolStr>> {
+    pub fn crates_in_repo(&self, repo: &Repo) -> FResult<Vec<SmolStr>> {
         let repo = repo.canonical_git_url();
         self.with_read("crates_in_repo", move |conn| {
             let mut q = conn.prepare_cached("
@@ -402,10 +401,10 @@ impl CrateDb {
                 Ok(if Origin::is_valid_crate_name(s) { Some(s.into()) } else { None })
             })?.filter_map(|r| r.map_err(|e| warn!("crates-in-repo: {e}")).ok().flatten());
             Ok(q.collect())
-        }).await
+        })
     }
 
-    pub async fn github_repos_with_crate(&self, login: &str, crate_name: &str) -> FResult<Vec<Repo>> {
+    pub fn github_repos_with_crate(&self, login: &str, crate_name: &str) -> FResult<Vec<Repo>> {
         self.with_read("gh_crates_in_repo", move |conn| {
             let mut q = conn.prepare_cached("
                 SELECT repo
@@ -417,10 +416,10 @@ impl CrateDb {
             let q = q.query_map([repo_url_prefix.as_str(), crate_name], |r| r.get(0))?
                 .filter_map(|r: Result<String, _>| Repo::new(&r.ok()?).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
-    pub async fn parent_crate(&self, repo_url: &Repo, child_name: &str) -> FResult<Option<Origin>> {
+    pub fn parent_crate(&self, repo_url: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url_str = repo_url.canonical_git_url();
         let paths = self.with_read("parent_crate", move |conn| {
             let mut q = conn.prepare_cached("SELECT rc.path, rc.crate_name, MAX(0.5 + c.ranking * c.recent_downloads)
@@ -434,13 +433,13 @@ impl CrateDb {
                 Ok((r.get_ref(0)?.as_str()?.into(), (r.get_ref(1)?.as_str()?.into(), r.get(2)?)))
             })?;
             Ok(tmp.collect::<Result<HashMap<SmolStr, (SmolStr, f32)>, _>>()?)
-        }).await?;
+        })?;
 
         Ok(find_parent_in_repo(paths, repo_url, child_name))
     }
 
     /// additions and removals
-    pub async fn index_repo_changes(&self, repo_url: &Repo, changes: &[RepoChange]) -> FResult<()> {
+    pub fn index_repo_changes(&self, repo_url: &Repo, changes: &[RepoChange]) -> FResult<()> {
         let repo_url_str = repo_url.canonical_git_url();
         self.with_write("index_repo_changes", |tx| {
             let mut insert_change = tx.prepare_cached("INSERT OR IGNORE INTO repo_changes (repo, crate_name, replacement, weight) VALUES (?1, ?2, ?3, ?4)")?;
@@ -458,11 +457,11 @@ impl CrateDb {
                 }?;
             }
             Ok(())
-        }).await
+        })
     }
 
-    pub async fn path_in_repo(&self, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
-        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, repo_url, crate_name)).await
+    pub fn path_in_repo(&self, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
+        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, repo_url, crate_name))
     }
 
     pub fn path_in_repo_tx(conn: &Connection, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
@@ -473,7 +472,7 @@ impl CrateDb {
     }
 
     /// Update download counts of the crate
-    pub async fn index_versions(&self, all: &RichCrate, score: f64, downloads_per_month: Option<usize>) -> FResult<()> {
+    pub fn index_versions(&self, all: &RichCrate, score: f64, downloads_per_month: Option<usize>) -> FResult<()> {
         self.with_write("index_versions", |tx| {
             let mut get_crate_id = tx.prepare_cached("SELECT id, ranking FROM crates WHERE origin = ?1")
                 .map_err(|e| Error::Db(e, "gcid"))?;
@@ -496,13 +495,13 @@ impl CrateDb {
                 insert_version.execute((crate_id, ver.num.as_str(), timestamp))?;
             }
             Ok(())
-        }).await
+        })
     }
 /*
 2020-05-06 13:50:44
 */
     /// `github_id`, `created_at`, number of crates
-    pub async fn crate_all_current_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
+    pub fn crate_all_current_owners(&self) -> FResult<Vec<CrateOwnerStat>> {
         self.with_read("all_owners", |tx| {
             let mut query = tx.prepare_cached("SELECT github_id, min(invited_at), count(*) FROM author_crates2 WHERE deleted_at IS NULL GROUP BY github_id")
                 .map_err(|e| Error::Db(e, "own"))?;
@@ -522,11 +521,11 @@ impl CrateDb {
             }).collect();
             assert!(res.len() > 1000);
             Ok(res)
-        }).await
+        })
     }
 
     /// Replaces entire `author_crates` table
-    pub async fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)], now: DateTime<Utc>) -> FResult<bool> {
+    pub fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)], now: DateTime<Utc>) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
             let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1 LIMIT 1")?;
             let mut get_current = tx.prepare_cached("SELECT github_id, invited_by_github_id, invited_at
@@ -595,10 +594,10 @@ impl CrateDb {
                 upsert.execute(u)?;
             }
             Ok(true)
-        }).await
+        })
     }
 
-    pub async fn all_crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
+    pub fn all_crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
         self.with_read("crates_of_author", move |conn| {
             let mut query = conn.prepare_cached(r#"SELECT c.origin, ac.invited_by_github_id, ac.invited_at, max(cv.created), min(cv.created), deleted_at, c.ranking
                 FROM author_crates2 ac
@@ -627,7 +626,7 @@ impl CrateDb {
                 })
             })?;
             Ok(q.filter_map(|x| x.map_err(|e| error!("by owner of ghid={github_id}: {e}")).ok()).collect())
-        }).await
+        })
     }
 
     fn candidate_crate_categories_tx(conn: &Connection, origin: &Origin) -> FResult<HashMap<SmolStr, f64>> {
@@ -664,7 +663,7 @@ impl CrateDb {
     /// Find most relevant keyword for the crate
     ///
     /// Returns (top n-th for the keyword, the keyword)
-    pub async fn top_keyword(&self, origin: &Origin) -> FResult<Option<(u32, String)>> {
+    pub fn top_keyword(&self, origin: &Origin) -> FResult<Option<(u32, String)>> {
         let origin = origin.to_str();
         self.with_read("top_keyword", move |conn| {
             let mut query = conn.prepare_cached(r#"
@@ -684,24 +683,24 @@ impl CrateDb {
             order by top + (top+30.0)/total
             "#).map_err(|e| Error::Db(e, "tkw"))?;
             Ok(none_rows(query.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1)))))?)
-        }).await
+        })
     }
 
     /// Number of crates with a given keyword
     ///
     /// NB: must be lowercase
-    pub async fn crates_with_keyword(&self, keyword: &str) -> FResult<u32> {
+    pub fn crates_with_keyword(&self, keyword: &str) -> FResult<u32> {
         let keyword = keyword.as_ascii_lowercase();
         let keyword = &*keyword;
         self.with_read("crates_with_keyword", move |conn| {
             let mut query = conn.prepare_cached("SELECT count(*) FROM crate_keywords
                 WHERE explicit AND keyword_id = (SELECT id FROM keywords WHERE keyword = ?1)")?;
             Ok(none_rows(query.query_row([&keyword], |row| row.get(0)))?.unwrap_or(0))
-        }).await
+        })
     }
 
     /// Sorted by most popular first
-    pub async fn all_explicit_keywords(&self) -> FResult<&HashMap<SmolStr, u32>> {
+    pub fn all_explicit_keywords(&self) -> FResult<&HashMap<SmolStr, u32>> {
         if let Some(res) = self.all_explicit_keywords_cache.get() {
             return Ok(res)
         }
@@ -737,11 +736,11 @@ impl CrateDb {
                 })?;
                 Ok(res.collect::<Result<_,_>>()?)
             })
-        }).await
+        })
     }
 
     /// Categories similar to the given category
-    pub async fn related_categories(&self, slug: &str) -> FResult<Vec<String>> {
+    pub fn related_categories(&self, slug: &str) -> FResult<Vec<String>> {
         self.with_read("related_categories", |conn| {
             let mut query = conn.prepare_cached(r#"
                 select sum(c2.relevance_weight * c1.relevance_weight) as w, c2.slug
@@ -756,10 +755,10 @@ impl CrateDb {
             "#)?;
             let res = query.query_map([&slug], |row| row.get(1))?;
             Ok(res.collect::<std::result::Result<_,_>>()?)
-        }).await
+        })
     }
 
-    pub async fn replacement_crates(&self, crate_name: &str) -> FResult<Vec<Origin>> {
+    pub fn replacement_crates(&self, crate_name: &str) -> FResult<Vec<Origin>> {
         self.with_read("replacement_crates", |conn| {
             let mut query = conn.prepare_cached(r#"
                 SELECT sum(weight) as w, replacement
@@ -776,11 +775,11 @@ impl CrateDb {
                 crates_io_name(s)
             })?;
             Ok(res.collect::<std::result::Result<_,_>>()?)
-        }).await
+        })
     }
 
     /// f32 is ranking
-    pub async fn related_crates(&self, origin: &Origin, min_recent_downloads: u32) -> FResult<Vec<(Origin, f32)>> {
+    pub fn related_crates(&self, origin: &Origin, min_recent_downloads: u32) -> FResult<Vec<(Origin, f32)>> {
         let origin = origin.to_str();
         self.with_read("related_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
@@ -803,11 +802,11 @@ impl CrateDb {
                 Ok((Origin::from_str(row.get_ref_unwrap(1).as_str()?), row.get_unwrap(2)))
             })?;
             Ok(res.collect::<std::result::Result<_,_>>()?)
-        }).await
+        })
     }
 
     /// Find most relevant/popular keywords in the category
-    pub async fn top_keywords_in_category(&self, slug: &str) -> FResult<Vec<SmolStr>> {
+    pub fn top_keywords_in_category(&self, slug: &str) -> FResult<Vec<SmolStr>> {
         self.with_read("top_keywords_in_category", |conn| {
             let mut query = conn.prepare_cached(r#"
                 select sum(k.weight * c.relevance_weight), kk.keyword from categories c
@@ -822,12 +821,12 @@ impl CrateDb {
             let q = query.query_map([&slug], |row| Ok(row.get_ref(1)?.as_str()?.into()))?;
             let q = q.filter_map(|r| r.map_err(|e| error!("kw: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// Most popular crates in the category
     /// Returns weight/importance as well
-    pub async fn top_crates_in_category_partially_ranked(&self, slug: &str, limit: u32, sort_order: SortOrder) -> FResult<Vec<(Origin, f64)>> {
+    pub fn top_crates_in_category_partially_ranked(&self, slug: &str, limit: u32, sort_order: SortOrder) -> FResult<Vec<(Origin, f64)>> {
         self.with_read("top_crates_in_category_partially_ranked", |conn| {
             let (sort_expr, filter_expr) = match sort_order {
                 SortOrder::Quality => ("c.rank_weight * k.ranking", ""),
@@ -850,10 +849,10 @@ impl CrateDb {
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
-    pub async fn top_crates_uncategorized(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
+    pub fn top_crates_uncategorized(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
         self.with_read("top_crates_uncategorized", move |conn| {
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
@@ -870,13 +869,13 @@ impl CrateDb {
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// Newly added or updated crates in the category, filtered to include only not-terrible crates
     ///
     /// Returns `origin` strings
-    pub async fn recently_updated_crates_in_category(&self, slug: &str) -> FResult<Vec<(Origin, f64)>> {
+    pub fn recently_updated_crates_in_category(&self, slug: &str) -> FResult<Vec<(Origin, f64)>> {
         let slug = slug.to_owned();
         self.with_read("recently_updated_crates_in_category", move |conn| {
             let mut query = conn.prepare_cached(r#"
@@ -897,13 +896,13 @@ impl CrateDb {
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("upd: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// Newly added or updated crates in any category
     ///
     /// Returns `origin` strings
-    pub async fn recently_updated_crates(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
+    pub fn recently_updated_crates(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
         self.with_read("recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select max(created) + 3600*24*7 * k.ranking, -- week*rank ~= best this week
@@ -922,13 +921,13 @@ impl CrateDb {
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("ruc: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// Newly added or updated crates in any category
     ///
     /// Returns `origin` strings
-    pub async fn most_downloaded_crates(&self, limit: u32) -> FResult<Vec<(Origin, u32)>> {
+    pub fn most_downloaded_crates(&self, limit: u32) -> FResult<Vec<(Origin, u32)>> {
         self.with_read("recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select recent_downloads, origin from crates order by recent_downloads * min(0.5, ranking) desc limit ?1
@@ -939,22 +938,22 @@ impl CrateDb {
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("mdc: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     #[inline]
-    pub async fn crate_rank(&self, origin: &Origin) -> FResult<f64> {
+    pub fn crate_rank(&self, origin: &Origin) -> FResult<f64> {
         let origin = origin.to_str();
         self.with_read("crate_rank", move |conn| {
             let mut query = conn.prepare_cached("SELECT ranking FROM crates WHERE origin = ?1")
                 .map_err(|e| Error::Db(e, "r"))?;
             Ok(none_rows(query.query_row([&origin], |row| row.get(0)))?.unwrap_or(0.))
-        }).await
+        })
     }
 
     /// List of all notable crates
     /// Returns origin, rank, last updated unix timestamp
-    pub async fn sitemap_crates(&self) -> FResult<Vec<(Origin, f64, i64)>> {
+    pub fn sitemap_crates(&self) -> FResult<Vec<(Origin, f64, i64)>> {
         self.with_read("sitemap_crates", |conn| {
             let mut q = conn.prepare(r#"
                 SELECT origin, ranking, max(created) as last_update
@@ -967,11 +966,11 @@ impl CrateDb {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1), row.get_unwrap(2)))
             })?.filter_map(|r| r.map_err(|e| error!("sitemap: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// Number of crates in every category
-    pub async fn category_crate_counts(&self) -> FResult<HashMap<String, (u32, f64)>> {
+    pub fn category_crate_counts(&self) -> FResult<HashMap<String, (u32, f64)>> {
         self.with_read("category_crate_counts", |conn| {
             let mut q = conn.prepare(r#"
                 SELECT c.slug, count(*), sum(rank_weight) FROM categories c GROUP BY c.slug
@@ -980,11 +979,11 @@ impl CrateDb {
                 Ok((row.get_unwrap(0), (row.get_unwrap(1), row.get_unwrap(2))))
             })?.filter_map(|r| r.map_err(|e| error!("counts: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
     /// When crates were first created, by category
-    pub async fn category_first_published_timestamps(&self) -> FResult<HashMap<SmolStr, Vec<u64>>> {
+    pub fn category_first_published_timestamps(&self) -> FResult<HashMap<SmolStr, Vec<u64>>> {
         self.with_read("category_pubs", |conn| {
             let mut q = conn.prepare(r#"
                 SELECT max(relevance_weight) as group_sort_only_hack, c.slug, min(created) FROM categories c JOIN crate_versions v USING(crate_id) GROUP BY c.crate_id
@@ -1000,11 +999,11 @@ impl CrateDb {
                 v.push(row.get_unwrap(2));
             }
             Ok(out)
-        }).await
+        })
     }
 
     /// Crates overdue for an update
-    pub async fn crates_to_reindex(&self, limit: u32) -> FResult<Vec<Origin>> {
+    pub fn crates_to_reindex(&self, limit: u32) -> FResult<Vec<Origin>> {
         self.with_read("crates_to_reindex", |conn| {
             let mut q = conn.prepare("SELECT origin FROM crates WHERE next_update < ?1 LIMIT ?2")?;
             let timestamp = Utc::now().timestamp() as u32;
@@ -1013,10 +1012,10 @@ impl CrateDb {
                 Ok(Origin::from_str(s))
             })?.filter_map(|r| r.map_err(|e| error!("reindx: {}", e)).ok());
             Ok(q.collect())
-        }).await
+        })
     }
 
-    pub async fn update_keyword_precision(&self) -> FResult<()> {
+    pub fn update_keyword_precision(&self) -> FResult<()> {
         self.with_write("precupd", |conn| {
             conn.execute("
                 UPDATE keywords
@@ -1036,10 +1035,10 @@ impl CrateDb {
                     ) as f
                 where keywords.id = f.id", [])?;
             Ok(())
-        }).await
+        })
     }
 
-    pub async fn delete_crate(&self, origin: &Origin) -> FResult<()> {
+    pub fn delete_crate(&self, origin: &Origin) -> FResult<()> {
         self.with_write("delete", |conn| {
             let origin_str = origin.to_str();
             let mut q = conn.prepare("DELETE from categories WHERE crate_id in (SELECT id FROM crates WHERE origin = ?1 LIMIT 1)")
@@ -1055,7 +1054,7 @@ impl CrateDb {
             let mut q = conn.prepare("DELETE from crates WHERE origin = ?1")?;
             q.execute([&origin_str])?;
             Ok(())
-        }).await
+        })
     }
 
 
@@ -1332,9 +1331,9 @@ categories = ["1", "two", "GAMES", "science", "::science::math::"]
         cache_key: 1,
         visible_auto_keywords: &[(1., "auto-keyword".into())],
         invisible_auto_keywords: &[(1., "hidden-keyword".into())],
-    }).await.unwrap();
-    assert_eq!(1, db.crates_with_keyword("auto-keyword").await.unwrap());
-    assert_eq!(0, db.crates_with_keyword("hidden-keyword").await.unwrap());
+    }).unwrap();
+    assert_eq!(1, db.crates_with_keyword("auto-keyword").unwrap());
+    assert_eq!(0, db.crates_with_keyword("hidden-keyword").unwrap());
     assert_eq!(new_derived.categories.len(), 1); // uses slugs, not manifest
     assert_eq!(&*new_derived.categories[0], "science");
     });

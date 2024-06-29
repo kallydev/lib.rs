@@ -11,7 +11,7 @@ use util::{smol_fmt, SmolStr};
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     let crates = KitchenSink::new_default().await?;
-    let all_kw = crates.crate_db.all_explicit_keywords().await?;
+    let all_kw = crates.crate_db.all_explicit_keywords()?;
     let synon = Synonyms::new(&KitchenSink::data_path()?)?;
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
 

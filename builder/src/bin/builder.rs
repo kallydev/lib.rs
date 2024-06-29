@@ -280,7 +280,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
     let origin = &Origin::from_crates_io_name(&crate_name);
     let mut rng = rand::thread_rng();
 
-    let popularity_factor = crates.crate_ranking_for_builder(origin).await.unwrap_or(0.3);
+    let popularity_factor = crates.crate_ranking_for_builder(origin).unwrap_or(0.3);
     if popularity_factor < rng.gen_range(0.1..0.33) {
         return Ok(vec![]);
     }

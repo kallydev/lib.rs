@@ -66,7 +66,7 @@ unused_qualifications = "warn"
 trivial_numeric_casts = "warn"
 # single_use_lifetimes = "warn" # it's buggy
 meta_variable_misuse = "warn"
-keyword_idents = "deny"
+keyword_idents = { level = "deny", priority = 1 }
 redundant_lifetimes = "warn"
 unnameable_types = "warn"
 
