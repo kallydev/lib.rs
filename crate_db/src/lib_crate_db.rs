@@ -272,7 +272,7 @@ impl CrateDb {
             }
         }
         for feat in manifest.features.keys() {
-            if feat != "default" && feat != "std" && feat != "nightly" {
+            if feat != "default" && feat != "std" && feat != "nightly" && feat != "all" {
                 insert_keyword.add_raw(format!("feature:{feat}").into(), 0.55, false);
             }
         }

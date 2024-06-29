@@ -85,7 +85,7 @@ RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
 USER rustyuser
 WORKDIR /home/rustyuser
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.78.0 --verbose
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup component add clippy
 RUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env
@@ -571,8 +571,12 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     docker.set_env("CARGO_HOME", "/home/rustyuser/.cargo");
     docker.set_env("CARGO_TARGET_DIR", "/home/rustyuser/target");
     // docker.set_env("RUSTFLAGS", "--cap-lints=warn");
-    docker.set_env("RUSTUP_TOOLCHAIN", "beta");
-    // docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
+    docker.set_env("RUSTUP_TOOLCHAIN", "stable");
+
+    docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
+    docker.set_env("CFLAGS", "-O0");
+    docker.set_env("HOST_CMAKE", "/bin/true");
+    docker.set_env("PKG_CONFIG", "/bin/true");
 
 // note which crates failed to build, and avoid adding them to batches in the future
 

@@ -37,6 +37,7 @@ pub enum Error {
 }
 
 const HECK_NO: &[&str] = &[
+    "http://www.test.com/",
     "http://www.coturnix.fr/darcs/ykcryptsetup", // crash
     "https://dev.spacekookie.de/kookie/nomicon/src/development/tools/cargo-workspace2", // crash
     "https://g.tylerm.dev/tylermurphy534/leak_memory", // crash

@@ -752,6 +752,7 @@ fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
             "msm" | "msi" => "MSI installer",
             _ => "Cab file",
         },
+        [0x77, 0x4F, 0x46, 0x46 | 0x32, ..] => "WOFF font",
         [b'!', b'<', b'a', b'r', b'c', b'h', b'>', ..] => match ext {
             "a" | "lib" => "static library",
             "rlib" => "rust library",

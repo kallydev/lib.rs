@@ -127,8 +127,8 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
             continue;
         }
         if matches!(section, "license" | "contact" | "todo" | "get help" | "code formatting" | "formatting" | "contribution" | "contributing" | "copyright" | "sponsor" | "financial support" | "license and link" |
-            "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" | "your contribution" |
-             "version compatibility" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
+            "semantic versioning" | "compatibility policy" | "maintenance" | "building" | "msrv" | "out of scope" | "minimum rustc" | "your contribution" | "cargo.toml" |
+             "version compatibility" | "about the author" | "build process" | "version support" | "tests" | "code of conduct" | "version policy" | "release schedule" | "supported rust version" | "get it from crates.io" | "install rust") {
             continue;
         }
         let few_sections_added = out.len() <= 2;
@@ -142,7 +142,7 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
             matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" | "community" |
             "alternative" | "other project" | "related project" | "credit" | "participating" | "acknowledgement" | "changelog" | "benchmark" | "platform" | "rust version" | "getting help" |
             "release history" | "troubleshooting" | "testing" | "current state" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
-            "author" | "warning" | "versioning" | "regenerating sources" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
+            "author" | "warning" | "debugging" | "versioning" | "regenerating sources" | "disclaimer" | "requirement" | "recent change" | "contact") { 0.1 }
         else {
             out.push((section_orig.as_str(), Weight::new(if section_s.contains(own_name) {1.} else {0.1}, true, Sources::README)));
             0.4
@@ -175,8 +175,8 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
             }
             if par.starts_with("licensed under either of") || par.starts_with("license:") || par.starts_with("this code is licensed under")
             || par.starts_with("unless you explicitly state otherwise, any contribution") || par.contains("apache license 2.0")
-            || par.starts_with("add to cargo.toml") || par.contains("to your cargo.toml") || par.starts_with("at your option")
-            || par.contains("the following line to your") {
+            || par.starts_with("add to cargo.toml") || par.contains(" your cargo.toml") || par.starts_with("at your option")
+            || par.contains("the following line to your") || par.starts_with("in cargo.toml") || par.contains("your crate's cargo.toml") {
                 continue;
             }
 
@@ -623,6 +623,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
 #[must_use]
 pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
     match name {
+        "owning_ref" => true, // unsound, unmaintained
         "autotools" => true, // tens of thousands of unreviewable lines of code are a supply chain risk: CVE-2024-3094
         // fundamentally unsound
         "str-concat" => true,
@@ -639,11 +640,8 @@ pub fn is_bad_dependency(name: &str, _requirement: &VersionReq) -> bool {
 pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
     let v02 = "0.2.99".parse().unwrap();
     let v01 = "0.1.99".parse().unwrap();
-    let v077 = "0.7.7".parse().unwrap();
     let v4 = "4.99.99".parse().unwrap();
     match name {
-        // ahash 0.7 uses defunct stdsimd feature.
-        "ahash" if requirement.matches(&v077) => true,
 
         "time" | "tokio" | "futures" | "opengl32-sys" | "uuid-sys" if requirement.matches(&v01) => true,
         "winapi" | "winmm-sys" if requirement.matches(&v01) || requirement.matches(&v02) => true,
@@ -654,22 +652,59 @@ pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
         "isatty" | "thread-scoped" | "target_build_utils" | "chan" | "chan-signal" |
         "glsl-to-spirv" => true,
         // futures 0.1
-        "futures-preview" | "futures-tls" | "futures-mio" | "futures-channel-preview" | "futures-core-preview" |
-        "tokio-io" | "tokio-timer" | "tokio-codec" | "futures-stable" | "futures-async-runtime" | "futures01" |
-        "tokio-executor" | "tokio-reactor" | "tokio-signal" | "tokio-core" | "futures-cpupool" |
-        "tokio-compat" | "tokio-async-await" | "tokio-serde-json" | "tokio-udp" | "tokio-service" |
-        "tokio-threadpool" | "tokio-tcp" | "tokio-current-thread" => true,
+        "futures-preview" | "futures-tls" | "tokio-process" | "futures-mio" | "futures-channel-preview" | "futures-core-preview" |
+        "tokio-io" | "tokio-timer" | "tokio-sync" | "tokio-codec" | "futures-stable" | "futures-async-runtime" | "futures01" | "futures-sink-preview" |
+        "tokio-executor" | "tokio-reactor" | "tokio-signal" | "tokio-core" | "futures-cpupool" | "futures-util-preview" |
+        "tokio-compat" | "tokio-async-await" | "tokio-serde-json" | "tokio-udp" | "tokio-service" | "tokio-fs" |
+        "tokio-threadpool" | "tokio-tcp" | "tokio-current-thread" | "tokio-uds" => true,
         // uses old winapi
         "user32-sys" | "shell32-sys" | "advapi32-sys" | "gdi32-sys" | "ole32-sys" | "ws2_32-sys" | "kernel32-sys" | "userenv-sys" => true,
         // uses the newest windows api, still deprecated :)
         "winrt" => true,
         // renamed
+        "hyprland-workspaces" => true,
         "hdrsample" => true,
+        "ordermap" => true,
+        "istat" => true,
+        "sifis-generate" => true,
+        "rustworkx-core" => true, // renamed
         // in stdlib
         "insideout" | "file" | "ref_slice" => true,
         "serde_derive_internals" | "serde_codegen_internals" | "serde_macros" | "serde_codegen" => true,
         "twoway" => true,
         // says so in the readme
+        "rusty_v8" => true,
+        "auto_uds" => true,
+        "bv2av" => true,
+        "interpolate_idents" => true,
+        "puroro-protobuf-compiled" => true,
+        "cetkaik_core" => true,
+        "block-modes" => true,
+        "surfman-chains-api" => true,
+        "proto_schema_plugin" => true,
+        "svgdom" => true,
+        "proto_deno" => true,
+        "dinghy" => true,
+        "rpsl-parser" => true,
+        "lzf" => true,
+        "battlesearch" => true,
+        "coord" => true,
+        "rand_os" => true,
+        "windows_macros" => true,
+        "fast-modulo" => true,
+        "spawn-editor" => true,
+        "cranelift-faerie" => true,
+        "wasmer-deploy-client-cli" => true,
+        "dbz-lib" => true,
+        "darktoken" => true,
+        "try" => true,
+        "axum-debug" => true,
+        "aws-smithy-client" => true,
+        "typename_derive" => true,
+        "typename" => true,
+        "tauri-mobile" => true,
+        "triton_grow" => true,
+        "parser-combinators" => true,
         "jujutsu-lib" | "jujutsu" | "public_items" => true,
         _ => false,
     }
@@ -773,14 +808,17 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc.contains("reserving this crate") ||
         desc.contains("crate is a placeholder for the future") ||
         desc.contains("only to reserve the name") ||
+        desc.contains("crate is currently a placeholder") ||
         desc.contains("this crate has been retired") ||
         desc.contains(" if you want this crate name") ||
         desc.contains("want to use this name") ||
         desc.contains("this is a dummy package") ||
         desc.contains("if you would like to use this crate name, please contact") ||
+        desc.starts_with("parked for future use") ||
         desc.starts_with("reserving this crate name for") ||
         desc.starts_with("contact me if you want this name") ||
         desc.starts_with("unused crate name") ||
+        desc.starts_with("more coming soon") ||
         desc.starts_with("short description of your package") ||
         desc.starts_with("unused. contact me") ||
         desc.starts_with("fun game where you guess what number the computer has chosen") ||
@@ -792,7 +830,10 @@ fn is_reserved_boilerplate_text(desc: &str) -> bool {
         desc.contains("this crate is reserved ") ||
         desc == "name available" ||
         desc == "a library for modeling artistic concepts" ||
+        desc2 == "coming soon" ||
+        desc2 == "more coming soon" ||
         desc2 == "reserved" ||
+        desc2 == "parked" ||
         desc2 == "crate name reserved" ||
         desc2.starts_with("reserved for future use") ||
         desc2.starts_with("placeholder") ||

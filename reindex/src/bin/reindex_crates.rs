@@ -657,7 +657,7 @@ fn data_for_contributor_experience(latest_release_date: DateTime<Utc>, contrib_i
 /// The premature deprecatio of the YAML crates made a mess.
 /// Keep them anyway, because they're still the best option.
 fn too_big_to_fail(origin: &Origin) -> bool {
-    matches!(origin, Origin::CratesIo(name) if name == "serde-yaml" || name == "yaml-rust")
+    matches!(origin, Origin::CratesIo(name) if name == "serde_yaml" || name == "yaml-rust")
 }
 
 fn print_res<T>(res: Result<T, anyhow::Error>) {

@@ -5303,6 +5303,7 @@ impl KitchenSink {
 fn not_a_personal_login(login: &str) -> bool {
     // crates-io convention
     let login = login.strip_prefix("github:").and_then(|l| l.split(':').next()).unwrap_or(login);
+    let login = login.trim_end_matches(|c:char| c.is_ascii_digit());
 
     if login.eq_ignore_ascii_case("aws-sdk-rust-ci") ||
     login.eq_ignore_ascii_case("rust-bus-owner") ||
@@ -5320,16 +5321,13 @@ fn not_a_personal_login(login: &str) -> bool {
         return true;
     }
     let login = login.as_ascii_lowercase();
-    login.contains("release-automation") ||
-    login.contains("github-actions") ||
+    login.ends_with("-bot") ||
+    login.ends_with("-automation") ||
     login.ends_with("buildbot") ||
-    login.ends_with("wasmcloud-automation") ||
-    login.ends_with("release-bot") ||
-    login.ends_with("ci-runner") ||
-    login.ends_with("github-automation") ||
-    login.ends_with("cratesio-bot") ||
     login.ends_with("servicebot") ||
-    login.ends_with("publish-bot") // could it always be -bot?
+    login.ends_with("ci-runner") ||
+    login.contains("github-actions") ||
+    login.contains("release-automation")
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo

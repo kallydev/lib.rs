@@ -14,7 +14,6 @@ github:appflowy-io/appflowy/flowy-sdk
 github:arkworks-rs/pcd/ark-pcd
 github:arthrp/consoletimer/consoletimer
 github:arthrp/quick-skeleton/quickskeleton
-github:torrust/torrust-index/torrust-index
 github:atom-archive/xray/xray_cli
 github:atom-archive/xray/xray_core
 github:atom-archive/xray/xray_server
@@ -509,6 +508,7 @@ github:tock/tock/sam4l
 github:tock/tock/sifive
 github:tock/tock/stm32f4xx
 github:tock/tock/tock-cells
+github:torrust/torrust-index/torrust-index
 github:totorigolo/fuite-rs/fuite
 github:twinklebear/tray_rust/tray_rust
 github:twitter/rezolus/rezolus
@@ -530,7 +530,8 @@ github:ul/kak-lsp/kak-lsp
 github:ultrasaurus/rust-uri-comparison/rust-uris
 github:unrust/unrust/unrust
 github:uriopass/egregoria/egregoria
-github:uriopass/egregoria/wgpu_engine
+github:uriopass/egregoria/engine
+github:uriopass/egregoria/geom
 github:uutils/coreutils/uu_chgrp
 github:uutils/coreutils/uu_chmod
 github:uutils/coreutils/uu_chown
