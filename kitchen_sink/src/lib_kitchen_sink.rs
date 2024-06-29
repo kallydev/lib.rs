@@ -4542,8 +4542,8 @@ impl KitchenSink {
                     owners.retain(|o| !not_a_personal_login(&o.crates_io_login));
                     owners
                 } else {
-                    let deleted_owners = self.crate_db.deleted_owners_of_crate(origin).map(|res| res.kontext("Owners db borked"));
-                    let (current_owners, meta, deleted) = futures::try_join!(current_owners, self.crates_io_meta(crate_name), deleted_owners)
+                    let deleted = self.crate_db.deleted_owners_of_crate(origin).kontext("Owners db borked")?;
+                    let (current_owners, meta) = futures::try_join!(current_owners, self.crates_io_meta(crate_name))
                         .kontext("Can't fetch crate audit from crates.io API")?;
                     let mut res = Self::owners_from_audit(current_owners, meta, &deleted);
                     // TODO: check the db if the user was removed

@@ -29,7 +29,7 @@ async fn main() {
             }
         }
         let origin = Origin::from_crates_io_name(lowercased_name);
-        let rank = crates.crate_ranking_for_builder(&origin).await.unwrap_or(0.3);
+        let rank = crates.crate_ranking_for_builder(&origin).unwrap_or(0.3);
         if rank < 0.15 {
             return;
         }

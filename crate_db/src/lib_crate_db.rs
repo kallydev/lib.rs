@@ -597,7 +597,7 @@ impl CrateDb {
         })
     }
 
-    pub async fn deleted_owners_of_crate(&self, origin: &Origin) -> FResult<Vec<u32>> {
+    pub fn deleted_owners_of_crate(&self, origin: &Origin) -> FResult<Vec<u32>> {
         let origin_str = origin.to_str();
         self.with_read("owners_of_crate", move |conn| {
             let mut query = conn.prepare_cached(r#"SELECT ac.github_id
@@ -611,7 +611,7 @@ impl CrateDb {
                 Ok(github_id)
             })?;
             Ok(q.filter_map(|x| x.map_err(|e| error!("by o={origin_str}: {e}")).ok()).collect())
-        }).await
+        })
     }
 
     pub fn all_crates_of_github_id(&self, github_id: u32) -> FResult<Vec<CrateOwnerRow>> {
