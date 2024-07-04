@@ -760,8 +760,15 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
 
 fn is_bot(req: &HttpRequest) -> bool {
     req.headers().get(header::USER_AGENT)
-    .and_then(|ua| ua.to_str().ok())
-    .map_or(true, |ua| ua.contains("+http") || ua.bytes().any(|c| c == b'@') || ua.contains("https://") || ua.contains("Headless") || ua.contains("feed/"))
+        .and_then(|ua| ua.to_str().ok())
+        .map_or(true, |ua| {
+            ua.contains("+http") ||
+            ua.starts_with("python") ||
+            ua.bytes().any(|c| c == b'@') ||
+            ua.contains("https://") ||
+            ua.contains("Headless") ||
+            ua.contains("feed/")
+        })
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
