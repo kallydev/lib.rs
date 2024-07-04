@@ -3,13 +3,13 @@ use ahash::{HashMap, HashMapExt, HashSet};
 use chrono::prelude::*;
 use futures::stream::StreamExt;
 use kitchen_sink::{
-    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners, KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, SocialAccount, UserType
+    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners,
+    KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, UserType,
 };
 use log::error;
 use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use std::cmp::{Ordering, Reverse};
-use url::Url;
 use util::{pick_top_n_unstable_by, sort_top_n_unstable_by, SmolStr};
 
 pub struct OwnedCrate {
@@ -28,7 +28,6 @@ pub struct AuthorPage<'a> {
     pub(crate) founder_crates: Vec<OwnedCrate>,
     pub(crate) member_crates: Vec<OwnedCrate>,
     pub(crate) orgs: Vec<Org>,
-    pub(crate) social: Vec<SocialAccount>,
     pub(crate) joined: Option<DateTime<Utc>>,
     pub(crate) founder_total: usize,
     pub(crate) member_total: usize,
@@ -43,8 +42,8 @@ pub struct AuthorPage<'a> {
 
 impl<'a> AuthorPage<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
-        let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login);
         let synonyms = kitchen_sink.synonyms();
+        let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login).await;
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
         let orgs = futures::stream::iter(orgs.unwrap_or_default()).map(|org| async move {
             kitchen_sink.github_org(&org.login).await
@@ -55,8 +54,6 @@ impl<'a> AuthorPage<'a> {
         .filter_map(|c| async move {c})
         .collect().await;
         let joined = rows.iter().filter_map(|row| row.invited_at).min();
-
-        let social = kitchen_sink.github_social(&aut.github.login).await.unwrap_or_default();
 
         let (mut founder, mut member): (Vec<_>, Vec<_>) = rows.into_iter()
             .filter(|r| r.deleted_at.is_none())
@@ -174,7 +171,6 @@ impl<'a> AuthorPage<'a> {
             founder_total, member_total,
             aut,
             orgs,
-            social,
             joined,
             keywords,
             collab,
@@ -228,21 +224,9 @@ impl<'a> AuthorPage<'a> {
         }
     }
 
-    fn github_mastodon_link(&self) -> Option<(Cow<'_, str>, Cow<'_, str>)> {
-        let s = self.social.iter().find(|i| i.provider == "mastodon")?;
-        let url = Url::parse(&s.url).ok()?;
-        let host = url.host_str()?;
-        let user = url.path().trim_matches('/').trim_start_matches('@');
-
-        Some((s.url.as_str().into(), format!("@{user}@{host}").into()))
-    }
-
     /// URL, label
-    pub(crate) fn mastodon_link(&self) -> Option<(Cow<'_, str>, Cow<'_, str>)> {
-        if let Some(l) = self.github_mastodon_link() {
-            return Some(l);
-        }
-        self.rustacean.as_ref()?.mastodon().map(|(url, label)| (url.into(), label.into()))
+    pub(crate) fn mastodon_link(&self) -> Option<(String, &str)> {
+        self.rustacean.as_ref()?.mastodon()
     }
 
     pub(crate) fn forum_link(&self) -> Option<(String, &str)> {
@@ -257,9 +241,8 @@ impl<'a> AuthorPage<'a> {
     /// `(url, label)`
     pub(crate) fn homepage_link(&self) -> Option<(&str, Cow<'_, str>)> {
         let url = self.aut.github.blog.as_deref()
-            .or_else(|| self.rustacean.as_ref().and_then(|r| r.website.as_deref()))
-            .or_else(|| self.rustacean.as_ref().and_then(|r| r.blog.as_deref()))
-            .or_else(|| self.social.iter().find(|r| r.provider == "generic").map(|r| r.url.as_str()));
+            .or_else(|| self.rustacean.as_ref()?.website.as_deref())
+            .or_else(|| self.rustacean.as_ref()?.blog.as_deref());
         if let Some(url) = url {
             if url.starts_with("https://") || url.starts_with("http://") {
                 let label = url_domain(url)
@@ -311,6 +294,9 @@ impl<'a> AuthorPage<'a> {
             noindex: self.joined.is_none() || self.blocklist_reason.is_some(),
             username: Some(self.aut.github.login.as_str().into()),
             og_type: Some("profile"),
+            fediverse_creators: self.rustacean.as_ref()
+                .and_then(|r| r.mastodon.clone())
+                .into_iter().collect(),
             ..Default::default()
         }
     }

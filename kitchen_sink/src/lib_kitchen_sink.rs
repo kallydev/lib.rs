@@ -69,7 +69,6 @@ pub use github_info::Org;
 pub use github_info::User;
 pub use github_info::UserOrg;
 pub use github_info::UserType;
-pub use github_info::SocialAccount;
 pub use rich_crate::DependerChangesMonthly;
 pub use rich_crate::TractionStats;
 pub use cargo_toml::Edition;
@@ -5105,18 +5104,40 @@ impl KitchenSink {
 
     /// Case sensitive!
     #[inline(never)]
-    pub fn rustacean_for_github_login(&self, login: &str) -> Option<Rustacean> {
+    pub async fn rustacean_for_github_login(&self, login: &str) -> Option<Rustacean> {
         if !is_alnum(login) {
+            error!("invalid login {login}");
             return None;
         }
 
         let path = self.data_path.join(format!("rustaceans/data/{login}.json"));
-        let json = std::fs::read(path).ok()?;
-        serde_json::from_slice(&json).map_err(|e| error!("bad rustacean json for {login} {e}")).ok()
-    }
+        let mut rustacean = std::fs::read(path).ok().and_then(|json| {
+            serde_json::from_slice::<Rustacean>(&json)
+                .inspect_err(|e| error!("bad rustacean json for {login} {e}")).ok()
+        });
 
-    pub async fn github_social(&self, login: &str) -> Option<Vec<SocialAccount>> {
-        self.gh.social(login).await.ok().flatten()
+        if !rustacean.as_ref().is_some_and(|r| r.mastodon.is_some() && r.website.is_some()) {
+            let gh_socials = self.gh.social(login).await
+                .inspect_err(|e| warn!("{login}: {e}")).ok().flatten().unwrap_or_default();
+
+            let masto_handle = gh_socials.iter().filter(|i| i.provider == "mastodon").find_map(|s| {
+                if s.url.starts_with('@') {
+                    return Some(s.url.clone());
+                }
+                let url = url::Url::parse(&s.url).ok()?;
+                let host = url.host_str()?;
+                let user = url.path().trim_matches('/').trim_start_matches('@');
+                Some(format!("@{user}@{host}"))
+            });
+            if masto_handle.is_some() {
+                rustacean.get_or_insert_with(Rustacean::default).mastodon = masto_handle;
+            }
+
+            if let Some(website) = gh_socials.iter().find(|r| r.provider == "generic").map(|r| &r.url) {
+                rustacean.get_or_insert_with(Rustacean::default).website.get_or_insert(website.into());
+            }
+        }
+        rustacean
     }
 
     #[inline]
@@ -5382,7 +5403,7 @@ impl RichAuthor {
     }
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Default, Deserialize, Debug)]
 pub struct Rustacean {
     pub name: Option<String>,
     /// email address. Will appear in a mailto link.
@@ -5404,7 +5425,7 @@ pub struct Rustacean {
 }
 
 impl Rustacean {
-    /// URL, label
+    /// `(https://URL, @handle@host)`
     #[must_use]
     #[inline(never)]
     pub fn mastodon(&self) -> Option<(String, &str)> {

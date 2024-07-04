@@ -195,11 +195,14 @@ impl<'a> CratePage<'a> {
         let nofollow = has_low_traffic && !any_owner_is_trusted;
 
         let fediverse_creators = if !nofollow && !all_owners_match {
-            crate_owners_and_contributors.0.iter().chain(&crate_owners_and_contributors.1)
-                .filter(|o| o.owner).filter_map(|o| o.github_login())
-                .filter_map(|gh| kitchen_sink.rustacean_for_github_login(gh))
-                .filter_map(|r| r.mastodon().map(|(_, handle)| handle.to_string()))
-                .collect()
+            let logins = crate_owners_and_contributors.0.iter().chain(&crate_owners_and_contributors.1)
+                .filter(|o| o.owner).filter_map(|o| o.github_login());
+            futures::stream::iter(logins)
+                .filter_map(|gh| async move {
+                    Some(kitchen_sink.rustacean_for_github_login(gh).await?
+                        .mastodon()?.1.to_string())
+                })
+                .collect().await
         } else {
             Vec::new()
         };
