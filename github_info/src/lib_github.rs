@@ -329,17 +329,6 @@ fn id<T>(v: T) -> T {
     v
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-enum Payload {
-    Meta(Vec<CommitMeta>),
-    Contrib(Vec<UserContrib>),
-    Res(SearchResults<User>),
-    User(User),
-    Topics(Topics),
-    GitHubRepo(GitHubRepo),
-    Dud,
-}
-
 #[cfg(test)]
 #[tokio::test(flavor = "multi_thread")]
 async fn github_contrib() {
