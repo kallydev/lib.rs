@@ -1,0 +1,33 @@
+@use crate::cat_page::CatPage;
+@use crate::iter::*;
+@use crate::limit_description_len;
+@use crate::Urler;
+@use rich_crate::Origin;
+
+@(p: &CatPage<'_>, url: &Urler)
+
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>@p.cat.standalone_name()</title>
+  <id>https://lib.rs@url.category(p.cat, p.sort_order)</id>
+  <link href="https://lib.rs@url.category(p.cat, p.sort_order)"/>
+  <link href="https://lib.rs@(url.category(p.cat, p.sort_order)).atom" rel="self" />
+  <subtitle>Lib.rs @for (i, subcat) in p.parent_categories().iter().enumerate() {› @subcat.name }
+
+@p.description()</subtitle>
+  <author>
+    <name>lib.rs (@"@"kornelski)</name>
+    <uri>https://github.com/kornelski</uri>
+  </author>
+  <icon>https://lib.rs/crates-logo.png</icon>
+  <generator uri="https://gitlab.com/lib.rs">lib.rs</generator>
+@for (c, _) in &p.crates {
+  <entry>
+    <id>https://lib.rs@url.krate(c)</id>
+    <link href="https://lib.rs@url.krate(c)" />
+    <title>@if let Some((repo, _)) = c.origin().simple_repo() {@repo.owner/}@c.short_name()</title>
+    @if let Some(desc) = c.description() {<content>@p.render_maybe_markdown_str(&limit_description_len(desc, 180, 220, c.short_name()))</content>}
+    <summary>@if let Origin::GitHub{..} = c.origin() {GitHub } else {v}@c.version()</summary>
+    @for k in c.keywords() {<category scheme="https://lib.rs/keywords/" label="#@k" term="@k" />}
+  </entry>
+}
+</feed>

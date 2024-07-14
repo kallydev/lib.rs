@@ -630,9 +630,11 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     }
 
     let mut path = path.strip_prefix('/').unwrap_or(path);
+    let path_no_feed_suffix = path.strip_suffix(".atom").unwrap_or(path);
 
-    if let Some(cat) = find_category(path.split('/')) {
-        return Box::pin(handle_category(req, cat)).await;
+    if let Some(cat) = find_category(path_no_feed_suffix.split('/')) {
+        let atom = path_no_feed_suffix.len() != path.len();
+        return Box::pin(handle_category(req, cat, atom)).await;
     }
 
     if let Some(page) = handle_static_page(state, path)? {
@@ -763,7 +765,7 @@ fn is_bot(req: &HttpRequest) -> bool {
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
-async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<HttpResponse, ServerError> {
+async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
     let sort_order = match qstring::QString::from(req.query_string()).get("sort").unwrap_or_default() {
@@ -786,13 +788,22 @@ async fn handle_category(req: HttpRequest, cat: &'static Category) -> Result<Htt
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 let rend = RendCtx::new();
-                front_end::render_category(&mut page, cat, &crates, &state.markup, sort_order, &rend).await?;
-                minify_html(&mut page);
-                mark_server_still_alive(&state);
+                front_end::render_category(&mut page, cat, &crates, &state.markup, sort_order, atom_feed, &rend).await?;
                 if rend.is_incomplete() {
-                    cache_time /= 8;
+                    if atom_feed {
+                        anyhow::bail!("The feed is not ready yet. Please try again in a few minutes.");
+                    } else {
+                        cache_time /= 8;
+                    }
                 }
-                Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cdn_cache: false, enc: None, cache_time, refresh: false, last_modified: None })
+                let page = if !atom_feed {
+                    minify_html(&mut page);
+                    Page::Html(StatusCode::OK, page)
+                } else {
+                    Page::Feed(StatusCode::OK, page)
+                };
+                mark_server_still_alive(&state);
+                Ok::<_, anyhow::Error>(Rendered { page, cdn_cache: false, enc: None, cache_time, refresh: false, last_modified: None })
             })
         }, purge)
         .await?,

@@ -113,10 +113,14 @@ impl Page {
 }
 
 /// See `cat_page.rs.html`
-pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, sort_order: SortOrder, rend: &RendCtx) -> Result<(), anyhow::Error> {
+pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &KitchenSink, renderer: &Renderer, sort_order: SortOrder, atom_feed: bool, rend: &RendCtx) -> Result<(), anyhow::Error> {
     let urler = Urler::new(None);
     let page = awatch(format!("cat {}", cat.slug), Box::pin(cat_page::CatPage::new(cat, crates, renderer, sort_order, rend))).await.context("Category page data loading")?;
-    templates::cat_page_html(out, &page, &urler)?;
+    if !atom_feed {
+        templates::cat_page_html(out, &page, &urler)?
+    } else {
+        templates::cat_page_xml(out, &page, &urler)?
+    };
     Ok(())
 }
 
