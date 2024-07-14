@@ -824,6 +824,7 @@ struct CrateVersionRowMin {
 #[derive(Deserialize, Debug)]
 #[allow(unused)]
 struct CrateVersionRow<'a> {
+    bin_names: &'a str,
     #[serde(with = "hex")]
     checksum: [u8; 32],
     crate_id: CrateId,
@@ -832,6 +833,7 @@ struct CrateVersionRow<'a> {
     created_at: DateTime<Utc>,
     downloads: u64,
     features: String, // json
+    has_lib: bool,
     id: CrateVersionId,
     #[serde(borrow)]
     license: &'a str,
