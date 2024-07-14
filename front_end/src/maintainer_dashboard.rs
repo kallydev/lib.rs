@@ -543,7 +543,7 @@ status = \"deprecated\"
 
                 let (msgs, paths) = repo_report.messages();
                 for msg in &msgs {
-                    writeln!(&mut desc, " * {}", markdown_escape(msg.issue.message())).unwrap();
+                    writeln!(&mut desc, " * {}: {}", if msg.issue.is_fatal() { "error" } else { "warning" }, markdown_escape(msg.issue.message())).unwrap();
                     if let Some(fix) = msg.fix_markdown.as_deref() {
                         if msg.important || !got_important_fix {
                             if (msg.important || !fixes_dedupe_combined.contains(fix)) && fixes_dedupe.insert(fix) {
