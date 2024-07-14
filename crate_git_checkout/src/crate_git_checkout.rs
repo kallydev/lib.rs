@@ -39,6 +39,7 @@ pub enum Error {
 
 const HECK_NO: &[&str] = &[
     "http://www.test.com/",
+    "https://git.tait.tech/tait/lunanode/",
     "http://www.coturnix.fr/darcs/ykcryptsetup", // crash
     "https://dev.spacekookie.de/kookie/nomicon/src/development/tools/cargo-workspace2", // crash
     "https://g.tylerm.dev/tylermurphy534/leak_memory", // crash
@@ -51,6 +52,7 @@ const HECK_NO: &[&str] = &[
     "https://github.com/groncoin/gringron.git",
     "https://gihtub.com/HumanEntity/wave_function_collapse.git",
     "https://github.com/jkristell/feather-f405.git",
+    "https://github.com/paritytech/polkadot-sdk.git",
     "https://github.com/algesten/hreq.git",
     "https://github.com/arcnmx/ddc-rs.git",
     "https://github.com/azure/azure-sdk-for-rust.git",
@@ -75,6 +77,7 @@ const HECK_NO: &[&str] = &[
     "https://github.com/yangkx-1024/mmkv.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
+    "https://github.com/null/decancer.git",
     "https://github.com/acheul/louvre.git",
     "https://github.com/aevyrie/bevy_mod_bounding.git",
     "https://github.com/alsa-project/hitaki-rs.git",
@@ -88,6 +91,7 @@ const ALWAYS_SHALLOW: &[&str] = &[
     "https://github.com/awslabs/avp-local-agent.git",
     "https://github.com/awslabs/aws-sdk-rust.git",
     "https://github.com/azyobuzin/rust-oauthcli.git",
+    "https://github.com/cyberbotics/webots.git",
     "https://github.com/bk-rs/golang-rs.git",
     "https://github.com/bpetit/rs-docker-sync.git",
     "https://github.com/bytecodealliance/wasmtime.git",

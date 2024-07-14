@@ -4662,6 +4662,11 @@ impl KitchenSink {
             "crates.io:sha-1", // dupe
             "crates.io:md-5", // dupe
             "crates.io:md5", // maybe just don't use it?
+            "crates.io:time", // owner's protest
+            "crates.io:num_cpus", // in libstd now
+            "crates.io:is-terminal", // in libstd now
+            "crates.io:serde_yaml", // unmaintained
+            "crates.io:instant", // unmaintained
         ];
 
         let mut out = Vec::with_capacity(limit * 2);

@@ -49,7 +49,7 @@ pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [
     "often", "sometimes", "defining", "details-about", "system-software", "retrieves", "item", "type",
     "test-data", "usages", "actually", "distinguishes", "typically", "inside", "adjusted", "software",
     "corresponding", "providing", "specified", "elsewhere", "suppose", "zero-before", "none",
-    "collectin", "quickly-generate", "least", "isnt", "each-input", "doesn", "closely", "developed",
+    "collectin", "quickly-generate", "least", "isnt", "isn-t", "each-input", "doesn", "closely", "developed",
     "gotten", "basically", "currently", "fewer", "taking", "otherwise", "else", "mysteriously",
     "missing", "doing", "desirable", "passing", "does-anyone-read-these", "unresolved", "access-google",
     "mysterious", "adding", "designed", "efficiently", "according", "accordingly", "i-am", "json-web",
@@ -59,13 +59,17 @@ pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [
     "flexibility", "doesn-t", "doesn't", "cant't", "haven't", "indicates", "applies", "poorly",
     "alternatively", "you're", "you'll", "enforcement", "preparation", "enhanced", "calculates",
     "official", "experiance", "agnostic", "manipulation", "supplied", "manually", "represents", "existing",
-    "miscelaneuous", "alternate", "through", "importantly", "whole", "utils", "general-purpose",
+    "miscelaneuous", "alternate", "through", "importantly", "whole", "utils", "general-library",
     "unnecessary", "assumptions", "does", "straightforward", "json-yaml", "lightning-fast", "easier",
     "boolean-true", "one-to", "underlying", "rethinking", "favor", "result", "inspired", "around",
-    "were", "previously", "enable", "open-source", "longer-maintained", "instead", "unopinionated",
-    "local-remote", "sync-async", "left-right", "messages-sent", "windows-linux", "yaml-json",
+    "were", "previously", "enable", "open-source", "longer-maintained", "instead", "unopinionated", "api-api",
+    "local-remote", "sync-async", "left-right", "messages-sent", "windows-linux", "yaml-json", "general",
     "event-event", "signed-unsigned", "cryptographically", "spawns", "rust-lang-rust", "language-support",
-    "build-applications", "usual", "usually", "without", "vice-versa", "soon",
+    "build-applications", "usual", "usually", "without", "vice-versa", "soon", "specifically", "within",
+    "consistently", "purposes", "during", "improved", "manipulating", "enhancing", "involving", "outside",
+    "utilize", "techniques", "offering", "paradigms", "representing", "achieve", "upon", "contributes",
+    "functionalities", "streamline", "streamlined", "relevant", "meaningful", "others", "tailored", "rather", "analyzes",
+    "particularly", "enhances", "manipulations", "sophisticated", "suitable", "likely", "most", "exists",
     ].iter().copied().collect());
 
     /// If one is present, ignore the others
@@ -122,6 +126,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("chat", Some(&["matrix"])), // confuses categorization
         ("chatbot", Some(&["text-processing"])),
         ("chess", Some(&["bot"])),
+        ("feistel", Some(&["networking"])),
         ("cidr", Some(&["class"])),
         ("cipher", Some(&["operation"])),
         ("cli", Some(&["exit-code"])),
