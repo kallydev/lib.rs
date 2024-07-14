@@ -778,12 +778,13 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
         SortOrder::Popularity => "_pop",
         SortOrder::Recency => "_new",
     };
+    let kind = if !atom_feed {"html"} else {"xml"};
 
     let stale = is_bot(&req);
-    let mut cache_time = 1800;
+    let mut cache_time = if atom_feed { 3600 } else { 1800 };
     let purge = Purge::Category(cat);
     Ok(serve_page(Some(&req),
-        with_file_cache(state, &format!("_{}{sort_key}.html", cat.slug), cache_time, stale, {
+        with_file_cache(state, &format!("_{}{sort_key}.{kind}", cat.slug), cache_time, stale, {
             let state = state.clone();
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);

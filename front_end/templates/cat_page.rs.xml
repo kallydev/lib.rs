@@ -25,7 +25,7 @@
     <id>https://lib.rs@url.krate(c)</id>
     <link href="https://lib.rs@url.krate(c)" />
     <title>@if let Some((repo, _)) = c.origin().simple_repo() {@repo.owner/}@c.short_name()</title>
-    @if let Some(desc) = c.description() {<content>@p.render_maybe_markdown_str(&limit_description_len(desc, 180, 220, c.short_name()))</content>}
+    @if let Some(desc) = c.description() {<content type="html"><![CDATA[@p.render_maybe_markdown_str(&limit_description_len(desc, 180, 220, c.short_name()))]]></content>}
     <summary>@if let Origin::GitHub{..} = c.origin() {GitHub } else {v}@c.version()</summary>
     @for k in c.keywords() {<category scheme="https://lib.rs/keywords/" label="#@k" term="@k" />}
   </entry>
