@@ -822,11 +822,7 @@ struct CrateVersionRowMin {
 }
 
 #[derive(Deserialize, Debug)]
-#[allow(unused)]
-struct CrateVersionRow<'a> {
-    bin_names: &'a str,
-    #[serde(with = "hex")]
-    checksum: [u8; 32],
+struct CrateVersionRow {
     crate_id: CrateId,
     crate_size: Option<NonZeroU64>,
     #[serde(deserialize_with = "date_fudge")]
@@ -835,14 +831,8 @@ struct CrateVersionRow<'a> {
     features: String, // json
     has_lib: bool,
     id: CrateVersionId,
-    #[serde(borrow)]
-    license: &'a str,
-    #[serde(borrow)]
-    links: Option<&'a str>,
     num: SmolStr, // ver
     published_by: Option<NonZeroU32>,
-    rust_version: Option<&'a str>,
-    updated_at: &'a str,
     yanked: char,
 }
 
@@ -852,9 +842,10 @@ type VersionsMap = HashMap<CrateId, Vec<CrateVersionRowMin>>;
 fn parse_versions(file: impl Read) -> Result<VersionsMap, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
     let mut out = HashMap::with_capacity(NUM_CRATES);
+    let headers = csv.headers()?.clone();
     for r in csv.records() {
         let r = r?;
-        let row = r.deserialize::<CrateVersionRow<'_>>(None).with_context(|| format!("{r:?}"))?;
+        let row = r.deserialize::<CrateVersionRow>(Some(&headers)).with_context(|| format!("{r:?}"))?;
         out.entry(row.crate_id).or_insert_with(Vec::new).push(CrateVersionRowMin {
             crate_size: row.crate_size,
             created_at: row.created_at,
