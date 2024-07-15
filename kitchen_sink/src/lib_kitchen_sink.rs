@@ -99,6 +99,7 @@ use github_info::GitHubRepo;
 use github_info::MinimalUser;
 use once_cell::sync::OnceCell;
 use parking_lot::RwLock;
+use parking_lot::Mutex;
 use rayon::prelude::*;
 use repo_url::Repo;
 use repo_url::SimpleRepo;
@@ -119,7 +120,6 @@ use serde::{Serialize, Deserialize};
 use std::env;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
-use std::sync::Mutex;
 use std::time::Duration;
 use std::time::SystemTime;
 use triomphe::Arc;
@@ -700,12 +700,12 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn trending_crates(self: std::sync::Arc<Self>, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
         let crates = self.clone();
-        let deadline = Instant::now() + Duration::from_secs(40);
+        let deadline = Instant::now() + Duration::from_secs(70);
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
             static CPU_HEAVY: Mutex<()> = Mutex::new(());
-            let _c = CPU_HEAVY.lock().unwrap();
+            let _c = CPU_HEAVY.try_lock_until(deadline.into());
             if Instant::now() > deadline {
-                return Err(KitchenSinkErr::TimedOut("trending".into(), 40));
+                return Err(KitchenSinkErr::TimedOut("trending".into(), 70));
             }
             running()?;
             crates.trending_crates_raw(top_n).kontext("Can't get trending crates")
@@ -805,13 +805,15 @@ impl KitchenSink {
         }
 
         let index = self.index()?;
+        let stats = index.deps_stats()?;
+
         let all_crates = block_in_place("all_c", || index.all_crates())?;
         let mut ratios = Vec::new();
-        ratios.try_reserve(all_crates.len())?;
+        ratios.try_reserve(all_crates.len()/8)?;
 
         let _ = self.summed_year_downloads("libc", curr_year, false); // prefetch outside of par_iter reduce locking there
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(20);
         ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
@@ -872,7 +874,6 @@ impl KitchenSink {
             Origin::CratesIo(name) => Some(name.clone()),
             _ => None,
         }).collect();
-        let stats = index.deps_stats()?;
         top.retain_mut(|(o, score)| {
             if let Origin::CratesIo(name) = o {
                 if let Some(s) = stats.counts.get(&**name) {
@@ -3589,7 +3590,7 @@ impl KitchenSink {
         if let Some(cached) = self.crate_rustc_compat_get_cached(all.origin()) {
             return Ok(Some(cached));
         }
-        if !in_progress.lock().unwrap().insert(all.origin().clone()) {
+        if !in_progress.lock().insert(all.origin().clone()) {
             return Ok(None);
         }
 
@@ -4910,7 +4911,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn top_crates_in_category(&self, slug: &str, sort_order: SortOrder, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
         let cell = {
-            let mut cache = self.top_crates_cached.lock().unwrap();
+            let mut cache = self.top_crates_cached.lock();
             Arc::clone(cache.entry((slug.into(), sort_order)).or_insert_with(|| Arc::new(DoubleCheckedCell::new())))
         };
 
@@ -4945,7 +4946,7 @@ impl KitchenSink {
         }).await.with_kontext(|| format!("Can't fetch top crates in {slug}"))?;
 
         if res.expires < std::time::Instant::now() {
-            let mut cache = self.top_crates_cached.lock().unwrap();
+            let mut cache = self.top_crates_cached.lock();
             cache.remove(&(slug.into(), sort_order));
         }
 
@@ -5270,10 +5271,11 @@ impl KitchenSink {
             c.clear();
             c.shrink_to(0);
         }
-        let _ = self.top_crates_cached.lock().map(|mut c| {
+        {
+            let mut c = self.top_crates_cached.lock();
             c.clear();
             c.shrink_to(0);
-        });
+        }
         self.index.clear_cache();
         let _ = self.rustsec.try_write_for(Duration::from_secs(3)).map(|mut r| *r = None);
         self.crev.cleanup();
