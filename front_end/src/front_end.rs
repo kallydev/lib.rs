@@ -273,7 +273,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let (top, upd) = futures::join!(kitchen_sink.clone().trending_crates(55, rend), Box::pin(kitchen_sink.notable_recently_updated_crates(100, rend)));
     let kitchen_sink = &*kitchen_sink;
     let upd = upd?;
-    let top = top?;
+    let top = top.inspect_err(|e| log::error!("trending: {e}")).unwrap_or_default();
 
     let timeout_err = |res: Result<_, _>| -> Result<_, KitchenSinkErr> {
         let res: Result<_, KitchenSinkErr> = res.map_err(|_| {
