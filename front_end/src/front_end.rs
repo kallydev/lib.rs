@@ -683,7 +683,9 @@ fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
         s.contains("](") || // url
         s.contains(" **"); // bold
     let looks_like_html = s.contains("&amp;") || s.contains("&lt;") ||
-        s.split('<').filter_map(|s| s.split_once('>')).any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || matches!(s, "b" | "em" | "strong" | "i"));
+        s.split('<').filter_map(|s| s.split_once('>'))
+            // `https://` is for `<https://url>`
+            .any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || s.starts_with("https://") || matches!(s, "b" | "em" | "strong" | "i"));
 
     let has_links = s.contains("https://");
 
