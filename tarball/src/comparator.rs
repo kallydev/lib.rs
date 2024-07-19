@@ -634,7 +634,7 @@ impl<'a> Comparator<'a> {
             manifest_published: None,
             manifest_orig: None,
             report: Report {
-                version: 27,
+                version: 28,
                 crate_version: Some(ver.into()),
                 repos_used: Vec::new(),
                 issues: vec![],
@@ -1586,9 +1586,11 @@ impl<'a> Comparator<'a> {
             self.report.push(issue);
         }
 
-        if mpub.bin.len() != morig.bin.len() {
+        let pub_bins = mpub.bin.len();
+        let orig_bins = morig.bin.len();
+        if pub_bins != orig_bins {
             debug!("bin mismatch: {:#?} vs orig {:#?}", mpub.bin, morig.bin);
-            return Err(Issue::MismatchedProduct("Number of [[bin]] inconsistent".into()));
+            return Err(Issue::MismatchedProduct(format!("Number of [[bin]] inconsistent; published={pub_bins}; orig={orig_bins}; ed={:?}", ppub.edition)));
         }
 
         let mut pub_bin: Vec<_> = mpub.bin.iter().collect();
@@ -1665,7 +1667,10 @@ impl<'a> Comparator<'a> {
             return Err(Issue::MismatchedPackage("package.links".into()));
         }
 
-        if ppub.build.as_ref() != porig.build.as_ref() {
+        let build_ppub = ppub.build.as_ref().map(|b| b.is_some()).unwrap_or(false);
+        let build_porig = porig.build.as_ref().map(|b| b.is_some()).unwrap_or(false);
+
+        if build_ppub != build_porig {
             warn!("Build mismatch in {}: {:?} vs {:?}", self.crate_name, ppub.build, porig.build);
             return Err(Issue::MismatchedPackage(format!("package.build: crates.io={}, orig={}",
                 ppub.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
@@ -1677,13 +1682,15 @@ impl<'a> Comparator<'a> {
     }
 
     fn compare_product(name: &str, pub_prod: Option<&Product>, orig_prod: Option<&Product>) -> Result<(), Issue> {
-        if pub_prod.is_some() != orig_prod.is_some() {
-            return Err(Issue::MismatchedProduct(format!("Existence of [{name}] inconsistent")));
+        let pub_exists = pub_prod.is_some();
+        let orig_exists = orig_prod.is_some();
+        if pub_exists != orig_exists {
+            return Err(Issue::MismatchedProduct(format!("Existence of [{name}] inconsistent: published={pub_exists}; orig={orig_exists}")));
         }
 
         if let Some((p, o)) = pub_prod.zip(orig_prod) {
             if p.name != o.name {
-                warn!("Product name diff: {:?} {:?} orig {orig_prod:?}", p.name, o.name);
+                error!("Product name diff: {:?} {:?} orig {orig_prod:?}", p.name, o.name);
             }
         }
         Ok(())
