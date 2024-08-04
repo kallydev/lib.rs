@@ -4517,7 +4517,8 @@ impl KitchenSink {
     #[tracing::instrument(level = "debug", skip_all)]
     #[inline(never)]
     pub async fn crate_owners(&self, origin: &Origin, set: CrateOwners) -> KResult<Vec<CrateOwner>> {
-        let mut owners = Box::pin(blocking::awatch(format!("own {origin:?}"), self.crate_owners_inner(origin, set))).await.kontext("Can't get crate owners")?;
+        let fut: BoxFuture<'_, _> = Box::pin(blocking::awatch(format!("own {origin:?}"), self.crate_owners_inner(origin, set)));
+        let mut owners = fut.await.kontext("Can't get crate owners")?;
         owners.retain(|o| {
             o.crates_io_login != "rust-bus-owner" &&
             o.crates_io_login != "rust-bus" &&
