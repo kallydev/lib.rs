@@ -543,11 +543,12 @@ impl Index {
             drop(cache_lock_on_the_dep);
         }
 
-        let set: Result<_,_> = all_enabled_dependencies.into_values().map(|(mut default_features, crate_name, requirement, mut all_features)| {
+        let set: Result<_,_> = all_enabled_dependencies.into_values().filter_map(|(mut default_features, crate_name, requirement, mut all_features)| {
             let crate_name_lc = &*crate_name.as_ascii_lowercase();
-            let krate = indexed_crates.get(crate_name_lc).ok_or_else(|| {
-                DepsErr::Crates(format!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version()))
-            })?;
+            let Some(krate) = indexed_crates.get(crate_name_lc) else {
+                log::warn!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version());
+                return None;
+            };
             let req = VersionReq::parse(requirement)
                 .unwrap_or_else(|e| { warn!("{crate_name} = {requirement}: {e}"); VersionReq::STAR });
 
@@ -581,7 +582,10 @@ impl Index {
                 Some(all_features.into_iter().map(Into::into).collect::<Vec<_>>().into_boxed_slice())
             };
 
-            let semver = MiniVer::try_from(matched_version.version()).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
+            let semver = match MiniVer::try_from(matched_version.version()) {
+                Ok(v) => v,
+                Err(e) => return Some(Err(DepsErr::SemverParsingError(e.to_string()))),
+            };
             let deps_external_cache_key = {
                 let inter = self.inter.load();
                 (inter.get_or_intern(crate_name_lc), inter.get_or_intern(matched_version.version()))
@@ -594,19 +598,24 @@ impl Index {
                 default_features,
                 non_default_feature_keys,
             };
-            let runtime = self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features)?;
+            let runtime = match self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features) {
+                Ok(r) => r,
+                Err(e) => return Some(Err(e.into())),
+            };
             let build = if runtime.has_any_relevant_direct_build_deps {
                 wants_features.build = true;
-                let build = self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features)?;
-                Some(build.set)
+                match self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features) {
+                    Ok(build) => Some(build.set),
+                    Err(e) => return Some(Err(e.into())),
+                }
             } else {
                 None
             };
-            Ok((deps_external_cache_key, Dep {
+            Some(Ok((deps_external_cache_key, Dep {
                 semver,
                 runtime: runtime.set,
                 build,
-            }))
+            })))
         }).collect();
 
         let result = DepSetResult {
