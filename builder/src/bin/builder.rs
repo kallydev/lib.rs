@@ -170,8 +170,8 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
             let versions: Vec<_> = std::iter::from_fn(|| candidates.pop())
             .take(max_to_waste_trying)
             .filter_map(|x| {
-                let max_ver = x.rustc_compat.oldest_ok_certain().unwrap_or(999);
-                let min_ver = x.rustc_compat.newest_bad_likely().unwrap_or(31);
+                let max_ver = x.rustc_compat.oldest_ok_certain().map(|v| v-1).unwrap_or(999);
+                let min_ver = x.rustc_compat.newest_bad_likely().map(|v| v+1).unwrap_or(31);
                 let lowest_not_bad_yet = x.rustc_compat.newest_bad().map(|v| v+1);
 
                 // cargo install --message-format is v1.58+ :(
@@ -185,8 +185,10 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                 // same for approx max ver that may come from msrv or binaries
                 let max_ver = max_ver.min(upper_limit.max(min_ver) + 12);
 
-                let best_ver = if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
-                    min_ver // bias towards lower ver, because lower versions see features from newer versions
+                let best_ver = if let Some(closes_the_gap) = x.rustc_compat.newest_bad_certain().map(|v| v+1).filter(|&v| Some(v) == x.rustc_compat.oldest_ok()) {
+                    closes_the_gap // verify rustc-version
+                } else if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
+                    ((upper_limit-1) + (lower_limit+1) * 4)/5 // bias towards lower ver, because lower versions see features from newer versions
                 } else {
                     ((upper_limit-1) + (lower_limit+1))/2
                 };
@@ -513,7 +515,7 @@ fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_chann
         let _ = std::fs::create_dir(&dir);
 
         let mut cargo_toml = format!(
-            "[package]\nname=\"_____\"\nversion=\"0.0.0\"\nrust-version=\"1.{}\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"{}\"\n",
+            "[package]\nname=\"_____\"\nversion=\"0.0.0\"\nrust-version=\"1.{}\"\n[profile.dev]\ndebug=false\n[dependencies]\n{} = \"={}\"\n",
             c.rustc_ver, c.crate_name, c.version
         );
         for (c, v) in &c.required_deps {
