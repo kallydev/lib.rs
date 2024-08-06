@@ -3555,7 +3555,7 @@ impl KitchenSink {
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::new()));
         let mut c = self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap();
-        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 6);
+        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 4);
         Ok(c)
     }
 

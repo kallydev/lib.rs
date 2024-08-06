@@ -186,7 +186,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                 let max_ver = max_ver.min(upper_limit.max(min_ver) + 10);
 
                 let best_ver = if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
-                    ((upper_limit-1) + (lower_limit+1) * 4)/5 // bias towards lower ver, because lower versions see features from newer versions
+                    min_ver // bias towards lower ver, because lower versions see features from newer versions
                 } else {
                     ((upper_limit-1) + (lower_limit+1))/2
                 };
@@ -342,7 +342,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             }
         })
         .filter(|c| {
-            c.rustc_compat.oldest_ok_certain().unwrap_or(999) > 1+c.rustc_compat.newest_bad().unwrap_or(0)
+            c.rustc_compat.oldest_ok_certain().unwrap_or(999) > 2+c.rustc_compat.newest_bad().unwrap_or(0)
         })
         .collect();
 
