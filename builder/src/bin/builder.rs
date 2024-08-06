@@ -534,7 +534,7 @@ fn do_builds(docker: &Docker, versions: &[CrateToRun], out_chan: crossbeam_chann
     let script = format!(r##"
         set -euo pipefail
         function yeet {{
-            mv "$1" "$1-delete" && rm -rf "$1-delete" # atomic delete
+            {{ mv "$1" "$1-delete" && rm -rf "$1-delete"; }} || rm -rf "$1" # atomic delete
         }}
         function cleanup() {{
             local rustver="$1"
