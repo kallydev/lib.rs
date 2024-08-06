@@ -86,8 +86,8 @@ impl CompilerMessage {
         let mut parts = id.splitn(3, ' ');
         let name = parts.next()?;
         let ver = parts.next()?;
-        let rest = parts.next()?;
-        if !rest.starts_with('(') {
+        if !parts.next().is_some_and(|rest| rest.starts_with('(')) {
+            warn!("unknown package id: {id}; parsed as name={name} ver={ver}");
             return None;
         }
         Some((name, ver))
@@ -1058,6 +1058,9 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     else if desc.starts_with("functions in traits cannot be declared `async`") {
                         findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
                     }
+                    else if desc.ends_with("]>` is not an iterator") && desc.contains("Box<[") {
+                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                    }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||
                         desc.starts_with("`#![feature]` may not be used on the stable release") ||
@@ -1087,7 +1090,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 }
             } else if let Some(success) = msg.success {
                 let (compat, reason) = if success {
-                    (Compat::ProbablyWorks, "bin?".into())
+                    (Compat::MaybeWorks, "bin?".into())
                 } else {
                     (Compat::BrokenDeps, findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
                         if c.successful() { return None; }

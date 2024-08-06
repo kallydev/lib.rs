@@ -3449,14 +3449,12 @@ impl KitchenSink {
                     continue;
                 }
                 // if we have no good data about recent compat, assume only compat with latest ver
-                let speculatively_back_compat = if latest_version || newest_bad < newest_rust_at_release_date.saturating_sub(6) {
-                    newest_rust_at_release_date
-                } else {
+                if !(latest_version || newest_bad < newest_rust_at_release_date.saturating_sub(6)) {
                     // close small gaps in the data
-                    newest_rust_at_release_date.saturating_sub(back_compat_policy).max(newest_bad + 1)
+                    let speculatively_back_compat = newest_rust_at_release_date.saturating_sub(back_compat_policy).max(newest_bad + 1);
+                    c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}")));
                 };
-                let expected_rust = newest_rust_at_release_date.min(speculatively_back_compat);
-                c.add_compat(expected_rust, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}-{speculatively_back_compat}")));
+                c.add_compat(newest_rust_at_release_date, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}")));
             }
         }
     }
@@ -3488,7 +3486,7 @@ impl KitchenSink {
             Edition::E2015 => (1u16, "???"),
             Edition::E2018 => (31, "edition 2018"),
             Edition::E2021 => (56, "edition 2021"),
-            _ => (80, "edition 2024+"), // TODO: update when released
+            _ => (84, "edition 2024+"), // TODO: update when released
         };
 
         if msrv < 37 && package.default_run.is_some() {
@@ -3535,7 +3533,7 @@ impl KitchenSink {
             db.set_compat(origin, &ver, latest_bad_rustc, Compat::DefinitelyIncompatible, reason)
                 .map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             if let Some(working_msrv) = working_msrv {
-                db.set_compat(origin, &ver, working_msrv, Compat::ProbablyWorks, "rust-version")
+                db.set_compat(origin, &ver, working_msrv, Compat::MaybeWorks, "rust-version")
                     .map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             }
         }

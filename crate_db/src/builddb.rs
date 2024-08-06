@@ -108,7 +108,7 @@ impl CompatRanges {
     }
 
     /// note that it compiled fine with this version
-    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, reason: Option<String>) {
+    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<String>) {
         if new_compat.successful() {
             if new_compat == Compat::VerifiedWorks {
                 self.has_ever_built = true;
@@ -120,7 +120,7 @@ impl CompatRanges {
         .entry(rustc_minor_ver)
             .and_modify(|existing_compat| {
                 if new_compat.is_better(&existing_compat.0) {
-                    *existing_compat = (new_compat, reason.clone());
+                    *existing_compat = (new_compat, reason.take());
                 }
             })
             .or_insert((new_compat, reason));
@@ -158,6 +158,10 @@ impl CompatRanges {
         if let Some(newest_bad) = self.newest_bad_certain() {
             self.ok.retain(|&ok_ver, _| ok_ver > newest_bad);
         }
+        // remove bad speculative okays
+        if let Some(newest_bad) = self.newest_bad() {
+            self.ok.retain(|&ok_ver, (c, _)| *c != Compat::MaybeWorks || ok_ver > newest_bad);
+        }
         // Then remove all spurious failures
         if let Some(oldest_ok) = self.oldest_ok() {
             self.bad.retain(|&bad_ver, _| bad_ver < oldest_ok);
@@ -166,23 +170,26 @@ impl CompatRanges {
 
     #[must_use] pub fn newest_bad_certain(&self) -> Option<RustcMinorVersion> {
         self.bad.iter().rev()
-            .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
+            .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
             .map(|(&v, _)| v)
-            .next()
     }
 
     #[must_use] pub fn newest_bad_likely(&self) -> Option<RustcMinorVersion> {
         self.bad.iter().rev()
-            .filter(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::BrokenDepsLikely)
+            .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::BrokenDepsLikely)
             .map(|(&v, _)| v)
-            .next()
     }
 
     #[must_use] pub fn oldest_ok_certain(&self) -> Option<RustcMinorVersion> {
         self.ok.iter()
-            .filter(|(_, c)| c.0 == Compat::VerifiedWorks)
+            .find(|(_, c)| c.0 == Compat::VerifiedWorks)
             .map(|(&v, _)| v)
-            .next()
+    }
+
+    #[must_use] pub fn oldest_ok_likely(&self) -> Option<RustcMinorVersion> {
+        self.ok.iter()
+            .find(|(_, c)| c.0 != Compat::MaybeWorks)
+            .map(|(&v, _)| v)
     }
 
     pub fn all_rustc_versions(&self) -> impl Iterator<Item=RustcMinorVersion> + '_ {
@@ -212,6 +219,9 @@ pub struct CrateCompatInfo {
 pub enum Compat {
     VerifiedWorks = b'Y',
     ProbablyWorks = b'y',
+    /// rust-version and inconclusive checks
+    MaybeWorks = b'v',
+    /// inconclusive build failures
     BrokenDeps = b'n',
     BrokenDepsLikely = b'D',
     SuspectedIncompatible = b'N',
@@ -227,6 +237,7 @@ impl Compat {
         match s {
             "Y" => Self::VerifiedWorks,
             "y" => Self::ProbablyWorks,
+            "v" => Self::MaybeWorks,
             "n" => Self::BrokenDeps,
             "D" => Self::BrokenDepsLikely,
             "N" => Self::SuspectedIncompatible,
@@ -237,24 +248,26 @@ impl Compat {
     }
 
     #[must_use] pub fn successful(&self) -> bool {
-        matches!(self, Self::VerifiedWorks | Self::ProbablyWorks)
+        matches!(self, Self::VerifiedWorks | Self::ProbablyWorks | Self::MaybeWorks)
     }
 
     #[must_use] pub fn certainity(&self) -> u8 {
         match self {
-            Self::DefinitelyIncompatible => 6,
-            Self::VerifiedWorks => 5,
-            Self::LikelyIncompatible => 4,
-            Self::SuspectedIncompatible => 3,
-            Self::BrokenDepsLikely => 2,
+            Self::VerifiedWorks => 9,
+            Self::DefinitelyIncompatible => 8,
+            Self::LikelyIncompatible => 6,
+            Self::SuspectedIncompatible => 4,
+            Self::BrokenDepsLikely => 3,
+            Self::ProbablyWorks => 2,
             Self::BrokenDeps => 1,
-            Self::ProbablyWorks => 0,
+            Self::MaybeWorks => 0,
         }
     }
 
     #[must_use]
     pub fn is_better(&self, other: &Self) -> bool {
-        (self.successful() && !other.successful()) || (self.successful() == other.successful() && self.certainity() > other.certainity())
+        (self.successful() && !other.successful() && self.certainity() > 0) ||
+        (self.successful() == other.successful() && self.certainity() > other.certainity())
     }
 
     #[must_use]
@@ -331,9 +344,9 @@ impl BuildDb {
 
             // assume that if the new version built with old rust, then older version will too
             if let Some(prev_oldest_ok) = prev_oldest_ok {
-                c.add_compat(prev_oldest_ok, Compat::ProbablyWorks, Some("assumed from newer version".into()));
+                c.add_compat(prev_oldest_ok, Compat::ProbablyWorks, Some("assumed from a newer version".into()));
             }
-            prev_oldest_ok = c.oldest_ok();
+            prev_oldest_ok = c.oldest_ok_likely();
         }
 
         // assume that once support for old Rust is dropped, it's not restored
@@ -354,6 +367,7 @@ impl BuildDb {
             if let Some((prev_newest_bad, compat)) = prev_newest_bad {
                 c.add_compat(prev_newest_bad, match compat {
                     Compat::VerifiedWorks => Compat::ProbablyWorks,
+                    Compat::ProbablyWorks => Compat::MaybeWorks,
                     Compat::DefinitelyIncompatible | Compat::LikelyIncompatible => Compat::SuspectedIncompatible,
                     Compat::BrokenDepsLikely => Compat::BrokenDeps,
                     other => other,
@@ -384,7 +398,7 @@ impl BuildDb {
                         changes_left -= 1;
                     }
                     let guessed_compat = prev_oldest_ok_c + (4u16.saturating_sub(changes_left));
-                    c.add_compat(guessed_compat, Compat::ProbablyWorks, Some(format!("assumed from {prev_ver}")));
+                    c.add_compat(guessed_compat, Compat::MaybeWorks, Some(format!("assumed from prev {prev_ver}")));
                     c.normalize();
                     if new_oldest_ok <= guessed_compat {
                         prev = Some((new_oldest_ok, ver));

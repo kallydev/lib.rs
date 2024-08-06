@@ -40,6 +40,9 @@
                                 @if compat == Compat::ProbablyWorks {
                                     ✓
                                 }
+                                @if compat == Compat::MaybeWorks {
+                                    -
+                                }
                                 @if compat == Compat::DefinitelyIncompatible || compat == Compat::LikelyIncompatible {
                                     ❌
                                 }

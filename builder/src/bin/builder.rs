@@ -181,9 +181,9 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
 
                 // min_ver ignores bad deps, but that often leads it to be stuck on last edition
                 // which is super wasteful
-                let min_ver = min_ver.max((lower_limit.min(max_ver)).saturating_sub(5));
+                let min_ver = min_ver.max((lower_limit.min(max_ver)).saturating_sub(10));
                 // same for approx max ver that may come from msrv or binaries
-                let max_ver = max_ver.min(upper_limit.max(min_ver) + 10);
+                let max_ver = max_ver.min(upper_limit.max(min_ver) + 12);
 
                 let best_ver = if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
                     min_ver // bias towards lower ver, because lower versions see features from newer versions
@@ -197,10 +197,10 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
 
                 let possible_rusts = available_rust_versions.iter().enumerate()
                 .filter(|&(_, &minor)| {
-                    minor == best_ver || Some(minor) == lowest_not_bad_yet || (minor > min_ver && minor <= max_ver)
+                    minor == best_ver || Some(minor) == lowest_not_bad_yet || (minor >= min_ver && minor <= max_ver)
                 })
                 .filter(|&(_, &v)| {
-                    !existing_info.iter().any(|inf| inf.rustc_version == v)
+                    !existing_info.iter().any(|inf| inf.rustc_version == v && inf.compat.certainity() > 0)
                 });
                 let maybe_rustc_idx = if !x.rustc_compat.has_ever_built() {
                     // pick latest to avoid building with a compiler that may not understand new manifest or edition (cargo failures give worse info)
