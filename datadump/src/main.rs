@@ -167,7 +167,9 @@ async fn main() {
                         eprintln!("Indexing owners of {} crates", crate_owners.len());
                         result = Some((process_owners(crates, crate_owners, teams, users), date_of_file.to_string()));
                     }
-                    users = None; teams = None;
+                    if indexed_users {
+                        users = None; teams = None;
+                    }
                 }
 
                 if !indexed_despammed_downloads {
@@ -237,7 +239,7 @@ async fn main() {
                     return Ok::<_, BoxErr>(());
                 }
 
-                eprintln!("Fetching from net with date {date_of_file_str}");
+                eprintln!("Fetching from net with date {date_of_file_str} (previous {last_fetch_job:?})");
                 &mut tmp2
             };
             parsed_file_send.send(ParsedFile::DateOfFileInit(date_of_file)).unwrap();
@@ -318,7 +320,9 @@ async fn main() {
         }
 
         eprintln!("Upserting owners of {} crates", owners.len());
-        ksink.index_crates_io_crate_all_owners(owners, date_of_file).await?;
+        ksink.index_crates_io_crate_all_owners(owners, date_of_file).await
+            .inspect_err(|e| eprintln!("will not mark job as done {e}"))?;
+        eprintln!("DONE {date_of_file_str}");
         std::fs::write(&last_fetch_timestamp_path, date_of_file_str)?;
     }
     Ok(())
