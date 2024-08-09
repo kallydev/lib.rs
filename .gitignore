@@ -26,3 +26,4 @@ data/tarballs
 data/rustsec/
 rust_usage_crates*.csv
 data/compr2/
+*.noindex
