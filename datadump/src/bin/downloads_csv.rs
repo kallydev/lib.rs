@@ -9,7 +9,7 @@ fn main() {
     env_logger::init();
     let db = kitchen_sink::AllDownloads::new("data");
 
-    let current_year = chrono::Utc::now().year() as u16;
+    let current_year = Utc::now().year() as u16;
     for year in 2015..=current_year {
         let mut out = BufWriter::new(File::create(format!("downloads_{year}.csv")).unwrap());
         out.write_all(b"crate_name,version").unwrap();
