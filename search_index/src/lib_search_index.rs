@@ -314,7 +314,7 @@ impl CrateSearchIndex {
         }
 
         let nothing_found_without_dym = docs.is_empty();
-        let mut dym = if query_type != QueryType::Quick {
+        let mut dym = if query_type != QueryType::Quick && query_type != QueryType::Keyword {
             self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?
         } else { Vec::new() };
 
@@ -322,7 +322,7 @@ impl CrateSearchIndex {
         sort_results_and_discard_irrelevant(&mut docs);
 
         self.normalize_keywords(&mut docs);
-        let DividingKeywordSet { dividing, too_common } = if query_type != QueryType::Quick {
+        let DividingKeywordSet { dividing, too_common } = if query_type != QueryType::Quick && query_type != QueryType::Keyword {
             self.get_dividing_keywords(&docs, query_text, limit)
         } else { Default::default() };
         let mut dividing_keywords: Vec<_> = dividing.into_iter().map(SmolStr::from).collect();
