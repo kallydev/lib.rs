@@ -1,14 +1,15 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
-use crate::dockerize::chownperm;
-use crate::dockerize::Mount;
 use ahash::HashMap;
 use anyhow::Context;
 use cargo_toml::Lints;
 use rand::thread_rng;
-use crate::{Docker, Line, TEMP_JUNK_DIR};
+use crate::dockerize::{Docker, Line};
+use crate::TEMP_JUNK_DIR;
 use crate::parse::CompilerMessage;
 use crate_db::builddb::{BuildDb, ClippyDb, SetCompatMulti};
+use crate::dockerize::chownperm;
+use crate::dockerize::Mount;
 use crates_index::{DependencyKind, Version};
 use futures::future::try_join_all;
 use itertools::Itertools;
@@ -45,30 +46,31 @@ variant_size_differences = "warn"
 pedantic = { level = "warn", priority = -100 }
 suspicious = { level = "warn", priority = -100 }
 all = { level = "warn", priority = -100 }
-needless_raw_string_hashes = "allow"
-map_unwrap_or = "allow"
-match_same_arms = "allow"
-len_zero = "allow"
-collapsible_else_if = "allow"
-manual_assert = "allow"
-new_without_default = "allow"
-must_use_candidate = "allow"
-default_trait_access = "allow"
 cast_lossless = "allow"
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"
 cast_precision_loss = "allow"
-if_not_else = "allow"
 cast_sign_loss = "allow"
+collapsible_else_if = "allow"
+default_trait_access = "allow"
 doc_markdown = "allow"
+enum_glob_use = "allow"
+if_not_else = "allow"
 ignored_unit_patterns = "allow"
 incompatible_msrv = "warn"
 inline_always = "allow"
 len_without_is_empty = "allow"
+len_zero = "allow"
+manual_assert = "allow"
+map_unwrap_or = "allow"
+match_same_arms = "allow"
 missing_safety_doc = "allow"
 module_name_repetitions = "allow"
-redundant_closure_for_method_calls = "allow"
+must_use_candidate = "allow"
+needless_raw_string_hashes = "allow"
+new_without_default = "allow"
 redundant_closure = "allow"
+redundant_closure_for_method_calls = "allow"
 redundant_field_names = "allow"
 similar_names = "allow"
 struct_field_names = "allow"
@@ -79,7 +81,7 @@ wildcard_imports = "allow"
 const DOCKERFILE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl git ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-suggests --no-install-recommends qemu-user curl git automake llvm-dev ca-certificates build-essential openssl zstd libzstd-dev libssl-dev libbz2-dev clang libfreetype6-dev pkg-config libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev sqlite3 libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
 RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
@@ -88,6 +90,7 @@ WORKDIR /home/rustyuser
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup component add clippy
+RUN rustup component add rustfmt
 RUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env
 "#;
 
@@ -112,7 +115,7 @@ struct BatchOptions<'a> {
     keep_going: bool,
 }
 
-async fn build_batch(batch: &[CrateToRun], docker: &Docker, opts: &BatchOptions<'_>, crates: &KitchenSink) -> Result<HashMap<(Origin, SemVer), ClippyResults>, anyhow::Error> {
+async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolStr, SemVer>, docker: &Docker, opts: &BatchOptions<'_>, crates: &KitchenSink) -> Result<HashMap<(Origin, SemVer), ClippyResults>, anyhow::Error> {
     running()?;
     info!("Building batch of {}:\n{}\n", batch.len(), batch.iter().map(|c| format!("https://lib.rs/compat/{}#{}", c.krate.name(), c.version)).join("\n"));
 
@@ -121,7 +124,7 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, opts: &BatchOptions<
     std::fs::create_dir_all(job_workdir).context("Can't make batch workdir")?;
     let _ = chownperm(job_workdir, true).inspect_err(|e| warn!("can't chown workdir {e}"));
 
-    make_workspace(crates, batch, job_workdir, JOB_REL_DIR.as_ref()).await.context("Error making ws")?;
+    make_workspace(crates, batch, alread_built_versions, job_workdir, JOB_REL_DIR.as_ref()).await.context("Error making ws")?;
 
     let mut by_crate = HashMap::default();
     std::thread::scope(|s| {
@@ -221,11 +224,13 @@ async fn build_batch(batch: &[CrateToRun], docker: &Docker, opts: &BatchOptions<
                         let line = line
                             .replace("/home/rustyuser/", "~/")
                             .replace("~/.rustup/toolchains/beta-aarch64-unknown-linux-gnu/", ".rustup/")
+                            .replace("--error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat", "…")
                             .replace("~/.cargo/registry/", "$REG/")
+                            .replace("$REG/src/index.crates.io-6f17d22bba15001f/", "$REG//")
                             .replace("~/target/debug/", "$TARGET/");
 
                         if let Some((_, rest)) = line.split_once("rustc --crate-name") {
-                            eprintln!("err: [..] rustc {}", rest.get(..100).unwrap_or(rest));
+                            eprintln!("err: [..] rustc {}", rest.get(..200).unwrap_or(rest));
                             continue;
                         }
 
@@ -570,13 +575,10 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     docker.set_env("CARGO_INCREMENTAL", "0");
     docker.set_env("CARGO_HOME", "/home/rustyuser/.cargo");
     docker.set_env("CARGO_TARGET_DIR", "/home/rustyuser/target");
-    // docker.set_env("RUSTFLAGS", "--cap-lints=warn");
     docker.set_env("RUSTUP_TOOLCHAIN", "stable");
 
     docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
-    docker.set_env("CFLAGS", "-O0");
-    docker.set_env("HOST_CMAKE", "/bin/true");
-    docker.set_env("PKG_CONFIG", "/bin/true");
+    docker.set_env("CFLAGS", "-O1");
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
@@ -591,6 +593,9 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         clippy_db: &clippy_db,
         lookup: &*crates.index()?.crates_io_crates()?,
     };
+
+    let mut built_versions = HashMap::default();
+    let mut ideal_batch_size = 20;
 
     for c in all_crates {
         if crate::out_of_disk_space() {
@@ -610,24 +615,29 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             continue;
         };
 
-        if batch.batch.len() < 20 {
+        if batch.batch.len() < ideal_batch_size {
             continue;
         }
 
         debug!("Will build https://lib.rs/crates/{}@{} ({} total)", v.name(), v.version(), batch.batch.len());
-        start_build_batch(&mut batch, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+        let was_ok = start_build_batch(&mut batch, &mut built_versions, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+        if !was_ok && ideal_batch_size > 5 {
+            ideal_batch_size /= 2;
+        } else if ideal_batch_size < 20 {
+            ideal_batch_size += 3;
+        }
     }
 
-    start_build_batch(&mut batch, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+    start_build_batch(&mut batch, &mut built_versions, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
     Ok(())
 }
 
-async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &PathBuf, crates: &KitchenSink, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<(), anyhow::Error> {
+async fn start_build_batch(batch: &mut Batch<'_>, built_versions: &mut HashMap<SmolStr, SemVer>, docker: &Docker, jobs_dir: &PathBuf, crates: &KitchenSink, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<bool, anyhow::Error> {
     running()?;
 
     let mut list = batch.take();
     if list.is_empty() {
-        return Ok(());
+        return Ok(true);
     }
 
     list.shuffle(&mut thread_rng());
@@ -636,12 +646,14 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
         jobs_dir,
         keep_going: true,
     };
-    match build_batch(&list, docker, &opts, crates).await {
+    let mut was_ok = true;
+    match build_batch(&list, &built_versions, docker, &opts, crates).await {
         Ok(mut results_by_crate) => {
             if results_by_crate.is_empty() {
+                was_ok = false;
                 error!("NOTHING out of {} batch succeeded", list.len());
             }
-            save_batch_results(&results_by_crate, clippy_db, build_db)?;
+            save_batch_results(&results_by_crate, clippy_db, build_db, built_versions)?;
             // rebuilding entire large batches wastes too much time
             let mut retries = 0;
             let retries_max = 1+(list.len()/4).min(5);
@@ -667,9 +679,9 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
                     jobs_dir,
                     keep_going: false,
                 };
-                match build_batch(std::slice::from_ref(c), docker, quick_opts, crates).await {
+                match build_batch(std::slice::from_ref(c), &built_versions, docker, quick_opts, crates).await {
                     Ok(redone) => {
-                        save_batch_results(&redone, clippy_db, build_db)?;
+                        save_batch_results(&redone, clippy_db, build_db, built_versions)?;
                         if !redone.contains_key(key) {
                             batch.borked.insert(c.krate.name().into());
                             error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
@@ -698,10 +710,10 @@ async fn start_build_batch(batch: &mut Batch<'_>, docker: &Docker, jobs_dir: &Pa
             warn!("No results from the batch");
         }
     }
-    Ok(())
+    Ok(was_ok)
 }
 
-fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<(), anyhow::Error> {
+fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clippy_db: &ClippyDb, build_db: &BuildDb, built_versions: &mut HashMap<SmolStr, SemVer>) -> Result<(), anyhow::Error> {
     if by_crate.is_empty() {
         error!("All crates in the batch have failed, there are no results");
         return Ok(())
@@ -717,6 +729,7 @@ fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clipp
                     compat: Compat::VerifiedWorks,
                     reason: "clippy"
                 });
+                built_versions.insert(origin.package_name_icase().into(), ver.clone());
             } else {
                 error!("Inconsistent results for {origin:?}@{ver}: built {rustc_version} but {:#?}", res.errors);
             }
@@ -748,6 +761,9 @@ fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clipp
                 },
                 reason: msg,
             });
+        }
+        if !res.warnings.is_empty() || !res.errors.is_empty() {
+            debug!("{origin:?} {} warnings; {} errors", res.warnings.len(), res.errors.len());
         }
         clippy_db.set(origin, ver, &res.warnings, &res.errors).context("DB write failed")?;
     }
@@ -842,7 +858,7 @@ struct Lockfile {
 }
 
 
-async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], host_dest_dir: &Path, _vm_dest_dir: &Path) -> Result<(), anyhow::Error> {
+async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alread_built_versions: &HashMap<SmolStr, SemVer>, host_dest_dir: &Path, _vm_dest_dir: &Path) -> Result<(), anyhow::Error> {
     let _ = std::fs::create_dir_all(host_dest_dir);
     let crates = try_join_all(crates.iter().map(|c| async move {
         debug!("decompressing https://lib.rs/crates/{} to {host_dest_dir:?}", c.krate.name());
@@ -877,12 +893,23 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], host_
         let lock = std::fs::read_to_string(host_dir.join("Cargo.lock")).ok()
             .and_then(|l| toml::from_str::<Lockfile>(&l).inspect_err(|e| warn!("lock {e}")).ok());
         if let Some(lock) = lock {
-            for p in lock.package.into_iter()
+            let lockfile_packages = lock.package.into_iter()
                 .filter(|p| p.source.as_deref().map_or(true, |s| s == "registry+https://github.com/rust-lang/crates.io-index"))
                 .filter(|p| !all_ws_crate_names.contains(p.name.as_str()))
-                .take(500) {
+                .take(500);
+            for mut p in lockfile_packages {
+                let Ok(mut lockfile_semver) = SemVer::parse(&p.version) else {
+                    continue;
+                };
+                if let Some(already_built) = alread_built_versions.get(p.name.as_str()) {
+                    // prefer versions already built (in cargo cache)
+                    if lockfile_semver != *already_built {
+                        p.version = already_built.to_string();
+                        lockfile_semver.clone_from(already_built);
+                    }
+                }
                 match combined_lockfile.entry(SmolStr::from(&p.name)) {
-                    Entry::Occupied(mut e) => if e.get().version < p.version {
+                    Entry::Occupied(mut e) => if e.get().version.parse().map_or(true, |ver: SemVer| ver < lockfile_semver) {
                         e.insert(p);
                     },
                     Entry::Vacant(e) => {

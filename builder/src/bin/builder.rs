@@ -1,7 +1,15 @@
+
+#[path = "../dockerize.rs"]
+pub(crate) mod dockerize;
+#[path = "../clippy_builder.rs"]
+pub(crate) mod clippy_builder;
+#[path = "../parse.rs"]
+mod parse;
+
 use crate::dockerize::chownperm;
 use ahash::{HashSet, HashSetExt};
 use dockerize::Mount;
-use crate::clippy::clippy_builds;
+use crate::clippy_builder::clippy_builds;
 use crate::dockerize::{Docker, Line};
 use crate_db::builddb::{BuildDb, ClippyDb, Compat, CompatRanges, RustcMinorVersion, SetCompatMulti};
 use futures::future::try_join_all;
@@ -18,9 +26,7 @@ use std::time::Duration;
 use util::pick_top_n_unstable_by;
 
 const CONCURRENCY: u8 = 7; // builds in parallel
-mod dockerize;
 
-mod clippy;
 
 const MAX_OLD_VERSIONS: usize = 2;
 const MAX_TARBALL_CHECKS: usize = 0;
@@ -29,7 +35,7 @@ const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 76;
 const DOCKERFILE_PRELUDE: &str = r#"
 FROM ubuntu:jammy
 RUN apt-get update
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y curl git ca-certificates build-essential libssl-dev clang libfreetype6-dev libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
+RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-suggests --no-install-recommends qemu-user curl git automake llvm-dev ca-certificates build-essential openssl zstd libzstd-dev libssl-dev libbz2-dev clang libfreetype6-dev pkg-config libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev sqlite3 libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
 RUN chown -R 4321:4321 /home/rustyuser
 RUN swapoff -a || true
@@ -40,7 +46,7 @@ ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
 "#; // must have newline!
 
-const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
+pub(crate) const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
     40,
@@ -57,8 +63,6 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     79,
 ];
 
-mod parse;
-
 struct ToCheck {
     score: u32,
     crate_name: Arc<str>,
@@ -67,7 +71,7 @@ struct ToCheck {
     is_app: bool,
 }
 
-fn out_of_disk_space() -> bool {
+pub(crate) fn out_of_disk_space() -> bool {
     match fs4::available_space(TEMP_JUNK_DIR) {
         Ok(size) => {
             info!("free disk space: {}MB", size / 1_000_000);

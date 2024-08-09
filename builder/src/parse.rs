@@ -1,5 +1,5 @@
 use std::collections::VecDeque;
-use crate::Line;
+use crate::dockerize::Line;
 use ahash::{HashMap, HashSet};
 use crate_db::builddb::{Compat, RustcMinorVersion};
 use kitchen_sink::SemVer;
@@ -839,7 +839,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 let level = msg.message.as_ref().map_or("", |m| m.level.as_str());
                 let reason = msg.reason.as_deref().unwrap_or("");
                 // not an achievement, ignore
-                if msg.filenames.iter().any(|f| f.contains("/build-script-build")) {
+                if msg.filenames.iter().any(|f| f.contains("/build-script-")) {
                     continue;
                 }
 

@@ -9,7 +9,7 @@ use kitchen_sink::running;
 use std::path::PathBuf;
 use std::io::{BufRead, BufReader, Write};
 
-pub struct Docker {
+pub(crate) struct Docker {
     concurrency: u8,
     tag_name: &'static str,
     cwd: PathBuf,
@@ -61,7 +61,7 @@ impl Docker {
         self.concurrency = concurrency;
     }
 
-    pub fn run_script(&self, script: &str, dirs: &[(&str, &str, Mount)], out_chan: Option<crossbeam_channel::Sender<Line>>) -> Result<(), anyhow::Error> {
+    pub(crate) fn run_script(&self, script: &str, dirs: &[(&str, &str, Mount)], out_chan: Option<crossbeam_channel::Sender<Line>>) -> Result<(), anyhow::Error> {
         running()?;
 
         let mut cmd = Command::new("docker");
