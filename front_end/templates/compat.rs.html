@@ -1,7 +1,8 @@
 @use kitchen_sink::CompatByCrateVersion;
 @use kitchen_sink::Compat;
+@use kitchen_sink::ClippyResult;
 
-@(table: (Vec<u16>, CompatByCrateVersion))
+@(table: (Vec<u16>, CompatByCrateVersion), clippys: &[(f32, ClippyResult)])
 
 <h1>Crate compatibility matrix</h1>
 <style>
@@ -60,3 +61,14 @@
         }
     </tbody>
 </table>
+
+@if !clippys.is_empty() {
+    <table>
+        <caption>
+              @clippys.len() issue(s), @(clippys.iter().map(|c| c.0).sum::<f32>().round()) sum
+        </caption>
+        @for (score, c) in clippys {
+            <tr><td>@((score*10.).round()/10.)</td><td>@c.code</td><td>@c.msg</td><td>x @c.count</td></tr>
+        }
+    </table>
+}

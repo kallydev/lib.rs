@@ -451,6 +451,7 @@ pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, or
     let index = kitchen_sink.index()?.crates_io_crates()?;
     let ver = index.highest_version_by_lowercase_name(&origin.package_name_icase().as_ascii_lowercase(), false).expect("ver/d");
     let report = kitchen_sink.repo_comparison_report_for_crate(ver.name(), ver.version());
+    let clippys = kitchen_sink.clippy_issues_of_crate(origin)?;
     drop(index);
 
     writeln!(out, "<pre>{t:#?}
@@ -464,7 +465,13 @@ pop: {pop:#?}
         writeln!(out, "tr={:0.2} {o:?} ", trusts.get(i).copied().unwrap_or(-1.))?;
     }
 
+    writeln!(out, "clippy: {} issues; {} score", clippys.len(), clippys.iter().map(|c| c.0).sum::<f32>())?;
+    for (score, c) in &clippys {
+        writeln!(out, "[clippy] {score:0.1} {}; {} x {}", c.code, c.msg.replace('<', "&lt;"), c.count)?;
+    }
+
     writeln!(out, "repo: {report:#?}")?;
+
     write!(out, "</pre>")?;
     Ok(())
 }
@@ -477,9 +484,9 @@ pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink:
     rustc_versions.insert(45);
     rustc_versions.insert(40);
     rustc_versions.insert(35);
-    rustc_versions.insert(30);
 
     let by_crate_ver = kitchen_sink.rustc_compatibility(&all).await?;
+    let clippys = kitchen_sink.clippy_issues_of_crate(all.origin())?;
 
     for c in by_crate_ver.values() {
         for v in c.all_rustc_versions() { rustc_versions.insert(v); }
@@ -487,7 +494,7 @@ pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink:
 
     let mut rustc_versions = rustc_versions.into_iter().collect::<Vec<u16>>();
     rustc_versions.sort_unstable();
-    templates::compat_html(out, (rustc_versions, by_crate_ver))?;
+    templates::compat_html(out, (rustc_versions, by_crate_ver), &clippys)?;
     Ok(())
 }
 

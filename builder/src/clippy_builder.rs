@@ -43,9 +43,9 @@ unused_qualifications = "warn"
 variant_size_differences = "warn"
 
 [workspace.lints.clippy]
-pedantic = { level = "warn", priority = -100 }
-suspicious = { level = "warn", priority = -100 }
-all = { level = "warn", priority = -100 }
+pedantic = { level = "warn", priority = -90 }
+suspicious = { level = "warn", priority = -95 }
+all = { level = "warn", priority = -98 }
 cast_lossless = "allow"
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"

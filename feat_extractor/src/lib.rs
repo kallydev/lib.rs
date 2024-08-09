@@ -29,6 +29,7 @@ use crate::stopwords::KEYWORD_STOPWORDS;
 use std::fmt;
 
 pub mod stopwords;
+pub mod clippy_codes;
 
 pub mod wlita;
 
@@ -391,7 +392,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
     for (s, kw) in syn {
         keywords_out.insert(s, kw);
     }
-    debug!("auto_keywords before {keywords_out:?}");
+    log::trace!("auto_keywords before {keywords_out:?}");
 
     // Make compound-word keywords
     for set in all_words {

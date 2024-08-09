@@ -57,6 +57,9 @@ pub struct CrateVersionInputs<'a> {
     pub total_code_lines: u32,
     pub rust_comment_lines: u32,
     pub rust_code_lines: u32,
+
+    /// 0..1, judged clippy warnings
+    pub clippy_fail_score: f32,
     // (relative) weight of dependencies?
 
     // rust loc
@@ -387,6 +390,18 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
         s.has("HelloWorld", 10, false);
         return s;
     }
+
+    if cr.clippy_fail_score > 0. {
+        let non_trivial = cr.total_code_lines > 10000; // it's easy to have no issues on a toy project
+        // not having any clippy warnings can't be a positive signal, since many crates simply lack this data
+        // so this is only a negative if present.
+        let max_score = ((cr.clippy_fail_score.min(1.) * 8.).round() as u32) // the score is already computed and scaled to 0..=1
+            .saturating_sub(if non_trivial { 1 } else { 0 });
+        if max_score > 0 {
+            s.has("clippy warnings", max_score, false);
+        }
+    }
+
     // TODO: this should be size per age?
     s.has("Non-trivial", 2, cr.rust_code_lines > 700); // usually trivial/toy programs
     s.has("Non-giant", 1, cr.total_code_lines < 80_000); // these should be split into crates
@@ -401,7 +416,7 @@ pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
 
     score.group("Cargo.toml", 2, cargo_toml_score(cr));
     score.group("README", 5, readme_score(cr.readme, cr.is_app));
-    score.group("Code", 3, code_score(cr));
+    score.group("Code", 4, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
     let a_score = authors_score(cr);
     debug!("authors score: {a_score:?}");

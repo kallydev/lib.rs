@@ -29,7 +29,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
-use util::SmolStr;
+use util::{pick_top_n_unstable_by, SmolStr};
 
 struct Reindexer {
     crates: KitchenSink,
@@ -497,6 +497,7 @@ impl Reindexer {
             has_badges,
             maintenance: k.maintenance(),
             is_nightly: k.is_nightly(),
+            clippy_fail_score: clippy_fail_score(crates, origin),
         });
 
         let runtime = manifest.dependencies.iter().map(|(k, d)| (k.as_str(), d, false))
@@ -607,6 +608,43 @@ impl Reindexer {
 
         Ok((downloads_per_month, score))
     }
+}
+
+fn clippy_fail_score(kitchen_sink: &KitchenSink, origin: &Origin) -> f32 {
+    // scores are typically 1-2 for trivial, 10-15 for bad stuff
+    let mut max_score = 0.;
+    let mut issues: Vec<_> = kitchen_sink.clippy_issues_of_crate(origin)
+        .inspect_err(|e| log::error!("{origin:?} clippy: {e}"))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(s, _)| {
+            if s > max_score { max_score = s; }
+            s
+        })
+        .collect();
+    if issues.is_empty() {
+        return 0.;
+    }
+
+    debug!("Clippy score max {max_score:0.2} for {origin:?}");
+
+    // only nitpicks
+    if max_score < 1.1 {
+        return 0.;
+    }
+
+    // if there are only nitpicks, ignore most of them
+    // if there are serious issues, let them all add up
+    let max_items = 1 + (max_score * 3.).ceil() as usize;
+
+    pick_top_n_unstable_by(&mut issues, max_items, |a, b| b.total_cmp(a));
+    let sum = issues.into_iter().sum::<f32>();
+
+    if sum > 10. {
+        info!("Clippy sum {sum:0.1} for {origin:?} ({max_items} items, worst {max_score:0.2})");
+    }
+
+    sum.min(150.)/150.
 }
 
 fn data_for_contributor_experience(latest_release_date: DateTime<Utc>, contrib_info: &HashMap<u32, CrateAuthor>, crates: &KitchenSink) -> Vec<ExperienceAtReleaseDate> {

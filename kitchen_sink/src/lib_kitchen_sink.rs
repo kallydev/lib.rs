@@ -2,6 +2,8 @@
 mod ablocklist;
 mod yearly;
 
+use crate_db::builddb::ClippyDb;
+pub use crate_db::builddb::ClippyResult;
 pub use tarball::comparator;
 use crate_git_checkout::CloneOptions;
 use log::{trace, debug, info, warn, error};
@@ -268,7 +270,7 @@ pub enum KitchenSinkErr {
     Deps(#[source] DepsErr),
     #[error("Cache error: {}", _0)]
     SimpleCache(#[source] #[from] Arc<simple_cache::Error>),
-    #[error("Bad rustc compat data: {}", _0)]
+    #[error("Bad rustc build data: {}", _0)]
     BadRustcCompatData(String),
     #[error("Problem with user cache/db: {}", _0)]
     UserDb(String),
@@ -470,6 +472,7 @@ pub struct KitchenSink {
     rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<Arc<BuildDb>>,
+    crate_clippy_db: OnceCell<Arc<ClippyDb>>,
     data_path: PathBuf,
     /// login -> reason
     ablocklist: ABlockList,
@@ -583,6 +586,7 @@ impl KitchenSink {
             auto_indexing_throttle: tokio::sync::Semaphore::new(6),
             crate_rustc_compat_cache: RwLock::default(),
             crate_rustc_compat_db: OnceCell::new(),
+            crate_clippy_db: OnceCell::new(),
             event_log: EventLog::new(data_path.join("event_log.db")).kontext("events")?,
             data_path: data_path.into(),
         }))
@@ -3583,6 +3587,14 @@ impl KitchenSink {
             .cloned()
     }
 
+    fn clippy_db(&self) -> Result<Arc<ClippyDb>, KitchenSinkErr> {
+        running()?;
+
+        self.crate_clippy_db
+            .get_or_try_init(|| Ok(Arc::new(ClippyDb::new(self.data_path.join("clippy.db")).map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?)))
+            .cloned()
+    }
+
     #[inline(never)]
     fn rustc_compatibility_inner<'a>(&'a self, all: &'a RichCrate, in_progress: Arc<Mutex<HashSet<Origin>>>, min_relevant_rustc: u16) -> BoxFuture<'a, Result<Option<CompatByCrateVersion>, KitchenSinkErr>> { async move {
         if let Some(cached) = self.crate_rustc_compat_get_cached(all.origin()) {
@@ -5214,6 +5226,26 @@ impl KitchenSink {
         }
         debug!("{}: update importance = {most_relevant:0.3}", all.name());
         most_relevant
+    }
+
+    /// If builder --clippy has built it. Picks latest available version.
+    /// Scores come from feat_extractor
+    pub fn clippy_issues_of_crate(&self, origin: &Origin) -> KResult<Vec<(f32, ClippyResult)>> {
+        block_in_place("clippy", move || {
+            let issues = self.clippy_db()?.clippy_issues_of_crate(origin)
+                .map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
+
+            let mut issues: Vec<_> = issues.into_iter().filter_map(|i| {
+                let Some(score) = feat_extractor::clippy_codes::score_for_clippy_code(&i.code, i.count) else {
+                    log::warn!("code not in clippy feat: {} ({origin:?})", i.code);
+                    return None;
+                };
+                Some((score, i))
+            }).collect();
+            issues.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            issues.truncate(1000);
+            Ok(issues)
+        })
     }
 
     #[inline]

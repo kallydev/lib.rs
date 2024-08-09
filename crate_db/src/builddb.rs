@@ -1,3 +1,4 @@
+use util::SmolStr;
 use ahash::{HashMap, HashMapExt};
 use log::{error, info};
 use once_cell::sync::Lazy;
@@ -569,6 +570,11 @@ fn garbage_parse(v: &str) -> SemVer {
     })
 }
 
+pub struct ClippyResult {
+    pub count: u32,
+    pub code: SmolStr,
+    pub msg: String,
+}
 
 pub struct ClippyDb {
     pub(crate) conn: Mutex<Connection>,
@@ -612,6 +618,21 @@ impl ClippyDb {
         Ok(s.and_then(|s| s.parse().ok()))
     }
 
+    /// Gives latest version it has
+    pub fn clippy_issues_of_crate(&self, origin: &Origin) -> Result<Vec<ClippyResult>> {
+        let origin_str = origin.to_str();
+        let conn = &mut *self.conn.lock();
+        let mut get = conn.prepare_cached(r"SELECT cr.count, cr.code, cr.msg FROM clippy_results cr JOIN crates c ON c.id = cr.id WHERE c.origin = ?")?;
+        let rows = get.query_map((origin_str,), |row| {
+            Ok(ClippyResult {
+                count:  row.get(0)?,
+                code: row.get_ref(1)?.as_str()?.into(),
+                msg: row.get(2)?,
+            })
+        })?;
+        rows.collect()
+    }
+
     pub fn set(&self, origin: &Origin, ver: &SemVer, warnings: &HashMap<String, (String, u16)>, errors: &HashMap<String, (String, u16)>) -> Result<()> {
         let origin_str = origin.to_str();
         let conn = &mut *self.conn.lock();
@@ -634,7 +655,6 @@ impl ClippyDb {
         Ok(())
     }
 }
-
 
 #[test]
 fn compat_check() {
