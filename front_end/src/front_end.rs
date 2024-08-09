@@ -56,7 +56,12 @@ use url::Url;
 use urlencoding::Encoded;
 use util::{CowAscii, PushInCapacity, PushString, SmolStr};
 
-include!(concat!(env!("OUT_DIR"), "/templates.rs"));
+#[allow(clippy::all)]
+#[allow(unexpected_cfgs)]
+pub(crate) mod ructe_wrap {
+    include!(concat!(env!("OUT_DIR"), "/templates.rs"));
+}
+pub(crate) use self::ructe_wrap::templates;
 
 /// Metadata used in the base template, mostly for `<meta>`
 #[derive(Default)]
