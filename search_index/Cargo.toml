@@ -11,7 +11,7 @@ path = "src/lib_search_index.rs"
 doctest = false
 
 [dependencies]
-tantivy = "0.22"
+tantivy = { version = "0.22", default-features = false, features = ["mmap", "stopwords", "lz4-compression"] }
 rich_crate = { path = "../rich_crate" }
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
