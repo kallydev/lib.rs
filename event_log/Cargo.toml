@@ -5,6 +5,10 @@ authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 publish = false
 
+[[bin]]
+name = "event_log"
+required-features = ["bin"]
+
 [lib]
 doctest = false
 
@@ -16,8 +20,11 @@ serde = { workspace = true }
 serde_json = "1.0.66"
 thiserror = "1.0.26"
 tokio = { workspace = true }
-rmpv = { version = "1.0.0", features = ["with-serde"] }
+rmpv = { version = "1.0.0", features = ["with-serde"], optional = true }
 blocking = { path = "../blocking" }
+
+[features]
+bin = ["dep:rmpv"]
 
 [lints]
 workspace = true

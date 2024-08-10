@@ -11,7 +11,7 @@
   <id>https://lib.rs@url.category(p.cat, p.sort_order)</id>
   <link href="https://lib.rs@url.category(p.cat, p.sort_order)"/>
   <link href="https://lib.rs@(url.category(p.cat, p.sort_order)).atom" rel="self" />
-  <subtitle>Lib.rs @for (i, subcat) in p.parent_categories().iter().enumerate() {› @subcat.name }
+  <subtitle>Lib.rs @for subcat in p.parent_categories().iter() {› @subcat.name }
 
 @p.description()</subtitle>
   <author>
