@@ -14,7 +14,7 @@ use crates_index::{DependencyKind, Version};
 use futures::future::try_join_all;
 use itertools::Itertools;
 use kitchen_sink::{running, Compat, Crate, CratesIoIndexLookup, KitchenSink, Origin, RichCrate, SemVer, VersionReq};
-use log::{debug, error, info, trace, warn};
+use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
@@ -28,7 +28,7 @@ const STANDARD_LINTS: &str = r#"
 [workspace.lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
 elided_lifetimes_in_paths = "warn"
-keyword_idents = "warn"
+keyword_idents = { level = "warn", priority = -1 }
 macro_use_extern_crate = "warn"
 meta_variable_misuse = "warn"
 missing_docs = "warn"
@@ -41,11 +41,45 @@ unused_crate_dependencies = "warn"
 unused_imports = "allow"
 unused_qualifications = "warn"
 variant_size_differences = "warn"
+for_loops_over_fallibles = "warn"
+redundant_lifetimes = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -90 }
 suspicious = { level = "warn", priority = -95 }
 all = { level = "warn", priority = -98 }
+incompatible_msrv = "warn"
+as_ptr_cast_mut = "warn"
+clear_with_drain = "warn"
+collection_is_never_read = "warn"
+debug_assert_with_mut_call = "warn"
+deref_by_slicing = "warn"
+empty_enum_variants_with_brackets = "warn"
+fn_to_numeric_cast_any = "warn"
+format_push_string = "warn"
+mem_forget = "warn"
+needless_collect = "warn"
+needless_pass_by_ref_mut = "warn"
+nonstandard_macro_braces = "warn"
+panic_in_result_fn = "warn"
+path_buf_push_overwrite = "warn"
+pathbuf_init_then_push = "warn"
+unwrap_in_result = "warn"
+verbose_file_reads = "warn"
+useless_let_if_seq = "warn"
+rc_buffer = "warn"
+rc_mutex = "warn"
+read_zero_byte_vec = "warn"
+redundant_clone = "warn"
+redundant_type_annotations = "warn"
+string_add = "warn"
+string_slice = "warn"
+string_to_string = "warn"
+trailing_empty_array = "warn"
+transmute_undefined_repr = "warn"
+unnecessary_self_imports = "warn"
+unused_result_ok = "warn"
+
 cast_lossless = "allow"
 cast_possible_truncation = "allow"
 cast_possible_wrap = "allow"
@@ -57,7 +91,6 @@ doc_markdown = "allow"
 enum_glob_use = "allow"
 if_not_else = "allow"
 ignored_unit_patterns = "allow"
-incompatible_msrv = "warn"
 inline_always = "allow"
 len_without_is_empty = "allow"
 len_zero = "allow"
@@ -89,8 +122,8 @@ USER rustyuser
 WORKDIR /home/rustyuser
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
-RUN rustup component add clippy
-RUN rustup component add rustfmt
+RUN rustup component add rustfmt clippy
+RUN rustup toolchain install nightly --component clippy --component rustfmt --no-self-update
 RUN chmod -R a-w ~/.rustup ~/.cargo/bin ~/.cargo/env
 "#;
 
@@ -113,6 +146,8 @@ struct ClippyResults {
 struct BatchOptions<'a> {
     jobs_dir: &'a Path,
     keep_going: bool,
+    default_features: bool,
+    nightly: bool,
 }
 
 async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolStr, SemVer>, docker: &Docker, opts: &BatchOptions<'_>, crates: &KitchenSink) -> Result<HashMap<(Origin, SemVer), ClippyResults>, anyhow::Error> {
@@ -144,6 +179,8 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                         } else {
                             match line.starts_with('{').then(|| serde_json::from_str::<CompilerMessage>(&line)) {
                                 Some(Ok(mut msg)) => {
+                                    let message_is_error = msg.message.as_ref().is_some_and(|m| m.level == "error" || m.level == "failure-note");
+                                    let log_level = if message_is_error { log::Level::Info } else { log::Level::Debug };
                                     if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
                                         continue;
                                     }
@@ -151,10 +188,10 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                                         warn!("msg without package_id {msg:?}");
                                         continue;
                                     };
-                                    let res = by_crate_ref.entry((crate_origin, crate_version)).or_insert_with(ClippyResults::default);
+                                    let res = by_crate_ref.entry((crate_origin.clone(), crate_version)).or_insert_with(ClippyResults::default);
                                     if msg.is_build_script() || msg.reason.as_deref() == Some("build-finished") {
                                         res.ran_build_script = true;
-                                        trace!("build script {msg:?}");
+                                        log::log!(log_level, "build script {} {crate_origin:?} {msg:?}", if message_is_error { "failure" } else { "ok" });
                                         continue;
                                     }
                                     if res.edition.is_none() {
@@ -163,14 +200,15 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                                         }
                                     }
                                     match msg.reason.as_deref().unwrap_or("") {
+                                        "build-script-executed" => {},
                                         "compiler-artifact" => {
                                             res.built_rustc = rustc_version;
                                         },
                                         "compiler-message" => {
                                             if let Some(mut message) = msg.message.take() {
                                                 if let Some(code) = message.code.take().map(|c| c.code) {
-                                                    let dst = if message.level == "error" || message.level == "failure-note" {
-                                                        warn!("Build failed {message:?}");
+                                                    let dst = if message_is_error {
+                                                        warn!("Build failed {crate_origin:?} {message:?}\n\n");
                                                         &mut res.errors
                                                     } else { &mut res.warnings };
                                                     let (code, message_text) = deaggregate_compiler_message(code, message.message.take().unwrap_or_default(), message.span_text());
@@ -181,32 +219,27 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                                                         Entry::Occupied(mut e) => {
                                                             let v = e.get_mut();
                                                             v.1 = v.1.saturating_add(1);
-                                                            // if v.0 != message_text {
-                                                            //     warn!("{code} Message changes for the same code:\n{message_text}\n{}", v.0);
-                                                            // }
                                                         },
                                                         Entry::Vacant(e) => {
-                                                            if message.level == "error" {
-                                                                warn!("new msg error: '{message_text}' {:?}", msg.package_id);
-                                                            }
+                                                            log::log!(log_level, "new msg: '{message_text}' {:?}", msg.package_id);
                                                             e.insert((message_text, 1));
                                                         },
                                                     }
-                                                } else if message.level == "failure-note" {
+                                                } else if message_is_error {
                                                     info!("Build error: {}", message.message.as_deref().unwrap_or("???"));
                                                     res.built_rustc = None;
                                                 } else if let Some(text) = message.message.take() {
                                                     if !known_warning(&text) {
-                                                        warn!("Unknown message '{text}' {msg:?} no code {message:?}");
+                                                        warn!("Unknown message '{text}' {msg:?} no code {message:?} {crate_origin:?}");
                                                     }
                                                 } else {
-                                                    warn!("Missing message text? {msg:?} no code {message:?}");
+                                                    warn!("Missing message text? {msg:?} no code {message:?} {crate_origin:?}");
                                                 }
                                             } else {
-                                                error!("Missing message!? {msg:?}");
+                                                error!("Missing message!? {msg:?} {crate_origin:?}");
                                             }
                                         },
-                                        other => warn!("Unknown reason {other}: {msg:#?}"),
+                                        other => warn!("Unknown reason {other}: {msg:#?} {crate_origin:?}"),
                                     };
                                 },
                                 Some(Err(e)) => warn!("> msg parse error {e}: {line}"),
@@ -230,7 +263,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                             .replace("~/target/debug/", "$TARGET/");
 
                         if let Some((_, rest)) = line.split_once("rustc --crate-name") {
-                            eprintln!("err: [..] rustc {}", rest.get(..200).unwrap_or(rest));
+                            eprintln!("rustc: […] {}", rest.get(..200).unwrap_or(rest));
                             continue;
                         }
 
@@ -243,7 +276,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                         eprintln!("err: {line}");
                     },
                     Line::Eof(status) => {
-                        info!("Finished with {status:?} {}", status.code().unwrap_or(-1));
+                        info!("Finished with {} ({status:?})", status.code().unwrap_or(-1));
                     },
                 }
             }
@@ -257,10 +290,12 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
         ];
 
         let extra_flags = if opts.keep_going { "--future-incompat-report --keep-going" } else { "" };
+        let feature_flags = if opts.default_features { "" } else { "--no-default-features" };
+        let nightly_flag = if opts.nightly { "+nightly" } else { "" };
         let build_res = docker.run_script(&format!(r##"
             cargo --version # used by the parser!
             timeout 20 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
-            timeout 200 cargo clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} --workspace
+            timeout 200 cargo {nightly_flag} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
         "##), &dirs, Some(send));
 
         // // registry readonly
@@ -366,6 +401,8 @@ struct Batch<'a> {
     already_tried: HashSet<SmolStr>,
     // adding deps searches same things a lot
     already_tried_ver: HashSet<String>,
+    built_versions: HashMap<SmolStr, SemVer>,
+    built_versions_nightly: HashMap<SmolStr, SemVer>,
 
     pub borked: HashSet<SmolStr>,
 }
@@ -397,16 +434,15 @@ impl Batch<'_> {
 
         let origin = Origin::from_crates_io_name(crate_version.name());
 
-        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
-        if rank < thread_rng().gen_range(0.2..0.4) {
-            return Ok(AddResult::Sucks);
-        }
-
         let version = SemVer::parse(crate_version.version())?;
-
         if self.clippy_db.version_built(&origin)?.is_some_and(|old| old >= version) {
             debug!("{}@{version} already done", crate_version.name());
             return Ok(AddResult::Done);
+        }
+
+        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
+        if rank < thread_rng().gen_range(0.1..0.4) {
+            return Ok(AddResult::Sucks);
         }
 
         if self.can_add_to_batch(crate_version).is_none() {
@@ -414,18 +450,13 @@ impl Batch<'_> {
         }
 
         let krate = self.kitchen_sink.rich_crate_async(&origin).await?;
-        let krate_ver = self.kitchen_sink.rich_crate_version_async(&origin).await?;
-        if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
-            return Ok(AddResult::Sucks);
-        }
 
-        // let compat = self.kitchen_sink.rustc_compatibility(&krate).await.inspect_err(|e| error!("{}: {e}", crate_version.name()))?;
-        // let gap = compat.get(&version).and_then(|compat| {
-        //     Some(compat.oldest_ok_certain()?.saturating_sub(compat.newest_bad().unwrap_or(30)))
-        // }).unwrap_or(100);
-        // if gap < 2 {
-        //     return Ok(AddResult::HasMSRV);
-        // }
+        if thread_rng().gen_bool(0.8) {
+            let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
+            if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
+                return Ok(AddResult::Sucks);
+            }
+        }
 
         if !self.already_tried.insert(crate_version.name().into()) {
             return Ok(AddResult::Dupe);
@@ -562,7 +593,7 @@ impl Batch<'_> {
 }
 
 fn is_a_proc_macro(crate_version: &Version) -> bool {
-    crate_version.name().contains("derive") ||
+    crate_version.name().contains("derive") || crate_version.name().contains("proc-macro") ||
         crate_version.dependencies().iter().any(|d| d.crate_name().starts_with("proc-macro"))
 }
 
@@ -578,7 +609,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     docker.set_env("RUSTUP_TOOLCHAIN", "stable");
 
     docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
-    docker.set_env("CFLAGS", "-O1");
+    docker.set_env("CFLAGS", "-O0");
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
@@ -592,26 +623,28 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         kitchen_sink: &crates,
         clippy_db: &clippy_db,
         lookup: &*crates.index()?.crates_io_crates()?,
+        built_versions: HashMap::default(),
+        built_versions_nightly: HashMap::default(),
     };
 
-    let mut built_versions = HashMap::default();
     let mut ideal_batch_size = 20;
 
     for c in all_crates {
-        if crate::out_of_disk_space() {
-            error!("Stopping early due to disk space");
-            let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target"));
-            let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry"));
-            anyhow::bail!("disk space");
-        }
         running()?;
 
         let Some(v) = c.highest_normal_version() else {
             continue;
         };
 
+        if crate::out_of_disk_space() {
+            error!("Stopping early due to disk space");
+            let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target"));
+            let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry"));
+            anyhow::bail!("disk space");
+        }
+
         if !batch.add(v).await.inspect_err(|e| error!("Error adding to batch {}: {e}", v.name())).unwrap_or(false) {
-            debug!("ignored https://lib.rs/compat/{}", v.name());
+            log::trace!("ignored https://lib.rs/compat/{}", v.name());
             continue;
         };
 
@@ -619,41 +652,45 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             continue;
         }
 
-        debug!("Will build https://lib.rs/crates/{}@{} ({} total)", v.name(), v.version(), batch.batch.len());
-        let was_ok = start_build_batch(&mut batch, &mut built_versions, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+        info!("Will build https://lib.rs/crates/{}@{} ({} total)", v.name(), v.version(), batch.batch.len());
+        let was_ok = batch.start_build(&docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
         if !was_ok && ideal_batch_size > 5 {
+            let _ = batch.add(v).await; // try the same crate again
             ideal_batch_size /= 2;
         } else if ideal_batch_size < 20 {
             ideal_batch_size += 3;
         }
     }
-
-    start_build_batch(&mut batch, &mut built_versions, &docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+    debug!("Last batch finishing");
+    batch.start_build(&docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+    info!("Clippy is done");
     Ok(())
 }
 
-async fn start_build_batch(batch: &mut Batch<'_>, built_versions: &mut HashMap<SmolStr, SemVer>, docker: &Docker, jobs_dir: &PathBuf, crates: &KitchenSink, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<bool, anyhow::Error> {
+impl Batch<'_> {
+async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &KitchenSink, clippy_db: &ClippyDb, build_db: &BuildDb) -> Result<bool, anyhow::Error> {
     running()?;
 
-    let mut list = batch.take();
+    let mut list = self.take();
     if list.is_empty() {
         return Ok(true);
     }
-
-    list.shuffle(&mut thread_rng());
-
     let opts = BatchOptions {
         jobs_dir,
         keep_going: true,
+        default_features: true,
+        nightly: false,
     };
+
+    list.shuffle(&mut thread_rng());
     let mut was_ok = true;
-    match build_batch(&list, &built_versions, docker, &opts, crates).await {
+    match build_batch(&list, &self.built_versions, docker, &opts, crates).await {
         Ok(mut results_by_crate) => {
             if results_by_crate.is_empty() {
                 was_ok = false;
                 error!("NOTHING out of {} batch succeeded", list.len());
             }
-            save_batch_results(&results_by_crate, clippy_db, build_db, built_versions)?;
+            save_batch_results(&results_by_crate, clippy_db, build_db, &mut self.built_versions)?;
             // rebuilding entire large batches wastes too much time
             let mut retries = 0;
             let retries_max = 1+(list.len()/4).min(5);
@@ -678,12 +715,14 @@ async fn start_build_batch(batch: &mut Batch<'_>, built_versions: &mut HashMap<S
                 let quick_opts = &BatchOptions {
                     jobs_dir,
                     keep_going: false,
+                    default_features: true,
+                    nightly: true,
                 };
-                match build_batch(std::slice::from_ref(c), &built_versions, docker, quick_opts, crates).await {
+                match build_batch(std::slice::from_ref(c), &self.built_versions_nightly, docker, quick_opts, crates).await {
                     Ok(redone) => {
-                        save_batch_results(&redone, clippy_db, build_db, built_versions)?;
+                        save_batch_results(&redone, clippy_db, build_db, &mut self.built_versions_nightly)?;
                         if !redone.contains_key(key) {
-                            batch.borked.insert(c.krate.name().into());
+                            self.borked.insert(c.krate.name().into());
                             error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
                             let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
                             clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
@@ -692,7 +731,7 @@ async fn start_build_batch(batch: &mut Batch<'_>, built_versions: &mut HashMap<S
                     },
                     Err(e) => {
                         running()?;
-                        batch.borked.insert(c.krate.name().into());
+                        self.borked.insert(c.krate.name().into());
                         error!("https://lib.rs/crates/{} can't be built, marking as done anyway: {e}", c.krate.name());
                         let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
                         clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
@@ -707,10 +746,12 @@ async fn start_build_batch(batch: &mut Batch<'_>, built_versions: &mut HashMap<S
             for e in e.chain() {
                 error!("Batch failed: {e}");
             }
+            was_ok = false;
             warn!("No results from the batch");
         }
     }
     Ok(was_ok)
+}
 }
 
 fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clippy_db: &ClippyDb, build_db: &BuildDb, built_versions: &mut HashMap<SmolStr, SemVer>) -> Result<(), anyhow::Error> {

@@ -95,15 +95,19 @@ async fn main() -> Result<(), anyhow::Error> {
     let mut filters: Vec<_> = std::env::args().skip(1).collect();
     let mut do_all = false;
     let mut do_clippy = false;
-    filters.retain(|v| if v == "--all" { do_all = true; false } else if v == "--clippy" { do_clippy = true; false } else { true });
+    filters.retain(|v| {
+        if v == "--all" { do_all = true; return false; }
+        if v == "--clippy" { do_clippy = true; return false; }
+        true
+    });
 
     let index = crates.index()?;
     let crates_io_crates = index.crates_io_crates()?;
     let mut map_iter;
     let mut recent_iter;
     let do_filter = move |&all: &&Crate| {
-        if filters.len() == 1 {
-            if !all.name().contains(&filters[0]) {
+        if let [only] = filters.as_slice() {
+            if !all.name().contains(only) {
                 return false;
             }
         } else if filters.len() > 1 && !filters.iter().any(|f| f == all.name()) {
@@ -113,7 +117,7 @@ async fn main() -> Result<(), anyhow::Error> {
     };
     let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
         let rend = RendCtx::new();
-        let mut recent = Box::pin(crates.notable_recently_updated_crates(5000, &rend)).await?;
+        let mut recent = Box::pin(crates.notable_recently_updated_crates(8000, &rend)).await?;
         recent.shuffle(&mut rand::thread_rng());
         recent_iter = recent.into_iter().filter_map(|(o, _)| {
             crates_io_crates.get(o.package_name_icase())
