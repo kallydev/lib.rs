@@ -672,11 +672,13 @@ bird-chat: games
 bird-protocol: game-development, network-programming
 bisector: algorithms
 bisq_client: cryptography::cryptocurrencies
+bisync: asynchronous, rust-patterns
 bit-array: data-structures
 bit-index: data-structures
 bit-io: rust-patterns
 bit-set: data-structures
 bit-vec: data-structures
+bit_field: rust-patterns
 bitbuffer: parsing
 bitcoin-amount: cryptography::cryptocurrencies
 bitcoin-bech32: cryptography::cryptocurrencies
@@ -937,6 +939,7 @@ btrader: cryptography::cryptocurrencies
 bucket-limiter: network-programming, database
 buffer: rust-patterns
 buffer_sv2: cryptography::cryptocurrencies, hidden
+bufferbuffer: data-structures, game-development
 buffered-reader: rust-patterns
 buffett-budget: cryptography::cryptocurrencies
 buffett-metrics: hidden, cryptography::cryptocurrencies
@@ -1522,6 +1525,7 @@ ciccio: hidden
 cid: network-programming
 cik: parser-implementations
 cini: parser-implementations, config
+circbuf: data-structures
 circle_boundary: science, multimedia::images
 circomspect-program-structure: compilers, development-tools
 circular_vec: data-structures
@@ -2309,6 +2313,7 @@ dijo: command-line-utilities, date-and-time
 dinero: finance
 dinghy-lib: development-tools::build-utils
 dinky: web-programming
+diol-cbind: development-tools::profiling, visualization
 dioxus-core: web-programming
 dioxus-desktop: web-programming, gui
 diplomatic-bag: concurrency

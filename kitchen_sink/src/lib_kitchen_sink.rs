@@ -3490,7 +3490,7 @@ impl KitchenSink {
             Edition::E2015 => (1u16, "???"),
             Edition::E2018 => (31, "edition 2018"),
             Edition::E2021 => (56, "edition 2021"),
-            _ => (84, "edition 2024+"), // TODO: update when released
+            _ => (85, "edition 2024"),
         };
 
         if msrv < 37 && package.default_run.is_some() {

@@ -6,6 +6,7 @@ pub(crate) mod clippy_builder;
 #[path = "../parse.rs"]
 mod parse;
 
+use crate::dockerize::DOCKERFILE_COMMON;
 use crate::dockerize::chownperm;
 use ahash::{HashSet, HashSetExt};
 use dockerize::Mount;
@@ -33,14 +34,6 @@ const MAX_TARBALL_CHECKS: usize = 0;
 
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 76;
 const DOCKERFILE_PRELUDE: &str = r#"
-FROM ubuntu:jammy
-RUN apt-get update
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-suggests --no-install-recommends qemu-user curl git automake llvm-dev ca-certificates build-essential openssl zstd libzstd-dev libssl-dev libbz2-dev clang libfreetype6-dev pkg-config libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev sqlite3 libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
-RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
-RUN chown -R 4321:4321 /home/rustyuser
-RUN swapoff -a || true
-USER rustyuser
-WORKDIR /home/rustyuser
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.76.0 --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup set profile minimal
@@ -490,7 +483,7 @@ fn prepare_docker(docker: &mut Docker) -> Result<(), anyhow::Error> {
     docker.set_env("CARGO_BUILD_JOBS", "3"); // Not CONCURRENCY, because multiple builds run at the same time
 
     use std::fmt::Write;
-    let mut dockerfile = DOCKERFILE_PRELUDE.to_string();
+    let mut dockerfile = format!("{DOCKERFILE_COMMON}\n{DOCKERFILE_PRELUDE}");
     for v in RUST_VERSIONS.iter().copied() {
         if v != DOCKERFILE_DEFAULT_RUSTC {
             writeln!(&mut dockerfile, "RUN rustup toolchain add {}", rustc_minor_ver_to_version(v))?;

@@ -1,3 +1,4 @@
+use crate::DOCKERFILE_COMMON;
 use rand::seq::SliceRandom;
 use rand::Rng;
 use ahash::HashMap;
@@ -46,8 +47,13 @@ redundant_lifetimes = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -90 }
+nursery = { level = "warn", priority = -95 }
+perf = { level = "warn", priority = -95 }
 suspicious = { level = "warn", priority = -95 }
+complexity = { level = "warn", priority = -100 }
+cargo = { level = "warn", priority = -95 }
 all = { level = "warn", priority = -98 }
+
 incompatible_msrv = "warn"
 as_ptr_cast_mut = "warn"
 clear_with_drain = "warn"
@@ -63,7 +69,7 @@ needless_pass_by_ref_mut = "warn"
 nonstandard_macro_braces = "warn"
 panic_in_result_fn = "warn"
 path_buf_push_overwrite = "warn"
-pathbuf_init_then_push = "warn"
+# pathbuf_init_then_push = "warn"
 unwrap_in_result = "warn"
 verbose_file_reads = "warn"
 useless_let_if_seq = "warn"
@@ -78,7 +84,7 @@ string_to_string = "warn"
 trailing_empty_array = "warn"
 transmute_undefined_repr = "warn"
 unnecessary_self_imports = "warn"
-unused_result_ok = "warn"
+# unused_result_ok = "warn"
 
 cast_lossless = "allow"
 cast_possible_truncation = "allow"
@@ -112,14 +118,6 @@ wildcard_imports = "allow"
 "#;
 
 const DOCKERFILE: &str = r#"
-FROM ubuntu:jammy
-RUN apt-get update
-RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-suggests --no-install-recommends qemu-user curl git automake llvm-dev ca-certificates build-essential openssl zstd libzstd-dev libssl-dev libbz2-dev clang libfreetype6-dev pkg-config libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev sqlite3 libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
-RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
-RUN chown -R 4321:4321 /home/rustyuser
-RUN swapoff -a || true
-USER rustyuser
-WORKDIR /home/rustyuser
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup component add rustfmt clippy
@@ -166,7 +164,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
         let by_crate_ref = &mut by_crate;
         let (send, recv) = crossbeam_channel::bounded(10);
 
-        let collect_thread = s.spawn(move || {
+        let collect_thread = s.spawn(move || -> anyhow::Result<()> {
             let mut rustc_version = None::<u16>;
             for line in recv {
                 match line {
@@ -178,69 +176,8 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                             }
                         } else {
                             match line.starts_with('{').then(|| serde_json::from_str::<CompilerMessage>(&line)) {
-                                Some(Ok(mut msg)) => {
-                                    let message_is_error = msg.message.as_ref().is_some_and(|m| m.level == "error" || m.level == "failure-note");
-                                    let log_level = if message_is_error { log::Level::Info } else { log::Level::Debug };
-                                    if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
-                                        continue;
-                                    }
-                                    let Some((crate_origin, crate_version)) = msg.package_id().and_then(|(n,v)| Some((Origin::from_crates_io_name(n), SemVer::parse(v).ok()?))) else {
-                                        warn!("msg without package_id {msg:?}");
-                                        continue;
-                                    };
-                                    let res = by_crate_ref.entry((crate_origin.clone(), crate_version)).or_insert_with(ClippyResults::default);
-                                    if msg.is_build_script() || msg.reason.as_deref() == Some("build-finished") {
-                                        res.ran_build_script = true;
-                                        log::log!(log_level, "build script {} {crate_origin:?} {msg:?}", if message_is_error { "failure" } else { "ok" });
-                                        continue;
-                                    }
-                                    if res.edition.is_none() {
-                                        if let Some(ed) = msg.target.as_ref().and_then(|t| t.edition.as_deref()?.parse().ok()) {
-                                            res.edition = Some(ed);
-                                        }
-                                    }
-                                    match msg.reason.as_deref().unwrap_or("") {
-                                        "build-script-executed" => {},
-                                        "compiler-artifact" => {
-                                            res.built_rustc = rustc_version;
-                                        },
-                                        "compiler-message" => {
-                                            if let Some(mut message) = msg.message.take() {
-                                                if let Some(code) = message.code.take().map(|c| c.code) {
-                                                    let dst = if message_is_error {
-                                                        warn!("Build failed {crate_origin:?} {message:?}\n\n");
-                                                        &mut res.errors
-                                                    } else { &mut res.warnings };
-                                                    let (code, message_text) = deaggregate_compiler_message(code, message.message.take().unwrap_or_default(), message.span_text());
-                                                    if code.is_empty() {
-                                                        continue;
-                                                    }
-                                                    match dst.entry(code) {
-                                                        Entry::Occupied(mut e) => {
-                                                            let v = e.get_mut();
-                                                            v.1 = v.1.saturating_add(1);
-                                                        },
-                                                        Entry::Vacant(e) => {
-                                                            log::log!(log_level, "new msg: '{message_text}' {:?}", msg.package_id);
-                                                            e.insert((message_text, 1));
-                                                        },
-                                                    }
-                                                } else if message_is_error {
-                                                    info!("Build error: {}", message.message.as_deref().unwrap_or("???"));
-                                                    res.built_rustc = None;
-                                                } else if let Some(text) = message.message.take() {
-                                                    if !known_warning(&text) {
-                                                        warn!("Unknown message '{text}' {msg:?} no code {message:?} {crate_origin:?}");
-                                                    }
-                                                } else {
-                                                    warn!("Missing message text? {msg:?} no code {message:?} {crate_origin:?}");
-                                                }
-                                            } else {
-                                                error!("Missing message!? {msg:?} {crate_origin:?}");
-                                            }
-                                        },
-                                        other => warn!("Unknown reason {other}: {msg:#?} {crate_origin:?}"),
-                                    };
+                                Some(Ok(msg)) => {
+                                    collect_messages(msg, by_crate_ref, rustc_version)?;
                                 },
                                 Some(Err(e)) => warn!("> msg parse error {e}: {line}"),
                                 None => println!("> {}", line.get(..200).unwrap_or(&line)),
@@ -280,6 +217,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                     },
                 }
             }
+            Ok(())
         });
 
         let dirs = [
@@ -291,10 +229,10 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
 
         let extra_flags = if opts.keep_going { "--future-incompat-report --keep-going" } else { "" };
         let feature_flags = if opts.default_features { "" } else { "--no-default-features" };
-        let nightly_flag = if opts.nightly { "+nightly" } else { "" };
+        let nightly_flag = if opts.nightly { "+nightly" } else { "+stable" };
         let build_res = docker.run_script(&format!(r##"
-            cargo --version # used by the parser!
-            timeout 20 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
+            cargo {nightly_flag} --version # used by the parser!
+            timeout 20 cargo {nightly_flag} fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
             timeout 200 cargo {nightly_flag} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
         "##), &dirs, Some(send));
 
@@ -307,15 +245,83 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
         //     cargo clippy --manifest-path={JOB_REL_DIR}/Cargo.toml -v --color=never --message-format=json --frozen --bins --lib --future-incompat-report --keep-going --workspace
         // "##), &dirs, Some(send));
 
-        collect_thread.join().expect("log parse thread");
 
         if let Err(e) = build_res {
             warn!("Build reported exit: {e}");
         }
 
-        Ok::<(), anyhow::Error>(())
+        collect_thread.join().expect("log parse thread")
     }).context("Build aborted; lost results")?;
     Ok(by_crate)
+}
+
+fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut std::collections::HashMap<(Origin, SemVer), ClippyResults, ahash::RandomState>, rustc_version: Option<u16>) -> Result<(), anyhow::Error> {
+    let message_is_error = msg.message.as_ref().is_some_and(|m| m.level == "error" || m.level == "failure-note");
+    let log_level = if message_is_error { log::Level::Info } else { log::Level::Debug };
+    if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
+        return Ok(());
+    }
+    let Some((crate_origin, crate_version)) = msg.package_id().and_then(|(n,v)| Some((Origin::from_crates_io_name(n), SemVer::parse(v).ok()?))) else {
+        warn!("msg without package_id {msg:?}");
+        return Ok(());
+    };
+    let res = by_crate_ref.entry((crate_origin.clone(), crate_version)).or_insert_with(ClippyResults::default);
+    if msg.is_build_script() || msg.reason.as_deref() == Some("build-finished") {
+        res.ran_build_script = true;
+        log::log!(log_level, "build script {} {crate_origin:?} {msg:?}", if message_is_error { "failure" } else { "ok" });
+        return Ok(());
+    }
+    if res.edition.is_none() {
+        if let Some(ed) = msg.target.as_ref().and_then(|t| t.edition.as_deref()?.parse().ok()) {
+            res.edition = Some(ed);
+        }
+    }
+    match msg.reason.as_deref().unwrap_or("") {
+        "build-script-executed" => {},
+        "compiler-artifact" => {
+            res.built_rustc = rustc_version;
+        },
+        "compiler-message" => {
+            if let Some(mut message) = msg.message.take() {
+                if let Some(code) = message.code.take().map(|c| c.code) {
+                    let dst = if message_is_error {
+                        warn!("Build failed {crate_origin:?} {message:?}\n\n");
+                        &mut res.errors
+                    } else { &mut res.warnings };
+                    let (code, message_text) = deaggregate_compiler_message(code, message.message.take().unwrap_or_default(), message.span_text());
+                    if code.is_empty() {
+                        return Ok(());
+                    }
+                    if code == "E0602" {
+                        anyhow::bail!("Invalid clippy lint!? {message_text:?}");
+                    }
+                    match dst.entry(code) {
+                        Entry::Occupied(mut e) => {
+                            let v = e.get_mut();
+                            v.1 = v.1.saturating_add(1);
+                        },
+                        Entry::Vacant(e) => {
+                            log::log!(log_level, "new msg: '{message_text}' {:?}", msg.package_id);
+                            e.insert((message_text, 1));
+                        },
+                    }
+                } else if message_is_error {
+                    info!("Build error: {}", message.message.as_deref().unwrap_or("???"));
+                    res.built_rustc = None;
+                } else if let Some(text) = message.message.take() {
+                    if !known_warning(&text) {
+                        warn!("Unknown message '{text}' {msg:?} no code {message:?} {crate_origin:?}");
+                    }
+                } else {
+                    warn!("Missing message text? {msg:?} no code {message:?} {crate_origin:?}");
+                }
+            } else {
+                error!("Missing message!? {msg:?} {crate_origin:?}");
+            }
+        },
+        other => warn!("Unknown reason {other}: {msg:#?} {crate_origin:?}"),
+    };
+    Ok(())
 }
 
 fn edition_incompatible_rustc(ed: u16) -> Option<u16> {
@@ -325,6 +331,8 @@ fn edition_incompatible_rustc(ed: u16) -> Option<u16> {
         _ => None,
     }
 }
+
+// ptr_arg split for &mut, especially &mut String vs &mut str
 
 fn deaggregate_compiler_message(mut code: String, mut message: String, span: Option<&str>) -> (String, String) {
     match code.as_str() {
@@ -341,6 +349,29 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
                 code.push_str(" ffi");
             }
         },
+        "unused_imports" => {
+            if let Some(item) = message.strip_prefix("the item `") {
+                if item.starts_with("Vec`") || item.starts_with("Box`") {
+                    code.push_str(" std");
+                } else if item.starts_with("TryInto`") || item.starts_with("TryFrom`") {
+                    code.clear();
+                }
+            }
+        },
+        "unused_variables" => {
+            if message.contains("is assigned to, but never used") {
+                code.push_str(" assign");
+            }
+        }
+        "unused_must_use" => {
+            if message.contains("Result`") {
+                code.push_str(" res");
+            } else if message.contains("Future`") {
+                code.push_str(" fut");
+            } else if message.contains("::from_raw") {
+                code.push_str(" raw");
+            }
+        }
         "unsafe_code" => {
             if let Some(ty) = message.strip_prefix("implementation of an `unsafe` ") {
                 code.push(' ');
@@ -355,10 +386,46 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
                 message.clear();
             }
         },
+        "non_snake_case" => {
+            if message.contains('_') {
+                code.push_str(" _");
+            }
+        },
+        "clippy::unused_io_amount" => {
+            if let Some(kind) = message.split(' ').next() {
+                code.push(' ');
+                code.push_str(kind);
+            }
+        },
         "deprecated" => {
             if message.starts_with("use of deprecated macro `try`") {
                 code.push_str(" try");
                 message.clear();
+            } else if message.contains("::uninitialized") {
+                code.push_str(" uninit");
+            } else if message.contains("Error::description") {
+                code.push_str(" err");
+            } else if message.contains("`std::") || message.contains("`core::") {
+                code.push_str(" std");
+            }
+        },
+        "clippy::transmute_ptr_to_ref" => {
+            if message.contains("MaybeUninit") {
+                code.clear();
+            }
+            if message.contains("`*const") && message.contains("`&mut") {
+                code.push_str(" mut");
+            }
+        },
+        "clippy::unnecessary_cast" => {
+            if let Some(ty) = message.strip_prefix("casting ").and_then(|m| m.split(' ').next()) {
+                code.push(' ');
+                code.push_str(ty);
+            }
+        },
+        "clippy::needless_lifetimes" => {
+            if message.ends_with("'a") {
+                code.push_str(" a");
             }
         },
         "clippy::incompatible_msrv" => {
@@ -373,9 +440,34 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
                 }
             }
         },
-        "used_underscore_binding" => {
+        "invalid_reference_casting" => {
+            if message.contains("&mut") {
+                code.push_str(" mut");
+            }
+        },
+        "clippy::transmute_ptr_to_ptr" => {
+            if let Some(ty) = message.split(' ').next() {
+                code.push(' ');
+                code.push_str(ty);
+            }
+        },
+        "clippy::redundant_allocation" => {
+            if message.contains("<&") {
+                code.push_str(" ref");
+            }
+        },
+        "clippy::ptr_arg" => {
+            // &mut String arg is reasonable, even where &mut str would do
+            if message.contains("`&mut ") && !message.contains("`&mut Box") {
+                code.push_str(if message.contains("&mut Vec") { " mutvec" } else { " mut" });
+            }
+            else if message.contains("`&Vec") {
+                code.push_str(" vec")
+            }
+        },
+        "clippy::used_underscore_binding" | "used_underscore_binding" => {
             if let Some(rest) = message.strip_prefix("used binding `_") {
-                if rest.starts_with(|c: char| c.is_ascii_digit()) {
+                if rest.starts_with(|c: char| c.is_ascii_digit()) { // `_3d`
                     code.clear();
                 }
             }
@@ -451,7 +543,7 @@ impl Batch<'_> {
 
         let krate = self.kitchen_sink.rich_crate_async(&origin).await?;
 
-        if thread_rng().gen_bool(0.8) {
+        if thread_rng().gen_bool(0.9) {
             let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
             if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
                 return Ok(AddResult::Sucks);
@@ -613,7 +705,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
-    docker.build(DOCKERFILE)?;
+    docker.build(&format!("{DOCKERFILE_COMMON}\n{DOCKERFILE}"))?;
     let mut batch = Batch {
         batch: Default::default(),
         already_tried: Default::default(),
@@ -868,10 +960,8 @@ fn rewrite_dep_cargo_toml(crates: &KitchenSink, in_dir: &Path) -> Result<bool, a
         package.resolver = None;
         package.default_run = None;
 
-        // if package.rust_version.is_none() {
-            let min_msrv = package.edition().min_rust_version_minor().max(20);
-            package.set_rust_version(Some(format!("1.{min_msrv}")));
-        // }
+        let min_msrv = package.edition().min_rust_version_minor().max(20);
+        package.set_rust_version(Some(format!("1.{min_msrv}")));
         package.workspace = None;
         package.autoexamples = false;
         package.autotests = false;

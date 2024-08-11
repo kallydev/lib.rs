@@ -1664,6 +1664,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("multimedia::video", 0.75, 0.), ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.)]),
         (Cond::Any(&["openvr", "steamvr", "gaming", "cli-game", "game-hacking"]),
             &[("games", 1.2, 0.1), ("email", 0.7, 0.), ("algorithms", 0.8, 0.), ("compression", 0.7, 0.), ("embedded", 0.9, 0.), ("parsing", 0.5, 0.), ("game-development", 1.2, 0.1), ("rust-patterns", 0.75, 0.), ("date-and-time", 0.6, 0.), ("parsing", 0.5, 0.)]),
+        (Cond::All(&["minecraft", "nbt"]), &[("games", 1.8, 0.3), ("game-development", 1.2, 0.1)]),
         (Cond::All(&["game", "2d"]), &[("games", 1.1, 0.1), ("game-development", 1.1, 0.1), ("encoding", 0.9, 0.), ("text-processing", 0.5, 0.)]),
         (Cond::All(&["game", "3d"]), &[("games", 1.1, 0.1), ("game-development", 1.1, 0.1), ("text-processing", 0.5, 0.)]),
         (Cond::Any(&["2d-game", "3d-game", "strategy-game", "game-jam", "game-console", "modding"]), &[("games", 1.1, 0.1), ("game-development", 1.1, 0.1), ("compression", 0.8, 0.)]),
