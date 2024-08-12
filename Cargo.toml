@@ -83,6 +83,7 @@ cargo = { level = "warn", priority = -100 }
 future_not_send = "allow"
 
 suboptimal_flops = "warn"
+manual_inspect = "warn"
 borrow_interior_mutable_const = "deny" # yikes
 doc_markdown = "allow" # too many false positives
 manual_range_contains = "allow" # range contains looks awful
