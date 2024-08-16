@@ -11,13 +11,13 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 mini-vet = "1"
-rustsec = "0.29.0"
-crev-data = "0.25.0"
-crev-wot = "0.25.0"
-log = "0.4.19"
+rustsec = "0.30.0-pre.0"
+crev-data = "0.25.9"
+crev-wot = "0.25.9"
+log = "0.4.22"
 crev-lib = "0.25.4"
 reqwest.workspace = true
-toml = "0.8.10"
+toml = "0.8.19"
 serde = { workspace = true }
 quick-error = "2.0.1"
 ahash = { version = "0.8.3", features = ["serde"] }

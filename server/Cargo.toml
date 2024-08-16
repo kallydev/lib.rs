@@ -1,6 +1,6 @@
 [package]
 name = "crates-server"
-version = "1.94.0"
+version = "1.95.0"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition = "2021"
 description = "Crates.rs web server"
@@ -45,8 +45,8 @@ tokio = { workspace = true }
 categories = { path = "../categories" }
 util = { path = "../util" }
 fetcher = { path = "../fetcher" }
-arc-swap = "1.5.1"
-signal-hook = "0.3.14"
+arc-swap = "1.7.1"
+signal-hook = "0.3.17"
 locale = "0.2.2"
 cap = { version = "0.1.1", features = ["stats"] }
 futures = "0.3.24"
@@ -61,8 +61,8 @@ tracing-core = "0.1.24"
 once_cell = "1.12.0"
 rustc-hash = "2.0"
 tracing = { workspace = true }
-dhat = { version = "0.3.2", optional = true }
-either = "1.8.1"
+dhat = { version = "0.3.3", optional = true }
+either = "1.13.0"
 rmp-serde = "1.3.0"
 serde.workspace = true
 brotli = "6"

@@ -11,8 +11,8 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 synscrape = { path = "../synscrape" }
-tokei = "13.0.0-alpha.0"
-ignore = "0.4.18"
+tokei = "13.0.0-alpha.1"
+ignore = "0.4.22"
 serde = { workspace = true }
 rustc-hash = "2.0"
 log = "0.4.17"

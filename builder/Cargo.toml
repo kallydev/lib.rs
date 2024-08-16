@@ -17,14 +17,14 @@ parking_lot = "0.12.1"
 chrono = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
-serde_json = "1.0.117"
+serde_json = "1.0.125"
 scopeguard = "1.2.0"
 rand = "0.8.5"
 crate_db = { path = "../crate_db", version = "0.4.5" }
 util = { path = "../util" }
 crates-index.workspace = true
 tokio = { workspace = true }
-crossbeam-channel = "0.5.6"
+crossbeam-channel = "0.5.13"
 fs4 = "0.9"
 log = "0.4.14"
 futures = "0.3.14"
@@ -34,7 +34,7 @@ itertools.workspace = true
 tempfile = "3.10.1"
 anyhow = "1.0.81"
 cargo_toml.workspace = true
-toml = "0.8.12"
+toml = "0.8.19"
 
 [lints]
 workspace = true

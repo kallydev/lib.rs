@@ -14,8 +14,8 @@ itertools.workspace = true
 serde = { workspace = true }
 toml_edit = "0.22"
 regex = { workspace = true }
-once_cell = "1.14.0"
-log = "0.4.20"
+once_cell = "1.19.0"
+log = "0.4.22"
 
 [dev-dependencies]
 env_logger = { version = "0.11.1", default-features = false }

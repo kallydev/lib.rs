@@ -46,9 +46,9 @@ regex = { version = "1.10.0", default-features = false, features = ["std", "unic
 tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
 chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
 tracing = { version = "0.1.37", features = ["log-always"] }
-crates-index = { version = "3.0.0", default-features = false, features = ["git", "parallel"] }
+crates-index = { version = "3.1.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.20", features = ["features"] }
-reqwest = { version = "0.12.4", features = ["blocking", "brotli", "gzip", "json"] }
+reqwest = { version = "0.12.5", features = ["blocking", "brotli", "gzip", "json"] }
 rusqlite = "0.32.1"
 itertools = "0.13"
 brotli = "6"
