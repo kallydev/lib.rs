@@ -520,11 +520,19 @@ impl Batch<'_> {
             return Ok(AddResult::Dupe);
         }
 
-        if !self.already_tried_ver.insert(format!("{}-{}", crate_version.name(), crate_version.version())) {
-            return Ok(AddResult::Dupe);
+        if self.can_add_to_batch(crate_version).is_none() {
+            return Ok(AddResult::Incompatible);
         }
 
         let origin = Origin::from_crates_io_name(crate_version.name());
+        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
+        if rank < thread_rng().gen_range(0.1..0.4) {
+            return Ok(AddResult::Sucks);
+        }
+
+        if !self.already_tried_ver.insert(format!("{}-{}", crate_version.name(), crate_version.version())) {
+            return Ok(AddResult::Dupe);
+        }
 
         let version = SemVer::parse(crate_version.version())?;
         if self.clippy_db.version_built(&origin)?.is_some_and(|old| old >= version) {
@@ -532,26 +540,17 @@ impl Batch<'_> {
             return Ok(AddResult::Done);
         }
 
-        let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
-        if rank < thread_rng().gen_range(0.1..0.4) {
-            return Ok(AddResult::Sucks);
-        }
-
-        if self.can_add_to_batch(crate_version).is_none() {
-            return Ok(AddResult::Incompatible);
-        }
-
         let krate = self.kitchen_sink.rich_crate_async(&origin).await?;
+
+        if !self.already_tried.insert(crate_version.name().into()) {
+            return Ok(AddResult::Dupe);
+        }
 
         if thread_rng().gen_bool(0.9) {
             let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
             if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
                 return Ok(AddResult::Sucks);
             }
-        }
-
-        if !self.already_tried.insert(crate_version.name().into()) {
-            return Ok(AddResult::Dupe);
         }
 
         info!("https://lib.rs/compat/{}#{version} needs to be built", crate_version.name());
