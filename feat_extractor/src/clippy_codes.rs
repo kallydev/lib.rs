@@ -8,7 +8,7 @@ pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {
         let base = (n as f64).powf(1.5) + n as f64;
         let scale = 1. / (group.len() as f64);
         group.iter().rev().copied().enumerate().map(move |(n, code)| {
-            let score = base + (n as f64 * scale);
+            let score = (n as f64).mul_add(scale, base);
             debug_assert!(!code.contains("::"));
             (code, score as f32)
         })
@@ -22,7 +22,7 @@ pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {
 });
 
 #[inline(never)]
-pub fn score_for_clippy_code(code: &str, occurrences: u32) -> Option<f32> {
+#[must_use] pub fn score_for_clippy_code(code: &str, occurrences: u32) -> Option<f32> {
     let s = &*CLIPPY_SCORES;
     let code = code.strip_prefix("clippy::").unwrap_or(code);
     let base = s.get(code).or_else(move || s.get(code.split_once(' ')?.0))?;

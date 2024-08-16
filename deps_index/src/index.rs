@@ -600,13 +600,13 @@ impl Index {
             };
             let runtime = match self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features) {
                 Ok(r) => r,
-                Err(e) => return Some(Err(e.into())),
+                Err(e) => return Some(Err(e)),
             };
             let build = if runtime.has_any_relevant_direct_build_deps {
                 wants_features.build = true;
                 match self.deps_of_ver(indexed_crates, deps_external_cache_key, matched_version, &wants_features) {
                     Ok(build) => Some(build.set),
-                    Err(e) => return Some(Err(e.into())),
+                    Err(e) => return Some(Err(e)),
                 }
             } else {
                 None

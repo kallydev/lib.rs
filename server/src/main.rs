@@ -1549,7 +1549,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         async move {
             let _s = timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
                 .context("The server is too busy to generate this page")
-                .map_err(|e| { warn!("too busy for {cache_file_name2}"); e })?;
+                .inspect_err(|e| { warn!("too busy for {cache_file_name2}"); })?;
             running()?;
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
         }.instrument(tracing::debug_span!("g", cache_file_name))});
@@ -1784,7 +1784,8 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         let rend = RendCtx::new();
         let similar = block_in_place("similarc", || state.index.similar_crates(&origin))
             .map_err(|e| error!("similar: {e}")).unwrap_or_default();
-        let last_modified = Box::pin(blocking::awatch("fcp", front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend))).await?;
+        let last_modified = Box::pin(blocking::awatch(format!("fcp {}", all.origin().package_name_icase()),
+            front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend))).await?;
         minify_html(&mut page);
         mark_server_still_alive(&state);
         if rend.is_incomplete() {

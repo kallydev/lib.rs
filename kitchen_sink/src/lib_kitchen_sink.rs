@@ -2098,7 +2098,7 @@ impl KitchenSink {
                 },
                 Ok(Err(err)) => {
                     warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
-                    error!("Search of {} ({}) failed: {err}", package.name, repo.canonical_git_url());
+                    error!("Search of readme in {} ({}) failed: {err}", package.name, repo.canonical_git_url());
                 },
                 Err(err) => {
                     warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
@@ -4925,7 +4925,7 @@ impl KitchenSink {
         };
 
         let res = cell.get_or_try_init(async {
-            watch("topcc", async {
+            watch("topcc cache miss", async {
                 let (total_count, _) = self.category_crate_count(slug).await.kontext("Can't get category crate count")?;
                 let wanted_num = if sort_order == SortOrder::Quality {
                     (total_count * 2 / 3 + 50).clamp(105, 3000)

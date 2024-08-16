@@ -31,7 +31,6 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::urler::Urler;
-use rustc_hash::FxHashMap as HashMap;
 use rustc_hash::FxHashSet as HashSet;
 use anyhow::Context;
 use blocking::{awatch, block_in_place};
@@ -123,9 +122,9 @@ pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &Kitchen
     let urler = Urler::new(None);
     let page = awatch(format!("cat {}", cat.slug), Box::pin(cat_page::CatPage::new(cat, crates, renderer, sort_order, rend))).await.context("Category page data loading")?;
     if !atom_feed {
-        templates::cat_page_html(out, &page, &urler)?
+        templates::cat_page_html(out, &page, &urler)?;
     } else {
-        templates::cat_page_xml(out, &page, &urler)?
+        templates::cat_page_xml(out, &page, &urler)?;
     };
     Ok(())
 }

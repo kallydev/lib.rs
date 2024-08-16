@@ -268,11 +268,10 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     pub fn get<Q>(&self, key: &Q) -> Result<Option<T>, Error> where K: Borrow<Q>, Q: Eq + Hash + std::fmt::Debug + ?Sized {
         let kw = self.lock_for_read()?;
         Ok(match kw.data.as_ref().unwrap().get(key) {
-            Some(br) => Some(Self::unbr(&br.compressed).map_err(|e| {
+            Some(br) => Some(Self::unbr(&br.compressed).inspect_err(|e| {
                 error!("unbr of {:?} failed in {}", key, self.path.display());
                 drop(kw);
                 let _ = self.delete(key);
-                e
             })?),
             None => None,
         })

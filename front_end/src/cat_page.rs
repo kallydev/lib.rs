@@ -1,5 +1,4 @@
 use crate::{templates, Page};
-use rustc_hash::FxHashMap as HashMap;
 use rustc_hash::FxHashSet as HashSet;
 use anyhow::Error;
 use categories::{Category, CATEGORIES};

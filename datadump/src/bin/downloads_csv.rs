@@ -13,7 +13,7 @@ fn main() {
     for year in 2015..=current_year {
         let mut out = BufWriter::new(File::create(format!("downloads_{year}.csv")).unwrap());
         out.write_all(b"crate_name,version").unwrap();
-        let mut y_date = NaiveDate::from_ymd_opt(year as _, 1, 1).unwrap();
+        let mut y_date = NaiveDate::from_ymd_opt(year.into(), 1, 1).unwrap();
         loop {
             write!(&mut out, "{}", y_date.format(",%F")).unwrap();
             match y_date.checked_add_days(Days::new(1)) {
@@ -29,7 +29,7 @@ fn main() {
         }).unwrap();
 
         all.sort_by_cached_key(|(_, dl)| {
-            !dl.values().map(|v| v.0.iter().copied().max().unwrap_or(0) as u64).sum::<u64>()
+            !dl.values().map(|v| u64::from(v.0.iter().copied().max().unwrap_or(0))).sum::<u64>()
         });
 
         let mut x = false;

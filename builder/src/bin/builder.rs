@@ -8,7 +8,6 @@ mod parse;
 
 use crate::dockerize::DOCKERFILE_COMMON;
 use crate::dockerize::chownperm;
-use rustc_hash::FxHashMap as HashMap;
 use rustc_hash::FxHashSet as HashSet;
 use dockerize::Mount;
 use crate::clippy_builder::clippy_builds;

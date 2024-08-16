@@ -265,7 +265,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
         warn!("msg without package_id {msg:?}");
         return Ok(());
     };
-    let res = by_crate_ref.entry((crate_origin.clone(), crate_version)).or_insert_with(ClippyResults::default);
+    let res = by_crate_ref.entry((crate_origin.clone(), crate_version)).or_default();
     if msg.is_build_script() || msg.reason.as_deref() == Some("build-finished") {
         res.ran_build_script = true;
         log::log!(log_level, "build script {} {crate_origin:?} {msg:?}", if message_is_error { "failure" } else { "ok" });
@@ -462,7 +462,7 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
                 code.push_str(if message.contains("&mut Vec") { " mutvec" } else { " mut" });
             }
             else if message.contains("`&Vec") {
-                code.push_str(" vec")
+                code.push_str(" vec");
             }
         },
         "clippy::used_underscore_binding" | "used_underscore_binding" => {

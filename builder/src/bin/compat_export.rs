@@ -14,7 +14,7 @@ async fn main() {
     println!("crate,version,published,oldest_ok,newest_bad,oldest_ok_certain,newest_bad_certain");
     let all = &*crates.index().unwrap().crates_io_crates().unwrap();
     let mut all = all.keys().collect::<Vec<_>>();
-    all.sort();
+    all.sort_unstable();
 
     let mut errors_seen = 0;
 
@@ -57,10 +57,10 @@ async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CR
     for (version, ranges) in compat {
         writeln!(&mut out, "{},{version},{},{},{},{},{}", all.name(),
             date_by_ver.get(&version).map(|d| d.date_naive().to_string()).unwrap_or_default(),
-            ranges.oldest_ok().map(|c| c as i32).unwrap_or(-1),
-            ranges.newest_bad().map(|c| c as i32).unwrap_or(-1),
-            ranges.oldest_ok_certain().map(|c| c as i32).unwrap_or(-1),
-            ranges.newest_bad_likely().map(|c| c as i32).unwrap_or(-1),
+            ranges.oldest_ok().map(i32::from).unwrap_or(-1),
+            ranges.newest_bad().map(i32::from).unwrap_or(-1),
+            ranges.oldest_ok_certain().map(i32::from).unwrap_or(-1),
+            ranges.newest_bad_likely().map(i32::from).unwrap_or(-1),
         )?;
     }
 

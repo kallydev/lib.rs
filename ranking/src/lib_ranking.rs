@@ -341,7 +341,7 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
         // trust level is computed from things that imply skills and experience
         let exp_from_trust = (exp.trust / 200.).min(0.25);
 
-        let score = (rust_exp + gh_exp) as f64 / (RUST_EXP_MAX + GH_EXP_MAX) as f64 + exp_from_trust;
+        let score = f64::from(rust_exp + gh_exp) / f64::from(RUST_EXP_MAX + GH_EXP_MAX) + exp_from_trust;
 
         debug!("cio={rust_age}d + gh={gh_age}d = {score} * w={}", exp.contrib_weight);
 

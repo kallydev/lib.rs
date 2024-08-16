@@ -266,7 +266,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, Box::pin(async {
             search_sender.send((v.clone(), downloads_per_month, extra_auto_keywords, score)).await
-                .map_err(|e| {stop();e})
+                .inspect_err(|e| {stop();})
         })),
         run_timeout("ic", 50, Box::pin(async move { if !search_only { crates.index_crate(&k, score).await } else {Ok(())} }))
     );
@@ -678,12 +678,7 @@ fn data_for_contributor_experience(latest_release_date: DateTime<Utc>, contrib_i
 
         debug!("contributor {id}: gh={gh_age}d cio={rust_age}d as of {latest_release_date}");
 
-        Some(ExperienceAtReleaseDate {
-            contrib_weight,
-            rust_age,
-            gh_age,
-            trust,
-        })
+        Some(ExperienceAtReleaseDate { rust_age, gh_age, contrib_weight, trust })
     })
     .collect();
     release_contributors
