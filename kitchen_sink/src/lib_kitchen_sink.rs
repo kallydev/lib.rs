@@ -5346,7 +5346,7 @@ impl KitchenSink {
     }
 
     pub fn repo_comparison_report_for_crate(&self, crate_name: &str, crate_version: &str) -> Option<comparator::Report> {
-        let db = comparator::CompareDb::new(self.main_data_dir().join("compr2"));
+        let db = comparator::CompareDb::new(self.main_data_dir().join("rust-repo-checks"));
         db.report_for(crate_name, crate_version).ok()
     }
 }

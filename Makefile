@@ -39,7 +39,7 @@ download_stats:
 	rsync -Pr downloads_csv.zip librs:/var/www/lib.rs/public/data/
 
 repo_checks:
-	find data/compr2 -type f | sort | tar cf rust-repo-checks.tar.xz --numeric-owner --no-acls --no-xattrs --no-fflags --xz --strip-components=2 --files-from=-
+	find data/rust-repo-checks -type f | sort | tar cf rust-repo-checks.tar.xz --numeric-owner --no-acls --no-xattrs --no-fflags --xz --strip-components=1 --files-from=-
 	rsync -P rust-repo-checks.tar.xz librs:/var/www/lib.rs/public/data/
 
 styles: $(STYLES)

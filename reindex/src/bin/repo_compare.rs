@@ -66,7 +66,7 @@ fn run() -> anyhow::Result<()> {
 
 
     let kitchen_sink = rt.block_on(KitchenSink::new_default())?;
-    let _ = std::fs::create_dir_all(kitchen_sink.main_data_dir().join("compr2"));
+    let _ = std::fs::create_dir_all(kitchen_sink.main_data_dir().join("rust-repo-checks"));
 
     let explicit_crates: Vec<_> = std::env::args().skip(1).filter_map(|n| Origin::try_from_crates_io_name(&n)).collect();
     let crate_origins = if !explicit_crates.is_empty() {
@@ -85,7 +85,7 @@ fn run() -> anyhow::Result<()> {
 
 async fn main_loop(kitchen_sink: Arc<KitchenSink>, crate_origins: Vec<Origin>) -> Result<(), anyhow::Error> {
     let index = kitchen_sink.index()?;
-    let db = &Arc::new(CompareDb::new(kitchen_sink.main_data_dir().join("compr2")));
+    let db = &Arc::new(CompareDb::new(kitchen_sink.main_data_dir().join("rust-repo-checks")));
     let kitchen_sink = &kitchen_sink;
     futures::stream::iter(crate_origins.into_iter().enumerate()).for_each_concurrent(3, move |(i, origin)| async move {
         log::debug!("{i} {origin:?}…");
