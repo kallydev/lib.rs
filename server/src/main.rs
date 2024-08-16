@@ -1549,7 +1549,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         async move {
             let _s = timeout(Duration::from_secs(10), state.foreground_job.acquire()).await
                 .context("The server is too busy to generate this page")
-                .inspect_err(|e| { warn!("too busy for {cache_file_name2}"); })?;
+                .inspect_err(|_| warn!("too busy for {cache_file_name2}"))?;
             running()?;
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
         }.instrument(tracing::debug_span!("g", cache_file_name))});

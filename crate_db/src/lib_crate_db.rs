@@ -142,7 +142,7 @@ impl CrateDb {
 
     pub fn before_index_latest(&self, origin: &Origin) -> FResult<()> {
         self.with_write("before_index_latest", |tx| {
-            let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * 3) as u32;
+            let next_timestamp = (Utc::now().timestamp() + 3600 * 24) as u32;
             let mut mark_updated = tx.prepare_cached("UPDATE crates SET next_update = ?2 WHERE origin = ?1")?;
             mark_updated.execute((origin.to_str(), next_timestamp)).map_err(|e| Error::Db(e, "upd-l"))?;
             Ok(())
@@ -175,7 +175,7 @@ impl CrateDb {
             let (crate_id, downloads, ranking): (u32, u32, Option<f32>) = get_crate_id.query_row([&origin], |row| Ok((row.get_unwrap(0), row.get_unwrap(1), row.get_unwrap(2))))
                 .map_err(|e| Error::Db(e, "crate id"))?;
             let ranking = ranking.unwrap_or(0.);
-            let is_important_ish = (ranking > 0.5 || downloads > 1500) && !c.is_spam_or_hidden;
+            let mut is_important_ish = (ranking > 0.4 || downloads > 15000) && !c.is_spam_or_hidden;
 
             if let Some(repo) = c.repository {
                 let url = repo.canonical_git_url();
@@ -190,7 +190,7 @@ impl CrateDb {
 
             // guessing categories if needed
             let categories = {
-                self.extract_crate_categories(tx, &c, &insert_keyword.keywords, is_important_ish)?
+                self.extract_crate_categories(tx, &c, &insert_keyword.keywords, is_important_ish || downloads > 5000)?
             };
 
             let had_explicit_categories = categories.iter().any(|c| c.explicit);
@@ -204,6 +204,10 @@ impl CrateDb {
 
             for c in &categories {
                 let _ = write!(&mut out, ">{}{}, ", if !prev_c.contains(&c.slug) { "NEW " } else { "" }, c.slug);
+            }
+
+            if categories.iter().any(|c| c.slug == "cryptography::cryptocurrencies") {
+                is_important_ish = false;
             }
 
             for slug in &prev_c {
@@ -230,7 +234,8 @@ impl CrateDb {
             // so knock all keywords' importance if it's yanked
             insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
 
-            let days = if is_important_ish { 31 } else if c.is_spam_or_hidden || c.source_data.is_yanked || (ranking > 0. && ranking < 0.3) { 360 } else { 90 };
+            let extra_days = if ranking > 0. { ((0.6 - ranking).max(0.) * 90.) as i64 } else { 0 };
+            let days = extra_days + if c.is_spam_or_hidden || c.source_data.is_yanked || (ranking > 0. && ranking < 0.2) { 360 } else if is_important_ish { 16 } else { 32 };
             let next_timestamp = (Utc::now().timestamp() + 3600 * 24 * days) as u32;
 
             mark_updated.execute((crate_id, next_timestamp))?;

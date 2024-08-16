@@ -14,6 +14,7 @@ use kitchen_sink::CrateAuthor;
 use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
+use rand::{Rng, SeedableRng};
 use rand::thread_rng;
 use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs, ExperienceAtReleaseDate};
 use render_readme::{Links, LinksContext, Renderer};
@@ -61,6 +62,7 @@ fn run() -> anyhow::Result<()> {
         Origin::try_from_crates_io_name(name).unwrap_or_else(|| Origin::from_str(name))
     }).collect() };
     let filters = if everything || search_only { crate_filters } else { vec![] };
+    let has_no_filters = filters.is_empty();
 
     let repos = !everything && !search_only && specific.len() < 20;
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -72,7 +74,7 @@ fn run() -> anyhow::Result<()> {
 
     let crates = rt.block_on(KitchenSink::new_default())?;
     let deblist = DebcargoList::new(crates.main_data_dir()).expect("deblist");
-    if everything && !search_only && filters.is_empty() {
+    if everything && !search_only && has_no_filters {
         deblist.update().expect("debcargo"); // it needs to be updated sometime, but not frequently
         crates.crate_db.update_keyword_precision()?;
     }
@@ -134,7 +136,7 @@ fn run() -> anyhow::Result<()> {
     running()?;
 
     let filter = move |c: &Origin| {
-        if filters.is_empty() {
+        if has_no_filters {
             return true;
         }
         let name = c.package_name_icase();
@@ -150,13 +152,23 @@ fn run() -> anyhow::Result<()> {
     } else if everything || search_only {
         let mut urgent = if use_filter { vec![] } else { rt.block_on(r.crates.crates_to_reindex(2000))?
             .into_iter().filter(&filter).collect::<Vec<_>>() };
-        urgent.shuffle(&mut thread_rng());
+        let mut rng = rand::rngs::StdRng::from_entropy();
+        urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
         all.retain(filter);
         all.shuffle(&mut thread_rng());
+        let r = Arc::clone(&r);
+        let all = all.into_iter().filter(move |origin| {
+            // reindexing of the bulk of sturgeon's law takes too much time
+            if has_no_filters && r.crates.crate_ranking_for_builder(origin).is_ok_and(|r| r < 0.33 && r < rng.gen_range(0.0..0.33)) {
+                log::debug!("skipping low-ranking {origin:?}");
+                return false;
+            }
+            true
+        });
         Box::new(urgent.into_iter().chain(all))
     } else {
-        Box::new(rt.block_on(r.crates.crates_to_reindex(500))?.into_iter().filter(filter))
+        Box::new(rt.block_on(r.crates.crates_to_reindex(200))?.into_iter().filter(filter))
     };
     running()?;
 
@@ -266,7 +278,7 @@ async fn index_crate(&self, origin: &Origin, renderer: &Renderer, search_sender:
     let (_, index_res) = futures::join!(
         run_timeout("ssend", 10, Box::pin(async {
             search_sender.send((v.clone(), downloads_per_month, extra_auto_keywords, score)).await
-                .inspect_err(|e| {stop();})
+                .inspect_err(|_| stop())
         })),
         run_timeout("ic", 50, Box::pin(async move { if !search_only { crates.index_crate(&k, score).await } else {Ok(())} }))
     );
