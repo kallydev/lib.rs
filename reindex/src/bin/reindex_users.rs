@@ -1,7 +1,7 @@
 use anyhow::bail;
 use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
 use rand::seq::SliceRandom;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet as HashSet;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use tokio::task::JoinSet;
@@ -33,8 +33,8 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
 
     let mut waiting = JoinSet::new();
     let concurrency = Arc::new(tokio::sync::Semaphore::new(16));
-    let seen = Arc::new(Mutex::new(HashSet::new()));
-    let seen_owners = Arc::new(Mutex::new(HashSet::new()));
+    let seen = Arc::new(Mutex::new(HashSet::default()));
+    let seen_owners = Arc::new(Mutex::new(HashSet::default()));
     for o in all_crates {
         let _f = concurrency.acquire().await?;
         if stopped() {

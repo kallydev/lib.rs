@@ -1,5 +1,5 @@
 use util::error::IntoIoError;
-use ahash::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use cargo_toml::{AbstractFilesystem, Manifest, Product};
 use chrono::{DateTime, Utc};
 use similar::ChangeTag;

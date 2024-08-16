@@ -31,7 +31,8 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::urler::Urler;
-use ahash::{HashSet, HashSetExt};
+use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 use anyhow::Context;
 use blocking::{awatch, block_in_place};
 use categories::Category;
@@ -290,7 +291,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     };
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
@@ -482,7 +483,7 @@ pop: {pop:#?}
 }
 
 pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
-    let mut rustc_versions = HashSet::new();
+    let mut rustc_versions = HashSet::default();
     rustc_versions.insert(60);
     rustc_versions.insert(55);
     rustc_versions.insert(50);

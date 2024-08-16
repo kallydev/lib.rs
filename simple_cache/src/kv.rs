@@ -1,5 +1,5 @@
 use crate::error::Error;
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use fetcher::Fetcher;
 use log::{debug, error, info, warn};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};

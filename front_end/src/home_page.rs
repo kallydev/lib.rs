@@ -1,6 +1,6 @@
 #![allow(unused_imports)]
 use crate::{Page, Utc};
-use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use cargo_toml::MaintenanceStatus;
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::DateTime;
@@ -96,7 +96,7 @@ impl<'a> HomePage<'a> {
 
     /// List of all categories, sorted, with their most popular and newest crates.
     pub async fn all_categories(&self, rend: &RendCtx) -> Vec<HomeCategory> {
-        let seen = &mut HashSet::with_capacity(5000);
+        let seen = &mut HashSet::with_capacity_and_hasher(5000, Default::default());
         let deadline = Instant::now() + Duration::from_secs(48);
         let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline, rend).await;
         blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen, rend)).await;

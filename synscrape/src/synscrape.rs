@@ -1,4 +1,4 @@
-use ahash::{HashMap, HashMapExt, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use log::{debug, warn};
 use parse_cfg::Cfg;
 use serde::{Deserialize, Serialize};
@@ -226,8 +226,8 @@ impl ModuleScrape {
 
 #[must_use]
 pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesEnableItems {
-    let mut features_enable_by_feature = HashMap::new();
-    let mut num_prefixes_by_feature = HashMap::new();
+    let mut features_enable_by_feature = HashMap::default();
+    let mut num_prefixes_by_feature = HashMap::default();
 
     let mut candidates: Vec<_> = modules.iter().flat_map(|m| {
         m.items.iter().filter(|item| !item.is_test && !item.features.is_empty() && !item.name.starts_with('_'))

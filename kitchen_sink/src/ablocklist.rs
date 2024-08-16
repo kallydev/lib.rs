@@ -1,6 +1,6 @@
 use log::warn;
 use crate::CrateOwner;
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::io;
 use std::path::Path;
 use util::{CowAscii, SmolStr};

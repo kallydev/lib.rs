@@ -1,4 +1,4 @@
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use heck::AsKebabCase;
 use itertools::Itertools;
 use log::error;
@@ -15,7 +15,7 @@ pub struct Synonyms {
 impl Synonyms {
     pub fn new(data_dir: &Path) -> io::Result<Self> {
         let lines = fs::read_to_string(data_dir.join("tag-synonyms.csv"))?;
-        let mut mapping = HashMap::<SmolStr, (SmolStr, u8)>::with_capacity(2500);
+        let mut mapping = HashMap::<SmolStr, (SmolStr, u8)>::with_capacity_and_hasher(2500, Default::default());
         let mut needs_fixing = false;
         for l in lines.lines().filter(|l| !l.starts_with('#') && !l.is_empty()) {
             let fail = move || io::Error::new(io::ErrorKind::InvalidData, format!("synonyms error at: {l}"));

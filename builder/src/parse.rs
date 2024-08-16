@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use crate::dockerize::Line;
-use ahash::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate_db::builddb::{Compat, RustcMinorVersion};
 use kitchen_sink::SemVer;
 use log::{debug, error, info, warn};

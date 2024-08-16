@@ -1,7 +1,7 @@
 use crate::download_graph::DownloadsGraph;
 use crate::urler::Urler;
 use crate::{base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain, Page};
-use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use anyhow::Context;
 use cargo_toml::Edition;
 use categories::{Category, CATEGORIES};
@@ -222,7 +222,7 @@ impl<'a> CratePage<'a> {
         let dependents_stats = blocking::block_in_place("fdso", || stats.crates_io_full_dependents_stats_of(origin).cloned());
         let mut page = Self {
             is_obsolete,
-            up_to_date_class_cache: HashMap::new(),
+            up_to_date_class_cache: HashMap::default(),
             direct_dependencies: manifest.direct_dependencies(),
             downloads_per_month_cached,
             github_stargazers_and_watchers,
@@ -664,7 +664,7 @@ impl<'a> CratePage<'a> {
         K: Eq + Hash,
     {
         use std::collections::hash_map::Entry::{Occupied, Vacant};
-        let mut grouped = HashMap::<(K, bool), VersionGroup<'a>>::new();
+        let mut grouped = HashMap::<(K, bool), VersionGroup<'a>>::default();
         for (i, (key, v)) in all.enumerate() {
             let key = (key, i < keep_first_n);
             match grouped.entry(key) {
@@ -904,7 +904,7 @@ impl<'a> CratePage<'a> {
     /// Categories and subcategories, but deduplicated
     /// so that they look neater in breadcrumbs
     pub(crate) fn category_slugs_unique(&self) -> Vec<Vec<&Category>> {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         self.ver
             .category_slugs()
             .iter()

@@ -159,7 +159,7 @@ impl Urler {
         // Bots crawl these links and I don't like it.
         // I'll make these temporary eventually.
         use std::hash::Hasher;
-        let mut h = ahash::AHasher::default();
+        let mut h = rustc_hash::FxHasher::default();
         origin.hash(&mut h);
         version.hash(&mut h);
         let decoy = h.finish();

@@ -1,5 +1,5 @@
 use util::SmolStr;
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use log::{error, info};
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
@@ -417,7 +417,7 @@ impl BuildDb {
         let conn = self.conn.lock();
         let mut get = conn.prepare_cached(r"SELECT rustc_version, version, compat, reason, origin FROM build_results")?;
 
-        let mut by_crate = HashMap::with_capacity(20000);
+        let mut by_crate = HashMap::with_capacity_and_hasher(20000, Default::default());
 
         let mut rows = get.query([])?;
         while let Some(row) = rows.next()? {

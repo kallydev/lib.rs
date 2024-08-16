@@ -1,5 +1,6 @@
 use crate::{templates, Page};
-use ahash::{HashSet, HashSetExt};
+use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 use anyhow::Error;
 use categories::{Category, CATEGORIES};
 use futures::stream::StreamExt;
@@ -123,7 +124,7 @@ impl<'a> CatPage<'a> {
 
     /// "See also" feature
     pub(crate) fn related_categories(&self) -> Vec<Vec<&Category>> {
-        let mut seen = HashSet::with_capacity(self.related_category_slugs.len());
+        let mut seen = HashSet::with_capacity_and_hasher(self.related_category_slugs.len(), Default::default());
         self.related_category_slugs.iter().map(|slug| CATEGORIES.from_slug(slug).0.into_iter().filter(|c| seen.insert(&c.slug)).collect()).filter(|v: &Vec<_>| !v.is_empty()).collect()
     }
 

@@ -9,7 +9,8 @@ use render_readme::Markup;
 use repo_url::Repo;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::Vacant;
-use std::collections::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use std::collections::HashSet as StdHashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Acquire;
@@ -190,7 +191,7 @@ const ALWAYS_SHALLOW: &[&str] = &[
 mod iter;
 
 lazy_static! {
-    static ref GLOBAL_LOCK: Mutex<HashMap<String, Arc<Mutex<()>>>> = Mutex::new(HashMap::new());
+    static ref GLOBAL_LOCK: Mutex<HashMap<String, Arc<Mutex<()>>>> = Mutex::new(HashMap::default());
 }
 
 #[derive(Debug, Clone)]
@@ -603,14 +604,14 @@ impl GitFS<'_, '_> {
 }
 
 impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
-    fn file_names_in(&self, dir_path: &str) -> Result<HashSet<Box<str>>, io::Error> {
+    fn file_names_in(&self, dir_path: &str) -> Result<StdHashSet<Box<str>>, io::Error> {
         let path = self.abs_path(dir_path).ok_or(io::ErrorKind::InvalidInput)?;
         let tree = self.root_get_path(&path)?.peel_to_tree()
             .map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
 
         let res = tree.into_iter().filter_map(|entry| {
             Some(entry.name()?.into())
-        }).collect::<HashSet<_>>();
+        }).collect::<StdHashSet<_>>();
         Ok(res)
     }
 
@@ -728,7 +729,7 @@ pub fn local_tags<'r>(repo: &'r Repository, package_name: &str) -> Result<Vec<(S
 }
 
 pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
-    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(16);
+    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity_and_hasher(16, Default::default());
     for (_tag, commit) in local_tags(repo, package)?.into_iter().filter(|(t, _)| t.chars().any(|c| c.is_ascii_digit())).take(100) {
         let Ok(commit) = commit else { continue };
 
@@ -789,8 +790,8 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
         .or_else(|_| repo.find_reference("refs/heads/master"))
         .inspect_err(|e| warn!("repo without any branch? {e}"))?;
 
-    let mut newer_deps: HashMap<String, State> = HashMap::with_capacity(100);
-    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity(4);
+    let mut newer_deps: HashMap<String, State> = HashMap::with_capacity_and_hasher(100, Default::default());
+    let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity_and_hasher(4, Default::default());
 
     // iterates from the latest!
     // The generation number here is not quite accurate (due to diamond-shaped histories),
@@ -800,7 +801,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
     for (age, commit) in commits.enumerate().take(1000) {
         // All deps in a repo, because we traverse history once per repo, not once per crate,
         // and because moving of deps between internal crates doesn't count.
-        let mut older_deps = HashSet::with_capacity(100);
+        let mut older_deps = HashSet::with_capacity_and_hasher(100, Default::default());
         for f in find_manifests_in_tree(repo, &commit, None, stop)?.0 {
             // Find oldest occurence of each version, assuming it's a release date
             if let Some(pkg) = f.manifest.package {
@@ -812,8 +813,8 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
             older_deps.extend(f.manifest.build_dependencies.into_keys());
         }
 
-        let mut added = HashSet::with_capacity(10);
-        let mut removed = HashSet::with_capacity(10);
+        let mut added = HashSet::with_capacity_and_hasher(10, Default::default());
+        let mut removed = HashSet::with_capacity_and_hasher(10, Default::default());
 
         for (dep, state) in &mut newer_deps {
             // if it's Some(), it's going to be added in the future! so it's not there now

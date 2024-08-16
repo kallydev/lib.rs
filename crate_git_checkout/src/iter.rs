@@ -1,4 +1,4 @@
-use ahash::{HashSet, HashSetExt};
+use rustc_hash::FxHashSet as HashSet;
 use git2::{Commit, Oid};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -27,7 +27,7 @@ impl<'repo> HistoryIter<'repo> {
             num:0, nth:0,
         });
         Self {
-            seen: HashSet::with_capacity(500),
+            seen: HashSet::with_capacity_and_hasher(500, Default::default()),
             to_visit,
         }
     }

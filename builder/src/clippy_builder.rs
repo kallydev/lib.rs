@@ -1,7 +1,7 @@
 use crate::DOCKERFILE_COMMON;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use anyhow::Context;
 use cargo_toml::Lints;
 use rand::thread_rng;
@@ -19,7 +19,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet as HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -255,7 +255,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
     Ok(by_crate)
 }
 
-fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut std::collections::HashMap<(Origin, SemVer), ClippyResults, ahash::RandomState>, rustc_version: Option<u16>) -> Result<(), anyhow::Error> {
+fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin, SemVer), ClippyResults>, rustc_version: Option<u16>) -> Result<(), anyhow::Error> {
     let message_is_error = msg.message.as_ref().is_some_and(|m| m.level == "error" || m.level == "failure-note");
     let log_level = if message_is_error { log::Level::Info } else { log::Level::Debug };
     if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {

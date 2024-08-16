@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use ahash::{HashMap, HashMapExt, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
@@ -79,7 +79,7 @@ fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSe
 }
 
 fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
-    let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::new();
+    let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::default();
     for k in all_kw.keys() {
         let k = synon.normalize(k, 1);
 
@@ -97,7 +97,7 @@ fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSear
 }
 
 fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a str> + Clone) {
-    let mut most_popular: HashMap<String, &str> = HashMap::new();
+    let mut most_popular: HashMap<String, &str> = HashMap::default();
     for k in all_kw.clone() {
         let nodashed = k.replace('-', "");
         most_popular.entry(nodashed)
@@ -140,7 +140,7 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
         .map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, u32)>>();
     all_kw.sort_by_key(|(_, v)| Reverse(*v));
 
-    let mut most_popular: HashMap<&str, &str> = HashMap::new();
+    let mut most_popular: HashMap<&str, &str> = HashMap::default();
     for (k, _) in all_kw {
         let singular = k.strip_suffix('s').unwrap_or(k);
         let print = |k, prev, n| {
@@ -195,7 +195,7 @@ fn top_other_keyword(index: &CrateSearchIndex, query: &str, skip_words: &[&str])
 }
 
 fn most_common_in_results(keyword_sets: &HashSet<Vec<&str>>) -> Option<SmolStr> {
-    let mut counts: HashMap<&str, u32> = HashMap::new();
+    let mut counts: HashMap<&str, u32> = HashMap::default();
     for k in keyword_sets {
         for k in k {
             *counts.entry(k).or_default() += 1;

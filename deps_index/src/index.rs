@@ -10,7 +10,7 @@ use util::CowAscii;
 use crate::deps_stats::DepsStats;
 use crate::index_of_git_crates::LocalGitCratesIndex;
 use crate::DepsErr;
-use ahash::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 pub use crates_index::Crate;
 use crates_index::Dependency;
 use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};

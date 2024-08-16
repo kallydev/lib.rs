@@ -1,6 +1,6 @@
 use crate::urler::Urler;
 use crate::{templates, Page};
-use ahash::{HashMap, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use futures::stream::StreamExt;
 use futures::Stream;
 use itertools::Itertools;
@@ -103,7 +103,7 @@ impl<'a> MaintainerDashboard<'a> {
             warnings,
             okay_crates,
             deadline,
-            printed_extended_desc: RefCell::new(HashSet::new()),
+            printed_extended_desc: RefCell::new(HashSet::default()),
         })
     }
 
@@ -298,7 +298,7 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                     let original_categories = manifest.package().categories();
                     extended_desc = Some("Even if there are no categories that fit precisely, pick one that is least bad. You can also propose new categories in crates.io issue tracker.");
                     if !original_categories.is_empty() {
-                        let mut uniq = HashSet::new();
+                        let mut uniq = HashSet::default();
                         let categories_iter = k.category_slugs().iter().map(|c| categories::lib_rs_category_to_crates_io_category(c)).chain(original_categories.iter().map(|c| c.as_str())).filter(|&c| uniq.insert(c));
                         (if k.category_slugs().is_empty() {2} else {1},
                             "Needs more categories".into(),

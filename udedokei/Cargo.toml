@@ -14,7 +14,7 @@ synscrape = { path = "../synscrape" }
 tokei = "13.0.0-alpha.0"
 ignore = "0.4.18"
 serde = { workspace = true }
-ahash = "0.8.0"
+rustc-hash = "2.0"
 log = "0.4.17"
 
 [badges]

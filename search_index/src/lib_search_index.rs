@@ -1,5 +1,5 @@
 use crate::stemmer::CustomNormalizer;
-use ahash::{HashMap, HashMapExt, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
@@ -343,7 +343,7 @@ impl CrateSearchIndex {
                     d.score *= 0.99 / (new_max_score * old_max_score);
                 }
 
-                let mut unique_keyword_sets = HashSet::new();
+                let mut unique_keyword_sets = HashSet::default();
                 let too_common = &*SmolStr::from(too_common);
                 for (i, d) in docs.iter_mut().skip(4).filter(|d| d.keywords_normalized().any(move |k| k == too_common)).enumerate() {
                     let factor = (0.9 - (i as f32 / 10_f32)).max(0.33);
@@ -365,7 +365,7 @@ impl CrateSearchIndex {
         }
 
         // Dedupe
-        let mut unique_crates = HashSet::with_capacity(docs.len());
+        let mut unique_crates = HashSet::with_capacity_and_hasher(docs.len(), Default::default());
         docs.retain(|d| unique_crates.insert(d.crate_name.clone()));
 
         if query_type != QueryType::Quick {
@@ -397,7 +397,7 @@ impl CrateSearchIndex {
             .chain(Some(query))
             .map(|k| self.synonyms.normalize(k, 1))
             .take(20).collect();
-        let mut counts = HashMap::with_capacity(64);
+        let mut counts = HashMap::with_capacity_and_hasher(64, Default::default());
         for res in docs {
             res.keywords_normalized()
                 .map(|k| self.synonyms.normalize(k, 1))
@@ -452,7 +452,7 @@ impl CrateSearchIndex {
             added += Self::add_extra_docs(docs, tmp);
         }
 
-        let mut words = HashMap::new();
+        let mut words = HashMap::default();
         for doc in &docs[docs.len() - added ..] {
             if doc.crate_base_score < 0.1 {
                 continue;
@@ -536,7 +536,7 @@ impl CrateSearchIndex {
     }
 
     fn normalize_keywords(&self, docs: &mut [CrateFound]) {
-        let mut kw_dedupe = HashSet::new();
+        let mut kw_dedupe = HashSet::default();
         for doc in docs {
             kw_dedupe.clear();
             doc.keywords_normalized_s = doc.keywords_s.split(' ')
@@ -555,7 +555,7 @@ impl CrateSearchIndex {
     fn dividing_keywords_inner<'a>(&'a self, results: &'a [CrateFound], limit: usize, query_keywords: &[&str], query_as_keyword: &str, skip_entire_results: &[&str]) -> Option<DividingKeywordSet<'a>> {
         // divide keyword popularity by its global popularity tf-idf, because everything gets api, linux, cargo, parser
         // bonus if keyword pair exists
-        let mut dupes = HashSet::with_capacity(results.len());
+        let mut dupes = HashSet::with_capacity_and_hasher(results.len(), Default::default());
         let mut keyword_sets = results.iter().enumerate().filter_map(|(i, found)| {
                 if !dupes.insert(found.keywords_s.as_str()) { // some crate families have all the same keywords, which is spammy and biases the results
                     return None;
@@ -607,7 +607,7 @@ impl CrateSearchIndex {
         }
         let prefix = &*smol_fmt!("{query_keyword}-");
         let suffix = &*smol_fmt!("-{query_keyword}");
-        let mut counts: HashMap<&str, (u32, i32)> = HashMap::with_capacity(keyword_sets.len());
+        let mut counts: HashMap<&str, (u32, i32)> = HashMap::with_capacity_and_hasher(keyword_sets.len(), Default::default());
         for &(ref k_set, w) in keyword_sets {
             for &k in k_set {
                 let n = counts.entry(k).or_default();

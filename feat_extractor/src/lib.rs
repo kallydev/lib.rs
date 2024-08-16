@@ -2,9 +2,8 @@ use log::{info, warn};
 use regex::Regex;
 use util::crate_name_fuzzy_eq;
 use std::borrow::Cow;
-use ahash::HashMap;
-use ahash::HashMapExt;
-use ahash::HashSet;
+use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 use categories::normalize_keyword;
 use categories::Synonyms;
 use either::Either;
@@ -201,7 +200,7 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
 /// (names, docstrings)
 #[must_use]
 pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSourceCode {
-    let mut names = HashMap::with_capacity(modules.len() * 2);
+    let mut names = HashMap::with_capacity_and_hasher(modules.len() * 2, Default::default());
     let mut texts = Vec::with_capacity(modules.len() * 2);
     let keyword_stopwords = &*KEYWORD_STOPWORDS;
     let ident_stopwords = &*IDENT_STOPWORDS;

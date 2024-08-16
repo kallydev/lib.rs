@@ -2,7 +2,7 @@ use kitchen_sink::comparator;
 use crate::crev_audit::vet::VetVersionRef;
 use crate::urler::Urler;
 use crate::{templates, Page};
-use ahash::{HashMap, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use kitchen_sink::vet::{AuditSource, Review as VetReview};
 pub use kitchen_sink::Rating;
 use kitchen_sink::{vet, Advisory, Author, KitchenSink, Level, Origin, Review, SemVer};
@@ -113,7 +113,7 @@ impl<'a> AuditsPage<'a> {
         let cargo_crev_origin = Origin::from_crates_io_name("cargo-crev");
         let cargo_vet_origin = Origin::from_crates_io_name("cargo-vet");
         let cargo_audit_origin = Origin::from_crates_io_name("cargo-audit");
-        let mut author_seen = HashSet::with_capacity(crev_reviews.len());
+        let mut author_seen = HashSet::with_capacity_and_hasher(crev_reviews.len(), Default::default());
         let mut crev_reviews: Vec<_> = crev_reviews.iter().map(|r| {
             (!author_seen.insert(r.author_url.as_deref()), false, r)
         }).collect();
@@ -213,8 +213,8 @@ impl<'a> AuditsPage<'a> {
             a_weak.cmp(&b_weak)
         }));
 
-        let mut vet_notes_dupes = HashSet::new();
-        let mut author_dupes = HashSet::new();
+        let mut vet_notes_dupes = HashSet::default();
+        let mut author_dupes = HashSet::default();
         let mut non_latest_shown = false;
         vet_reviews.retain_mut(|r| {
             // hide dupes from the same author, but not diffs, since they need to be put together

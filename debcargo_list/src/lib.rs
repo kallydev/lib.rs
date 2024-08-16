@@ -1,4 +1,4 @@
-use ahash::HashSet;
+use rustc_hash::FxHashSet as HashSet;
 use index_debcargo::Index;
 use quick_error::quick_error;
 use smartstring::alias::String as SmolStr;

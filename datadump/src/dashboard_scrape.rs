@@ -1,4 +1,4 @@
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use std::io;
 use std::path::Path;
 

@@ -1,4 +1,4 @@
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use categories::Synonyms;
 use once_cell::sync::Lazy;
 use rust_stemmers::Algorithm;

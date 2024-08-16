@@ -1,6 +1,6 @@
 use crate::reverse_dependencies::DownloadsBar;
 use crate::{Page, Urler};
-use ahash::{HashMap, HashMapExt, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::{DateTime, Utc};
 use kitchen_sink::{CrateOwners, CratesIndexVersion, KitchenSink, KitchenSinkErr, Origin, Severity};
 use log::debug;
@@ -101,7 +101,7 @@ impl<'a> AllVersions<'a> {
             let audit = release_meta.remove(num)?;
             let release_date = ver_dates.get(num)?.created_at;
 
-            let mut required_deps = HashMap::with_capacity(version_meta.dependencies().len().min(MAX_DEPS));
+            let mut required_deps = HashMap::with_capacity_and_hasher(version_meta.dependencies().len().min(MAX_DEPS), Default::default());
 
             for req in version_meta.dependencies().iter().take(MAX_DEPS) {
                 if req.kind() == kitchen_sink::DependencyKind::Dev {
@@ -132,7 +132,7 @@ impl<'a> AllVersions<'a> {
                 };
 
                 // TODO: track changes to req.is_optional()?
-                required_deps.entry(Ascii::new(req.crate_name())).or_insert_with(HashMap::new)
+                required_deps.entry(Ascii::new(req.crate_name())).or_insert_with(HashMap::default)
                     .insert(mapped_to_major, display_version);
             }
 

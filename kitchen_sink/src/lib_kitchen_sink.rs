@@ -116,8 +116,8 @@ use std::cmp::Ordering;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::catch_unwind;
-use ahash::HashMap;
-use ahash::HashSet;
+use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 use serde::{Serialize, Deserialize};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -126,8 +126,6 @@ use std::time::Duration;
 use std::time::SystemTime;
 use triomphe::Arc;
 use util::SmolStr;
-use ahash::HashMapExt;
-use ahash::HashSetExt;
 use util::crate_name_fuzzy_eq;
 
 pub type ArcRichCrateVersion = Arc<RichCrateVersion>;
@@ -627,7 +625,7 @@ impl KitchenSink {
 
     fn load_category_and_spam_overrides(path: &Path) -> KResult<HashMap<SmolStr, Vec<SmolStr>>> {
         let p = std::fs::read_to_string(path).map_err(|e| KitchenSinkErr::Internal(std::sync::Arc::new(e)))?;
-        let mut out = HashMap::<SmolStr, Vec<SmolStr>>::new();
+        let mut out = HashMap::<SmolStr, Vec<SmolStr>>::default();
         let mut had_dupes = false;
         for line in p.lines() {
             let mut parts = line.split('#').next().unwrap().splitn(2, ':');
@@ -907,10 +905,10 @@ impl KitchenSink {
         let curr_year = now.year() as u16;
         let curr_year_data = match origin {
             Origin::CratesIo(name) => self.yearly.get_crate_year_no_bots(name, curr_year)?.unwrap_or_default(),
-            _ => return Ok(HashMap::new()),
+            _ => return Ok(HashMap::default()),
         };
 
-        let mut out = HashMap::new();
+        let mut out = HashMap::default();
         let mut total = 0;
         let mut days = 0;
         let mut end_day = now.ordinal0() as usize; // we'll have garbage data in january…
@@ -976,7 +974,7 @@ impl KitchenSink {
                 res.push(DownloadWeek {
                     date,
                     total,
-                    downloads: HashMap::new(), // format of this is stupid, as it requires crates.io's version IDs
+                    downloads: HashMap::default(), // format of this is stupid, as it requires crates.io's version IDs
                 });
             }
         }
@@ -1297,7 +1295,7 @@ impl KitchenSink {
         if !include_warnings {
             if let Some(krate) = self.loaded_rich_crate_version_cache.read().get(origin) {
                 trace!("rich_crate_version_async HIT {:?}", origin);
-                return Ok((krate.clone(), HashSet::new()));
+                return Ok((krate.clone(), HashSet::default()));
             }
             trace!("rich_crate_version_async MISS {:?}", origin);
         }
@@ -1432,7 +1430,7 @@ impl KitchenSink {
         let mut files = self.crate_files_summary_from_repo(origin.clone()).await?;
 
         let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-        let mut warnings = HashSet::new();
+        let mut warnings = HashSet::default();
         let has_readme = files.readme.is_some();
         if !has_readme {
             let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
@@ -1484,7 +1482,7 @@ impl KitchenSink {
 
         let _f = timeout("data-throttle", 28, self.throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await;
 
-        let mut warnings = HashSet::new();
+        let mut warnings = HashSet::default();
 
         let origin = Origin::from_crates_io_name(name);
         let name_lower = name.as_ascii_lowercase();
@@ -2073,7 +2071,7 @@ impl KitchenSink {
 
     #[tracing::instrument(level = "debug", skip_all)]
     async fn add_readme_from_repo(&self, files: &mut CrateFilesSummary, maybe_repo: Option<&Repo>) -> Warnings {
-        let mut warnings = HashSet::new();
+        let mut warnings = HashSet::default();
         let Some(package) = files.manifest.package.as_ref() else {
             warnings.insert(Warning::NotAPackage);
             return warnings;
@@ -2138,7 +2136,7 @@ impl KitchenSink {
 
     #[inline(never)]
     async fn remove_redundant_links(&self, package: &mut Package, maybe_repo: Option<&Repo>) -> Warnings {
-        let mut warnings = HashSet::new();
+        let mut warnings = HashSet::default();
 
         // We show github link prominently, so if homepage = github, that's nothing new
         let homepage_is_repo = Self::is_similar_url(package.homepage(), package.repository());
@@ -2319,7 +2317,7 @@ impl KitchenSink {
     pub async fn crates_io_all_rev_deps_counts(&self) -> KResult<StatsHistogram> {
         let index = self.index()?;
         let stats = index.deps_stats()?;
-        let mut tmp = HashMap::new();
+        let mut tmp = HashMap::default();
         for (o, r) in &stats.counts {
             let cnt = r.counters.runtime.all() + r.counters.build.all() + u32::from(r.counters.dev);
             let t = tmp.entry(cnt).or_insert((0, Vec::new()));
@@ -2571,7 +2569,7 @@ impl KitchenSink {
             .collect();
 
         let mut candidates = Vec::with_capacity(32);
-        let mut dedup2 = HashSet::new();
+        let mut dedup2 = HashSet::default();
 
         let owners = self.crate_owners(krate.origin(), CrateOwners::Strict).await?;
         for github_id in owners.iter()
@@ -2729,10 +2727,10 @@ impl KitchenSink {
     #[tracing::instrument(level = "debug", skip(self))]
     #[inline(never)]
     pub async fn relative_trust_in_coauthors_and_crates(&self, crates: &[CrateOwnerRow], login: &str, github_id: u32) -> KResult<(HashMap<Origin, f64>, HashMap<SmolStr, f64>, HashMap<u32, f64>)> {
-        let mut dependency_weights = HashMap::with_capacity(crates.len() * 2);
-        let mut crate_weights = HashMap::with_capacity(crates.len());
+        let mut dependency_weights = HashMap::with_capacity_and_hasher(crates.len() * 2, Default::default());
+        let mut crate_weights = HashMap::with_capacity_and_hasher(crates.len(), Default::default());
         let mut crate_weights_total = 0.;
-        let mut all_coauthors_weights = HashMap::new();
+        let mut all_coauthors_weights = HashMap::default();
         let now = Utc::now();
         for &CrateOwnerRow { ref origin, latest_release, crate_ranking, .. } in crates {
             // swallow errors, because active owners may still own some old broken crates
@@ -2871,7 +2869,7 @@ impl KitchenSink {
     #[inline(never)]
     pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(NaiveDate, u32, bool)]>) -> KResult<()> {
         running()?;
-        let mut year_data = HashMap::new();
+        let mut year_data = HashMap::default();
         for (&version, &date_dls) in by_ver {
             let version = match MiniVer::try_from(version) {
                 Ok(v) => v,
@@ -3203,7 +3201,7 @@ impl KitchenSink {
         first_capital.extend(ch.next().unwrap().to_uppercase());
         first_capital.extend(ch.map(|c| if c == '_' { ' ' } else { c }));
 
-        let mut words = HashMap::with_capacity(30);
+        let mut words = HashMap::with_capacity_and_hasher(30, Default::default());
         let lcname = &*name.as_ascii_lowercase();
         let shouty = &*name.as_ascii_uppercase();
         for s in source_sentences {
@@ -3546,7 +3544,7 @@ impl KitchenSink {
 
     #[tracing::instrument(level="debug",skip_all)]
     pub async fn rustc_compatibility(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
-        let in_progress = Arc::new(Mutex::new(HashSet::new()));
+        let in_progress = Arc::new(Mutex::new(HashSet::default()));
         let mut c = self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap();
         BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 8);
         Ok(c)
@@ -3555,7 +3553,7 @@ impl KitchenSink {
     /// Relaxes heuristics to run more builds
     #[cold]
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
-        let in_progress = Arc::new(Mutex::new(HashSet::new()));
+        let in_progress = Arc::new(Mutex::new(HashSet::default()));
         let mut c = self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap();
         BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 4);
         Ok(c)
@@ -3642,7 +3640,7 @@ impl KitchenSink {
             });
 
             // group by origin to avoid requesting rich_crate_async too much
-            let mut by_dep = HashMap::new();
+            let mut by_dep = HashMap::default();
             for (crate_ver, deps_to_check) in vers {
                 for (origin, req) in deps_to_check {
                     by_dep.entry(origin).or_insert_with(Vec::new).push((crate_ver.clone(), req));
@@ -4005,7 +4003,7 @@ impl KitchenSink {
             Repo::GitHub(ref repo) => {
                 // don't use repo URL if it's not verified to belong to the crate
                 if !found_crate_in_repo {
-                    return Ok(HashMap::new());
+                    return Ok(HashMap::default());
                 }
 
                 // multiple crates share a repo, which causes cache churn when version "changes"
@@ -4021,13 +4019,13 @@ impl KitchenSink {
                 let gh_repo = self.gh.repo(repo, &cachebust).await.kontext("github repo for contributors")?;
                 let max_contributors = if let Some(repo) = gh_repo {
                     if repo.archived {
-                        return Ok(HashMap::new());
+                        return Ok(HashMap::default());
                     }
                     // reject unrealistic numbers of contributors, especially for inactive fork repos
                     repo.stargazers_count / if repo.fork { if repo.open_issues_count.unwrap_or(0) > 0 { 3 } else { 4 } } else { 2 }
                 } else { 10 }; // shouldn't happen!?
 
-                let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::new();
+                let mut by_login: HashMap<String, (f64, MinimalUser)> = HashMap::default();
                 for contr in contributors {
                     if let Some(mut author) = contr.author {
                         if author.user_type == UserType::Bot || author.login.is_empty() {
@@ -4060,13 +4058,13 @@ impl KitchenSink {
                     }
                 }
                 if by_login.len() > max_contributors as usize {
-                    return Ok(HashMap::new());
+                    return Ok(HashMap::default());
                 }
                 Ok(by_login)
             },
             Repo::BitBucket(..) |
             Repo::GitLab(..) |
-            Repo::Other(_) => Ok(HashMap::new()), // TODO: could use git checkout...
+            Repo::Other(_) => Ok(HashMap::default()), // TODO: could use git checkout...
         }
     }
 
@@ -4128,7 +4126,7 @@ impl KitchenSink {
             // Only get contributors from github if the crate has been found in the repo,
             // otherwise someone else's repo URL can be used to get fake contributor numbers
             Some(crate_repo) if !distrusted_owners && has_verified_repo => watch("contrib", self.contributors_from_repo(crate_repo, has_verified_repo)).await?,
-            _ => HashMap::new(),
+            _ => HashMap::default(),
         };
 
         let mut authors = HashMap::default();
@@ -4715,7 +4713,7 @@ impl KitchenSink {
             return Ok(Vec::new());
         }
 
-        let mut by_month = HashMap::with_capacity(daily_changes.len());
+        let mut by_month = HashMap::with_capacity_and_hasher(daily_changes.len(), Default::default());
         for d in &daily_changes {
             let key = d.at.fake_month();
             let w = by_month.entry(key).or_insert(DependerChangesMonthly {
@@ -5029,9 +5027,9 @@ impl KitchenSink {
         crates.clear();
         debug_assert!(crates.capacity() >= with_owners.len());
 
-        let mut seen_owners = HashMap::new();
-        let mut seen_keywords = HashMap::new();
-        let mut seen_owner_keywords = HashMap::new();
+        let mut seen_owners = HashMap::default();
+        let mut seen_keywords = HashMap::default();
+        let mut seen_owner_keywords = HashMap::default();
         for (origin, score, owners, keywords) in &with_owners { // borrows keywords
             let mut weight_sum = 0;
             let mut score_sum = 0.0;

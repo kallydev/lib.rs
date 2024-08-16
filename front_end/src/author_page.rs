@@ -1,5 +1,5 @@
 use crate::{url_domain, Page};
-use ahash::{HashMap, HashMapExt, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use futures::stream::StreamExt;
 use kitchen_sink::{
@@ -78,10 +78,10 @@ impl<'a> AuthorPage<'a> {
         });
 
         // Most common keywords
-        let mut keywords = HashMap::new();
+        let mut keywords = HashMap::default();
         let now = Utc::now();
         // Most collaborated with
-        let mut collab = HashMap::new();
+        let mut collab = HashMap::default();
         for OwnedCrate { krate, ownership, all_human_owners, updated_long_time_ago, .. } in founder_crates.iter().chain(member_crates.iter()) {
             if krate.is_spam() || krate.is_yanked() {
                 continue;

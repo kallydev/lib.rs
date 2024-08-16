@@ -1,5 +1,5 @@
 use crate::{templates, Page, Urler};
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use blocking::block_in_place;
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;
@@ -420,7 +420,7 @@ fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
 fn recent_rustc_stats(start: NaiveDate, end: NaiveDate, recent_crates: Vec<(Origin, f64)>, mut compat_data: HashMap<Origin, CompatByCrateVersion>) -> Result<(Vec<Compat>, usize, Vec<Compat>), anyhow::Error> {
     let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
     let rustc_stats_all = rustc_stats(&compat_data, latest_rustc_version as u16)?;
-    let mut recent_compat = HashMap::with_capacity(recent_crates.len());
+    let mut recent_compat = HashMap::with_capacity_and_hasher(recent_crates.len(), Default::default());
     let mut rustc_stats_recent_num = 0;
     for (o, _) in recent_crates {
         if let Some(v) = compat_data.remove(&o) {
@@ -765,7 +765,7 @@ fn postprocess_treebox_items(items: &mut [TreeBox]) {
 
 fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     assert!(all_owners.len() > 1000);
-    let mut owner_crates_with_ids = HashMap::new();
+    let mut owner_crates_with_ids = HashMap::default();
     let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
     let mut sum = 0;
     for o in all_owners {

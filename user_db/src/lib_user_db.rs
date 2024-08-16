@@ -1,4 +1,4 @@
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use github_info::{User, UserType};
 use log::info;
 use parking_lot::Mutex;

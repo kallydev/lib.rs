@@ -1,5 +1,5 @@
 use crate::{Page, SmolStr};
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use kitchen_sink::{CResult, DependencyKind, DependerChangesMonthly, Index, KitchenSink, Origin, RevDependencies, SemVer};
 use locale::Numeric;
 use render_readme::Renderer;
@@ -348,8 +348,8 @@ impl<'a> CratePageRevDeps<'a> {
         let dl_limit = u64::from(dl_max.min(200).max(dl_max / 4));
         let rev_limit = rev_max.min(5).max(rev_max / 4);
 
-        let mut count_of_patch = HashMap::new();
-        let mut count_of_minor = HashMap::new();
+        let mut count_of_patch = HashMap::default();
+        let mut count_of_minor = HashMap::default();
         ver.iter().for_each(|r| {
             *count_of_patch.entry((r.ver.major as u32, r.ver.minor as u32)).or_insert(0) += 1u16;
             *count_of_minor.entry(r.ver.major as u32 / 10).or_insert(0) += 1u16;
@@ -374,7 +374,7 @@ impl<'a> CratePageRevDeps<'a> {
             (ver.major as u32, ver.pre.is_empty(), granularity, val)
         };
 
-        let mut by_rough_version = HashMap::with_capacity(ver.len() / 2);
+        let mut by_rough_version = HashMap::with_capacity_and_hasher(ver.len() / 2, Default::default());
         ver.iter_mut().enumerate().for_each(|(pos, r)| {
             let key = version_group(&r.ver);
             let nums = by_rough_version.entry(key).or_insert((0, 0, 0, pos as u16, r.ver.pre.as_str().as_bytes()));

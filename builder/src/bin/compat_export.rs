@@ -1,5 +1,5 @@
 use kitchen_sink::SemVer;
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use futures::StreamExt;
 use kitchen_sink::stopped;
 use kitchen_sink::KitchenSink;

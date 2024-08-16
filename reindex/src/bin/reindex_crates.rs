@@ -1,4 +1,4 @@
-use ahash::{HashMap, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
@@ -173,7 +173,7 @@ fn run() -> anyhow::Result<()> {
 
 async fn main_indexing_loop(r: Arc<Reindexer>, crate_origins: Box<dyn Iterator<Item=Origin> + Send>, tx: mpsc::Sender<SearchIndexDataTmp>, repos: bool, search_only: bool, skip_heavy_indexing: bool) {
     let renderer = Arc::new(Renderer::new(None));
-    let seen_repos = Arc::new(Mutex::new(HashSet::new()));
+    let seen_repos = Arc::new(Mutex::new(HashSet::default()));
     let repo_concurrency = Arc::new(tokio::sync::Semaphore::new(4));
     futures::stream::iter(crate_origins.enumerate()).for_each_concurrent(8, move |(i, origin)| {
         let tx = tx.clone();
@@ -307,7 +307,7 @@ fn index_search(indexer: &mut Indexer, lines: &TempCache<(String, f64), [u8; 16]
         }
         variables.sort_unstable_by_key(|a| Reverse(a.len())); // longest first
 
-        let mut dupe_sentences = HashSet::new();
+        let mut dupe_sentences = HashSet::default();
         let mut cb = |key: &str, orig: &str| {
             let key: [u8; 16] = blake3::hash(key.as_bytes()).as_bytes()[..16].try_into().unwrap();
             if dupe_sentences.insert(key) {

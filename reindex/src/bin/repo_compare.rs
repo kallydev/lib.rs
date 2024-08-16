@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 #![allow(unused)]
 
-use ahash::{HashSet, HashSetExt};
+use rustc_hash::FxHashMap as HashMap;
 use anyhow::anyhow;
 use blocking::awatch;
 use blocking::block_in_place;

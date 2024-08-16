@@ -18,7 +18,7 @@ parking_lot = "0.12.0"
 log = "0.4.17"
 rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
-ahash = "0.8.0"
+rustc-hash = "2.0"
 smartstring = "1"
 
 [lints]

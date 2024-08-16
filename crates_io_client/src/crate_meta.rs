@@ -1,4 +1,4 @@
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use util::SmolStr;

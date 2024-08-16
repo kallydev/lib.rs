@@ -1,4 +1,4 @@
-use ahash::HashMap;
+use rustc_hash::FxHashMap as HashMap;
 use log::{error, info, log, warn};
 use tokio::time::error::Elapsed;
 use std::cmp::Reverse;

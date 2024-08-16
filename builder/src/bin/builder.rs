@@ -8,7 +8,8 @@ mod parse;
 
 use crate::dockerize::DOCKERFILE_COMMON;
 use crate::dockerize::chownperm;
-use ahash::{HashSet, HashSetExt};
+use rustc_hash::FxHashMap as HashMap;
+use rustc_hash::FxHashSet as HashSet;
 use dockerize::Mount;
 use crate::clippy_builder::clippy_builds;
 use crate::dockerize::{Docker, Line};
@@ -141,7 +142,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
         std::thread::sleep(Duration::from_millis(500)); // wait for more data
         let mut candidates: Vec<ToCheck> = Vec::new();
         let mut rng = rand::thread_rng();
-        let mut one_crate_version = HashSet::new();
+        let mut one_crate_version = HashSet::default();
 
         while let Ok(mut next_batch) = r.recv() {
             std::thread::sleep(Duration::from_millis(500)); // wait for more data

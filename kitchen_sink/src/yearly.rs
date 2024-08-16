@@ -1,5 +1,5 @@
 use crate::MiniVer;
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use chrono::{Datelike, Utc};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -38,7 +38,7 @@ impl AllDownloads {
         let base_path = base_path.into();
         Self {
             sum_cache: TempCache::new(base_path.join("yearly_downloads"), Duration::ZERO).unwrap(),
-            by_year: Mutex::new(HashMap::new()),
+            by_year: Mutex::new(HashMap::default()),
             base_path,
         }
     }

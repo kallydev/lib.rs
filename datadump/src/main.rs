@@ -1,4 +1,4 @@
-use ahash::{HashMap, HashMapExt, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use kitchen_sink::{CrateOwner, DependerChanges, KitchenSink, MiniDate, Origin, OwnerKind, StatsHistogram};
 use libflate::gzip::Decoder;
@@ -406,13 +406,13 @@ fn index_downloads(crates: &CratesMap, versions: &VersionsMap, downloads: &Versi
 const EXAMPLES_PER_BUCKET: usize = 5;
 
 fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, downloads: &VersionDownloads, ksink: &KitchenSink, now: DateTime<Utc>) -> Result<(), BoxErr> {
-    let mut num_releases = HashMap::new();
-    let mut crate_sizes = HashMap::new();
-    let mut crate_bandwidth_sizes = HashMap::new();
-    let mut num_deps = HashMap::new();
-    let mut age = HashMap::new();
-    let mut maintenance = HashMap::new();
-    let mut languish = HashMap::new();
+    let mut num_releases = HashMap::default();
+    let mut crate_sizes = HashMap::default();
+    let mut crate_bandwidth_sizes = HashMap::default();
+    let mut num_deps = HashMap::default();
+    let mut age = HashMap::default();
+    let mut maintenance = HashMap::default();
+    let mut languish = HashMap::default();
     let today = now.date_naive();
     let monthly_downloads_cutoff_date = today - chrono::Duration::days(30);
 
@@ -514,7 +514,7 @@ pub struct DepChangeAggregator {
 /// Direct reverse dependencies, but with release dates (when first seen or last used)
 #[inline(never)]
 fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDepsMap, owners: &CrateOwners, ksink: &KitchenSink, date_of_file: DateTime<Utc>) -> Result<(), BoxErr> {
-    let mut deps_changes = HashMap::with_capacity(crates.len());
+    let mut deps_changes = HashMap::with_capacity_and_hasher(crates.len(), Default::default());
 
     for (crate_id, name) in crates {
         let has_multiple_owners = owners.get(crate_id).is_some_and(|o| o.len() > 1);
@@ -530,7 +530,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
         }
         releases_from_oldest.sort_unstable_by_key(|a| a.0);
 
-        let mut over_time = HashMap::new();
+        let mut over_time = HashMap::default();
         let mut releases = releases_from_oldest.iter().peekable();
         while let Some(&(ver_id, release_date, version_str)) = releases.next() {
             let expired;
@@ -585,7 +585,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
 
     let today = MiniDate::new(date_of_file.date_naive());
     deps_changes.par_iter().try_for_each(move |(dep_crate_id, uses)| {
-        let mut by_day = HashMap::with_capacity(uses.len() * 2);
+        let mut by_day = HashMap::with_capacity_and_hasher(uses.len() * 2, Default::default());
         for &DepUse {start_date, end_date, expired, by_crate_id} in uses {
             let start_use = by_day.entry(start_date).or_insert_with(DepChangeAggregator::default);
             start_use.added += 1;
@@ -619,7 +619,7 @@ fn index_active_rev_dependencies(crates: &CratesMap, versions: &VersionsMap, dep
             .chain([(362.try_into().unwrap(), 1), (21274.try_into().unwrap(), 0)]) // rust-bus doesn't count
             .chain(versions.iter().filter_map(|v| v.published_by).map(|by_id| (by_id, 0)))
             .collect();
-        let mut users_aggregate = HashMap::<(NonZeroU32, u8), f64>::new();
+        let mut users_aggregate = HashMap::<(NonZeroU32, u8), f64>::default();
         let deps_by_day = by_day.into_iter().map(|(at, DepChangeAggregator { added, removed, expired, by_owner })| {
             for (owner_id, net_change) in by_owner {
                 if crates_own_owners.contains(&owner_id) {
@@ -747,7 +747,7 @@ type CrateOwners = HashMap<CrateId, Vec<CrateOwnerRow>>;
 #[inline(never)]
 fn parse_crate_owners(file: impl Read) -> Result<CrateOwners, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         let r = r.deserialize::<CrateOwnerRow>(None).map_err(|e| anyhow::anyhow!("wat? {r:#?} {e}"))?;
@@ -778,7 +778,7 @@ type Teams = HashMap<TeamId, TeamRow>;
 #[inline(never)]
 fn parse_teams(file: impl Read) -> Result<Teams, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         let r = r.deserialize::<TeamRow>(None).map_err(|e| anyhow::anyhow!("{e}: {r:?}"))?;
@@ -803,7 +803,7 @@ type Users = HashMap<UserId, UserRow>;
 #[inline(never)]
 fn parse_users(file: impl Read) -> Result<Users, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         let row = r.deserialize::<UserRow>(None).map_err(|e| anyhow::anyhow!("{e}: {r:?}"))?;
@@ -845,7 +845,7 @@ type VersionsMap = HashMap<CrateId, Vec<CrateVersionRowMin>>;
 #[inline(never)]
 fn parse_versions(file: impl Read) -> Result<VersionsMap, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     let headers = csv.headers()?.clone();
     for r in csv.records() {
         let r = r?;
@@ -875,7 +875,7 @@ fn date_from_str(date: &str) -> Option<NaiveDate> {
 #[inline(never)]
 fn parse_version_downloads(file: impl Read) -> Result<VersionDownloads, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         let mut r = r.iter();
@@ -892,7 +892,7 @@ type CratesMap = HashMap<CrateId, SmolStr>;
 #[inline(never)]
 fn parse_crates(file: impl Read) -> Result<CratesMap, BoxErr> {
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         let id: CrateId = r.get(4).and_then(|s| s.parse().ok()).context("bad record1")?;
@@ -910,7 +910,7 @@ type CrateDepsMap = HashMap<CrateVersionId, Vec<CrateId>>;
 fn parse_dependencies(file: impl Read) -> Result<CrateDepsMap, BoxErr> {
     // crate_id,default_features,features,id,kind,optional,req,target,version_id
     let mut csv = csv::ReaderBuilder::new().has_headers(true).flexible(false).from_reader(file);
-    let mut out = HashMap::with_capacity(NUM_CRATES);
+    let mut out = HashMap::with_capacity_and_hasher(NUM_CRATES, Default::default());
     for r in csv.records() {
         let r = r?;
         // 0crate_id,1default_features,2explicit_name,3features,4id,5kind,6optional,7req,8target,9version_id

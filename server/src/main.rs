@@ -6,7 +6,7 @@ use actix_web::guard::fn_guard;
 use actix_web::http::header::HeaderValue;
 use actix_web::http::{header, StatusCode};
 use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
-use ahash::{HashMap, HashMapExt};
+use rustc_hash::FxHashMap as HashMap;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
 use blocking::block_in_place;
@@ -55,7 +55,7 @@ static ALLOCATOR: Cap<GlobalAlloc> = Cap::new(GlobalAlloc, MAX_MEM);
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
 /// Makes sure that the same page isn't rendered multiple times in parallel
-static PAGES_RENDER: Lazy<std::sync::Mutex<HashMap<Box<str>, Arc<tokio::sync::Mutex<()>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::new()));
+static PAGES_RENDER: Lazy<std::sync::Mutex<HashMap<Box<str>, Arc<tokio::sync::Mutex<()>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::default()));
 
 struct ServerState {
     markup: Renderer,

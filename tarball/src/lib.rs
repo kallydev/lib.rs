@@ -5,7 +5,8 @@ use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
-use std::collections::HashSet;
+use rustc_hash::FxHashSet as HashSet;
+use std::collections::HashSet as StdHashSet;
 use std::io::Read;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -589,7 +590,7 @@ struct CargoVcsInfoGit {
 struct FilesFs<'a>(&'a [PathBuf]);
 
 impl cargo_toml::AbstractFilesystem for FilesFs<'_> {
-    fn file_names_in(&self, dir: &str) -> io::Result<HashSet<Box<str>>> {
+    fn file_names_in(&self, dir: &str) -> io::Result<StdHashSet<Box<str>>> {
         Ok(self.0.iter().filter_map(|p| {
             p.strip_prefix(dir).ok()
         })

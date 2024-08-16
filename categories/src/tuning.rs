@@ -2,7 +2,7 @@
 #![allow(clippy::unreadable_literal)]
 
 use crate::CATEGORIES;
-use ahash::{HashMap, HashSet, HashSetExt};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use log::{debug, trace};
 use std::collections::hash_map::Entry;
 use std::collections::BTreeMap;
@@ -2388,7 +2388,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     // if it had multiple categories, basically just sort them
     let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.4 } else { 0.913 });
 
-    let mut already_has = HashSet::<&str>::with_capacity(candidates.len());
+    let mut already_has = HashSet::<&str>::with_capacity_and_hasher(candidates.len(), Default::default());
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)
         .filter(|(k, _)| {

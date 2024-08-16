@@ -90,7 +90,7 @@ impl GitHub {
             all_repos: TempCache::new(cache_path.as_ref().with_file_name("github_all_repos.bin"), Duration::from_secs(3600*24*33))?,
             emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600*24*31*2))?,
             social: TempCache::new(cache_path.as_ref().with_file_name("github_social.bin"), Duration::from_secs(3600*24*31*3))?,
-            wip: Mutex::new(HashMap::new()),
+            wip: Mutex::new(HashMap::default()),
         })
     }
 

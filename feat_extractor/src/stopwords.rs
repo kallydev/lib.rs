@@ -1,4 +1,4 @@
-use ahash::{HashMap, HashSet};
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use once_cell::sync::Lazy;
 
     /// ignore these as keywords
