@@ -44,9 +44,6 @@ pub struct CrateVersionInputs<'a> {
     pub has_keywords: bool,
     pub has_own_categories: bool,
     pub has_features: bool,
-    pub has_examples: bool,
-    pub has_benches: bool,
-    pub has_tests: bool,
     // pub has_lockfile: bool,
     pub has_changelog: bool,
     pub license: &'a str,
@@ -137,13 +134,9 @@ fn cargo_toml_score(cr: &CrateVersionInputs<'_>) -> Score {
     // build.rs slows compilation down, so better not use it unless necessary (links means a sys create, so somewhat justified)
     s.n("build.rs", 10, if !cr.has_build_rs && !cr.has_links {10} else if cr.has_links {5} else {0});
 
-    // users report examples are super valuable
-    s.has("has_examples", 5, cr.has_examples); // FIXME: should check git
     // probably less buggy than if winging it
-    s.has("has_tests", 5, cr.has_tests); // FIXME: should check git
     s.has("has_code_of_conduct", 10, cr.has_code_of_conduct); // FIXME: should check git
     // probably optimized
-    s.has("has_benches", 5, cr.has_benches); // FIXME: should check git
 
     // docs are very important (TODO: this may be redundant with docs.rs)
     s.has("has_documentation_link", 20, cr.has_documentation_link);
@@ -258,7 +251,7 @@ fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
     }
 }
 
-fn readme_score(readme: Option<&Handle>, is_app: bool) -> Score {
+fn readme_score(readme: Option<&Handle>, little_code_expected: bool) -> Score {
     let mut s = Score::new();
     let mut props = Default::default();
     if let Some(readme) = readme {
@@ -266,9 +259,9 @@ fn readme_score(readme: Option<&Handle>, is_app: bool) -> Score {
     }
     s.frac("text length", 75, (props.text_len as f64 / 3000.).min(1.0));
     // code examples are not expected for apps
-    s.frac("code length", if is_app { 25 } else { 100 }, (props.code_len as f64 / 2000.).min(1.0));
-    s.n("code blocks", if is_app { 15 } else { 25 }, props.pre_blocks * 5);
-    s.has("has code", if is_app { 10 } else { 30 }, props.code_len > 150 && props.pre_blocks > 0); // people really like seeing a code example
+    s.frac("code length", if little_code_expected { 25 } else { 100 }, (props.code_len as f64 / 2000.).min(1.0));
+    s.n("code blocks", if little_code_expected { 15 } else { 25 }, props.pre_blocks * 5);
+    s.has("has code", if little_code_expected { 10 } else { 30 }, props.code_len > 150 && props.pre_blocks > 0); // people really like seeing a code example
     s.n("images", 35, props.images * 25); // I like pages with logos
     s.n("sections", 30, props.sections * 4);
     s.n("list or table rows", 25, props.list_or_table_rows * 2);
@@ -414,8 +407,11 @@ fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
 pub fn crate_score_version(cr: &CrateVersionInputs<'_>) -> Score {
     let mut score = Score::new();
 
-    score.group("Cargo.toml", 2, cargo_toml_score(cr));
-    score.group("README", 5, readme_score(cr.readme, cr.is_app));
+    let ct_score = cargo_toml_score(cr);
+    debug!("cargo_toml score: {ct_score:?}");
+    score.group("Cargo.toml", 2, ct_score);
+    let tiny_lib = cr.rust_code_lines > 50 && cr.rust_code_lines < 1000;
+    score.group("README", 5, readme_score(cr.readme, cr.is_app || tiny_lib));
     score.group("Code", 4, code_score(cr));
     score.group("Versions", 5, versions_score(cr.versions));
     let a_score = authors_score(cr);
