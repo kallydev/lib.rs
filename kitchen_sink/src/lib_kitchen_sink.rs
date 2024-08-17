@@ -9,6 +9,7 @@ use crate_git_checkout::CloneOptions;
 use log::{trace, debug, info, warn, error};
 use tokio::task::yield_now;
 use core::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::AtomicBool;
 use feat_extractor::KeywordsInputs;
 use rich_crate::extract_doc_comments;
 use feat_extractor::is_bad_dependency;
@@ -457,6 +458,7 @@ pub struct KitchenSink {
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
     top_crates_cached: Mutex<HashMap<(Box<str>, SortOrder), Arc<DoubleCheckedCell<CachedCategory>>>>,
     top_crates_cached_long: TempCache<Vec<Origin>, (Box<str>, SortOrder)>,
+    prewarm_complete: AtomicBool,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
@@ -573,7 +575,8 @@ impl KitchenSink {
             git_checkout_path: data_path.join("git"),
             category_crate_counts: DoubleCheckedCell::new(),
             top_crates_cached: Mutex::new(HashMap::default()),
-            top_crates_cached_long: TempCache::new(data_path.join("category_crates.tmp"), Duration::from_secs(3600)).kontext("cattmp")?,
+            top_crates_cached_long: TempCache::new(data_path.join("category_crates.tmp"), Duration::from_secs(2 * 3600)).kontext("cattmp")?,
+            prewarm_complete: true.into(), // prewarm() call will set it, otherwise code paths that never prewarm will be stuck
             yearly: AllDownloads::new(data_path),
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).kontext("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
@@ -704,7 +707,8 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn trending_crates(self: std::sync::Arc<Self>, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
         let crates = self.clone();
-        let deadline = Instant::now() + Duration::from_secs(70);
+        let prewarmed = self.prewarm_complete.load(Relaxed);
+        let deadline = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
             static CPU_HEAVY: Mutex<()> = Mutex::new(());
             let _c = CPU_HEAVY.try_lock_until(deadline.into());
@@ -2262,8 +2266,10 @@ impl KitchenSink {
 
     #[inline]
     pub fn prewarm(&self) {
+        self.prewarm_complete.store(false, Relaxed);
         let _ = self.index().unwrap().deps_stats().map_err(|e| error!("prewarm {e}"));
         let _ = self.advisories_for_crate(&Origin::from_crates_io_name("libc")).map_err(|e| error!("prewarm {e}"));
+        self.prewarm_complete.store(true, Relaxed);
     }
 
     pub fn clear_local_cache_for_crate(&self, origin: &Origin) {
@@ -2933,6 +2939,11 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> KResult<()> {
         running()?;
+
+        let prewarmed = self.prewarm_complete.load(Relaxed);
+        if !prewarmed {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
 
         let index = self.index()?;
         if !index.crate_exists(origin) {
@@ -4931,8 +4942,9 @@ impl KitchenSink {
         let res = cell.get_or_try_init(async {
             watch("topcc cache miss", async {
                 // try using cache if under time pressure
-                if rend.is_incomplete() || deadline < Instant::now() + Duration::from_secs(10) {
+                if rend.is_incomplete() || !self.prewarm_complete.load(Relaxed) || deadline < Instant::now() + Duration::from_secs(10) {
                     if let Ok(Some(crates)) = self.top_crates_cached_long.get(&(slug.into(), sort_order)) {
+                        rend.set_incomplete(); // the on-disk cache can be stale
                         return Ok::<_, KitchenSinkErr>(CachedCategory {
                             origins: Arc::new(crates),
                             expires: std::time::Instant::now() + Duration::from_secs(23),
