@@ -26,6 +26,7 @@ pub struct SearchResults {
     /// Summary
     pub top_keywords: Vec<SmolStr>,
     pub nothing_found_without_dym: bool,
+    pub dym_added_fuzzy: bool,
     /// Various groups
     pub dividing_keywords: Vec<SmolStr>,
 }
@@ -67,6 +68,7 @@ pub struct CrateFound {
     pub version: SmolStr,
     pub monthly_downloads: u64,
     pub exact_match: bool,
+    pub fuzzy_match: bool,
 }
 
 impl CrateFound {
@@ -218,6 +220,7 @@ impl CrateSearchIndex {
 
             Ok(CrateFound {
                 exact_match: crate_name_fuzzy_eq(&crate_name, exact_match_text),
+                fuzzy_match: false,
                 crate_base_score,
                 relevance_score,
                 score: 0.,
@@ -314,9 +317,9 @@ impl CrateSearchIndex {
         }
 
         let nothing_found_without_dym = docs.is_empty();
-        let mut dym = if query_type != QueryType::Quick && query_type != QueryType::Keyword {
+        let (dym_added_fuzzy, mut dym) = if query_type != QueryType::Quick && query_type != QueryType::Keyword {
             self.did_you_mean_fuzzy(&mut docs, query_text, &searcher)?
-        } else { Vec::new() };
+        } else { (false, Vec::new()) };
 
         assign_doc_score(&mut docs, query_type, query_text);
         sort_results_and_discard_irrelevant(&mut docs);
@@ -388,7 +391,7 @@ impl CrateSearchIndex {
 
         let top_keywords = self.find_top_keywords(&docs, query_text);
 
-        Ok(SearchResults { crates: docs, dym, nothing_found_without_dym, dividing_keywords, top_keywords })
+        Ok(SearchResults { crates: docs, dym, dym_added_fuzzy, nothing_found_without_dym, dividing_keywords, top_keywords })
     }
 
     fn find_top_keywords(&self, docs: &[CrateFound], query_text: &str) -> Vec<SmolStr> {
@@ -426,9 +429,9 @@ impl CrateSearchIndex {
         .collect()
     }
 
-    fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<Vec<SmolStr>, TantivyError> {
+    fn did_you_mean_fuzzy(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(bool, Vec<SmolStr>), TantivyError> {
         if query_text == "tokyo" {
-            return Ok(vec!["tokio".into()]);
+            return Ok((false, vec!["tokio".into()]));
         }
 
         // docs are still sorted by tantivy here, which is pure textual relevance, without quality ranking
@@ -436,7 +439,7 @@ impl CrateSearchIndex {
         let top_results_score = docs.iter().take(3).fold(0f32, |a, b| a.max(b.crate_base_score));
         if top_results_score > 0.5 || (top_results_score > 0.2 && docs.len() > 20) {
             // results seem good enough
-            return Ok(Vec::new());
+            return Ok((false, Vec::new()));
         }
 
         let max_dist = if query_text.len() > 8 && query_text.len() < 30 { 2 } else { 1 };
@@ -445,18 +448,21 @@ impl CrateSearchIndex {
         let fuzzy_keyword = FuzzyTermQuery::new(Term::from_field_text(self.keywords_field, query_text), max_dist, true);
         let mut added = 0;
         for q in [fuzzy_crate_name, fuzzy_keyword] {
-            let mut tmp = self.fetch_docs(searcher, &q, query_text, 5)?;
+            let mut tmp = self.fetch_docs(searcher, &q, query_text, 10)?;
+            tmp.retain(|doc| doc.crate_base_score > 0.1); // don't add spam
+            tmp.truncate(5);
+
             self.normalize_keywords(&mut tmp);
             // d.score is not set at this point
-            for d in &mut tmp { d.relevance_score *= 0.75; } // reduce relevance, since they're fuzzy
-            added += Self::add_extra_docs(docs, tmp);
+            for d in &mut tmp {
+                d.fuzzy_match = true;
+                d.relevance_score *= 0.6; // reduce relevance, since they're fuzzy
+            }
+            added += Self::append_few_extra_docs(docs, tmp);
         }
 
         let mut words = HashMap::default();
         for doc in &docs[docs.len() - added ..] {
-            if doc.crate_base_score < 0.1 {
-                continue;
-            }
             for word in doc.keywords().chain([doc.crate_name.as_str()]) {
                 *words.entry(unicase::Ascii::new(word)).or_insert(0.) += doc.relevance_score * doc.crate_base_score;
             }
@@ -484,7 +490,7 @@ impl CrateSearchIndex {
         }
         pick_top_n_unstable_by(&mut dym_scores, 3, |a, b| b.0.total_cmp(&a.0));
 
-        Ok(dym_scores.into_iter().map(|(_, w)| w.into_inner().into()).collect())
+        Ok((added > 0, dym_scores.into_iter().map(|(_, w)| w.into_inner().into()).collect()))
     }
 
     /// Pick a few representative keywords that are for different meanings of the query (e.g. oracle db vs padding oracle)
@@ -518,11 +524,13 @@ impl CrateSearchIndex {
             warn!("Added {} manual exact match for {query_text}", extra_docs.len());
         }
         self.normalize_keywords(&mut extra_docs);
-        Self::add_extra_docs(docs, extra_docs);
+        Self::append_few_extra_docs(docs, extra_docs);
         Ok(())
     }
 
-    fn add_extra_docs(docs: &mut Vec<CrateFound>, mut extra_docs: Vec<CrateFound>) -> usize {
+    fn append_few_extra_docs(docs: &mut Vec<CrateFound>, mut extra_docs: Vec<CrateFound>) -> usize {
+        extra_docs.truncate(20); // make sure it's never expensive
+
         // it's probably quicker to loop once than make a hashtable
         for doc in &*docs {
             extra_docs.retain(|d| d.crate_name != doc.crate_name);

@@ -18,6 +18,7 @@ pub struct SearchPage<'a> {
     top_keywords: &'a [SmolStr],
     pub dym: &'a [SmolStr],
     pub nothing_found_without_dym: bool,
+    pub dym_added_fuzzy: bool,
 }
 
 impl SearchPage<'_> {
@@ -32,6 +33,7 @@ impl SearchPage<'_> {
             dym: &results.dym,
             top_keywords: &results.top_keywords,
             nothing_found_without_dym: results.nothing_found_without_dym,
+            dym_added_fuzzy: results.dym_added_fuzzy,
             dividing_keywords: &results.dividing_keywords,
         }
     }
@@ -48,6 +50,7 @@ impl SearchPage<'_> {
             dym: &results.dym,
             top_keywords: &results.top_keywords,
             nothing_found_without_dym: results.nothing_found_without_dym,
+            dym_added_fuzzy: results.dym_added_fuzzy,
         }
     }
 
@@ -166,7 +169,7 @@ fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &
     let min_score = results.crates.get(0).map_or(0., |r| r.score) * 0.33;
     // or where only spam is left
     let min_base_score = (0.9 * results.crates.get(0).map_or(0., |r| r.crate_base_score)).min(0.2);
-    let num_good = results.crates.iter().take_while(|r| r.score >= min_score && r.crate_base_score > min_base_score).count();
+    let num_good = results.crates.iter().enumerate().take_while(|&(i, r)| (i < 2 || !r.fuzzy_match) && r.score >= min_score && r.crate_base_score > min_base_score).count();
     let split_point = num_good.min(results.crates.len() * 9 / 10);
     // when everything looks relevant, don't push feedback to the last line
     let (good_results, mut bad_results) = results.crates.split_at(split_point);

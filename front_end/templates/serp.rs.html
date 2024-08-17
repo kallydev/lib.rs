@@ -93,6 +93,8 @@
         } else {
             @if p.nothing_found_without_dym {
                 <p class=tryalso>No exact matches found. Showing similar results.</p>
+            } else if p.dym_added_fuzzy {
+                <p class=tryalso>Exact query did not have good results, added alternative spellings.</p>
             }
             <ol>
             @for (i, c) in p.good_results.iter().chain(p.bad_results).enumerate() {
