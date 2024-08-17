@@ -1168,7 +1168,7 @@ fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo_url: &R
         .and_then(|(.., name)| Origin::try_from_crates_io_name(name))
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Hash)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Default, Hash, serde::Serialize, serde::Deserialize)]
 pub enum SortOrder {
     #[default]
     Quality,

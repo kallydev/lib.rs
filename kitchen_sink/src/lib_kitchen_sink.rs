@@ -456,6 +456,7 @@ pub struct KitchenSink {
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
     category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
     top_crates_cached: Mutex<HashMap<(Box<str>, SortOrder), Arc<DoubleCheckedCell<CachedCategory>>>>,
+    top_crates_cached_long: TempCache<Vec<Origin>, (Box<str>, SortOrder)>,
     git_checkout_path: PathBuf,
     yearly: AllDownloads,
     category_and_spam_overrides: HashMap<SmolStr, Vec<SmolStr>>,
@@ -572,6 +573,7 @@ impl KitchenSink {
             git_checkout_path: data_path.join("git"),
             category_crate_counts: DoubleCheckedCell::new(),
             top_crates_cached: Mutex::new(HashMap::default()),
+            top_crates_cached_long: TempCache::new(data_path.join("category_crates.tmp"), Duration::from_secs(3600)).kontext("cattmp")?,
             yearly: AllDownloads::new(data_path),
             category_and_spam_overrides: Self::load_category_and_spam_overrides(&data_path.join("category_overrides.txt")).kontext("cat")?,
             ablocklist: ABlockList::new(&data_path.join("ablocklist.csv"))?,
@@ -4928,6 +4930,16 @@ impl KitchenSink {
 
         let res = cell.get_or_try_init(async {
             watch("topcc cache miss", async {
+                // try using cache if under time pressure
+                if rend.is_incomplete() || deadline < Instant::now() + Duration::from_secs(10) {
+                    if let Ok(Some(crates)) = self.top_crates_cached_long.get(&(slug.into(), sort_order)) {
+                        return Ok::<_, KitchenSinkErr>(CachedCategory {
+                            origins: Arc::new(crates),
+                            expires: std::time::Instant::now() + Duration::from_secs(23),
+                        });
+                    }
+                }
+
                 let (total_count, _) = self.category_crate_count(slug).await.kontext("Can't get category crate count")?;
                 let wanted_num = if sort_order == SortOrder::Quality {
                     (total_count * 2 / 3 + 50).clamp(105, 3000)
@@ -4949,6 +4961,12 @@ impl KitchenSink {
                 let crates: Vec<_> = crates.into_iter()
                     .map(|(o, _)| o).take(wanted_num as usize)
                     .collect();
+
+                if !rend.is_incomplete() {
+                    let _ = self.top_crates_cached_long.set((slug.into(), sort_order), &crates)
+                        .inspect_err(|e| error!("category cache: {e}"));
+                }
+
                 Ok::<_, KitchenSinkErr>(CachedCategory {
                     origins: Arc::new(crates),
                     expires: std::time::Instant::now() + Duration::from_secs(if rend.is_incomplete() { 60 } else { 45 * 60 }),
@@ -5327,6 +5345,7 @@ impl KitchenSink {
             s.spawn(move |_| {
                 let _ = self.readme_check_cache.save();
                 let _ = self.repo_checkout_cache.save();
+                let _ = self.top_crates_cached_long.save();
             });
         });
     }

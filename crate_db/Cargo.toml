@@ -23,6 +23,7 @@ chrono = { workspace = true }
 thread_local = "1.1.4"
 parking_lot = "0.12.1"
 rmp-serde = "1.1.0"
+serde.workspace = true
 semver = "1.0.14"
 tokio = { workspace = true }
 log = "0.4.17"
