@@ -691,13 +691,17 @@ fn limit_text_len_test() {
 }
 
 fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
-    let looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
+    let mut looks_like_markdown = s.bytes().any(|b| b == b'`') || // code
         s.contains("](") || // url
-        s.contains(" **"); // bold
+        s.contains("** "); // bold
     let looks_like_html = s.contains("&amp;") || s.contains("&lt;") ||
         s.split('<').filter_map(|s| s.split_once('>'))
             // `https://` is for `<https://url>`
             .any(|(s, _)| s.starts_with('/') || s.starts_with("a ") || s.starts_with("img ") || s.starts_with("https://") || matches!(s, "b" | "em" | "strong" | "i"));
+
+    if !looks_like_html && !looks_like_markdown {
+        looks_like_markdown = may_have_markdown_headers(s);
+    }
 
     let has_links = s.contains("https://");
 
@@ -721,6 +725,37 @@ fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
         });
         Some(Cow::Owned(lines.flat_map(|c| [c, Cow::Borrowed("\n")]).collect()))
     }
+}
+
+/// looks for `# header` followed by non-header line
+/// bails out on consecutive lines starting with `#` assuming these are block comments
+fn may_have_markdown_headers(s: &str) -> bool {
+    let mut lines = s.lines().peekable();
+    while let Some(line) = lines.next() {
+        if !line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with("#######") { // too nested for an HTML header
+            return false;
+        }
+        let without_header_start = line.trim_start_matches('#');
+        if without_header_start.len() > 5 && without_header_start.starts_with(' ') {
+            return lines.peek().is_some_and(|&next_line| {
+                !next_line.trim_start_matches([' ','\t']).starts_with('#')
+            });
+        }
+    }
+    false
+}
+
+#[test]
+fn test_mheader() {
+    assert!(may_have_markdown_headers("foo\n bar\n### header\nsometext\nxx"));
+    assert!(may_have_markdown_headers("foo\n#bar#ignored\n# header\nsometext\nxx"));
+    assert!(may_have_markdown_headers("foo\n\n\nbar\n### header\n\n\nsometext\nxx"));
+    assert!(!may_have_markdown_headers("foo\n bar\n# h\nsometext\nxx"));
+    assert!(!may_have_markdown_headers("foo\n\n\nbar\n# comment\n# comment2"));
+    assert!(!may_have_markdown_headers("foo\n\n\nbar\n################### comment\nother"));
 }
 
 /// Used to render descriptions
