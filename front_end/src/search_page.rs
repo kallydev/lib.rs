@@ -1,9 +1,11 @@
+use std::hash::Hash;
 use crate::{templates, Page, Urler};
 use render_readme::Renderer;
 use search_index::SearchResults;
 use std::fmt::Write;
-use util::{PushString, SmolStr};
+use util::{smol_fmt, PushString, SmolStr};
 
+#[derive(Hash)]
 pub enum SearchKind<'a> {
     Query(&'a str),
     Keyword(&'a str),
@@ -52,6 +54,14 @@ impl SearchPage<'_> {
             nothing_found_without_dym: results.nothing_found_without_dym,
             dym_added_fuzzy: results.dym_added_fuzzy,
         }
+    }
+
+    pub(crate) fn anti_bot_url_suffix(&self) -> SmolStr {
+        use std::hash::Hasher;
+        let mut h = rustc_hash::FxHasher::default();
+        self.query.hash(&mut h);
+        let decoy = h.finish() as u32;
+        smol_fmt!("&dym={decoy}")
     }
 
     #[must_use]

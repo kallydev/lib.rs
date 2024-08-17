@@ -415,7 +415,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .app_data(state.clone())
             .wrap(middleware::Compress::default())
             .wrap(middleware::DefaultHeaders::new().add(("x-powered-by", HeaderValue::from_static(concat!("actix-web lib.rs/", env!("CARGO_PKG_VERSION"))))))
-            .wrap(middleware::Logger::default())
+            .wrap(middleware::Logger::new("%{r}a \"%r\" %s %b \"%{Referer}i\" \"%{User-Agent}i\" %D"))
             .route("/{any:.*}", web::route()
                 .guard(actix_web::guard::Header("host", "libs.rs"))
                 .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.'))) // css and png
@@ -630,6 +630,9 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     }
 
     let mut path = path.strip_prefix('/').unwrap_or(path);
+    if path.starts_with('.') || path.starts_with("wp-content/") || path.starts_with("wp-admin/") || path.ends_with(".php") {
+        return Ok(HttpResponse::Forbidden().finish());
+    }
     let path_no_feed_suffix = path.strip_suffix(".atom").unwrap_or(path);
 
     if let Some(cat) = find_category(path_no_feed_suffix.split('/')) {
