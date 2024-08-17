@@ -270,7 +270,7 @@ async fn get_new_trending_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> 
         // it's either spam or the author doesn't want to be on the site, so skip it entirely
         return Err(KitchenSinkErr::Blocklisted);
     }
-    let (a, b) = futures::try_join!(kitchen_sink.rich_crate_async(origin), kitchen_sink.rich_crate_version_async(origin))?;
+    let (a, b) = futures::try_join!(kitchen_sink.rich_crate_async(origin), kitchen_sink.rich_crate_version_stale_is_ok(origin))?;
     Ok((b, a))
 }
 

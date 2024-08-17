@@ -865,9 +865,9 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
         let state = state2.clone();
         if let Ok(url) = rt_run_timeout(&state2.rt, "gc", 60, async move {
             let crates = state.crates.load();
-            let k = if let Ok(k) = crates.rich_crate_version_async(&o).await { k } else {
+            let k = if let Ok(k) = crates.rich_crate_version_stale_is_ok(&o).await { k } else {
                 let o = Origin::from_crates_io_name(&invert_hyphens(o.package_name_icase()));
-                crates.rich_crate_version_async(&o).await?
+                crates.rich_crate_version_stale_is_ok(&o).await?
             };
             let r = k.repository().context("no repo")?;
 

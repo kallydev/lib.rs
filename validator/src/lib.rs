@@ -248,7 +248,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
                 // allow prerelease match to be exact; binary release likely needs to match
                 if req.comparators.iter().all(|c| c.op == Op::Exact) && !req_str.split('+').next().unwrap().contains('-') && !richdep.package.contains("x86_64-") && !richdep.package.contains("aarch64-") {
                     let origin = richdep.origin();
-                    if let Ok(other_crate) = c.rich_crate_version_async(&origin).await {
+                    if let Ok(other_crate) = c.rich_crate_version_stale_is_ok(&origin).await {
                         // if they belong to the same repo, they're probably versioned together
                         if other_crate.repository() == k.repository() {
                             continue;

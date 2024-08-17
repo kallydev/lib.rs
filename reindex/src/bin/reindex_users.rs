@@ -52,7 +52,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             if stopped() { bail!("stop"); }
 
             print!("{}… ", o.package_name_icase());
-            let c = match crates.rich_crate_version_async(&o).await {
+            let c = match crates.rich_crate_version_stale_is_ok(&o).await {
                 Ok(c) => c,
                 Err(e) => {
                     dump_error(&anyhow::Error::new(e));
