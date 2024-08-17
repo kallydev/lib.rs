@@ -78,7 +78,7 @@ impl<'a> HomePage<'a> {
         Ok(stream::iter(recents)
             .map(move |(o, _)| async move {
                 let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o)).ok()?;
-                let deadline = Instant::now() + Duration::from_secs(3);
+                let deadline = (Instant::now() + Duration::from_secs(3)).min(rend.deadline.into());
                 let authors = self.crates.crate_owners_and_contributors(&v, deadline).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
@@ -97,15 +97,14 @@ impl<'a> HomePage<'a> {
     /// List of all categories, sorted, with their most popular and newest crates.
     pub async fn all_categories(&self, rend: &RendCtx) -> Vec<HomeCategory> {
         let seen = &mut HashSet::with_capacity_and_hasher(5000, Default::default());
-        let deadline = Instant::now() + Duration::from_secs(48);
-        let mut all = self.make_all_categories(&CATEGORIES.root, seen, deadline, rend).await;
+        let mut all = self.make_all_categories(&CATEGORIES.root, seen, rend.deadline.into(), rend).await;
         blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen, rend)).await;
         all
     }
 
     /// Add most recently updated crates to the list of top crates in each category
     fn add_updated_to_all_categories<'z, 's: 'z>(&'s self, cats: &'z mut [HomeCategory], seen: &'z mut HashSet<Origin>, rend: &'z RendCtx) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=()>>> {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = (Instant::now() + Duration::from_secs(5)).min(rend.deadline.into());
         Box::pin(async move {
         // it's not the same order as before, but that's fine, it adds more variety
         for cat in cats {
@@ -170,7 +169,7 @@ impl<'a> HomePage<'a> {
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
             let mut c = future::join_all(c.into_iter().map(|cat| async move {
-                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), rend)).await;
+                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), deadline, rend)).await;
                 (cat, top.map_err(anyhow::Error::from).and_then(|x| x.map_err(anyhow::Error::from)))
             })).await;
 

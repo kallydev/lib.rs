@@ -25,7 +25,7 @@ pub struct CatPage<'a> {
 
 impl<'a> CatPage<'a> {
     pub(crate) async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, sort_order: SortOrder, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = (Instant::now() + Duration::from_secs(20)).min(rend.deadline.into());
 
         let (count, keywords, related) = futures::join!(
             crates.category_crate_count(&cat.slug),
@@ -33,7 +33,7 @@ impl<'a> CatPage<'a> {
             crates.related_categories(&cat.slug),
         );
         let mut crates = futures::stream::iter(crates
-                .top_crates_in_category(&cat.slug, sort_order, rend).await?.iter().cloned())
+                .top_crates_in_category(&cat.slug, sort_order, deadline, rend).await?.iter().cloned())
                 .map(|o| async move {
                     let crate_timeout = Instant::now() + Duration::from_secs(5);
                     let c = match timeout_at(deadline.min(crate_timeout), crates.rich_crate_version_stale_is_ok(&o)).await {

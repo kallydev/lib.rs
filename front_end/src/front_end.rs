@@ -289,7 +289,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         Ok(c)
     };
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let deadline = (tokio::time::Instant::now() + Duration::from_secs(10)).min(rend.deadline.into());
     let mut seen = HashSet::default();
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {

@@ -40,7 +40,7 @@ impl<'a> MaintainerDashboard<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, markup: &'a Renderer, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
-        let deadline = Instant::now() + Duration::from_secs(12);
+        let deadline = (Instant::now() + Duration::from_secs(12)).min(rend.deadline);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
             .map(move |(origin, crate_ranking, res)| {
                 elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend)

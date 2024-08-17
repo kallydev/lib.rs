@@ -793,9 +793,10 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
     Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("_{}{sort_key}.{kind}", cat.slug), cache_time, stale, {
             let state = state.clone();
+            let deadline = Instant::now() + Duration::from_secs(29);
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
-                let rend = RendCtx::new();
+                let rend = RendCtx::new(deadline);
                 front_end::render_category(&mut page, cat, &crates, &state.markup, sort_order, atom_feed, &rend).await?;
                 if rend.is_incomplete() {
                     if atom_feed {
@@ -830,10 +831,11 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(Some(&req),
         with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
+            let deadline = Instant::now() + Duration::from_secs(290);
             run_timeout("homepage", 300, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                let rend = RendCtx::new();
+                let rend = RendCtx::new(deadline);
                 front_end::render_homepage(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
@@ -1208,10 +1210,11 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let mut cache_time = if atom_feed { 3 * 3600 } else { 600 };
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
+        let deadline = Instant::now() + Duration::from_secs(59);
         run_timeout(format!("maintainer_dashboard2 {} {atom_feed}", aut.github.login), 60, async move {
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
-            let rend = RendCtx::new();
+            let rend = RendCtx::new(deadline);
             front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
@@ -1391,10 +1394,11 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
 }
 
 fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>> {
+    let deadline = Instant::now() + Duration::from_secs(59);
     run_timeout("trendpage", 60, async move {
         let crates = state.crates.load();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let rend = RendCtx::new();
+        let rend = RendCtx::new(deadline);
         front_end::render_trending_crates(&mut page, Arc::clone(&crates), &state.markup, &rend).await?;
         minify_html(&mut page);
         if rend.is_incomplete() {
@@ -1411,10 +1415,11 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     Ok(serve_page(Some(&req),
         with_file_cache(state, "_stats_.html", cache_time, true, {
             let state = state.clone();
+            let deadline = Instant::now() + Duration::from_secs(85);
             run_timeout("globstats", 90, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                let rend = RendCtx::new();
+                let rend = RendCtx::new(deadline);
                 front_end::render_global_stats(&mut page, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
@@ -1767,6 +1772,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
 #[tracing::instrument(level = "debug", skip(state))]
 #[inline(never)]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
+    let deadline = Instant::now() + Duration::from_secs(59);
     run_timeout(format!("cratepage {origin:?}"), 60, async move {
         let crates = state.crates.load();
         let (_, redir, all, ver) = load_crate(&crates, &origin).await?;
@@ -1781,7 +1787,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         }
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let rend = RendCtx::new();
+        let rend = RendCtx::new(deadline);
         let similar = block_in_place("similarc", || state.index.similar_crates(&origin))
             .map_err(|e| error!("similar: {e}")).unwrap_or_default();
         let last_modified = Box::pin(blocking::awatch(format!("fcp {}", all.origin().package_name_icase()),
@@ -2090,10 +2096,11 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let state2 = state.clone();
+    let deadline = Instant::now() + Duration::from_secs(59);
     let page = rt_run_timeout(&state.rt, "feed", 60, async move {
         let crates = state2.crates.load();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
-        let rend = RendCtx::new();
+        let rend = RendCtx::new(deadline);
         front_end::render_feed(&mut page, &crates, &rend).await?;
         Ok::<_, anyhow::Error>(page)
     }).await?;

@@ -24,6 +24,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 use util::pick_top_n_unstable_by;
 
 const CONCURRENCY: u8 = 7; // builds in parallel
@@ -109,7 +110,7 @@ async fn main() -> Result<(), anyhow::Error> {
         true
     };
     let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
-        let rend = RendCtx::new();
+        let rend = RendCtx::new(Instant::now() + Duration::from_secs(300));
         let mut recent = Box::pin(crates.notable_recently_updated_crates(8000, &rend)).await?;
         recent.shuffle(&mut rand::thread_rng());
         recent_iter = recent.into_iter().filter_map(|(o, _)| {

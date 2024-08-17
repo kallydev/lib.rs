@@ -727,7 +727,7 @@ impl KitchenSink {
         }
         top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
 
-        watch("tr-dupe", self.knock_duplicates(&mut top, rend)).await;
+        watch("tr-dupe", self.knock_duplicates(&mut top, rend.deadline.into(), rend)).await;
         top.truncate(top_n);
         Ok(top)
     }
@@ -2634,7 +2634,7 @@ impl KitchenSink {
     pub async fn top_category(&self, krate: &RichCrateVersion, rend: &RendCtx) -> Option<(u32, Box<str>)> {
         let crate_origin = krate.origin();
         let cats = blocking::awatch("tc1", join_all(krate.category_slugs().iter().map(|slug| async move {
-            let c = timeout("top category", 3, self.top_crates_in_category(slug, SortOrder::Quality, rend)).await?;
+            let c = self.top_crates_in_category(slug, SortOrder::Quality, Instant::now() + Duration::from_secs(10), rend).await?;
             Ok::<_, KitchenSinkErr>((c, slug))
         }))).await;
         cats.into_iter().filter_map(|cats| if let Ok(c) = cats { Some(c) } else {
@@ -4918,7 +4918,9 @@ impl KitchenSink {
     // Sorted from the top, returns origins
     #[tracing::instrument(level = "debug", skip(self))]
     #[inline(never)]
-    pub async fn top_crates_in_category(&self, slug: &str, sort_order: SortOrder, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
+    pub async fn top_crates_in_category(&self, slug: &str, mut sort_order: SortOrder, deadline: Instant, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
+        let deadline = deadline.min(rend.deadline.into());
+
         let cell = {
             let mut cache = self.top_crates_cached.lock();
             Arc::clone(cache.entry((slug.into(), sort_order)).or_insert_with(|| Arc::new(DoubleCheckedCell::new())))
@@ -4942,7 +4944,7 @@ impl KitchenSink {
                         .kontext("Can't get pre-ranking sample of crates from the category")?
                 };
                 if sort_order == SortOrder::Quality {
-                    watch("dupes", self.knock_duplicates(&mut crates, rend)).await;
+                    watch("dupes", self.knock_duplicates(&mut crates, deadline, rend)).await;
                 }
                 let crates: Vec<_> = crates.into_iter()
                     .map(|(o, _)| o).take(wanted_num as usize)
@@ -4965,10 +4967,10 @@ impl KitchenSink {
     /// To make categories more varied, lower score of crates by same authors, with same keywords
     #[tracing::instrument(level = "debug", skip_all)]
     #[inline(never)]
-    async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, rend: &RendCtx) {
+    async fn knock_duplicates(&self, crates: &mut Vec<(Origin, f64)>, deadline: Instant, rend: &RendCtx) {
         let with_owners = {
             let errors = &AtomicU32::new(0);
-            let deadline = Instant::now() + Duration::from_millis(1500 + crates.len() as u64 * 8);
+            let deadline = deadline.min(rend.deadline.into()).min(Instant::now() + Duration::from_millis(1500 + crates.len() as u64 * 8));
             futures::stream::iter(crates.drain(..)).map(|(o, mut relevance_score)| async move {
             let num_errors = errors.load(Relaxed);
             if Instant::now() > deadline || num_errors > 15 {
@@ -5165,9 +5167,9 @@ impl KitchenSink {
     async fn make_recently_udpated_notable(&self, crates: &mut Vec<(Origin, f64)>, deadline: Instant, rend: &RendCtx) {
         let now = Utc::now();
         futures::stream::iter(crates.iter_mut()).for_each_concurrent(Some(20), |(o, rel)| async move {
-            *rel *= 0.1 + self.notable_recently_updated_big_update_score(o, now, deadline).await;
+            *rel *= 0.1 + self.notable_recently_updated_big_update_score(o, now, rend.deadline.into()).await;
         }).await;
-        self.knock_duplicates(crates, rend).await;
+        self.knock_duplicates(crates, deadline, rend).await;
     }
 
     // An update stays relevant for time proportional to time between previous updates
