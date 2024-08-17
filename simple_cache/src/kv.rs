@@ -1,8 +1,8 @@
 use crate::error::Error;
-use rustc_hash::FxHashMap as HashMap;
 use fetcher::Fetcher;
 use log::{debug, error, info, warn};
 use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::collections::BTreeMap;
 use std::io::Seek;
 use std::path::Path;
 use std::sync::atomic::AtomicU64;
@@ -14,9 +14,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use std::borrow::Borrow;
-use std::collections::hash_map::Entry;
+use std::collections::btree_map::Entry;
 use std::fs::File;
-use std::hash::Hash;
 use std::io::{BufReader, BufWriter};
 use std::marker::PhantomData;
 #[cfg(target_os = "linux")]
@@ -34,19 +33,19 @@ struct RawEntry {
 }
 
 struct Inner<K> {
-    data: Option<HashMap<K, RawEntry>>,
+    data: Option<BTreeMap<K, RawEntry>>,
     writes: usize,
     next_autosave: usize,
     next_save_time: Instant,
     expected_size: AtomicU64,
 }
 
-pub struct TempCacheJson<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash = Box<str>> {
+pub struct TempCacheJson<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord = Box<str>> {
     cache: TempCache<T, K>,
     fetcher: Arc<Fetcher>,
 }
 
-pub struct TempCache<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash = Box<str>> {
+pub struct TempCache<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord = Box<str>> {
     path: PathBuf,
     inner: RwLock<Inner<K>>,
     _ty: PhantomData<T>,
@@ -54,7 +53,7 @@ pub struct TempCache<T: Serialize + DeserializeOwned + Clone + Send, K: Serializ
     default_expiry: Duration,
 }
 
-impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash> TempCacheJson<T, K> {
+impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord> TempCacheJson<T, K> {
     pub fn new(path: impl AsRef<Path>, fetcher: Arc<Fetcher>, default_expiry: Duration) -> Result<Self, Error> {
         Ok(Self {
             fetcher,
@@ -63,7 +62,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 }
 
-impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash> TempCache<T, K> {
+impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord> TempCache<T, K> {
     pub fn new(path: impl AsRef<Path>, default_expiry: Duration) -> Result<Self, Error> {
         let base_path = path.as_ref();
         let path = base_path.with_extension("mpbr");
@@ -71,7 +70,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         let data = if path.exists() {
             None
         } else {
-            Some(HashMap::default())
+            Some(BTreeMap::default())
         };
 
         Ok(Self {
@@ -135,16 +134,16 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         })
     }
 
-    fn load_data(&self) -> Result<(u64, HashMap<K, RawEntry>), Error> {
+    fn load_data(&self) -> Result<(u64, BTreeMap<K, RawEntry>), Error> {
         let f = File::open(&self.path)?;
         let file_size = f.metadata()?.st_size();
         let mut f = BufReader::new(f);
-        let data: HashMap<K, RawEntry> = match rmp_serde::from_read(&mut f) {
+        let data: BTreeMap<K, RawEntry> = match rmp_serde::from_read(&mut f) {
             Ok(data) => data,
             Err(e) => {
                 warn!("Trying to upgrade the file {}: {e}", self.path.display());
                 f.rewind()?;
-                let data2: HashMap<K, Box<[u8]>> = rmp_serde::from_read(&mut f).map_err(|e| {
+                let data2: BTreeMap<K, Box<[u8]>> = rmp_serde::from_read(&mut f).map_err(|e| {
                     error!("File {} is broken: {}", self.path.display(), e);
                     e
                 })?;
@@ -256,7 +255,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         })
     }
 
-    pub fn delete<Q>(&self, key: &Q) -> Result<(), Error> where K: Borrow<Q>, Q: Eq + Hash + ?Sized {
+    pub fn delete<Q>(&self, key: &Q) -> Result<(), Error> where K: Borrow<Q>, Q: Eq + Ord + ?Sized {
         let mut d = self.lock_for_write()?;
         if d.data.as_mut().unwrap().remove(key).is_some() {
             d.writes += 1;
@@ -265,7 +264,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     #[track_caller]
-    pub fn get<Q>(&self, key: &Q) -> Result<Option<T>, Error> where K: Borrow<Q>, Q: Eq + Hash + std::fmt::Debug + ?Sized {
+    pub fn get<Q>(&self, key: &Q) -> Result<Option<T>, Error> where K: Borrow<Q>, Q: Eq + Ord + std::fmt::Debug + ?Sized {
         let kw = self.lock_for_read()?;
         Ok(match kw.data.as_ref().unwrap().get(key) {
             Some(br) => Some(Self::unbr(&br.compressed).inspect_err(|e| {
@@ -339,7 +338,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 }
 
-impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash> TempCacheJson<T, K> {
+impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord> TempCacheJson<T, K> {
     #[inline(always)]
     pub fn cache_only(&self) -> bool {
         self.cache.cache_only
@@ -351,7 +350,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     #[inline(always)]
-    pub fn get<Q>(&self, key: &Q) -> Result<Option<T>, Error> where K: Borrow<Q>, Q: Eq + Hash + std::fmt::Debug + ?Sized {
+    pub fn get<Q>(&self, key: &Q) -> Result<Option<T>, Error> where K: Borrow<Q>, Q: Eq + Ord + std::fmt::Debug + ?Sized {
         self.cache.get(key)
     }
 
@@ -361,7 +360,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     #[inline(always)]
-    pub fn delete<Q>(&self, key: &Q) -> Result<(), Error> where K: Borrow<Q>, Q: Eq + Hash + ?Sized {
+    pub fn delete<Q>(&self, key: &Q) -> Result<(), Error> where K: Borrow<Q>, Q: Eq + Ord + ?Sized {
         self.cache.delete(key)
     }
 
@@ -371,7 +370,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 
     pub async fn get_json<Q, B>(&self, key: &Q, url: impl AsRef<str>, on_miss: impl FnOnce(B) -> Option<T>) -> Result<Option<T>, Error>
-    where B: for<'a> Deserialize<'a>, K: Borrow<Q> + for<'a> From<&'a Q>, Q: Eq + Hash + std::fmt::Debug + ?Sized {
+    where B: for<'a> Deserialize<'a>, K: Borrow<Q> + for<'a> From<&'a Q>, Q: Eq + Ord + std::fmt::Debug + ?Sized {
         if let Some(res) = self.cache.get(key)? {
             return Ok(Some(res));
         }
@@ -394,7 +393,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
     }
 }
 
-impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Hash> Drop for TempCache<T, K> {
+impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord> Drop for TempCache<T, K> {
     fn drop(&mut self) {
         if let Some(mut d) = self.inner.try_write_for(Duration::from_secs(8)) {
             if d.writes > 0 {
