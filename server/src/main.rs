@@ -557,7 +557,7 @@ async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
-        .insert_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
+        .append_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
         .insert_header((header::CONTENT_LOCATION, format!("https://lib.rs{path}")))
         .insert_header((header::REFRESH, format!("60;url=https://lib.rs{path}")))
         .no_chunking(page.len() as u64)
@@ -582,7 +582,7 @@ async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, Server
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "public, max-age=60"))
-        .insert_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
+        .append_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
         .insert_header((header::CONTENT_LOCATION, format!("https://lib.rs{path}")))
         .insert_header((header::REFRESH, format!("10;url=https://lib.rs{path}")))
         .no_chunking(page.len() as u64)
@@ -974,33 +974,48 @@ static SVG_RENDER: Lazy<SvgRenderer> = Lazy::new(SvgRenderer::new);
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_og_png(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let svg = make_og_svg(req).await?;
+    if req.headers().get(header::ACCEPT).and_then(|h| h.to_str().ok()).is_some_and(|a| a.contains("image/svg")) {
+        return handle_og_svg_inner(req, true).await;
+    }
+    let ((l1, l2), svg) = make_og_svg(req).await?;
     let png = SVG_RENDER.render_to_png(std::str::from_utf8(&svg).context("SVG parsing failed")?)?;
     Ok(HttpResponse::Ok()
         .content_type("image/png")
-        .insert_header((header::CACHE_CONTROL, "max-age=7200"))
+        .insert_header((header::CACHE_CONTROL, "max-age=604800"))
+        .append_header((header::LINK, l1))
+        .append_header((header::LINK, l2))
+        .insert_header((header::VARY, "accept"))
         .no_chunking(png.len() as u64)
         .body(png))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
 async fn handle_og_svg(req: HttpRequest) -> Result<HttpResponse, ServerError> {
-    let svg = make_og_svg(req).await?;
-    Ok(HttpResponse::Ok()
-        .content_type("image/svg+xml;charset=UTF-8")
-        .insert_header((header::CACHE_CONTROL, "max-age=3600"))
-        .no_chunking(svg.len() as u64)
-        .body(svg))
+    handle_og_svg_inner(req, false).await
 }
 
-async fn make_og_svg(req: HttpRequest) -> Result<Vec<u8>, ServerError> {
+async fn handle_og_svg_inner(req: HttpRequest, vary: bool) -> Result<HttpResponse, ServerError> {
+    let ((l1, l2), svg) = make_og_svg(req).await?;
+    let mut res = HttpResponse::Ok();
+    res.content_type("image/svg+xml;charset=UTF-8")
+        .insert_header((header::CACHE_CONTROL, "max-age=259200"))
+        .append_header((header::LINK, l1))
+        .append_header((header::LINK, l2));
+    if vary {
+        res.insert_header((header::VARY, "accept"));
+    }
+    Ok(res.no_chunking(svg.len() as u64).body(svg))
+}
+
+/// (link_header header, svg)
+async fn make_og_svg(req: HttpRequest) -> Result<((String, String), Vec<u8>), ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crate_name = req.match_info().query("crate");
     let origin = Origin::try_from_crates_io_name(crate_name).context("bad crate name")?;
     let crates = state.crates.load();
     let svg = rt_run_timeout(&state.rt, "preview", 15, async move {
         let k = crates.rich_crate_version_stale_is_ok(&origin).await?;
-        let deadline = Instant::now() + Duration::from_secs(4);
+        let deadline = Instant::now() + Duration::from_secs(6);
         let (mut owners, passive_owners, _) = crates.crate_owners_and_contributors(&k, deadline.into()).await.unwrap_or_default();
         owners.retain(|a| a.owner);
         if owners.is_empty() {
@@ -1011,7 +1026,10 @@ async fn make_og_svg(req: HttpRequest) -> Result<Vec<u8>, ServerError> {
         front_end::render_svg_preview(&mut svg, &k, &owners)?;
         Ok(svg)
     }).await?;
-    Ok(svg)
+
+    let link_header1 = format!("<https://lib.rs/crates/{}>; rel=\"alternate\"", Encoded(crate_name));
+    let link_header2 = format!("<https://lib.rs/og/c/{}.svg>; rel=\"canonical\"", Encoded(crate_name));
+    Ok(((link_header1, link_header2), svg))
 }
 
 #[tracing::instrument(level = "debug", skip_all)]
@@ -2040,7 +2058,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
     // bots being lost in the see-also links)
     if (is_fallback_query || q.contains(' ')) && is_bot(&req) {
-        return Ok(HttpResponse::Forbidden().insert_header((header::VARY, "user-agent")).finish());
+        return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
