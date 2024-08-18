@@ -268,7 +268,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
         let kw = self.lock_for_read()?;
         Ok(match kw.data.as_ref().unwrap().get(key) {
             Some(br) => Some(Self::unbr(&br.compressed).inspect_err(|e| {
-                error!("unbr of {:?} failed in {}", key, self.path.display());
+                error!("unbr of {:?} failed in {} {e}", key, self.path.display());
                 drop(kw);
                 let _ = self.delete(key);
             })?),
