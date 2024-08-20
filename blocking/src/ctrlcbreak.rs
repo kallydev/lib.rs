@@ -4,8 +4,17 @@ use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use crate::KitchenSinkErr;
-use std::process;
+#[derive(Debug, Copy, Clone)]
+pub struct NotRunningError;
+
+impl fmt::Display for NotRunningError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("STOPPING")
+    }
+}
+impl std::error::Error for NotRunningError {}
+
+use std::{fmt, process};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Once;
 
@@ -35,11 +44,11 @@ pub fn stopped() -> bool {
 }
 
 #[inline]
-pub fn running() -> Result<(), KitchenSinkErr> {
+pub fn running() -> Result<(), NotRunningError> {
     if !stopped() {
         Ok(())
     } else {
-        Err(KitchenSinkErr::Stopped)
+        Err(NotRunningError)
     }
 }
 

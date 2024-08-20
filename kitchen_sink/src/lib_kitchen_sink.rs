@@ -43,8 +43,7 @@ use futures::FutureExt;
 use tokio::task::spawn_blocking;
 pub mod filter;
 
-mod ctrlcbreak;
-pub use crate::ctrlcbreak::*;
+pub use blocking::ctrlcbreak::*;
 mod nonblock;
 pub use crate::nonblock::*;
 mod rendctx;
@@ -397,6 +396,13 @@ impl From<TryReserveError> for KitchenSinkErr {
     #[cold]
     fn from(_: TryReserveError) -> Self {
         Self::OOM
+    }
+}
+
+impl From<NotRunningError> for KitchenSinkErr {
+    #[cold]
+    fn from(_: NotRunningError) -> Self {
+        Self::Stopped
     }
 }
 
@@ -5727,7 +5733,7 @@ fn timeout<'a, T: 'a, E: From<KitchenSinkErr> + 'a>(label: &'a str, time: u16, f
     let f = yield_now()
         .then(move |_| tokio::time::timeout(Duration::from_secs(time.into()), f));
     watch(label, f.map(move |r| {
-        running()?;
+        running().map_err(KitchenSinkErr::from)?;
         r.map_err(|_| {
             info!("Timed out: {label} {time}s");
             E::from(KitchenSinkErr::TimedOut(label.into(), time))
@@ -5741,7 +5747,7 @@ fn deadline<'a, T: 'a, E: From<KitchenSinkErr> + 'a>(label: &'a str, deadline: I
     let f = yield_now()
         .then(move |_| tokio::time::timeout_at(deadline, f));
     watch(label, f.map(move |r| {
-        running()?;
+        running().map_err(KitchenSinkErr::from)?;
         r.map_err(|_| {
             info!("Deadline missed: {label} after {time_left}s");
             E::from(KitchenSinkErr::TimedOut(label.into(), time_left))

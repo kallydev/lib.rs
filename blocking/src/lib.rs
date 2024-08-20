@@ -8,6 +8,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
+pub mod ctrlcbreak;
+
 type LockMap = HashMap<String, VecDeque<Weak<Instant>>>;
 static ACTIVE_WORK: Mutex<Option<LockMap>> = Mutex::new(None);
 

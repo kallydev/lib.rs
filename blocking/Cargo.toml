@@ -11,6 +11,8 @@ doctest = false
 rustc-hash = "2.0"
 log = "0.4.20"
 tokio = { workspace = true }
+futures = { version = "0.3.30", default-features = false, features = ["std"] }
+ctrlc = "3.4.5"
 
 [lints]
 workspace = true
