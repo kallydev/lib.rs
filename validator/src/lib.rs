@@ -269,7 +269,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
 
 async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16) {
     for richdep in dependencies {
-        if let Ok(req) = richdep.dep.req().parse() {
+        if let Ok(req) = richdep.dep.req().parse::<VersionReq>() {
             let package = richdep.package.as_str();
             let origin = richdep.origin();
             match package {
@@ -287,6 +287,10 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                 },
                 "file" => {
                     warnings.insert(Warning::ObsoleteDependency(origin, "std::fs::read is in the standard library".into()));
+                    continue;
+                },
+                "time" if !req.matches(&"0.3.36".parse().unwrap()) => {
+                    warnings.insert(Warning::OutdatedDependency(origin, richdep.dep.req().into(), 100));
                     continue;
                 },
                 _ => {},
