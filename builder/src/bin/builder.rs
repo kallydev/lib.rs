@@ -8,8 +8,11 @@ mod parse;
 
 use crate::dockerize::DOCKERFILE_COMMON;
 use crate::dockerize::chownperm;
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet as HashSet;
 use dockerize::Mount;
+use util::SmolStr;
 use crate::clippy_builder::clippy_builds;
 use crate::dockerize::{Docker, Line};
 use crate_db::builddb::{BuildDb, ClippyDb, Compat, CompatRanges, RustcMinorVersion, SetCompatMulti};
@@ -132,6 +135,8 @@ async fn main() -> Result<(), anyhow::Error> {
 struct CompatBuilder {
     docker: Docker,
     job_inputs_root: PathBuf,
+    /// Lockfile: rustc -> package -> version
+    built_crates: Mutex<FxHashMap<u16, FxHashMap<String, SemVer>>>,
 }
 
 async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn Iterator<Item = &Crate>) -> Result<(), anyhow::Error> {
@@ -140,6 +145,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
     let mut builder = CompatBuilder {
         docker: Docker::new("rustesting2", TEMP_JUNK_DIR.into()),
         job_inputs_root: Path::new(TEMP_JUNK_DIR).join("job_inputs"),
+        built_crates: Mutex::default(),
     };
     builder.prepare_docker()?;
 
@@ -446,6 +452,13 @@ fn run_and_analyze_versions(&self, db: &BuildDb, versions: &[CrateToRun]) -> Res
                         let origin = Origin::from_crates_io_name(&crate_name);
                         let rustc_version = rustc_override.unwrap_or(rustc_version);
 
+                        if new_compat == Compat::VerifiedWorks {
+                            self.built_crates.lock()
+                                .entry(rustc_version).or_insert_with(Default::default)
+                                // always overwrite with the most recent, because it's best if it matches cache
+                                .insert(crate_name, crate_version.clone());
+                        }
+
                         to_set.entry((rustc_version, origin, crate_version, reason))
                             .and_modify(|existing_compat: &mut Compat| {
                                 if new_compat.is_better(existing_compat) {
@@ -539,6 +552,22 @@ fn do_builds(&self, versions: &[CrateToRun], out_chan: crossbeam_channel::Sender
         }
         debug!("{}", cargo_toml);
         std::fs::write(dir.join("Cargo.toml"), cargo_toml)?;
+
+        // Fill the lockfile with versions that have built okay
+        // this speeds up subsequent builds (cache) and makes them more reliable (compat)
+        if let Some(built_crates) = self.built_crates.lock().get(&c.rustc_ver) {
+            let mut cargo_lock = String::new();
+            use std::fmt::Write;
+            for (name, version) in built_crates.iter().take(1000) {
+                write!(&mut cargo_lock, "
+[[package]]
+name = \"{name}\"
+version = \"{version}\"
+source = \"registry+https://github.com/rust-lang/crates.io-index\"
+")?;
+            }
+            std::fs::write(dir.join("Cargo.lock"), cargo_lock)?;
+        }
     }
 
     let script = format!(r##"
