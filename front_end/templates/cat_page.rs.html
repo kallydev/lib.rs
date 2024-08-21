@@ -64,6 +64,9 @@
                     @p.count @if p.sort_order == SortOrder::Recency { latest } crates @if p.sort_order == SortOrder::Popularity { by downloads }
                 }
               </li>
+              @if p.main_page_nav {
+                <li><a href="/dash">Maintainer Dashboard</a></li>
+              }
               @if !p.main_page_nav && p.cat.slug != "cryptography::cryptocurrencies" {
                 <li class="sort-by"><span>Sort:
                 @if p.sort_order == SortOrder::Quality { <b>Best</b> } else { <a rel="canonical" href="@url.category(p.cat, SortOrder::Quality)">Best</a> }
