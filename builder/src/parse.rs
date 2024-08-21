@@ -1066,6 +1066,9 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     else if desc.ends_with("]>` is not an iterator") && desc.contains("Box<[") {
                         findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
                     }
+                    else if desc.starts_with("cannot find function `size_of` in this scope") {
+                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::BrokenDeps, desc.into()));
+                    }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||
                         desc.starts_with("`#![feature]` may not be used on the stable release") ||
