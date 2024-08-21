@@ -270,20 +270,20 @@ async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult
                 Warning::NoReadmeInRepo(url) => (
                     if k.readme().is_some() {LOW} else {HI},
                     "README missing from the repository".into(),
-                    format!("We've searched {url_esc} and could not find a README file there.", url_esc = markdown_escape(url.into_string())).into(), None),
+                    format!("We've searched `{url_esc}` and could not find a README file there.", url_esc = markdown_escape(url.into_string())).into(), None),
                 Warning::EscapingReadmePath(path) => (
                     if k.readme().is_some() {LOW} else {HI},
                     "Buggy README path".into(),
-                    format!("The non-local path to readme specified as '{path_esc}' exposes a bug in Cargo. Please use a path inside the crate's directory. Symlinks are okay. Please verify the change doesn't break any repo-relative URLs in the README.", path_esc = markdown_escape(path.into_string())).into(), None),
+                    format!("The non-local path to readme specified as `{path_esc}` exposes a bug in Cargo. Please use a path inside the crate's directory. Symlinks are okay. Please verify the change doesn't break any repo-relative URLs in the README.", path_esc = markdown_escape(path.into_string())).into(), None),
                 Warning::ErrorCloning(url) => {
                     extended_desc = Some("At the moment we only support git, and attempt fetching when we index a new release. Cloning is necessary for lib.rs to gather data that is missing on crates.io, e.g. to correctly resolve relative URLs in README files, which depend on repository layout and non-standard URL schemes of repository hosts.");
                     (MED,
                         "Could not fetch repository".into(),
-                        format!("We've had trouble cloning git repo from {url_esc}", url_esc = markdown_escape(url.into_string())).into(), None)
+                        format!("We've had trouble cloning git repo from `{url_esc}`", url_esc = markdown_escape(url.into_string())).into(), None)
                 },
                 Warning::BrokenLink(kind, url) => {
                     (LOW, format!("Broken link to {kind}").into(),
-                        format!("We did not get a successful HTTP response from {url_esc} (these checks are cached, so the problem may have been temporary)", url_esc = markdown_escape(url.into_string())).into(), None)
+                        format!("We did not get a successful HTTP response from `{url_esc}` (these checks are cached, so the problem may have been temporary)", url_esc = markdown_escape(url.into_string())).into(), None)
                 },
                 Warning::BadCategory(name) => {
                     let name_esc = markdown_escape(name.into_string());
@@ -491,7 +491,7 @@ status = \"deprecated\"
                     let repo_url = repo.map_or(Cow::Borrowed("the crate's repo (which you need to specify)"), |r| r.project_url.into());
                     let repo_url_esc = markdown_escape(repo_url);
                     (HI, "Could not find the crate in the repository".into(),
-                        format!("Make sure the main branch of {repo_url_esc} contains the `Cargo.toml` for the crate. If you have forked the crate, change the repository property in `Cargo.toml` to your fork's URL.").into(), None)
+                        format!("Make sure the main branch of `{repo_url_esc}` contains the `Cargo.toml` for the crate. If you have forked the crate, change the repository property in `Cargo.toml` to your fork's URL.").into(), None)
                 },
                 Warning::VCSInfoMissing => {
                     extended_desc = Some("To protect against supply chain attacks similar to [CVE-2024-3094](https://tukaani.org/xz-backdoor/), lib.rs will soon start flagging non-reproducible packages without public source code as suspicious. Currently only git repositories are supported (but may be hosted anywhere, not just GitHub). If you'd like a different SCM supported, please file a feature request.");
