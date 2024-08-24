@@ -855,6 +855,11 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.contains("gcc::Config") || // min-versions
                         desc.contains("non-Apple OS") ||
                         desc.contains("non-Windows OS") ||
+                        desc.contains("only supported on Apple targets") ||
+                        desc.contains("only supported on Windows targets") ||
+                        desc.contains("only available on macOS targets") ||
+                        desc.contains("only available on Windows targets") ||
+                        desc.contains("unresolved import `windows::core`") ||
                         desc.contains(" in `winapi`") || // we can't test windows
                         desc.contains("error: failed to create directory") || // perms bork
                         desc.contains("could not execute process `/home/") || // mysterious docker fs failure
