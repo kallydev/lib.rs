@@ -1131,12 +1131,14 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
             } else if line.contains("cannot be built because it requires rustc") {
                 some_deps_broken = true;
                 last_broken_manifest_crate = None;
-                let pattern = Regex::new(r"package `([^ ]+) v([^` ]+)` cannot be built because it requires rustc 1.([0-9]+)[^ ]* or newer, while the currently active rustc version is 1.").expect("regex syntax2");
+                let pattern = Regex::new(r"package `([^ ]+) v([^` ]+)` cannot be built because it requires rustc 1.([0-9]+)[^ ]* or newer").expect("regex syntax2");
                 if let Some(cap) = pattern.captures(line) {
                     if let Ok(ver) = SemVer::parse(&cap[2]) {
                         let rustc_version: u16 = cap[3].parse().expect("cargo rustc ver?");
                         findings.crates.insert((Some(rustc_version - 1), cap[1].to_string(), ver, Compat::DefinitelyIncompatible, line.into()));
                     }
+                } else {
+                    log::warn!("parser failure: {line}");
                 }
             }
         }
@@ -1196,7 +1198,8 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
     // this is slightly inaccurate, because we don't know if older deps would work
     // but not marking it as failure makes builder retry the crate over and over again
     let has_toplevel_crate_compat = findings.crates.iter().any(|c| c.1 == top_level_crate_name);
-    some_deps_broken = some_deps_broken || findings.crates.iter().any(|c| c.0.is_none() && !c.3.successful());
+    let some_deps_certainly_broken = findings.crates.iter().any(|c| c.0.is_some() && c.3 == Compat::DefinitelyIncompatible);
+    some_deps_broken = some_deps_broken || some_deps_certainly_broken || findings.crates.iter().any(|c| c.0.is_none() && !c.3.successful());
     if !has_toplevel_crate_compat && some_deps_broken {
         let reason = findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
             if c.successful() { return None; }
@@ -1204,9 +1207,9 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 (Some(build), Some(other)) if other < build => return None,
                 _ => {},
             };
-            Some(format!("{name}@{ver}: {reason}"))
+            Some(format!("{name}@{ver}: {reason}?? ({top_level_crate_name} c={some_deps_certainly_broken})"))
         }).collect::<Vec<_>>().join("\n");
-        findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver, Compat::BrokenDeps, reason));
+        findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver, if some_deps_certainly_broken { Compat::BrokenDepsLikely } else { Compat::BrokenDeps }, reason));
     }
     Ok(findings)
 }

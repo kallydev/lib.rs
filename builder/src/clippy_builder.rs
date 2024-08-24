@@ -348,6 +348,9 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
             if message.ends_with("_t`") || message.contains("::os::") {
                 code.push_str(" ffi");
             }
+            else if message.contains("Box<dyn") {
+                code.push_str(" dyn");
+            }
         },
         "unused_imports" => {
             if let Some(item) = message.strip_prefix("the item `") {

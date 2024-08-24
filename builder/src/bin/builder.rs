@@ -30,11 +30,10 @@ use std::time::Duration;
 use std::time::Instant;
 use util::pick_top_n_unstable_by;
 
-const CONCURRENCY: u8 = 7; // builds in parallel
+const CONCURRENCY: u8 = 8; // builds in parallel
 
-
-const MAX_OLD_VERSIONS: usize = 2;
-const MAX_TARBALL_CHECKS: usize = 0;
+const MAX_OLD_VERSIONS: usize = 4;
+const MAX_TARBALL_CHECKS: usize = 1;
 
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 80;
 const DOCKERFILE_PRELUDE: &str = r#"
@@ -57,6 +56,9 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     73+1,
     75+1,
     77+1,
+    71,
+    64,
+    63,
 ];
 
 struct ToCheck {

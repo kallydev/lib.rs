@@ -353,6 +353,7 @@ const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
         "unnecessary_mut_passed",
         "from_over_into",
         "new_ret_no_self",
+        "mutable_key_type",
         "single_element_loop",
         "format_collect",
         "assertions_on_constants",
@@ -425,7 +426,6 @@ const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
         "redundant_feature_names",
         "option_map_or_none",
         "reserve_after_initialization",
-        "mutable_key_type",
         "filter_map_bool_then",
         "cast_abs_to_unsigned",
         "missing_transmute_annotations",
@@ -543,6 +543,7 @@ const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
         "non_upper_case_globals",
         "redundant_semicolons",
         "iter_skip_next",
+        "trivial_casts dyn",
     ],
     // harmless
     &[
