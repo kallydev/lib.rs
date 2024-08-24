@@ -2328,7 +2328,7 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn crates_io_all_rev_deps_counts(&self) -> KResult<StatsHistogram> {
+    pub fn crates_io_all_rev_deps_counts(&self) -> KResult<StatsHistogram> {
         let index = self.index()?;
         let stats = index.deps_stats()?;
         let mut tmp = HashMap::default();
@@ -2461,9 +2461,9 @@ impl KitchenSink {
         Ok(Some(VersionPopularity { pop, matches_latest, lost_popularity, deprecated }))
     }
 
-    #[inline]
-    pub async fn crate_all_owners(&self) -> KResult<Vec<CrateOwnerStat>> {
-        self.crate_db.crate_all_current_owners().kontext("Failed querying db for cached crate owners")
+    pub fn crate_all_owners(&self) -> KResult<Vec<CrateOwnerStat>> {
+        block_in_place("allown", || self.crate_db.crate_all_current_owners())
+            .kontext("Failed querying db for cached crate owners")
     }
 
     /// "See also"
@@ -3583,9 +3583,9 @@ impl KitchenSink {
     }
 
     #[cold]
-    pub async fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
+    pub fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
-        spawn_blocking(move || {
+        block_in_place("allcomp", move || {
             let mut all = db.get_all_compat_by_crate().map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             // TODO: apply rustc_release_from_date
             all.par_iter_mut().for_each(|(_, v)| {
@@ -3593,7 +3593,7 @@ impl KitchenSink {
                 BuildDb::postprocess_compat_optimistic_lax_msrv(v, 12);
             });
             Ok(all)
-        }).await?
+        })
     }
 
     fn build_db(&self) -> Result<Arc<BuildDb>, KitchenSinkErr> {

@@ -113,19 +113,25 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
     let end = Utc::now().date_naive() - chrono::Duration::try_days(2).unwrap();
 
-    let (categories, recent_crates, all_owners, compat_data) = futures::try_join!(
+    let (categories, recent_crates) = futures::try_join!(
         category_stats(kitchen_sink),
         Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend)).map_err(anyhow::Error::from),
-        kitchen_sink.crate_all_owners().map_err(anyhow::Error::from),
-        kitchen_sink.all_crate_compat().map_err(anyhow::Error::from),
     )?;
 
-    let (total_owners_at_month, hs_owner_crates) = owner_stats(kitchen_sink, &all_owners, start)?;
-    let (rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent) = block_in_place("rstats", move || {
-        recent_rustc_stats(start, end, recent_crates, compat_data)
-    })?;
+    let ((ostats, rev_deps), (rustc_stats, dl)) = rayon::join(
+        || rayon::join(
+            || block_in_place("owner_stats", || owner_stats(kitchen_sink, &kitchen_sink.crate_all_owners()?, start)),
+            || block_in_place("rev_deps", || kitchen_sink.crates_io_all_rev_deps_counts())),
+        || rayon::join(
+            || block_in_place("rustc_stats", || recent_rustc_stats(start, end, recent_crates, kitchen_sink.all_crate_compat()?)),
+            || block_in_place("all-dl", || downloads_over_time(start, end, kitchen_sink)),
+    ));
+    let (total_owners_at_month, hs_owner_crates) = ostats?;
+    let (rustc_stats_all, rustc_stats_recent_num, rustc_stats_recent) = rustc_stats?;
+    let dl = dl?;
+    let rev_deps = rev_deps?;
+
     let rustc_usage = kitchen_sink.get_rust_usage_crates_io_stats().map(make_rustc_usage_chart);
-    let dl = block_in_place("dl-total", || downloads_over_time(start, end, kitchen_sink))?;
 
     assert!(dl.len() >= 52 * 2);
     let this_year = &dl[dl.len() - 52..];
@@ -155,7 +161,6 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         bucket_labels: hs_deps1.bucket_labels.split_off(10),
     };
 
-    let rev_deps = kitchen_sink.crates_io_all_rev_deps_counts().await?;
     let mut hs_rev_deps = Histogram::new(rev_deps, true,
         &[0,1,2,5,15,50,100,300,1000,2500,5000,10000,20000,50000],
         |n| if n > 2 {format!("≥{n}")} else {n.to_string()});

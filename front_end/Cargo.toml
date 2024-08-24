@@ -51,6 +51,7 @@ rustc-hash = "2.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
 itertools.workspace = true
 hex = "0.4.3"
+rayon = "1.10.0"
 
 [lints]
 workspace = true
