@@ -288,7 +288,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
                         warn!("Build failed {crate_origin:?} {message:?}\n\n");
                         &mut res.errors
                     } else { &mut res.warnings };
-                    let (code, message_text) = deaggregate_compiler_message(code, message.message.take().unwrap_or_default(), message.span_text());
+                    let (code, message_text) = deaggregate_compiler_message(&crate_origin, code, message.message.take().unwrap_or_default(), message.span_text());
                     if code.is_empty() {
                         return Ok(());
                     }
@@ -334,7 +334,7 @@ fn edition_incompatible_rustc(ed: u16) -> Option<u16> {
 
 // ptr_arg split for &mut, especially &mut String vs &mut str
 
-fn deaggregate_compiler_message(mut code: String, mut message: String, span: Option<&str>) -> (String, String) {
+fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: String, span: Option<&str>) -> (String, String) {
     match code.as_str() {
         "missing_docs" => {
             if let Some(ty) = message.strip_prefix("missing documentation for ") {
@@ -398,6 +398,12 @@ fn deaggregate_compiler_message(mut code: String, mut message: String, span: Opt
             if let Some(kind) = message.split(' ').next() {
                 code.push(' ');
                 code.push_str(kind);
+            }
+        },
+        "clippy::cargo_common_metadata" => {
+            if !message.as_ascii_lowercase().contains(origin.package_name_icase().as_ascii_lowercase()) {
+                // clippy complains about missing metadata of wrong packages?
+                code.clear();
             }
         },
         "deprecated" => {
