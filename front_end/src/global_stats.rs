@@ -539,7 +539,7 @@ fn cat_slugs(sub: &'static CategoryMap) -> Vec<TreeBox> {
             label: c.name.to_string(),
             title: c.name.to_string(),
             count: 0,
-            weight: 0.,
+            owners: 0,
             bounds: treemap::Rect::new(),
             color: SmolStr::new(),
             font_size: 12.,
@@ -558,7 +558,7 @@ pub struct TreeBox {
     /// SVG fill
     pub color: SmolStr,
     pub count: u32,
-    pub weight: f64,
+    pub owners: u32,
     pub bounds: treemap::Rect,
     pub sub: Vec<TreeBox>,
 }
@@ -573,7 +573,7 @@ impl TreeBox {
 }
 
 impl treemap::Mappable for TreeBox {
-    fn size(&self) -> f64 { self.weight }
+    fn size(&self) -> f64 { self.owners as _ }
     fn bounds(&self) -> &treemap::Rect { &self.bounds }
     fn set_bounds(&mut self, b: treemap::Rect) { self.bounds = b; }
 }
@@ -601,7 +601,7 @@ fn prepare_category_roots() -> Vec<TreeBox> {
             font_size: 0.,
             color: SmolStr::new(),
             count: 0,
-            weight: 0.,
+            owners: 0,
             bounds: Rect::new(),
             sub,
         }
@@ -677,19 +677,20 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
 
     // first layout of top-level boxes (won't be used for anything other than second layout)
     for top in &mut roots {
-        let (count, weight) = if top.label.is_empty() { (0, 0.) } else { kitchen_sink.category_crate_count(&top.cat.slug).await? };
+        let (count, owners) = if top.label.is_empty() { (0, None) } else { kitchen_sink.category_crate_count(&top.cat.slug).await? };
         top.count = count;
-        top.weight = weight;
+        top.owners = owners.unwrap_or(count/2);
 
         let mut top_copy = top.clone();
         top_copy.sub = Vec::new();
 
         for i in &mut top.sub {
-            let (count, weight) = kitchen_sink.category_crate_count(&i.cat.slug).await?;
+            let (count, owners) = kitchen_sink.category_crate_count(&i.cat.slug).await?;
+            let owners = owners.unwrap_or(count / 2);
             i.count = count;
-            i.weight = weight;
+            i.owners = owners;
             top.count += i.count;
-            top.weight += i.weight;
+            top.owners += i.owners;
             assert!(i.sub.is_empty());
         }
         if top_copy.count > 0 {

@@ -461,7 +461,7 @@ pub struct KitchenSink {
     user_db: user_db::UserDb,
     pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
-    category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, f64)>>>,
+    category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, u32)>>>,
     top_crates_cached: Mutex<HashMap<(Box<str>, SortOrder), Arc<DoubleCheckedCell<CachedCategory>>>>,
     top_crates_cached_long: TempCache<Vec<Origin>, (Box<str>, SortOrder)>,
     prewarm_complete: AtomicBool,
@@ -5289,15 +5289,15 @@ impl KitchenSink {
         self.crate_db.most_downloaded_crates(limit).kontext("Most downloaded crates stats")
     }
 
-    /// raw number, despammed weight
+    /// raw number of crates, and number of unique owners
     #[tracing::instrument(level = "debug", skip_all)]
     #[inline(never)]
-    pub async fn category_crate_count(&self, slug: &str) -> Result<(u32, f64), KitchenSinkErr> {
+    pub async fn category_crate_count(&self, slug: &str) -> Result<(u32, Option<u32>), KitchenSinkErr> {
         if slug == "uncategorized" {
-            return Ok((500, 0.));
+            return Ok((500, None));
         }
         if slug == "std" {
-            return Ok((self.index()?.crates_io_crates()?.len() as u32, 0.));
+            return Ok((self.index()?.crates_io_crates()?.len() as u32, None));
         }
         self.category_crate_counts
             .get_or_init(async { match self.crate_db.category_crate_counts() {
@@ -5311,7 +5311,9 @@ impl KitchenSink {
             .as_ref()
             .ok_or(KitchenSinkErr::CategoryQueryFailed)
             .and_then(|h| {
-                h.get(slug).copied().ok_or_else(|| {
+                h.get(slug).map(|&(cnt, aut)| {
+                    (cnt, Some(aut))
+                }).ok_or_else(|| {
                     KitchenSinkErr::CategoryNotFound(slug.to_string())
                 })
             })

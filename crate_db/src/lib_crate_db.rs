@@ -991,13 +991,16 @@ impl CrateDb {
         })
     }
 
-    /// Number of crates in every category
-    pub fn category_crate_counts(&self) -> FResult<HashMap<String, (u32, f64)>> {
+    /// Number of crates and unique authors in every category
+    pub fn category_crate_counts(&self) -> FResult<HashMap<String, (u32, u32)>> {
         self.with_read("category_crate_counts", |conn| {
             let mut q = conn.prepare(r#"
-                SELECT c.slug, count(*), sum(rank_weight) FROM categories c GROUP BY c.slug
+                SELECT c.slug, COUNT(DISTINCT a.crate_id) as crates, COUNT(DISTINCT a.github_id) as authors
+                    FROM author_crates2 a
+                    JOIN categories c USING (crate_id)
+                    GROUP by c.slug;
             "#).map_err(|e| Error::Db(e, "ccc"))?;
-            let q = q.query_map([], |row| -> Result<(String, (u32, f64))> {
+            let q = q.query_map([], |row| -> Result<(String, (u32, u32))> {
                 Ok((row.get_unwrap(0), (row.get_unwrap(1), row.get_unwrap(2))))
             })?.filter_map(|r| r.map_err(|e| error!("counts: {}", e)).ok());
             Ok(q.collect())

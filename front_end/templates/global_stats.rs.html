@@ -154,7 +154,7 @@
 
     <section id="categories">
         <h2>Categories</h2>
-        <p>Number of crates in each category. Area is proportional to the number of crates weighed by their ranking (reduces spam). Colors are only for decoration.</p>
+        <p>Number of crates in each category. The area is proportional to the number of distinct crate owners publishing in each category. Colors are only for decoration.</p>
         <svg viewBox="0 0 1000 600" width=1000 height=600 style="width:100%; margin: 1em auto 0">
             <style>
             rect.cat @{stroke: white;@}
@@ -164,17 +164,17 @@
             </style>
             @for b in &stats.categories {
                 <rect class="cat" fill="@b.color" fill-opacity="0.7" x=@b.bounds.x y=@b.bounds.y width=@b.bounds.w height=@b.bounds.h>
-                    <title>@b.title (@b.count)</title></rect>
+                    <title>@b.title (@b.count crates, @b.owners authors)</title></rect>
                 <a href="@url.category(&b.cat, Default::default())">
                 @for (i, w) in b.label.lines().enumerate() {<text
                     font-size="@b.font_size" fill="black" stroke="none" x="@(b.bounds.x + 3.)" y="@b.line_y(i)"
-                    text-anchor=start><title>@b.title (@b.count)</title>@w
+                    text-anchor=start><title>@b.title (@b.count crates, @b.owners authors)</title>@w
 </text>}
                 </a>
                 @if b.can_fit_count() {
                     <text font-size="@(b.font_size.min(10.5))" fill="black" opacity="0.5" stroke="none"
                     x="@(b.bounds.x + 3.)" y="@b.line_y(b.label.lines().count())"
-                                    text-anchor=start>@b.count</text>
+                                    text-anchor=start>@b.count <title>@b.count crates, @b.owners authors</title></text>
                 }
             }
         </svg>
