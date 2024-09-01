@@ -33,7 +33,7 @@ pub use crate::search_page::*;
 pub use crate::urler::Urler;
 use rustc_hash::FxHashSet as HashSet;
 use anyhow::Context;
-use blocking::{awatch, block_in_place};
+use blocking::{awatch, ablock_in_place};
 use categories::Category;
 use chrono::prelude::*;
 use futures::future::join_all;
@@ -336,7 +336,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         std::cmp::Reverse(all.versions().iter().map(|v| v.created_at).max())
     });
 
-    block_in_place("trendhtml", move || {
+    ablock_in_place("trendhtml", move || {
         let urler = Urler::new(None);
         templates::trending_html(out, &Page {
             title: "New and trending crates".to_owned(),
@@ -347,7 +347,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
             critical_css_dev_url: Some("/home.css"),
             ..Default::default()
         }, &trending, &updated, &urler, renderer)
-    })?;
+    }).await?;
     Ok(())
 }
 

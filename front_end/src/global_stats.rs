@@ -1,6 +1,6 @@
 use crate::{templates, Page, Urler};
 use rustc_hash::FxHashMap as HashMap;
-use blocking::block_in_place;
+use blocking::{ablock_in_place, block_in_place};
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;
 use futures::TryFutureExt;
@@ -248,7 +248,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         rustc_usage,
     };
 
-    block_in_place("globhtml", move || {
+    ablock_in_place("globhtml", move || {
         let urler = Urler::new(None);
         templates::global_stats_html(out, &Page {
             title: "State of the Rust/Cargo crates ecosystem".to_owned(),
@@ -259,7 +259,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
             critical_css_dev_url: Some("/globalstats.css"),
             ..Default::default()
         }, &dl, &stats, &urler)
-    })?;
+    }).await?;
     Ok(())
 }
 

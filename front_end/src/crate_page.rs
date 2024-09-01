@@ -160,8 +160,8 @@ impl<'a> CratePage<'a> {
 
         let deprecation_reason = kitchen_sink.is_marked_deprecated_reason(origin);
 
-        let crev_reviews = blocking::block_in_place("%r", || kitchen_sink.reviews_for_crate(origin));
-        let advisories = blocking::block_in_place("%R", || kitchen_sink.advisories_for_crate(origin)).unwrap_or_default();
+        let crev_reviews = blocking::ablock_in_place("%r", || kitchen_sink.reviews_for_crate(origin)).await;
+        let advisories = blocking::ablock_in_place("%R", || kitchen_sink.advisories_for_crate(origin)).await.unwrap_or_default();
         let semver: SemVer = ver.version_semver()?;
         let is_unmaintained = deprecation_reason.as_deref() == Some("description-unmaintained") || kitchen_sink.is_unmaintained_in_advisories(origin, &advisories, &crev_reviews, &semver).unwrap_or(false);
         let advisory = advisories.into_iter()
@@ -219,7 +219,7 @@ impl<'a> CratePage<'a> {
         });
 
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
-        let dependents_stats = blocking::block_in_place("fdso", || stats.crates_io_full_dependents_stats_of(origin).cloned());
+        let dependents_stats = blocking::ablock_in_place("fdso", || stats.crates_io_full_dependents_stats_of(origin).cloned()).await;
         let mut page = Self {
             is_obsolete,
             up_to_date_class_cache: HashMap::default(),

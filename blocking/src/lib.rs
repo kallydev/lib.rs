@@ -14,6 +14,14 @@ type LockMap = HashMap<String, VecDeque<Weak<Instant>>>;
 static ACTIVE_WORK: Mutex<Option<LockMap>> = Mutex::new(None);
 
 
+pub fn ablock_in_place<F, R>(label: impl Display, cb: F) -> impl Future<Output=R> where F: Send + FnOnce() -> R {
+    let l = label.to_string();
+    async move {
+        tokio::task::yield_now().await;
+        block_in_place(l, cb)
+    }
+}
+
 pub fn block_in_place<F, R>(label: impl Display, cb: F) -> R where F: FnOnce() -> R {
     let mut label = label.to_string();
     label.push('!');

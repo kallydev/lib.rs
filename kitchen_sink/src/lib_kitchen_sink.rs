@@ -27,7 +27,7 @@ use parking_lot::RwLockWriteGuard;
 use std::panic::RefUnwindSafe;
 use std::panic::UnwindSafe;
 use std::sync::atomic::AtomicU32;
-use blocking::block_in_place;
+use blocking::{ablock_in_place, block_in_place};
 use tokio::time::Instant;
 use udedokei::synscrape::extract_idents_enabled_by_features;
 use util::CowAscii;
@@ -560,7 +560,7 @@ impl KitchenSink {
             warn!("There are already {prev} instances of KitchenSink");
         }
 
-        block_in_place("kinit", move || Ok(Self {
+        ablock_in_place("kinit", move || Ok(Self {
             crev,
             vet: DoubleCheckedCell::new(),
             rustsec: Default::default(),
@@ -598,7 +598,7 @@ impl KitchenSink {
             crate_clippy_db: OnceCell::new(),
             event_log: EventLog::new(data_path.join("event_log.db")).kontext("events")?,
             data_path: data_path.into(),
-        }))
+        })).await
     }
 
     fn assert_exists(path: PathBuf) -> Result<PathBuf, KitchenSinkErr> {
@@ -3419,13 +3419,13 @@ impl KitchenSink {
         let u = Box::pin(self.gh.user_by_login(wanted_github_login).map_err(Arc::new)).await
             .map_err(|e| { error!("gh user {wanted_github_login}: {e}"); e })?; // errs on 404
         if let Some(u) = &u {
-            block_in_place(wanted_github_login, || {
+            ablock_in_place(wanted_github_login, || {
                 if !u.login.eq_ignore_ascii_case(wanted_github_login) {
                     let _ = self.user_db.index_outdated_login(wanted_github_login, u.id.into());
                 }
                 let _ = self.user_db.index_user(u, None, None, SystemTime::now() - Duration::from_secs(3600*24*7), false) // cache length of gh.user_by_login
                     .map_err(|e| error!("index user {wanted_github_login}: {e} {u:?}"));
-            });
+            }).await;
         }
         debug!("{wanted_github_login} fetched user {:?}", u);
         Ok(u)
@@ -4889,7 +4889,7 @@ impl KitchenSink {
         running()?;
         self.crate_db.index_crate_all_owners(&all_owners, date_of_file)?;
 
-        block_in_place("all owners u", || {
+        ablock_in_place("all owners u", || {
             let user_iter = all_owners.iter().flat_map(|(_, owners)| owners.iter().filter_map(|o| {
                 Some(User {
                     id: o.github_id?,
@@ -4916,9 +4916,9 @@ impl KitchenSink {
                 }
             }
             self.user_db.index_users(&batch, date_of_file.into(), true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))
-        })?;
+        }).await?;
         running()?;
-        block_in_place("all owners i", move || {
+        ablock_in_place("all owners i", move || {
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
                 if o.kind != OwnerKind::User {
                     return None;
@@ -4931,7 +4931,7 @@ impl KitchenSink {
                 Some((String::from(name).into(), owners))
             }))?;
             Ok(())
-        })
+        }).await
     }
 
     // Sorted from the top, returns origins
