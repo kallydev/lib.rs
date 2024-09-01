@@ -401,7 +401,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             }
         },
         "clippy::cargo_common_metadata" => {
-            if !message.as_ascii_lowercase().contains(origin.package_name_icase().as_ascii_lowercase()) {
+            if !message.as_ascii_lowercase().contains(&*origin.package_name_icase().as_ascii_lowercase()) {
                 // clippy complains about missing metadata of wrong packages?
                 code.clear();
             }
@@ -729,12 +729,29 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
 
     let mut ideal_batch_size = 20;
 
-    for c in all_crates {
+    let mut to_retry = Vec::new();
+    let mut todo = Vec::with_capacity(1000);
+
+    loop {
+        while let Some(c) = all_crates.next() {
+            let Some(v) = c.highest_normal_version() else {
+                continue;
+            };
+
+            todo.push(v);
+            if todo.len() < 2000 {
+                continue;
+            }
+        }
         running()?;
 
-        let Some(v) = c.highest_normal_version() else {
-            continue;
-        };
+        if todo.is_empty() {
+            assert!(all_crates.next().is_none());
+            break;
+        }
+
+        // maybe it'll group related crates together?
+        todo.sort_by(|a,b| a.name().cmp(b.name()));
 
         if crate::out_of_disk_space() {
             error!("Stopping early due to disk space");
@@ -743,22 +760,34 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             anyhow::bail!("disk space");
         }
 
-        if !batch.add(v).await.inspect_err(|e| error!("Error adding to batch {}: {e}", v.name())).unwrap_or(false) {
-            log::trace!("ignored https://lib.rs/compat/{}", v.name());
-            continue;
-        };
+        while let Some(v) = todo.pop() {
+            if !batch.add(v).await.inspect_err(|e| error!("Error adding to batch {}: {e}", v.name())).unwrap_or(false) {
+                log::trace!("ignored https://lib.rs/compat/{}", v.name());
+                continue;
+            };
+            to_retry.push(v);
 
-        if batch.batch.len() < ideal_batch_size {
-            continue;
-        }
+            if batch.batch.len() < ideal_batch_size {
+                continue;
+            }
 
-        info!("Will build https://lib.rs/crates/{}@{} ({} total)", v.name(), v.version(), batch.batch.len());
-        let was_ok = batch.start_build(&docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
-        if !was_ok && ideal_batch_size > 5 {
-            let _ = batch.add(v).await; // try the same crate again
-            ideal_batch_size /= 2;
-        } else if ideal_batch_size < 20 {
-            ideal_batch_size += 3;
+            info!("Will build https://lib.rs/crates/{}@{} ({} total)", v.name(), v.version(), batch.batch.len());
+            let was_ok = batch.start_build(&docker, &jobs_dir, &crates, &clippy_db, &build_db).await?;
+            if was_ok {
+                to_retry.clear();
+            } else {
+                to_retry.shuffle(&mut thread_rng());
+                to_retry.truncate(to_retry.len()/2);
+                for v in &to_retry {
+                    debug!("will retry {}@{}", v.name(), v.version());
+                }
+                todo.append(&mut to_retry);
+            }
+            if !was_ok && ideal_batch_size > 5 {
+                ideal_batch_size /= 2;
+            } else if ideal_batch_size < 20 {
+                ideal_batch_size += 3;
+            }
         }
     }
     debug!("Last batch finishing");
@@ -793,7 +822,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
             save_batch_results(&results_by_crate, clippy_db, build_db, &mut self.built_versions)?;
             // rebuilding entire large batches wastes too much time
             let mut retries = 0;
-            let retries_max = 1+(list.len()/4).min(5);
+            let retries_max = 1+(list.len()/8).min(3);
 
             let failed_builds: Vec<_> = list.iter().filter_map(|c| {
                 let key = (c.krate.origin().clone(), c.version.clone());

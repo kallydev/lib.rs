@@ -108,6 +108,11 @@ impl CompatRanges {
         self.has_ever_built
     }
 
+    #[must_use]
+    pub fn has_explicit_msrv(&self) -> bool {
+        self.bad.values().any(|c| c.1.as_deref().is_some_and(|reason| reason == "rust-version"))
+    }
+
     /// note that it compiled fine with this version
     pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<String>) {
         if new_compat.successful() {
@@ -150,7 +155,13 @@ impl CompatRanges {
     #[must_use]
     pub fn newest_bad_compat(&self) -> Option<(RustcMinorVersion, Compat)> { self.bad.iter().rev().map(|(&c, v)| (c, v.0)).next() }
 
-    pub fn remove_uncertain_self_failures(&mut self) { self.bad.retain(|_, c| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::BrokenDeps); }
+    pub fn remove_uncertain_self_failures(&mut self) {
+        for c in self.bad.values_mut() {
+            if c.0 != Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible {
+                c.0 = Compat::BrokenDeps;
+            }
+        }
+    }
 
     pub fn normalize(&mut self) {
         // First delete false positives. Cargo has this problem that it fails open when
@@ -195,6 +206,10 @@ impl CompatRanges {
 
     pub fn all_rustc_versions(&self) -> impl Iterator<Item=RustcMinorVersion> + '_ {
         self.ok.keys().copied().chain(self.bad.keys().copied())
+    }
+
+    pub fn all_ok_likely_rustc_versions(&self) -> impl Iterator<Item=RustcMinorVersion> + '_ {
+        self.ok.iter().filter(|(_, c)| c.0 != Compat::MaybeWorks).map(|(&v, _)| v)
     }
 }
 
@@ -311,24 +326,6 @@ impl BuildDb {
         while let Some(row) = rows.next()? {
             Self::append_compat(&mut compat, Self::compat_row(row)?);
         }
-
-        let mut any_version_has_built = false;
-
-        // some crates used 2018 edition without using 2018 features,
-        // allowing very old edition-unaware Rust to compile it.
-        for v in compat.values_mut() {
-            if v.has_ever_built() {
-                any_version_has_built = true;
-            }
-            v.normalize();
-        }
-
-        if !any_version_has_built {
-            // if it never built, it may be garbage data
-            for c in compat.values_mut() {
-                c.remove_uncertain_self_failures();
-            }
-        }
         Ok(compat)
     }
 
@@ -350,11 +347,14 @@ impl BuildDb {
             prev_oldest_ok = c.oldest_ok_likely();
         }
 
+        let mut has_any_build = false;
         // assume that once support for old Rust is dropped, it's not restored
         let mut prev_newest_bad = None;
         for (ver, c) in compat.iter_mut() {
+            has_any_build = has_any_build | c.has_ever_built();
+
             // if it never built, it may be garbage data
-            if !c.has_ever_built() {
+            if !has_any_build {
                 c.remove_uncertain_self_failures();
             }
 
@@ -362,6 +362,7 @@ impl BuildDb {
                 // bad data or unexpected change in compatibility?
                 if prev_bad >= oldest_ok {
                     prev_newest_bad = None;
+                    has_any_build = false;
                 }
             }
 
@@ -376,7 +377,9 @@ impl BuildDb {
             }
 
             // skip over prerelease versions, because breakage during beta may not be indicative of stable versions
-            if ver.pre.is_empty() {
+            if !ver.pre.is_empty() {
+                has_any_build = false;
+            } else {
                 prev_newest_bad = c.newest_bad_compat();
             }
 

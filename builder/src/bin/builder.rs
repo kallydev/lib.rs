@@ -12,7 +12,6 @@ use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use rustc_hash::FxHashSet as HashSet;
 use dockerize::Mount;
-use util::SmolStr;
 use crate::clippy_builder::clippy_builds;
 use crate::dockerize::{Docker, Line};
 use crate_db::builddb::{BuildDb, ClippyDb, Compat, CompatRanges, RustcMinorVersion, SetCompatMulti};
@@ -32,7 +31,7 @@ use util::pick_top_n_unstable_by;
 
 const CONCURRENCY: u8 = 8; // builds in parallel
 
-const MAX_OLD_VERSIONS: usize = 4;
+const MAX_OLD_VERSIONS: usize = 3;
 const MAX_TARBALL_CHECKS: usize = 1;
 
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 80;
@@ -67,6 +66,9 @@ struct ToCheck {
     version: SemVer,
     rustc_compat: CompatRanges,
     is_app: bool,
+    prefer_older_rustc: bool,
+    oldest_ok_rustc_version: Option<RustcMinorVersion>,
+    newest_bad_rustc_version: RustcMinorVersion,
 }
 
 pub(crate) fn out_of_disk_space() -> bool {
@@ -184,7 +186,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
             available_rust_versions.shuffle(&mut rng);
 
             let max_to_waste_trying = (candidates.len() / 2).max(RUST_VERSIONS.len());
-            let versions: Vec<_> = std::iter::from_fn(|| candidates.pop())
+            let (versions_lib, versions_app): (Vec<_>, Vec<_>) = std::iter::from_fn(|| candidates.pop())
             .take(max_to_waste_trying)
             .filter_map(|x| {
                 let max_ver = x.rustc_compat.oldest_ok_certain().map(|v| v-1).unwrap_or(999);
@@ -192,9 +194,9 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                 let lowest_not_bad_yet = x.rustc_compat.newest_bad().map(|v| v+1);
 
                 // cargo install --message-format is v1.58+ :(
-                let upper_limit = x.rustc_compat.oldest_ok().unwrap_or(65);
+                let upper_limit = x.rustc_compat.oldest_ok().unwrap_or(65).min(x.oldest_ok_rustc_version.unwrap_or(999));
                 // don't pick 1.29 as the first choice
-                let lower_limit = x.rustc_compat.newest_bad().unwrap_or(if x.is_app {58} else {55});
+                let lower_limit = x.rustc_compat.newest_bad().unwrap_or(if x.is_app {58} else {55}).max(x.newest_bad_rustc_version);
 
                 // min_ver ignores bad deps, but that often leads it to be stuck on last edition
                 // which is super wasteful
@@ -204,7 +206,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
 
                 let best_ver = if let Some(closes_the_gap) = x.rustc_compat.newest_bad_certain().map(|v| v+1).filter(|&v| Some(v) == x.rustc_compat.oldest_ok()) {
                     closes_the_gap // verify rustc-version
-                } else if x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
+                } else if x.prefer_older_rustc || x.rustc_compat.oldest_ok_certain().is_some() || x.rustc_compat.newest_bad_likely().is_some() {
                     ((upper_limit-1) + (lower_limit+1) * 4)/5 // bias towards lower ver, because lower versions see features from newer versions
                 } else {
                     ((upper_limit-1) + (lower_limit+1))/2
@@ -212,6 +214,9 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
 
                 let origin = Origin::from_crates_io_name(&x.crate_name);
                 let mut existing_info = db.get_compat_raw(&origin).unwrap_or_default();
+
+                // don't keep retrying the same rustc versions for every crate release
+                let already_tried_rust_versions: HashSet<_> = existing_info.iter().map(|inf| inf.rustc_version).collect();
                 existing_info.retain(|inf| inf.crate_version == x.version);
 
                 let possible_rusts = available_rust_versions.iter().enumerate()
@@ -221,12 +226,12 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                 .filter(|&(_, &v)| {
                     !existing_info.iter().any(|inf| inf.rustc_version == v && inf.compat.certainity() > 0)
                 });
-                let maybe_rustc_idx = if !x.rustc_compat.has_ever_built() {
+                let maybe_rustc_idx = if !x.rustc_compat.has_ever_built() && /* has bad uncertain builds */ x.rustc_compat.newest_bad().is_some_and(|n| Some(n) != x.rustc_compat.newest_bad_certain()) {
                     // pick latest to avoid building with a compiler that may not understand new manifest or edition (cargo failures give worse info)
-                    possible_rusts.min_by_key(|&(_, &v)| (i32::from(upper_limit) - i32::from(v)).abs())
+                    possible_rusts.min_by_key(|&(_, &v)| (i32::from(upper_limit) - i32::from(v)).abs() + if v != best_ver && already_tried_rust_versions.contains(&v) { 5 } else { 0 })
                     .map(|(k,v)| { debug!("{}-{} never built, trying latest R.{}", x.crate_name, x.version, v); (k,v) })
                 } else {
-                    possible_rusts.min_by_key(|&(_, &minor)| (i32::from(minor) - i32::from(best_ver)).abs())
+                    possible_rusts.min_by_key(|&(_, &minor)| (i32::from(minor) - i32::from(best_ver)).abs() + if minor != best_ver && already_tried_rust_versions.contains(&minor) { 3 } else { 0 })
                 };
                 let Some((rustc_idx, _)) = maybe_rustc_idx else {
                     debug!("Can't find rust for {}@{}, because it needs r{}-{}, but only got {:?}", x.crate_name, x.version, min_ver, max_ver, available_rust_versions);
@@ -254,17 +259,24 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                     is_app: x.is_app,
                 })
             })
-            .take((RUST_VERSIONS.len() *2/3).min(CONCURRENCY.into())) // max concurrency
-            .collect();
+            .take((RUST_VERSIONS.len() *3/4).min(CONCURRENCY.into())) // max concurrency
+            .partition(|c| !c.is_app);
 
-            eprintln!("\nselected: {}/{} ({})", versions.len(), candidates.len(), versions.iter().take(10).map(|c| format!("{} {}", c.crate_name, c.version)).collect::<Vec<_>>().join(", "));
+            // apps use install
+            for versions in [versions_lib, versions_app] {
+                if versions.is_empty() {
+                    continue;
+                }
+
+                eprintln!("\nselected: {}/{} ({})", versions.len(), candidates.len(), versions.iter().take(10).map(|c| format!("{} {}", c.crate_name, c.version)).collect::<Vec<_>>().join(", "));
+
+                if let Err(e) = builder.run_and_analyze_versions(&db, &versions) {
+                    eprintln!("•• {e}");
+                }
+            }
 
             if candidates.len() > 3000 {
                 candidates.drain(..candidates.len()/2);
-            }
-
-            if let Err(e) = builder.run_and_analyze_versions(&db, &versions) {
-                eprintln!("•• {e}");
             }
         }
         let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry/src"));
@@ -312,6 +324,13 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
 
     let has_anything_built_ok_yet = compat_info.values().any(|c| c.has_ever_built());
 
+    // for all versions (biased towards latest state), to copy results across versions
+    let newest_bad_rustc_version = compat_info.values().filter_map(|c| c.newest_bad()).max().unwrap_or(0);
+    let oldest_ok_rustc_version = compat_info.values()
+        .flat_map(|c| c.all_ok_likely_rustc_versions()) // there can be multiple builds, but oldest being below newest_bad
+        .filter(|&ok_ver| ok_ver > newest_bad_rustc_version)
+        .min();
+
     let mut candidates: Vec<_> = all.versions().iter().rev() // rev() starts from most recent
         .filter(|v| !v.is_yanked())
         .take(MAX_OLD_VERSIONS)
@@ -332,8 +351,10 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             let newest_bad_certain = compat.newest_bad_likely().unwrap_or(0).max(25); // we don't test rust < 25
             let gap = u32::from(oldest_ok.saturating_sub(newest_bad)); // unknown version gap
             let gap_certain = u32::from(oldest_ok_certain.saturating_sub(newest_bad_certain)); // unknown version gap
+            let overall_gap = u32::from(oldest_ok_rustc_version.unwrap_or(oldest_ok).saturating_sub(newest_bad_rustc_version)); // for any ver
             let score = rng.gen_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
                 + gap_certain.min(20)
+                + overall_gap.min(20)
                 + if gap > 4 { gap * 2 } else { gap }
                 + if gap > 10 { gap } else { 0 }
                 + if !has_ever_built && has_failed && has_anything_built_ok_yet { 15 } else { 0 } // unusable data? try fixing first
@@ -352,7 +373,13 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
                 + if idx == 0 { 10 } else { 0 } // prefer latest
                 + 5u32.saturating_sub(idx as u32); // prefer newer
 
+            // lower score if already spent effort testing this one
+            let score = score.saturating_sub(compat.all_rustc_versions().count() as u32);
+
             ToCheck {
+                prefer_older_rustc: idx == 0,
+                oldest_ok_rustc_version,
+                newest_bad_rustc_version,
                 score,
                 version,
                 rustc_compat: compat,
@@ -396,13 +423,15 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
 
     for c in &candidates {
         println!(
-            "{crate_name} {}\t^{}\tinferred={}~{} checked={}~{}",
+            "{crate_name} {}\t^{}\tinferred={}~{} checked={}~{} (x{}) | overall={oldest_ok_rustc_version}-{newest_bad_rustc_version}",
             c.version,
             c.score,
             c.rustc_compat.oldest_ok().unwrap_or(0),
             c.rustc_compat.newest_bad().unwrap_or(0),
             c.rustc_compat.oldest_ok_certain().unwrap_or(0),
-            c.rustc_compat.newest_bad_likely().unwrap_or(0)
+            c.rustc_compat.newest_bad_likely().unwrap_or(0),
+            c.rustc_compat.all_rustc_versions().count(),
+            oldest_ok_rustc_version = oldest_ok_rustc_version.unwrap_or(0),
         );
         for (k, (v, r)) in c.rustc_compat.required_deps() {
             println!(" + {k}@{v} for r{r}");
@@ -454,7 +483,8 @@ fn run_and_analyze_versions(&self, db: &BuildDb, versions: &[CrateToRun]) -> Res
                         let origin = Origin::from_crates_io_name(&crate_name);
                         let rustc_version = rustc_override.unwrap_or(rustc_version);
 
-                        if new_compat == Compat::VerifiedWorks {
+                        // don't lock to 0.x.0 versions, the can be buggy or too old due to minimal-versions
+                        if new_compat == Compat::VerifiedWorks && (crate_version.major != 0 || crate_version.patch != 0) {
                             self.built_crates.lock()
                                 .entry(rustc_version).or_insert_with(Default::default)
                                 // always overwrite with the most recent, because it's best if it matches cache
@@ -572,6 +602,12 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
         }
     }
 
+    let keep_going_flag = if versions.iter().all(|v| v.rustc_ver > 60) {
+        "-Z unstable-options --keep-going"
+    } else {
+        ""
+    };
+
     let script = format!(r##"
         set -euo pipefail
         function yeet {{
@@ -602,14 +638,14 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
                 RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +nightly -Zno-index-update -Zmsrv-policy generate-lockfile || true
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +nightly -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
-                RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
+                RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 {keep_going_flag} --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
                 echo >>"$stdoutfile" "CHECKING $rustver $crate_name $libver (minimal-versions)"
                 printf > Cargo.toml '[package]\nname="_____"\nversion="0.0.0"\n[profile.dev]\ndebug=false\n[dependencies]\n%s = "=%s"\n[dev-dependencies]\nminimal-versions-are-broken="1"\nregex="1.7.2"\n' "$crate_name" "$libver";
                 rm -f Cargo.lock
                 export DOCS_RS=1
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +"$rustver" -Z no-index-update -Z minimal-versions generate-lockfile;
-                RUSTC_BOOTSTRAP=1 timeout 40 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>>"$stderrfile";
+                timeout 40 nice cargo +$rustver {check_command} -j3 --locked --message-format=json >>"$stdoutfile" 2>>"$stderrfile";
             }}
         }}
         for job in {jobs}; do

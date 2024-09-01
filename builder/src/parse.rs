@@ -793,6 +793,16 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (80, "size_of_prelude"),
 (80, "slice_flatten"),
 (80, "split_at_checked"),
+(81, "atomic_bool_fetch_not"),
+(81, "duration_abs_diff"),
+(81, "error_in_core"),
+(81, "fs_try_exists"),
+(81, "hint_assert_unchecked"),
+(81, "io_slice_advance"),
+(81, "panic_hook_info"),
+(81, "panic_info_message"),
+(82, "simd_x86_updates"),
+(82, "stdarch_wasm_relaxed_simd"),
 ];
 
 fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
@@ -850,19 +860,27 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("Current directory is invalid:") ||
                         desc.starts_with("file not found for module") ||
                         desc.starts_with("could not parse/generate dep") ||
+                        desc.starts_with("invalid register `rax`") || // x86 testing on ARM
+                        desc.starts_with("invalid register class `reg_byte`") || // x86 testing on ARM
                         desc.contains("No such file or directory") ||
                         desc.contains("__lazy_static_internal") || // min-versions
                         desc.contains("gcc::Config") || // min-versions
                         desc.contains("non-Apple OS") ||
                         desc.contains("non-Windows OS") ||
+                        desc.contains("'cfg(windows)'") ||
+                        desc.contains("find `windows` in `os`") ||
+                        desc.starts_with("OS not supported") ||
                         desc.contains("only supported on Apple targets") ||
                         desc.contains("only supported on Windows targets") ||
                         desc.contains("only available on macOS targets") ||
                         desc.contains("only available on Windows targets") ||
-                        desc.contains("unresolved import `windows::core`") ||
+                        desc.starts_with("unresolved import `windows::core`") ||
+                        desc.starts_with("unresolved import `winapi::`") ||
                         desc.contains(" in `winapi`") || // we can't test windows
                         desc.contains("error: failed to create directory") || // perms bork
                         desc.contains("could not execute process `/home/") || // mysterious docker fs failure
+                        desc.starts_with("no method named `encode_wide` found for struct `std::ffi::") ||
+                        desc.starts_with("failed to resolve: could not find `shared` in `winapi`") ||
                         desc.starts_with("error: could not parse/generate dep") ||
                         desc.starts_with("couldn't create a temp dir:") {
                         return Err(format!("• err: broken build, ignoring: {desc}")); // oops, our bad
@@ -1136,9 +1154,10 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     if let Ok(ver) = SemVer::parse(&cap[2]) {
                         let rustc_version: u16 = cap[3].parse().expect("cargo rustc ver?");
                         findings.crates.insert((Some(rustc_version - 1), cap[1].to_string(), ver, Compat::DefinitelyIncompatible, line.into()));
+                        findings.crates.insert((Some(rustc_version - 1), top_level_crate_name.to_owned(), top_level_crate_ver.clone(), Compat::BrokenDeps, line.into()));
+                    } else {
+                        log::warn!("parser failure: {line} {cap:?}");
                     }
-                } else {
-                    log::warn!("parser failure: {line}");
                 }
             }
         }
@@ -1251,9 +1270,10 @@ Caused by:
   failed to parse manifest at `/home/rustyuser/.cargo/registry/src/github.com-1ecc6299db9ec823/search-autocompletion-0.3.0/Cargo.toml`
 "#;
 
-    let f = parse_analysis("CHECKING 1.37.0 watever 1.2.3", stderr).unwrap();
+    let mut f = parse_analysis("CHECKING 1.37.0 watever 1.2.3", stderr).unwrap();
+    f.crates.retain(|c| c.1 != "watever");
 
-    assert_eq!(f.crates.len(), 1);
+    assert_eq!(f.crates.len(), 1, "{:#?}", f.crates);
     let f = f.crates.into_iter().next().unwrap();
     assert_eq!(40, f.0.unwrap());
     assert_eq!("search-autocompletion", f.1);

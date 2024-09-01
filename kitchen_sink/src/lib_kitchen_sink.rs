@@ -3452,6 +3452,7 @@ impl KitchenSink {
     fn add_compat_from_rustc(all: &RichCrate, c: &mut CompatByCrateVersion, back_compat_policy: u16) {
         // insert versions that aren't in the db, to have the full list.
         // doing so before postproc will copy data to these.
+        let mut max_newest_bad = 0;
         for (i, ver) in all.versions().iter().rev().filter(|v| !v.yanked).enumerate() {
             let latest_version = i == 0;
             let semver: SemVer = match ver.num.parse() {
@@ -3465,16 +3466,18 @@ impl KitchenSink {
 
             let created = ver.created_at;
             if let Some(newest_rust_at_release_date) = Self::rustc_release_from_date(&created) {
-                let newest_bad = c.newest_bad().unwrap_or(0);
-                if newest_bad >= newest_rust_at_release_date {
+                max_newest_bad = max_newest_bad.max(c.newest_bad().unwrap_or(0));
+                if max_newest_bad >= newest_rust_at_release_date {
                     continue;
                 }
                 // if we have no good data about recent compat, assume only compat with latest ver
-                if !(latest_version || newest_bad < newest_rust_at_release_date.saturating_sub(6)) {
+                if !(latest_version || max_newest_bad < newest_rust_at_release_date.saturating_sub(6)) {
                     // close small gaps in the data
-                    let speculatively_back_compat = newest_rust_at_release_date.saturating_sub(back_compat_policy).max(newest_bad + 1);
-                    c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}")));
-                };
+                    let speculatively_back_compat = newest_rust_at_release_date.saturating_sub(back_compat_policy).max(max_newest_bad + 1);
+                    if speculatively_back_compat < newest_rust_at_release_date {
+                        c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}")));
+                    }
+                }
                 c.add_compat(newest_rust_at_release_date, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}")));
             }
         }
@@ -3574,7 +3577,7 @@ impl KitchenSink {
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::default()));
         let mut c = self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap();
-        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 1);
+        BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 3);
         Ok(c)
     }
 
@@ -3718,7 +3721,7 @@ impl KitchenSink {
                             if dep_newest_bad >= 25 {
                                 debug!("{} {} MSRV went from {} to {} because of https://lib.rs/compat/{} {} = {}", all.name(), crate_ver, c.newest_bad().unwrap_or(0), dep_newest_bad, dep_origin.package_name_icase(), req, dep_found_ver);
                                 let reason = format!("{} {req}={dep_found_ver} has MSRV {dep_newest_bad}", dep_origin.package_name_icase());
-                                c.add_compat(dep_newest_bad, Compat::BrokenDeps, Some(reason.clone()));
+                                c.add_compat(dep_newest_bad, Compat::BrokenDepsLikely, Some(reason.clone()));
 
                                 // setting this will make builder skip this version.
                                 // propagate problem only if the failure is certain, because dep_newest_bad
