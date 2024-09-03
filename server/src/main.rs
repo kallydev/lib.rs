@@ -1436,15 +1436,15 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     Ok(serve_page(Some(&req),
         with_file_cache(state, "_stats_.html", cache_time, true, {
             let state = state.clone();
-            let deadline = Instant::now() + Duration::from_secs(85);
-            run_timeout("globstats", 90, async move {
+            let deadline = Instant::now() + Duration::from_secs(200);
+            run_timeout("globstats", 300, async move {
                 let crates = state.crates.load();
-                let mut page: Vec<u8> = Vec::with_capacity(32000);
+                let mut page: Vec<u8> = Vec::with_capacity(64000);
                 let rend = RendCtx::new(deadline);
                 front_end::render_global_stats(&mut page, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
-                    cache_time /= 8;
+                    cache_time /= 10;
                 }
                 Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cdn_cache: false, enc: None, refresh: false, cache_time, last_modified: None })
             })

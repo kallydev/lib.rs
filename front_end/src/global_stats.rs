@@ -3,6 +3,7 @@ use rustc_hash::FxHashMap as HashMap;
 use blocking::{ablock_in_place, block_in_place};
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;
+use rayon::prelude::*;
 use futures::TryFutureExt;
 use kitchen_sink::{CompatByCrateVersion, CrateOwnerStat, DepsStats, KitchenSink, Origin, RendCtx};
 use locale::Numeric;
@@ -425,7 +426,7 @@ fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
 fn recent_rustc_stats(start: NaiveDate, end: NaiveDate, recent_crates: Vec<(Origin, f64)>, mut compat_data: HashMap<Origin, CompatByCrateVersion>) -> Result<(Vec<Compat>, usize, Vec<Compat>), anyhow::Error> {
     let latest_rustc_version = end.signed_duration_since(start).num_weeks()/6;
     let rustc_stats_all = rustc_stats(&compat_data, latest_rustc_version as u16)?;
-    let mut recent_compat = HashMap::with_capacity_and_hasher(recent_crates.len(), Default::default());
+    let mut recent_compat = HashMap::with_capacity_and_hasher(recent_crates.len().min(4000), Default::default());
     let mut rustc_stats_recent_num = 0;
     for (o, _) in recent_crates {
         if let Some(v) = compat_data.remove(&o) {
@@ -456,44 +457,62 @@ impl Compat {
 }
 
 fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version: u16) -> Result<Vec<Compat>, anyhow::Error> {
-    // (ok, maybe, not), [0] is unused
-    let mut rustc_versions = vec![Compat::default(); (max_rust_version + 1) as usize];
-
-    for c in compat.values() {
-        // can't compile at all
-        if !c.iter().any(|(_, c)| c.has_ever_built()) {
-            continue;
+    let mut rustc_versions = compat.par_iter().filter_map(|(_, c)| {
+        // can't compile any recent versions?
+        if !c.iter().rev().take(10).any(|(_, c)| c.has_ever_built() || c.has_explicit_msrv()) {
+            return None;
         }
 
-        // stats for latest crate version only
-        let Some((_, latest_ver)) = c.iter().rfind(|(v, _)| v.pre.is_empty()).or_else(|| c.iter().next_back()) else {
-            continue;
-        };
-        // we assume crates don't get more compatible, unless proven otherwise
-        let latest_ver_bad = match c.iter().rfind(|(v, c)| v.pre.is_empty() && c.newest_bad_likely().is_some()) {
-            Some((_, c)) if c.newest_bad().unwrap() < latest_ver.oldest_ok().unwrap_or(999) => c,
-            _ => latest_ver,
-        };
-        let latest_ver_ok = match c.iter().rfind(|(v, c)| v.pre.is_empty() && c.has_ever_built()) {
-            Some((_, c)) => c,
-            None => latest_ver,
-        };
-        let newest_bad_likely = latest_ver_bad.newest_bad_likely().unwrap_or(0)
-            .max(latest_ver_ok.newest_bad_likely().unwrap_or(0));
-        let newest_bad = latest_ver.newest_bad().unwrap_or(0)
-            .max(latest_ver_ok.newest_bad().unwrap_or(0));
-        let mut oldest_ok = latest_ver.oldest_ok().unwrap_or(999);
-        let mut oldest_ok_certain = latest_ver.oldest_ok_certain().unwrap_or(999);
+        let mut seen_any_stable = false;
+        // will be sorted from latest
+        let relevant_versions: Vec<_> = c.iter().rev().take(20)
+            .filter(|&(_, c)| c.has_ever_built() || c.newest_bad_certain().is_some() || c.oldest_ok_likely().is_some())
+            .filter(|&(v, _)| if v.pre.is_empty() { seen_any_stable = true; true } else { !seen_any_stable })
+            .take(10)
+            .collect();
 
-        // this may be an older version, which may be more compatible than the latest version
-        // so don't use it if we already know newer versions fail
-        if let Some(oldest_built) = latest_ver_ok.oldest_ok_certain() {
-            if oldest_built > newest_bad {
-                oldest_ok = oldest_ok.min(oldest_built);
-                oldest_ok_certain = oldest_ok_certain.min(oldest_built);
+        if relevant_versions.is_empty() {
+            return None;
+        }
+
+        // Threat the latest as authoritative bound for MSRV if it has this info (in case it fixed previous breakage)
+        let oldest_ok_of_latest = relevant_versions[0].1.oldest_ok().unwrap_or(999);
+        let mut oldest_ok_likely_of_latest = relevant_versions[0].1.oldest_ok_likely().unwrap_or(999);
+
+        // if there's explicit MSRV, believe it
+        if relevant_versions[0].1.has_explicit_msrv() {
+            if let Some(msrv_bad) = relevant_versions[0].1.newest_bad_likely() {
+                oldest_ok_likely_of_latest = oldest_ok_likely_of_latest.min(msrv_bad+1);
             }
         }
 
+        // Assume crates never get more compatible (except the latest)
+        let newest_bad = relevant_versions.iter()
+            .filter_map(|&(_, c)| c.newest_bad())
+            .filter(|&newest_bad| newest_bad < oldest_ok_of_latest)
+            .max().unwrap_or(0);
+
+        // Look at other successful recent builds to fill the uncertainity gap
+        let oldest_ok = relevant_versions.iter()
+            .flat_map(|&(_, c)| c.all_ok_likely_rustc_versions())
+            .filter(|&oldest_ok| oldest_ok > newest_bad)
+            .min().unwrap_or(999)
+            .min(oldest_ok_of_latest)
+            .min(oldest_ok_likely_of_latest);
+
+        // For the certain ones use only the latest datapoint
+        let newest_bad_likely = relevant_versions.iter()
+            .find_map(|&(_, c)| c.newest_bad_likely())
+            .filter(|&newest_bad| newest_bad < oldest_ok_likely_of_latest)
+            .unwrap_or(0);
+
+        let oldest_ok_certain = relevant_versions.iter()
+            .find_map(|&(_, c)| c.oldest_ok_certain())
+            .filter(|&oldest_ok_certain| oldest_ok_certain > newest_bad)
+            .unwrap_or(999);
+
+        return Some([oldest_ok_certain, oldest_ok, newest_bad, newest_bad_likely])
+    }).fold_with(vec![Compat::default(); (max_rust_version + 1) as usize], |mut rustc_versions, [oldest_ok_certain, oldest_ok, newest_bad, newest_bad_likely]| {
         for (ver, c) in rustc_versions.iter_mut().enumerate() {
             let ver = ver as u16;
             if ver >= oldest_ok {
@@ -512,7 +531,19 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
                 c.unknown += 1;
             }
         }
-    }
+        rustc_versions
+    })
+    .reduce_with(|mut a,b| {
+        for (a,b) in a.iter_mut().zip(b) {
+            a.ok += b.ok;
+            a.maybe_ok += b.maybe_ok;
+            a.bad += b.bad;
+            a.maybe_bad += b.maybe_bad;
+            a.unknown += b.unknown;
+        }
+        a
+    })
+    .unwrap_or_default();
 
     // resize to width
     let width = 330;

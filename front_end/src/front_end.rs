@@ -483,12 +483,11 @@ pop: {pop:#?}
 
 pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     let mut rustc_versions = HashSet::default();
-    rustc_versions.insert(60);
-    rustc_versions.insert(55);
-    rustc_versions.insert(50);
-    rustc_versions.insert(45);
-    rustc_versions.insert(40);
-    rustc_versions.insert(35);
+    for n in (40..85).step_by(5) {
+        rustc_versions.insert(n);
+    }
+    rustc_versions.insert(31);
+    rustc_versions.insert(56);
 
     let by_crate_ver = kitchen_sink.rustc_compatibility(&all).await?;
     let clippys = kitchen_sink.clippy_issues_of_crate(all.origin())?;
