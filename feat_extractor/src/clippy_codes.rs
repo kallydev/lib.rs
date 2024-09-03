@@ -1,4 +1,4 @@
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use rustc_hash::FxHashMap as HashMap;
 
 pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {

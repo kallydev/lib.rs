@@ -18,7 +18,7 @@ use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::{running, stop, stopped, ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop};
 use locale::Numeric;
 use log::{debug, error, info, warn};
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::{CrateSearchIndex, QueryType};

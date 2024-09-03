@@ -1,5 +1,5 @@
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 
     /// ignore these as keywords
 pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [

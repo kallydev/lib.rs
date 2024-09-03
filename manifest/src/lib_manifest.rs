@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use itertools::Itertools;
 use log::debug;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table};

@@ -1,7 +1,7 @@
 use util::SmolStr;
 use rustc_hash::FxHashMap as HashMap;
 use log::{error, info};
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use parking_lot::Mutex;
 use parse_cfg::Target;
 use rich_crate::Origin;

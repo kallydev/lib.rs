@@ -9,7 +9,7 @@ use categories::Synonyms;
 use either::Either;
 use heck::ToSnakeCase;
 use log::debug;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use rich_crate::MaintenanceStatus;
 use rich_crate::Manifest;
 use rich_crate::Markup;

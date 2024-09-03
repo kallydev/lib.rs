@@ -1,6 +1,6 @@
 use rustc_hash::FxHashMap as HashMap;
 use categories::Synonyms;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use rust_stemmers::Algorithm;
 use std::borrow::Cow;
 use std::mem;

@@ -1,5 +1,5 @@
 use rustc_hash::FxHashSet as HashSet;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock as Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
 use std::borrow::Cow;
