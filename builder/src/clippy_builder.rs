@@ -213,13 +213,18 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
                         let line = line
                             .replace("/home/rustyuser/", "~/")
                             .replace("~/.rustup/toolchains/beta-aarch64-unknown-linux-gnu/", ".rustup/")
-                            .replace("--error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat", "…")
+                            .replace("-C panic=abort -C embed-bitcode=no -C codegen-units=", "cu=")
+                            .replace("--crate-type lib --emit=dep-info,metadata ", "")
+                            .replace("-C debug-assertions=off ", "")
+                            .replace("--out-dir $TARGET/deps ", "")
+                            .replace(" -L dependency=$TARGET/deps --cap-lints warn", "")
+                            .replace(" --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat", "")
                             .replace("~/.cargo/registry/", "$REG/")
                             .replace("$REG/src/index.crates.io-6f17d22bba15001f/", "$REG//")
                             .replace("~/target/debug/", "$TARGET/");
 
                         if let Some((_, rest)) = line.split_once("rustc --crate-name") {
-                            eprintln!("rustc: […] {}", rest.get(..200).unwrap_or(rest));
+                            eprintln!("rustc: […] {}", rest.get(..300).unwrap_or(rest));
                             continue;
                         }
 
@@ -252,7 +257,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
         let build_res = docker.run_script(&format!(r##"
             cargo {nightly_flag} --version # used by the parser!
             timeout 20 cargo {nightly_flag} fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
-            timeout 200 cargo {nightly_flag} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
+            timeout 200 nice cargo {nightly_flag} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
         "##), &dirs, Some(send));
 
         // // registry readonly
@@ -729,6 +734,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
 
     docker.set_env("DOCS_RS", "1"); // some sys deps skip heavy compile
     docker.set_env("CFLAGS", "-O0");
+    docker.set_env("CXXFLAGS", "-O0");
 
 // note which crates failed to build, and avoid adding them to batches in the future
 
@@ -747,9 +753,11 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     };
 
     let mut ideal_batch_size = 20;
+    let only_never_built_crates = false;
 
     let mut to_retry = Vec::new();
     let mut todo = Vec::with_capacity(1000);
+    let mut ignored_early = 0;
 
     loop {
         while let Some(c) = all_crates.next() {
@@ -757,9 +765,20 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
                 continue;
             };
 
+            if only_never_built_crates {
+                let Ok(all) = crates.rich_crate_async(&Origin::from_crates_io_name(v.name())).await else { continue };
+                let Ok(comp) = crates.rustc_compatibility(&all).await else { continue };
+                if comp.values().any(|c| c.has_ever_built()) {
+                    info!("{:?} has built; boring", all.origin());
+                    ignored_early += 1;
+                    continue;
+                }
+            }
+
             todo.push(v);
-            if todo.len() < 2000 {
-                continue;
+            if todo.len() + ignored_early > 1000 {
+                ignored_early = 0;
+                break;
             }
         }
         running()?;
@@ -841,7 +860,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
             save_batch_results(&results_by_crate, clippy_db, build_db, &mut self.built_versions)?;
             // rebuilding entire large batches wastes too much time
             let mut retries = 0;
-            let retries_max = 1+(list.len()/8).min(3);
+            let retries_max = (1+list.len()/8).min(3);
 
             let failed_builds: Vec<_> = list.iter().filter_map(|c| {
                 let key = (c.krate.origin().clone(), c.version.clone());

@@ -58,6 +58,7 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     71,
     64,
     63,
+    31,
 ];
 
 struct ToCheck {

@@ -10,7 +10,7 @@ use semver::Version as SemVer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::Path;
-
+use rayon::prelude::*;
 
 // Templates for some common platform's cfgs to include deps that are likely to be relevant
 static LINUX_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
@@ -161,7 +161,7 @@ impl CompatRanges {
 
     pub fn remove_uncertain_self_failures(&mut self) {
         for c in self.bad.values_mut() {
-            if c.0 != Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible {
+            if c.0 == Compat::SuspectedIncompatible {
                 c.0 = Compat::BrokenDeps;
             }
         }
@@ -187,6 +187,12 @@ impl CompatRanges {
     #[must_use] pub fn newest_bad_certain(&self) -> Option<RustcMinorVersion> {
         self.bad.iter().rev()
             .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible)
+            .map(|(&v, _)| v)
+    }
+
+    #[must_use] pub fn newest_bad_own_fault(&self) -> Option<RustcMinorVersion> {
+        self.bad.iter().rev()
+            .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::SuspectedIncompatible)
             .map(|(&v, _)| v)
     }
 
@@ -430,18 +436,24 @@ impl BuildDb {
         let conn = self.conn.lock();
         let mut get = conn.prepare_cached(r"SELECT rustc_version, version, compat, reason, origin FROM build_results")?;
 
-        let mut by_crate = HashMap::with_capacity_and_hasher(20000, Default::default());
+        let mut by_crate = HashMap::with_capacity_and_hasher(60000, Default::default());
 
         let mut rows = get.query([])?;
         while let Some(row) = rows.next()? {
             let compat = Self::compat_row(row)?;
-            let origin = Origin::from_str(row.get_ref(4)?.as_str()?);
+            let origin = SmolStr::from(row.get_ref(4)?.as_str()?);
 
-            let by_ver = by_crate.entry(origin).or_insert_with(BTreeMap::default);
-
-            Self::append_compat(by_ver, compat);
+            by_crate.entry(origin).or_insert_with(Vec::default).push(compat);
         }
-        Ok(by_crate)
+
+        Ok(by_crate.into_par_iter().map(|(origin, compat)| {
+            let origin = Origin::from_str(&origin);
+            let mut by_ver = BTreeMap::new();
+            for c in compat {
+                Self::append_compat(&mut by_ver, c);
+            }
+            (origin, by_ver)
+        }).collect())
     }
 
     fn append_compat(by_ver: &mut CompatByCrateVersion, c: CompatibilityInfo) {
@@ -456,7 +468,8 @@ impl BuildDb {
         let compat = Compat::from_str(row.get_ref_unwrap(2).as_str()?);
         let reason = row.get_unwrap(3);
         Ok(CompatibilityInfo {
-            rustc_version: SemVer::parse(rustc_version).map_err(|e| Error::ToSqlConversionFailure(e.into()))?.minor as RustcMinorVersion,
+            rustc_version: rustc_version.split('.').nth(1).and_then(|v| v.parse().ok())
+                .ok_or_else(|| Error::ToSqlConversionFailure(rustc_version.into()))?,
             crate_version: garbage_parse(crate_version),
             compat,
             reason,

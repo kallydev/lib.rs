@@ -874,6 +874,8 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.contains("only supported on Windows targets") ||
                         desc.contains("only available on macOS targets") ||
                         desc.contains("only available on Windows targets") ||
+                        desc.contains("This crate requires you to specify your target chip") ||
+                        desc.contains("cannot find function `_mm_") ||
                         desc.starts_with("unresolved import `windows::core`") ||
                         desc.starts_with("unresolved import `winapi::`") ||
                         desc.contains(" in `winapi`") || // we can't test windows
@@ -1081,11 +1083,26 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     else if desc.starts_with("functions in traits cannot be declared `async`") {
                         findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
                     }
+                    else if desc.starts_with("`impl Trait` only allowed in function and inherent method return types") {
+                        findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                    }
                     else if desc.ends_with("]>` is not an iterator") && desc.contains("Box<[") {
                         findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
                     }
                     else if desc.starts_with("cannot find function `size_of` in this scope") {
                         findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::BrokenDeps, desc.into()));
+                    }
+                    else if desc.starts_with("inline-const is experimental") {
+                        findings.crates.insert((Some(78), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("`#[diagnostic]` attribute name space is experimental") {
+                        findings.crates.insert((Some(77), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("cannot find function `size_of` in this scope") {
+                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                    }
+                    else if desc.starts_with("use of unstable library feature 'lazy_cell'") {
+                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
                     }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||
@@ -1093,6 +1110,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("#![feature] may not be used on the stable release channel") ||
                         desc.starts_with("For more information about this error, try") ||
                         desc.starts_with("cannot continue compilation due to previous err") ||
+                        desc.contains("proc_macro2::Span") || // nightly?
                         desc.starts_with("Some errors occurred: E0") ||
                         desc.starts_with("aborting due to") {
                         continue;
@@ -1108,7 +1126,8 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                     findings.crates.insert((Some(55), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, "edition 2021".into()));
                 }
                 if level == "error" {
-                    findings.crates.insert((None, name, ver, Compat::SuspectedIncompatible, desc.unwrap_or(line).into()));
+                    let reason = desc.unwrap_or(line);
+                    findings.crates.insert((None, name, ver, if crappy_reason(reason) { Compat::BrokenDeps  /* just weakest*/ } else { Compat::SuspectedIncompatible }, reason.into()));
                 } else if reason == "compiler-artifact" {
                     findings.crates.insert((None, name, ver, Compat::VerifiedWorks, "ok".into()));
                 } else if level != "warning" && reason != "build-script-executed" && !(level.is_empty() && reason == "compiler-message") {
@@ -1231,6 +1250,17 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
         findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver, if some_deps_certainly_broken { Compat::BrokenDepsLikely } else { Compat::BrokenDeps }, reason));
     }
     Ok(findings)
+}
+
+fn crappy_reason(reason: &str) -> bool {
+    reason.trim_start().is_empty() || // !??
+    reason.contains("@0.1.0") ||  // minimal-versions gone wrong?
+    reason.contains("proc_macro2") || // nightly issues
+    reason.contains("TokenStream") || // nightly issues
+    reason.contains("::str::StrExt") || // 0.x rust
+    reason.contains("std::raw`") || // 0.x rust
+    reason.contains("std::old_io`") || // 0.x rust
+    reason.contains("std::io::Command`")
 }
 
 // #[test]
