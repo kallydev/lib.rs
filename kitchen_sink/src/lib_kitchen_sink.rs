@@ -3439,6 +3439,7 @@ impl KitchenSink {
 
     #[inline(never)]
     fn rustc_compatibility_inner_non_recursive(&self, all: &RichCrate, db: &BuildDb) -> Result<CompatByCrateVersion, KitchenSinkErr> {
+        block_in_place("r-compat", || {
         let mut c = db.get_compat(all.origin())
             .map_err(|e| error!("bad compat: {}", e))
             .unwrap_or_default();
@@ -3447,14 +3448,16 @@ impl KitchenSink {
         // this is needed to copy build failures from non-matching versions to matching versions
         BuildDb::postprocess_compat(&mut c);
         Ok(c)
+        })
     }
 
     fn add_compat_from_rustc(all: &RichCrate, c: &mut CompatByCrateVersion, back_compat_policy: u16) {
         // insert versions that aren't in the db, to have the full list.
         // doing so before postproc will copy data to these.
         let mut max_newest_bad = 0;
-        for (i, ver) in all.versions().iter().rev().filter(|v| !v.yanked).enumerate() {
-            let latest_version = i == 0;
+        // scan from oldest
+        for (i, ver) in all.versions().iter().filter(|v| !v.yanked).enumerate() {
+            let latest_version = i == all.versions().len()-1;
             let semver: SemVer = match ver.num.parse() {
                 Ok(v) => v,
                 Err(e) => {
@@ -3467,11 +3470,11 @@ impl KitchenSink {
             let created = ver.created_at;
             if let Some(newest_rust_at_release_date) = Self::rustc_release_from_date(&created) {
                 max_newest_bad = max_newest_bad.max(c.newest_bad().unwrap_or(0));
-                if max_newest_bad >= newest_rust_at_release_date {
+                if max_newest_bad >= newest_rust_at_release_date && c.has_ever_built() {
                     continue;
                 }
                 // if we have no good data about recent compat, assume only compat with latest ver
-                if !(latest_version || max_newest_bad < newest_rust_at_release_date.saturating_sub(6)) {
+                if max_newest_bad < newest_rust_at_release_date && (!latest_version || max_newest_bad > newest_rust_at_release_date.saturating_sub(6)) {
                     // close small gaps in the data
                     let speculatively_back_compat = newest_rust_at_release_date.saturating_sub(back_compat_policy).max(max_newest_bad + 1);
                     if speculatively_back_compat < newest_rust_at_release_date {
@@ -3686,60 +3689,77 @@ impl KitchenSink {
 
             for (dep_compat, dep_origin, reqs) in deps.into_iter().flatten() {
                 for (crate_ver, req) in reqs {
-                    let c = if let Some(c) = c.get_mut(&crate_ver) { c } else {
+                    let parent_compat = if let Some(c) = c.get_mut(&crate_ver) { c } else {
                         c.insert((*crate_ver).clone(), Default::default());
                         c.get_mut(&crate_ver).unwrap()
                     };
 
                     // make note of dependencies that affect their dependee's msrv
-                    let parent_newest_bad = c.newest_bad().unwrap_or(31);
-                    // but for crates where we don't know real msrv yet, don't freak out about super old rustc compat
-                    let parent_oldest_ok_lower_limit = c.oldest_ok().unwrap_or(0).saturating_sub(17); // min. 2 years back-compat assumed
+                    let parent_newest_bad = parent_compat.newest_bad().unwrap_or(31);
                     let mut dependency_affects_msrv = false;
 
                     // find known-bad dep to bump msrv
                     let most_compatible_dependency = dep_compat.iter()
                         .filter(|(semver, _)| req.matches(semver))
-                        .filter_map(|(semver, compat)| {
-                            let n = compat.newest_bad().or_else(|| Some(compat.oldest_ok()?.saturating_sub(1)))?;
-                            Some((semver, n))
+                        .map(|(semver, compat)| {
+                            let newest_bad = compat.newest_bad().unwrap_or(0);
+                            let oldest_ok = compat.oldest_ok().unwrap_or(newest_bad+1);
+                            (semver, newest_bad.min(oldest_ok.saturating_sub(1)), oldest_ok)
                         })
-                        .inspect(|&(_, n)| {
-                            if n > parent_newest_bad && n >= parent_oldest_ok_lower_limit && n >= min_relevant_rustc {
+                        .inspect(|&(_, newest_bad, _)| {
+                            if newest_bad > parent_newest_bad && newest_bad >= min_relevant_rustc {
                                 dependency_affects_msrv = true;
                             }
                         })
-                        .min_by_key(|&(v, n)| (n, Reverse(v)));
+                        .min_by_key(|&(v, newest_bad, oldest_ok)| (newest_bad, oldest_ok, Reverse(v)));
 
-                    if let Some((dep_found_ver, best_compat)) = most_compatible_dependency {
+                    if let Some((dep_found_ver, best_newest_bad_matching, _)) = most_compatible_dependency {
                         let dep_newest_bad = dep_compat.iter()
                             .filter(|(semver, _)| req.matches(semver))
                             .filter_map(|(_, compat)| compat.newest_bad())
                             .min().unwrap_or(0)
-                            .min(best_compat); // sparse data with only few failures may be too pessimistic, because other versions may be compatible
-                        if c.newest_bad().unwrap_or(0) < dep_newest_bad {
-                            if dep_newest_bad >= 25 {
-                                debug!("{} {} MSRV went from {} to {} because of https://lib.rs/compat/{} {} = {}", all.name(), crate_ver, c.newest_bad().unwrap_or(0), dep_newest_bad, dep_origin.package_name_icase(), req, dep_found_ver);
-                                let reason = format!("{} {req}={dep_found_ver} has MSRV {dep_newest_bad}", dep_origin.package_name_icase());
-                                c.add_compat(dep_newest_bad, Compat::BrokenDepsLikely, Some(reason.clone()));
-
+                            .min(best_newest_bad_matching); // sparse data with only few failures may be too pessimistic, because other versions may be compatible
+                        if parent_compat.newest_bad_likely().unwrap_or(0) <= dep_newest_bad {
+                            if dep_newest_bad >= 30 {
                                 // setting this will make builder skip this version.
                                 // propagate problem only if the failure is certain, because dep_newest_bad
                                 // may be too pessimistic if the dep lacks positive build data.
-                                let dep_newest_bad_certain = dep_compat.iter()
-                                    .filter(|(semver, _)| req.matches(semver))
-                                    .filter_map(|(_, compat)| {
-                                        compat.newest_bad_likely().or_else(|| Some(compat.oldest_ok()?.saturating_sub(1)))
+                                let mut any_not_borked = false;
+                                let dep_newest_bad_likely_compat = dep_compat.iter()
+                                    .filter(|&(semver, _)| req.matches(semver))
+                                    .filter(|&(_, compat)| {
+                                        if compat.has_ever_built() {
+                                            any_not_borked = true;
+                                        }
+                                        compat.newest_bad_likely().is_some_and(|c| c >= best_newest_bad_matching)
                                     })
-                                    .min()
-                                    .unwrap_or(0);
-                                if c.newest_bad().unwrap_or(0) < dep_newest_bad_certain {
-                                    let _ = db.set_compat(all.origin(), &crate_ver, dep_newest_bad, Compat::BrokenDepsLikely, &reason);
+                                    .filter_map(|(_, c)| c.newest_bad_likely_reason())
+                                    .min_by_key(|&(rustc_ver, _)| rustc_ver)
+                                    .filter(|_| any_not_borked);
+                                if let Some((dep_newest_bad_likely, dep_reason)) = dep_newest_bad_likely_compat {
+                                    let (dep_newest_bad_likely, dep_reason) = if dep_newest_bad_likely <= best_newest_bad_matching {
+                                        (dep_newest_bad_likely, dep_reason.unwrap_or_default())
+                                    } else {
+                                        (best_newest_bad_matching.saturating_sub(1), "??fallback")
+                                    };
+                                    let reason = format!("MSRV >{dep_newest_bad_likely} {}@{req}={dep_found_ver}; {dep_reason}", dep_origin.package_name_icase());
+                                    if parent_compat.add_compat(dep_newest_bad_likely, Compat::BrokenDepsLikely, Some(reason.clone())) {
+                                        let _ = db.set_compat(all.origin(), &crate_ver, dep_newest_bad_likely, Compat::BrokenDepsLikely, &reason);
+                                    }
+                                }
+
+                                let prev_newest_bad = parent_compat.newest_bad().unwrap_or(0);
+                                if prev_newest_bad < dep_newest_bad {
+                                    // non-permanent
+                                    let reason = format!("{} {req}={dep_found_ver} bumps MSRV >{dep_newest_bad}", dep_origin.package_name_icase());
+                                    if parent_compat.add_compat(dep_newest_bad, Compat::BrokenDeps, Some(reason.clone())) {
+                                        debug!("https://lib.rs/compat/{}#{crate_ver} MSRV bumped from >{} to >{dep_newest_bad} because of https://lib.rs/compat/{}#{dep_found_ver} = {req}", all.name(), prev_newest_bad, dep_origin.package_name_icase());
+                                    }
                                 }
                             }
-                        } else if dependency_affects_msrv && best_compat >= 50 {
+                        } else if dependency_affects_msrv && best_newest_bad_matching >= min_relevant_rustc {
                             // keep track of this only if it's not reflected in `BrokenDeps` (i.e. happens sometimes, not always)
-                            c.requires_dependency_version(dep_origin.package_name_icase(), dep_found_ver.clone(), best_compat);
+                            parent_compat.requires_dependency_version(dep_origin.package_name_icase(), dep_found_ver.clone(), best_newest_bad_matching);
                         }
                     }
                 }

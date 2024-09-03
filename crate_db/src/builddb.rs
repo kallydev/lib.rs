@@ -114,7 +114,8 @@ impl CompatRanges {
     }
 
     /// note that it compiled fine with this version
-    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<String>) {
+    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<String>) -> bool {
+        let mut modified = true;
         if new_compat.successful() {
             if new_compat == Compat::VerifiedWorks {
                 self.has_ever_built = true;
@@ -127,9 +128,12 @@ impl CompatRanges {
             .and_modify(|existing_compat| {
                 if new_compat.is_better(&existing_compat.0) {
                     *existing_compat = (new_compat, reason.take());
+                } else {
+                    modified = false;
                 }
             })
             .or_insert((new_compat, reason));
+        modified
     }
 
     #[must_use] pub fn compat_data_for_rustc(&self, rustc_version: RustcMinorVersion) -> Option<(Compat, Option<&str>)> {
@@ -190,6 +194,12 @@ impl CompatRanges {
         self.bad.iter().rev()
             .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::BrokenDepsLikely)
             .map(|(&v, _)| v)
+    }
+
+    #[must_use] pub fn newest_bad_likely_reason(&self) -> Option<(RustcMinorVersion, Option<&str>)> {
+        self.bad.iter().rev()
+            .find(|(_, c)| c.0 == Compat::DefinitelyIncompatible || c.0 == Compat::LikelyIncompatible || c.0 == Compat::BrokenDepsLikely)
+            .map(|(&v, r)| (v, r.1.as_deref()))
     }
 
     #[must_use] pub fn oldest_ok_certain(&self) -> Option<RustcMinorVersion> {
@@ -272,8 +282,8 @@ impl Compat {
             Self::VerifiedWorks => 9,
             Self::DefinitelyIncompatible => 8,
             Self::LikelyIncompatible => 6,
-            Self::SuspectedIncompatible => 4,
-            Self::BrokenDepsLikely => 3,
+            Self::BrokenDepsLikely => 4,
+            Self::SuspectedIncompatible => 3,
             Self::ProbablyWorks => 2,
             Self::BrokenDeps => 1,
             Self::MaybeWorks => 0,
