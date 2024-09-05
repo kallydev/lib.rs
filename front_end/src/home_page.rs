@@ -152,9 +152,9 @@ impl<'a> HomePage<'a> {
                     return Vec::new();
                 }
                 // depth first - important!
-                let (sub, own_pop) = futures::join!(
-                        self.make_all_categories(&cat.sub, seen, deadline, rend),
-                        self.crates.category_crate_count(&cat.slug));
+                let sub = self.make_all_categories(&cat.sub, seen, deadline, rend).await;
+
+                let own_pop = self.crates.category_crate_count(&cat.slug);
                 let own_pop = own_pop.unwrap_or((0, None)).0 as usize; // FIXME: use despammed value?
 
                 c.push(HomeCategory {

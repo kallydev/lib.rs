@@ -4,7 +4,6 @@ use blocking::{ablock_in_place, block_in_place};
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;
 use rayon::prelude::*;
-use futures::TryFutureExt;
 use kitchen_sink::{CompatByCrateVersion, CrateOwnerStat, DepsStats, KitchenSink, Origin, RendCtx};
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
@@ -114,9 +113,9 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
     let end = Utc::now().date_naive() - chrono::Duration::try_days(2).unwrap();
 
-    let (categories, recent_crates) = futures::try_join!(
-        category_stats(kitchen_sink),
-        Box::pin(kitchen_sink.notable_recently_updated_crates(4100, rend)).map_err(anyhow::Error::from),
+    let (recent_crates, all_compat) = futures::try_join!(
+        kitchen_sink.notable_recently_updated_crates(4100, rend),
+        kitchen_sink.all_crate_compat(),
     )?;
 
     let ((ostats, rev_deps), (rustc_stats, dl)) = rayon::join(
@@ -124,7 +123,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
             || block_in_place("owner_stats", || owner_stats(kitchen_sink, &kitchen_sink.crate_all_owners()?, start)),
             || block_in_place("rev_deps", || kitchen_sink.crates_io_all_rev_deps_counts())),
         || rayon::join(
-            || block_in_place("rustc_stats", || recent_rustc_stats(start, end, recent_crates, kitchen_sink.all_crate_compat()?)),
+            || block_in_place("rustc_stats", move || recent_rustc_stats(start, end, recent_crates, all_compat)),
             || block_in_place("all-dl", || downloads_over_time(start, end, kitchen_sink)),
     ));
     let (total_owners_at_month, hs_owner_crates) = ostats?;
@@ -208,6 +207,8 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     });
 
     hs_bandwidth_sizes.buckets.iter_mut().enumerate().for_each(|(i, c)| c.examples.truncate(i+3)); // small = boring
+
+    let categories = category_stats(kitchen_sink)?;
 
     let mut tmp_sum = 0;
     let stats = GlobalStats {
@@ -501,8 +502,8 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
             .min(oldest_ok_likely_of_latest);
 
         // For the certain ones use only the latest datapoint
-        let newest_bad_likely = relevant_versions.iter()
-            .find_map(|&(_, c)| c.newest_bad_likely())
+        let newest_bad_own_fault = relevant_versions.iter()
+            .find_map(|&(_, c)| c.newest_bad_own_fault())
             .filter(|&newest_bad| newest_bad < oldest_ok_likely_of_latest)
             .unwrap_or(0);
 
@@ -511,8 +512,8 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
             .filter(|&oldest_ok_certain| oldest_ok_certain > newest_bad)
             .unwrap_or(999);
 
-        return Some([oldest_ok_certain, oldest_ok, newest_bad, newest_bad_likely])
-    }).fold_with(vec![Compat::default(); (max_rust_version + 1) as usize], |mut rustc_versions, [oldest_ok_certain, oldest_ok, newest_bad, newest_bad_likely]| {
+        return Some([oldest_ok_certain, oldest_ok, newest_bad, newest_bad_own_fault])
+    }).fold_with(vec![Compat::default(); (max_rust_version + 1) as usize], |mut rustc_versions, [oldest_ok_certain, oldest_ok, newest_bad, newest_bad_own_fault]| {
         for (ver, c) in rustc_versions.iter_mut().enumerate() {
             let ver = ver as u16;
             if ver >= oldest_ok {
@@ -522,7 +523,7 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
                     c.maybe_ok += 1;
                 }
             } else if ver <= newest_bad {
-                if ver <= newest_bad_likely {
+                if ver <= newest_bad_own_fault {
                     c.bad += 1;
                 } else {
                     c.maybe_bad += 1;
@@ -702,13 +703,13 @@ fn prepare_category_roots() -> Vec<TreeBox> {
     roots
 }
 
-async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
+fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Error> {
     use treemap::{Rect, TreemapLayout};
     let mut roots = prepare_category_roots();
 
     // first layout of top-level boxes (won't be used for anything other than second layout)
     for top in &mut roots {
-        let (count, owners) = if top.label.is_empty() { (0, None) } else { kitchen_sink.category_crate_count(&top.cat.slug).await? };
+        let (count, owners) = if top.label.is_empty() { (0, None) } else { kitchen_sink.category_crate_count(&top.cat.slug)? };
         top.count = count;
         top.owners = owners.unwrap_or(count/2);
 
@@ -716,7 +717,7 @@ async fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyh
         top_copy.sub = Vec::new();
 
         for i in &mut top.sub {
-            let (count, owners) = kitchen_sink.category_crate_count(&i.cat.slug).await?;
+            let (count, owners) = kitchen_sink.category_crate_count(&i.cat.slug)?;
             let owners = owners.unwrap_or(count / 2);
             i.count = count;
             i.owners = owners;

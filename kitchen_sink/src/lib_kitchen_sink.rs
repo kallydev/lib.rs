@@ -461,7 +461,7 @@ pub struct KitchenSink {
     user_db: user_db::UserDb,
     pub gh: github_info::GitHub,
     loaded_rich_crate_version_cache: RwLock<HashMap<Origin, ArcRichCrateVersion>>,
-    category_crate_counts: DoubleCheckedCell<Option<HashMap<String, (u32, u32)>>>,
+    category_crate_counts: OnceCell<HashMap<String, (u32, u32)>>,
     top_crates_cached: Mutex<HashMap<(Box<str>, SortOrder), Arc<DoubleCheckedCell<CachedCategory>>>>,
     top_crates_cached_long: TempCache<Vec<Origin>, (Box<str>, SortOrder)>,
     prewarm_complete: AtomicBool,
@@ -579,7 +579,7 @@ impl KitchenSink {
             gh: gh.kontext("gh")?,
             loaded_rich_crate_version_cache: RwLock::new(HashMap::default()),
             git_checkout_path: data_path.join("git"),
-            category_crate_counts: DoubleCheckedCell::new(),
+            category_crate_counts: OnceCell::new(),
             top_crates_cached: Mutex::new(HashMap::default()),
             top_crates_cached_long: TempCache::new(data_path.join("category_crates.tmp"), Duration::from_secs(2 * 3600)).kontext("cattmp")?,
             prewarm_complete: true.into(), // prewarm() call will set it, otherwise code paths that never prewarm will be stuck
@@ -3588,10 +3588,9 @@ impl KitchenSink {
         Ok(self.crate_db.category_first_published_timestamps()?)
     }
 
-    #[cold]
-    pub fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
+    pub async fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
-        block_in_place("allcomp", move || {
+        spawn_blocking(move || {
             let mut all = db.get_all_compat_by_crate().map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             // TODO: apply rustc_release_from_date
             all.par_iter_mut().for_each(|(_, v)| {
@@ -3599,7 +3598,7 @@ impl KitchenSink {
                 BuildDb::postprocess_compat_optimistic_lax_msrv(v, 12);
             });
             Ok(all)
-        })
+        }).await?
     }
 
     fn build_db(&self) -> Result<Arc<BuildDb>, KitchenSinkErr> {
@@ -4981,7 +4980,7 @@ impl KitchenSink {
                     }
                 }
 
-                let (total_count, _) = self.category_crate_count(slug).await.kontext("Can't get category crate count")?;
+                let (total_count, _) = self.category_crate_count(slug).kontext("Can't get category crate count")?;
                 let wanted_num = if sort_order == SortOrder::Quality {
                     (total_count * 2 / 3 + 50).clamp(105, 3000)
                 } else {
@@ -5315,31 +5314,20 @@ impl KitchenSink {
     /// raw number of crates, and number of unique owners
     #[tracing::instrument(level = "debug", skip_all)]
     #[inline(never)]
-    pub async fn category_crate_count(&self, slug: &str) -> Result<(u32, Option<u32>), KitchenSinkErr> {
+    pub fn category_crate_count(&self, slug: &str) -> Result<(u32, Option<u32>), KitchenSinkErr> {
         if slug == "uncategorized" {
             return Ok((500, None));
         }
         if slug == "std" {
             return Ok((self.index()?.crates_io_crates()?.len() as u32, None));
         }
-        self.category_crate_counts
-            .get_or_init(async { match self.crate_db.category_crate_counts() {
-                Ok(res) => Some(res),
-                Err(err) => {
-                    error!("error: can't get category counts: {}", err);
-                    None
-                },
-            }})
-            .await
-            .as_ref()
-            .ok_or(KitchenSinkErr::CategoryQueryFailed)
-            .and_then(|h| {
-                h.get(slug).map(|&(cnt, aut)| {
-                    (cnt, Some(aut))
-                }).ok_or_else(|| {
-                    KitchenSinkErr::CategoryNotFound(slug.to_string())
-                })
-            })
+        let h = self.category_crate_counts
+            .get_or_try_init(|| self.crate_db.category_crate_counts())?;
+        h.get(slug).map(|&(cnt, aut)| {
+            (cnt, Some(aut))
+        }).ok_or_else(|| {
+            KitchenSinkErr::CategoryNotFound(slug.to_string())
+        })
     }
 
     #[inline]

@@ -27,11 +27,11 @@ impl<'a> CatPage<'a> {
     pub(crate) async fn new(cat: &'a Category, crates: &'a KitchenSink, markup: &'a Renderer, sort_order: SortOrder, rend: &RendCtx) -> Result<CatPage<'a>, Error> {
         let deadline = (Instant::now() + Duration::from_secs(20)).min(rend.deadline.into());
 
-        let (count, keywords, related) = futures::join!(
-            crates.category_crate_count(&cat.slug),
+        let (keywords, related) = futures::join!(
             crates.top_keywords_in_category(cat),
             crates.related_categories(&cat.slug),
         );
+        let count = crates.category_crate_count(&cat.slug)?;
         let mut crates = futures::stream::iter(crates
                 .top_crates_in_category(&cat.slug, sort_order, deadline, rend).await?.iter().cloned())
                 .map(|o| async move {
@@ -75,7 +75,7 @@ impl<'a> CatPage<'a> {
         Ok(Self {
             main_page_nav: cat.slug == "std",
             crates,
-            count: count?.0 as usize,
+            count: count.0 as usize,
             keywords: keywords?,
             related_category_slugs: related?,
             cat,
