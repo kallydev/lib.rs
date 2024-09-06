@@ -614,6 +614,7 @@ impl ClippyDb {
             );
             CREATE INDEX IF NOT EXISTS clippy_results_id on clippy_results(id);
             CREATE INDEX IF NOT EXISTS clippy_results_code on clippy_results(code);
+            CREATE INDEX IF NOT EXISTS clippy_crates_origin on crates(origin);
         ")?;
         Ok(Self {
             conn: Mutex::new(db),
@@ -635,7 +636,7 @@ impl ClippyDb {
     pub fn clippy_issues_of_crate(&self, origin: &Origin) -> Result<Vec<ClippyResult>> {
         let origin_str = origin.to_str();
         let conn = &mut *self.conn.lock();
-        let mut get = conn.prepare_cached(r"SELECT cr.count, cr.code, cr.msg FROM clippy_results cr JOIN crates c ON c.id = cr.id WHERE c.origin = ?")?;
+        let mut get = conn.prepare_cached(r"SELECT cr.count, cr.code, cr.msg FROM clippy_results cr JOIN crates c USING (id) WHERE c.origin = ?")?;
         let rows = get.query_map((origin_str,), |row| {
             Ok(ClippyResult {
                 count:  row.get(0)?,
@@ -648,16 +649,20 @@ impl ClippyDb {
 
     pub fn set(&self, origin: &Origin, ver: &SemVer, warnings: &HashMap<String, (String, u16)>, errors: &HashMap<String, (String, u16)>) -> Result<()> {
         let origin_str = origin.to_str();
+        let ver_str = ver.to_string();
         let conn = &mut *self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
         let has_newer_ver_already = Self::version_built_conn(&tx, origin)?.is_some_and(|old| old >= *ver);
         if !has_newer_ver_already {
             let mut get_id = tx.prepare_cached(r"SELECT id FROM crates WHERE origin = ?1")?;
-            let mut update_crate = tx.prepare_cached(r"INSERT OR REPLACE INTO crates(origin, version) VALUES(?1,?2)")?;
+            let mut insert_crate = tx.prepare_cached(r"INSERT OR REPLACE INTO crates(origin, version) VALUES(?1,?2)")?;
+            let mut update_crate = tx.prepare_cached(r"UPDATE crates SET version = ?2 WHERE origin = ?1")?;
             let mut clean = tx.prepare_cached(r"DELETE FROM clippy_results WHERE id = ?1")?;
             let mut ins = tx.prepare_cached(r"INSERT OR IGNORE INTO clippy_results(id, count, code, msg) VALUES(?1,?2,?3,?4)")?;
-            update_crate.execute([&origin_str, &ver.to_string()])?;
+            if !update_crate.execute([&origin_str, &ver_str]).is_ok_and(|changed| changed > 0) {
+                insert_crate.execute([&origin_str, &ver_str])?;
+            }
             let id: i64 = get_id.query_row([&origin_str], |row| row.get(0))?;
             clean.execute([id])?;
             for (code, (msg, count)) in warnings.iter().chain(errors) {
