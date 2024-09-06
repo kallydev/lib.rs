@@ -59,6 +59,7 @@ const RUST_VERSIONS: &[RustcMinorVersion] = &[
     64,
     63,
     31,
+    57,
 ];
 
 struct ToCheck {
@@ -642,6 +643,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
                 RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 {keep_going_flag} --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
                 echo >>"$stdoutfile" "CHECKING $rustver $crate_name $libver (minimal-versions)"
+                echo >>"$stderrfile" "CHECKING $rustver $crate_name $libver (minimal-versions)"
                 printf > Cargo.toml '[package]\nname="_____"\nversion="0.0.0"\n[profile.dev]\ndebug=false\n[dependencies]\n%s = "=%s"\n[dev-dependencies]\nminimal-versions-are-broken="1"\nregex="1.7.2"\n' "$crate_name" "$libver";
                 rm -f Cargo.lock
                 export DOCS_RS=1

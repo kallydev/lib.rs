@@ -7,7 +7,7 @@ use log::{debug, error, info, warn};
 use regex::Regex;
 use serde::Deserialize;
 
-pub const DIVIDER: &str = "---XBdt8MziQZMWYwcSsHz2---";
+pub const DIVIDER: &str = "---XBdt28898ziaQZZMWcSsHXz2---";
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CompilerMessageInner {
@@ -134,7 +134,7 @@ pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Ite
         }
 
         if !outs.is_empty() && !errs.is_empty() {
-            match parse_analysis(&outs.pop_front().unwrap(), &errs.pop_front().unwrap()) {
+            match ErrLogParser::default().parse_analysis(&outs.pop_front().unwrap(), &errs.pop_front().unwrap()) {
                 Ok(f) => return Some(f),
                 Err(e) => {
                     warn!("{e}");
@@ -150,7 +150,7 @@ fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {
     let divider = format!("{DIVIDER}\n");
 
     stdout.split(&divider).zip(stderr.split(&divider))
-        .filter_map(|(out, err)| parse_analysis(out, err).map_err(|e| warn!("{}", e)).ok()).collect()
+        .filter_map(|(out, err)| ErrLogParser::default().parse_analysis(out, err).map_err(|e| warn!("{}", e)).ok()).collect()
 }
 
 const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
@@ -805,7 +805,34 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (82, "stdarch_wasm_relaxed_simd"),
 ];
 
-fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
+#[derive(Default)]
+struct ErrLogParser {
+    findings: Findings,
+    results_may_be_invalid: bool,
+    using_minimal_versions: bool,
+}
+
+impl ErrLogParser {
+    fn insert(&mut self, rustc_override: Option<RustcMinorVersion>, name: impl Into<String>, version: SemVer, mut compat: Compat, reason: impl Into<String>) {
+        let name = name.into();
+        let reason = reason.into();
+        if !compat.successful() {
+            if self.using_minimal_versions && compat != Compat::DefinitelyIncompatible {
+                debug!("Ignoring minimal-versions result: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
+                return;
+            }
+            if self.results_may_be_invalid {
+                if compat != Compat::DefinitelyIncompatible {
+                    debug!("Ignoring potential false negative: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
+                    return;
+                }
+                compat = Compat::BrokenDeps;
+            }
+        }
+        self.findings.crates.insert((rustc_override, name, version, compat, reason.into()));
+    }
+
+fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, String> {
     let stdout = stdout.trim();
     if stdout.is_empty() {
         return Err("no input".into());
@@ -813,7 +840,6 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
 
     let feature_flags: HashMap<_,_> = RUSTC_FEATURES_STABLE_SINCE.iter().map(|&(v, k)| (k, v)).collect();
 
-    let mut findings = Findings::default();
     let mut some_deps_broken = false;
     let user_time = Regex::new(r"^user\s+(\d+)m(\d+\.\d+)s$").expect("regex");
 
@@ -823,18 +849,30 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
     if fl.next().unwrap() != "CHECKING" {
         return Err(format!("----------\nBad first line {first_line}"));
     }
+
     let rustc_version_semver = SemVer::parse(fl.next().ok_or("first line 1")?).map_err(|e| e.to_string())?;
     assert_eq!(rustc_version_semver.major, 1);
-    findings.rustc_version = Some(rustc_version_semver.minor as u16);
+    self.findings.rustc_version = Some(rustc_version_semver.minor as u16);
     let top_level_crate_name = fl.next().ok_or("no top-level crate name")?;
     let top_level_crate_ver = SemVer::parse(fl.next().ok_or("first line 2")?).map_err(|e| e.to_string())?;
+
+    if first_line.ends_with(" (minimal-versions)") {
+        info!("{top_level_crate_name}@{top_level_crate_ver} had fallback to minimal-versions R={rustc_version_semver} F {}", self.findings.crates.len());
+        self.using_minimal_versions = true;
+    }
 
     let mut printed = HashSet::default();
     for line in lines.filter(|l| l.starts_with('{')) {
         let line = line
             .trim_start_matches("unknown line ")
             .trim_start_matches("failure-note ")
-            .trim_start_matches("compiler-message ");
+            .trim_start_matches("compiler-message ")
+            .trim_end();
+
+        if line.ends_with(" (minimal-versions)") {
+            info!("{top_level_crate_name}@{top_level_crate_ver} had fallback to minimal-versions R={rustc_version_semver} O {}",  self.findings.crates.len());
+            self.using_minimal_versions = true;
+        }
 
         if let Ok(msg) = serde_json::from_str::<CompilerMessage>(line) {
             let desc = msg.message.as_ref().and_then(|m| m.message.as_deref());
@@ -855,7 +893,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
 
                 debug!("{}@{} > {}@{}: {} {} {}", top_level_crate_name, top_level_crate_ver, name, ver, level, desc.unwrap_or(""), reason);
 
-                if let Some(desc) = desc {
+                if let Some(desc) = desc.filter(|_| !self.results_may_be_invalid) {
                     if desc.starts_with("couldn't read /") ||
                         desc.starts_with("Current directory is invalid:") ||
                         desc.starts_with("file not found for module") ||
@@ -869,6 +907,9 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.contains("non-Windows OS") ||
                         desc.contains("'cfg(windows)'") ||
                         desc.contains("find `windows` in `os`") ||
+                        desc.contains("find `wasi` in `os`") ||
+                        desc.contains("std::string::CowString") || // min-ver
+                        desc.contains("invalid suffix `u`") || // min-ver
                         desc.starts_with("OS not supported") ||
                         desc.contains("only supported on Apple targets") ||
                         desc.contains("only supported on Windows targets") ||
@@ -885,11 +926,13 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("failed to resolve: could not find `shared` in `winapi`") ||
                         desc.starts_with("error: could not parse/generate dep") ||
                         desc.starts_with("couldn't create a temp dir:") {
-                        return Err(format!("• err: broken build, ignoring: {desc}")); // oops, our bad
+                        log::error!("• err: broken build, ignoring: {desc}"); // oops, our bad
+                        self.results_may_be_invalid = true;
                     }
 
                     if desc.starts_with("`#![feature]` may not be used on the stable release channel") {
-                        return Err("Nightly crate (or unstable features enabled), can't check".to_string());
+                        self.results_may_be_invalid = true;
+                        log::warn!("Nightly crate (or unstable features enabled), can't check");
                     }
 
                     if let Some(feat) = desc.strip_prefix("use of unstable library feature '") {
@@ -898,32 +941,32 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                             info!("found feature {} >= {} ({} {})", feat, rustc_min, name, ver);
                             // if testing the crate by itself, then there are no other uses (like non-default feature flags) that could break it.
                             // reports from nested depdendencies may be unreliable.
-                            findings.crates.insert((Some(rustc_min-1), name.clone(), ver.clone(), if name == top_level_crate_name { Compat::DefinitelyIncompatible } else { Compat::LikelyIncompatible }, desc.into()));
+                            self.insert(Some(rustc_min-1), &name, ver.clone(), if name == top_level_crate_name { Compat::DefinitelyIncompatible } else { Compat::LikelyIncompatible }, desc);
                         } else {
                             info!("• err: unknown feature !? {}", feat);
                         }
                     }
                     else if desc.starts_with("associated constants are experimental") {
-                        findings.crates.insert((Some(19), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(19), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("no method named `trim_start`") ||
                         desc.starts_with("`crate` in paths is experimental") ||
                         desc.starts_with("no method named `trim_start_matches` found for type `std::") {
-                        findings.crates.insert((Some(29), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(29), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'split_ascii_whitespace") ||
                         desc.starts_with("unresolved import `core::convert::Infallible`") ||
                         desc.starts_with("cannot find type `NonZeroI") ||
                         desc.starts_with("cannot find trait `TryFrom` in this") ||
                         desc.starts_with("use of unstable library feature 'const_integer_atomics") {
-                        findings.crates.insert((Some(33), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(33), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("cannot find trait `Unpin` in this scope") ||
                         desc.starts_with("use of unstable library feature 'pin'") {
-                        findings.crates.insert((Some(32), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(32), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("const fn is unstable") {
-                        findings.crates.insert((Some(30), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(30), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'int_to_from_bytes") ||
                         desc.starts_with("`core::mem::size_of` is not yet stable as a const fn") ||
@@ -931,32 +974,32 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.contains(">::to_be` is not yet stable as a const fn") ||
                         desc.contains(">::to_le` is not yet stable as a const fn") ||
                         desc.contains(">::from_le` is not yet stable as a const fn") {
-                        findings.crates.insert((Some(31), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(31), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("unresolved import `std::ops::RangeBounds`") ||
                         desc.starts_with("the `#[repr(transparent)]` attribute is experimental") ||
                         desc.starts_with("unresolved import `std::alloc::Layout") {
-                        findings.crates.insert((Some(27), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(27), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("no method named `align_to` found for type `&") ||
                         desc.starts_with("no method named `trim_end` found for type `&str`") ||
                         desc.starts_with("scoped attribute `rustfmt::skip` is experimental") {
-                        findings.crates.insert((Some(29), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(29), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("`dyn Trait` syntax is unstable") ||
                         desc.starts_with("unresolved import `self::std::hint`") ||
                         desc.starts_with("`cfg(target_feature)` is experimental and subject") {
-                        findings.crates.insert((Some(26), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(26), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("128-bit type is unstable") ||
                         desc.starts_with("128-bit integers are not stable") ||
                         desc.starts_with("underscore lifetimes are unstable") ||
                         desc.starts_with("`..=` syntax in patterns is experimental") ||
                         desc.starts_with("inclusive range syntax is experimental") {
-                        findings.crates.insert((Some(25), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(25), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("unresolved import `std::ptr::NonNull`") {
-                        findings.crates.insert((Some(24), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(24), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'maybe_uninit'") ||
                         desc.starts_with("no function or associated item named `uninit` found for type `core::me") ||
@@ -970,20 +1013,20 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("unresolved import `std::task::Context`") ||
                         desc.starts_with("unresolved imports `io::IoSlice") ||
                         desc.starts_with("unresolved import `std::io::IoSlice") {
-                        findings.crates.insert((Some(35), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(35), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'matches_macro'") ||
                         desc.starts_with("cannot find macro `matches!`") ||
                         desc.starts_with("cannot find macro `matches` in") ||
                         desc.starts_with("no associated item named `MAX` found for type `u") ||
                         desc.starts_with("no associated item named `MIN` found for type `u") {
-                        findings.crates.insert((Some(41), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(41), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("arbitrary `self` types are unstable") ||
                         desc.contains("type of `self` without the `arbitrary_self_types`") ||
                         desc.contains("no method named `map_or` found for type `std::result::Result") ||
                         desc.contains("unexpected `self` parameter in function") {
-                        findings.crates.insert((Some(40), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(40), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("no associated item named `MAX` found for type `u") ||
                         desc.starts_with("attributes are not yet allowed on `if` expressions") ||
@@ -993,33 +1036,33 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("no associated item named `MIN` found for type `i") ||
                         desc.starts_with("no associated item named `MIN` found for type `u") ||
                         desc.starts_with("no associated item named `MAX` found for type `i") {
-                        findings.crates.insert((Some(42), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(42), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("no method named `strip_prefix` found for type `&str`") {
-                        findings.crates.insert((Some(44), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(44), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'inner_deref'") ||
                         desc.starts_with("arrays only have std trait implementations for lengths 0..=32") {
-                        findings.crates.insert((Some(46), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(46), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("#[doc(alias = \"...\")] is experimental") {
-                        findings.crates.insert((Some(47), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(47), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("unions with non-`Copy` fields are unstable") {
-                        findings.crates.insert((Some(48), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(48), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("const generics are unstable") ||
                         desc.starts_with("const generics in any position are currently unsupported") {
-                        findings.crates.insert((Some(49), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(49), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("no method named `fill_with` found for mutable reference `&mut [") {
-                        findings.crates.insert((Some(50), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(50), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("there is no argument named `") {
-                        findings.crates.insert((Some(57), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(57), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("type parameters must be declared prior to const parameters") {
-                        findings.crates.insert((Some(58), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(58), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("the `#[track_caller]` attribute is an experimental") ||
                         desc.starts_with("`while` is not allowed in a `const fn`") ||
@@ -1029,7 +1072,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("loops are not allowed in const fn") ||
                         desc.starts_with("`if`, `match`, `&&` and `||` are not stable in const fn") ||
                         desc.starts_with("`match` is not allowed in a `const fn`") {
-                        findings.crates.insert((Some(45), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(45), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'ptr_cast") ||
                        desc.starts_with("unresolved import `core::any::type_name") ||
@@ -1038,7 +1081,7 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                        desc.starts_with("cannot find function `type_name` in module `std::any") ||
                        desc.starts_with("no method named `cast` found for type `*") ||
                        desc.starts_with("use of unstable library feature 'euclidean_division") {
-                        findings.crates.insert((Some(37), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(37), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'option_flattening") ||
                         desc.starts_with("cannot find function `take` in module `mem") ||
@@ -1054,55 +1097,58 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                         desc.starts_with("the `#[non_exhaustive]` attribute is an experimental") ||
                         desc.starts_with("syntax for subslices in slice patterns is not yet stabilized") ||
                         desc.starts_with("non exhaustive is an experimental feature") {
-                        findings.crates.insert((Some(39), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(39), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("cannot bind by-move into a pattern") ||
                         desc.starts_with("async/await is unstable") ||
                         desc.starts_with("async blocks are unstable") ||
                         desc.starts_with("`await` is a keyword in the 2018 edition") ||
                         desc.starts_with("async fn is unstable") {
-                        findings.crates.insert((Some(38), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(38), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'copy_within") ||
                        desc.starts_with("naming constants with `_` is unstable") ||
                        desc.starts_with("enum variants on type aliases are experimental") {
-                        findings.crates.insert((Some(36), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(36), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("`transmute` is not allowed in constant functions") {
-                        findings.crates.insert((Some(55), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(55), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("deriving `Default` on enums is experimental") {
-                        findings.crates.insert((Some(61), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(61), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
-                    else if desc.starts_with("`let...else` statements are unstable") {
-                        findings.crates.insert((Some(63), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                    else if desc.starts_with("`let...else` statements are unstable") || desc.starts_with("unresolved import `std::ffi::c_") {
+                        self.insert(Some(63), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("where clauses on associated types are unstable") {
-                        findings.crates.insert((Some(64), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(64), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("functions in traits cannot be declared `async`") {
-                        findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(74), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("`impl Trait` only allowed in function and inherent method return types") {
-                        findings.crates.insert((Some(74), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(74), &name, ver.clone(), Compat::LikelyIncompatible, desc);
+                    }
+                    else if desc.starts_with("`c\"..\"` literals are experimental") {
+                        self.insert(Some(76), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.ends_with("]>` is not an iterator") && desc.contains("Box<[") {
-                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(79), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("cannot find function `size_of` in this scope") {
-                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::BrokenDeps, desc.into()));
+                        self.insert(Some(79), &name, ver.clone(), Compat::BrokenDeps, desc);
                     }
                     else if desc.starts_with("inline-const is experimental") {
-                        findings.crates.insert((Some(78), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(78), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("`#[diagnostic]` attribute name space is experimental") {
-                        findings.crates.insert((Some(77), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, desc.into()));
+                        self.insert(Some(77), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
                     else if desc.starts_with("cannot find function `size_of` in this scope") {
-                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::SuspectedIncompatible, desc.into()));
+                        self.insert(Some(79), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
                     else if desc.starts_with("use of unstable library feature 'lazy_cell'") {
-                        findings.crates.insert((Some(79), name.clone(), ver.clone(), Compat::LikelyIncompatible, desc.into()));
+                        self.insert(Some(79), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("For more information about an error") ||
                         desc.starts_with("Some errors have detailed explanations") ||
@@ -1120,16 +1166,16 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 }
 
                 if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2018") {
-                    findings.crates.insert((Some(30), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, "edition 2018".into()));
+                    self.insert(Some(30), &name, ver.clone(), Compat::DefinitelyIncompatible, "edition 2018");
                 }
                 if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2021") {
-                    findings.crates.insert((Some(55), name.clone(), ver.clone(), Compat::DefinitelyIncompatible, "edition 2021".into()));
+                    self.insert(Some(55), &name, ver.clone(), Compat::DefinitelyIncompatible, "edition 2021");
                 }
                 if level == "error" {
                     let reason = desc.unwrap_or(line);
-                    findings.crates.insert((None, name, ver, if crappy_reason(reason) { Compat::BrokenDeps  /* just weakest*/ } else { Compat::SuspectedIncompatible }, reason.into()));
+                    self.insert(None, name, ver, if crappy_reason(reason) { Compat::BrokenDeps  /* just weakest*/ } else { Compat::SuspectedIncompatible }, reason);
                 } else if reason == "compiler-artifact" {
-                    findings.crates.insert((None, name, ver, Compat::VerifiedWorks, "ok".into()));
+                    self.insert(None, name, ver, Compat::VerifiedWorks, "ok");
                 } else if level != "warning" && reason != "build-script-executed" && !(level.is_empty() && reason == "compiler-message") {
                     warn!("unknown line {} {} {}", level, reason, line);
                 }
@@ -1137,16 +1183,16 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 let (compat, reason) = if success {
                     (Compat::MaybeWorks, "bin?".into())
                 } else {
-                    (Compat::BrokenDeps, findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
+                    (Compat::BrokenDeps, self.findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
                         if c.successful() { return None; }
-                        match (findings.rustc_version, *rustc_ver) {
+                        match (self.findings.rustc_version, *rustc_ver) {
                             (Some(build), Some(other)) if other < build => return None,
                             _ => {},
                         };
                         Some(format!("{name}@{ver}: {reason}"))
                     }).collect::<Vec<_>>().join("\n"))
                 };
-                findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver.clone(), compat, reason));
+                self.insert(None, top_level_crate_name.to_owned(), top_level_crate_ver.clone(), compat, reason);
             } else {
                 warn!("• Odd compiler message: {}", line);
             }
@@ -1157,6 +1203,11 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
 
     let mut last_broken_manifest_crate: Option<(String, SemVer)> = None;
     for line in stderr.split('\n') {
+        if line.ends_with(" (minimal-versions)") {
+            info!("{top_level_crate_name}@{top_level_crate_ver} had fallback to minimal-versions R={rustc_version_semver} E {}", self.findings.crates.len());
+            self.using_minimal_versions = true;
+        }
+
         if line.trim_start().starts_with("error:") || // there may be multiple errors, not all referring to the last known crate
         line.starts_with("  process didn't exit successfully:") || // handled elsewhere
         line.starts_with("  no targets specified in the manifest") {
@@ -1172,8 +1223,8 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
                 if let Some(cap) = pattern.captures(line) {
                     if let Ok(ver) = SemVer::parse(&cap[2]) {
                         let rustc_version: u16 = cap[3].parse().expect("cargo rustc ver?");
-                        findings.crates.insert((Some(rustc_version - 1), cap[1].to_string(), ver, Compat::DefinitelyIncompatible, line.into()));
-                        findings.crates.insert((Some(rustc_version - 1), top_level_crate_name.to_owned(), top_level_crate_ver.clone(), Compat::BrokenDeps, line.into()));
+                        self.insert(Some(rustc_version - 1), cap[1].to_string(), ver, Compat::DefinitelyIncompatible, line);
+                        self.insert(Some(rustc_version - 1), top_level_crate_name.to_owned(), top_level_crate_ver.clone(), Compat::BrokenDeps, line);
                     } else {
                         log::warn!("parser failure: {line} {cap:?}");
                     }
@@ -1193,63 +1244,65 @@ fn parse_analysis(stdout: &str, stderr: &str) -> Result<Findings, String> {
         }
         else if line.starts_with("  feature `profile-overrides` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(40), name, ver, Compat::DefinitelyIncompatible, line.into()));
+                self.insert(Some(40), name, ver, Compat::DefinitelyIncompatible, line);
             }
         }
         else if line.starts_with("  invalid type: boolean `true`, expected a string for key `package.readme`") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(45), name, ver, Compat::DefinitelyIncompatible, line.into())); // not sure which version, may be a later one
+                self.insert(Some(45), name, ver, Compat::DefinitelyIncompatible, line); // not sure which version, may be a later one
             }
         }
         else if line.starts_with("  feature `default-run` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(36), name, ver, Compat::DefinitelyIncompatible, line.into()));
+                self.insert(Some(36), name, ver, Compat::DefinitelyIncompatible, line);
             }
         }
         else if line.starts_with("  editions are unstable") || line.starts_with("  feature `rename-dependency` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(30), name, ver, Compat::DefinitelyIncompatible, line.into()));
+                self.insert(Some(30), name, ver, Compat::DefinitelyIncompatible, line);
             }
         }
         else if line.starts_with("  unknown cargo feature `resolver`") || line.starts_with("  feature `resolver` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(50), name, ver, Compat::DefinitelyIncompatible, line.into()));
+                self.insert(Some(50), name, ver, Compat::DefinitelyIncompatible, line);
             }
         }
         else if line.starts_with("  this version of Cargo is older than the `2021` edition") ||
         line.starts_with("  supported edition values are `2015` or `2018`, but `2021` is unknown") ||
         line.starts_with("  feature `edition2021` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {
-                findings.crates.insert((Some(55), name, ver, Compat::DefinitelyIncompatible, line.into()));
+                self.insert(Some(55), name, ver, Compat::DefinitelyIncompatible, line);
             }
         }
         else if let Some(c) = user_time.captures(line) {
             let m: u32 = c[1].parse().expect("time");
             let s: f32 = c[2].parse().expect("time");
-            findings.check_time = Some((m * 60) as f32 + s);
+            self.findings.check_time = Some((m * 60) as f32 + s);
         }
-    }
-    if findings.crates.is_empty() {
-        return Err("no info found".into());
     }
 
     // this is slightly inaccurate, because we don't know if older deps would work
     // but not marking it as failure makes builder retry the crate over and over again
-    let has_toplevel_crate_compat = findings.crates.iter().any(|c| c.1 == top_level_crate_name);
-    let some_deps_certainly_broken = findings.crates.iter().any(|c| c.0.is_some() && c.3 == Compat::DefinitelyIncompatible);
-    some_deps_broken = some_deps_broken || some_deps_certainly_broken || findings.crates.iter().any(|c| c.0.is_none() && !c.3.successful());
+    let has_toplevel_crate_compat = self.findings.crates.iter().any(|c| c.1 == top_level_crate_name);
+    let some_deps_certainly_broken = self.findings.crates.iter().any(|c| c.0.is_some() && c.3 == Compat::DefinitelyIncompatible);
+    some_deps_broken = some_deps_broken || some_deps_certainly_broken || self.findings.crates.iter().any(|c| c.0.is_none() && !c.3.successful());
     if !has_toplevel_crate_compat && some_deps_broken {
-        let reason = findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
+        let reason = self.findings.crates.iter().filter_map(|(rustc_ver, name, ver, c, reason)| {
             if c.successful() { return None; }
-            match (findings.rustc_version, *rustc_ver) {
+            match (self.findings.rustc_version, *rustc_ver) {
                 (Some(build), Some(other)) if other < build => return None,
                 _ => {},
             };
             Some(format!("{name}@{ver}: {reason}?? ({top_level_crate_name} c={some_deps_certainly_broken})"))
         }).collect::<Vec<_>>().join("\n");
-        findings.crates.insert((None, top_level_crate_name.to_owned(), top_level_crate_ver, if some_deps_certainly_broken { Compat::BrokenDepsLikely } else { Compat::BrokenDeps }, reason));
+        self.using_minimal_versions = false; // keep the final failure anyway, because the fallback to minimal-versions happens on error
+        self.insert(None, top_level_crate_name.to_owned(), top_level_crate_ver, if some_deps_certainly_broken { Compat::BrokenDepsLikely } else { Compat::BrokenDeps }, reason);
     }
-    Ok(findings)
+    if self.findings.crates.is_empty() {
+        return Err("no info found".into());
+    }
+    Ok(self.findings)
+}
 }
 
 fn crappy_reason(reason: &str) -> bool {
@@ -1300,7 +1353,8 @@ Caused by:
   failed to parse manifest at `/home/rustyuser/.cargo/registry/src/github.com-1ecc6299db9ec823/search-autocompletion-0.3.0/Cargo.toml`
 "#;
 
-    let mut f = parse_analysis("CHECKING 1.37.0 watever 1.2.3", stderr).unwrap();
+    let p = ErrLogParser::default();
+    let mut f = p.parse_analysis("CHECKING 1.37.0 watever 1.2.3", stderr).unwrap();
     f.crates.retain(|c| c.1 != "watever");
 
     assert_eq!(f.crates.len(), 1, "{:#?}", f.crates);
@@ -1316,7 +1370,7 @@ fn parse_rustc_version_cargo() {
 error: package `fooo v0.1.230` cannot be built because it requires rustc 1.999.2 or newer, while the currently active rustc version is 1.61.0
 "##;
 
-    let mut f = parse_analysis("CHECKING 1.61.0 watever 1.2.3", stderr).unwrap();
+    let mut f = ErrLogParser::default().parse_analysis("CHECKING 1.61.0 watever 1.2.3", stderr).unwrap();
 
     f.crates.retain(|(_, name, ..)| name == "fooo");
 
@@ -1332,17 +1386,17 @@ fn parse_test() {
     let out = r##"
 
 garbage
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 CHECKING 1.37.0 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-a0e1c737778cdd0d.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-f9ac6cbd40409fbe.rmeta"],"executable":null,"fresh":false}
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 CHECKING 1.34.2 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-9470d66afa730e34.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-59c2022ebc0120a6.rmeta"],"executable":null,"fresh":false}
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 
 {"message":{"children":[],"code":null,"level":"error","message":"function-like proc macros are currently unstable (see issue #38356)","rendered":"error: function-like proc macros are currently unstable (see issue #38356)\n --> /usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs:4:1\n  |\n4 | #[proc_macro]\n  | ^^^^^^^^^^^^^\n\n","spans":[{"byte_end":68,"byte_start":55,"column_end":14,"column_start":1,"expansion":null,"file_name":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","is_primary":true,"label":null,"line_end":4,"line_start":4,"suggested_replacement":null,"text":[{"highlight_end":14,"highlight_start":1,"text":"#[proc_macro]"}]}]},"package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","reason":"compiler-message","target":{"crate_types":["proc-macro"],"kind":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs"}}
@@ -1352,7 +1406,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 "##;
 
     let err = r##"WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 + rustup show
 + cargo check --locked --message-format=json
    Compiling proc_vector2d v1.0.2
@@ -1362,7 +1416,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 real    0m1.413s
 user    0m0.880s
 sys 0m0.376s
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 + rustup default 1.34.2
 info: using existing install for '1.34.2-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
@@ -1375,7 +1429,7 @@ info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
 real    0m1.660s
 user    0m1.060s
 sys 0m0.412s
----XBdt8MziQZMWYwcSsHz2---
+---XBdt28898ziaQZZMWcSsHXz2---
 + rustup default 1.24.1
 info: using existing install for '1.24.1-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.24.1-x86_64-unknown-linux-gnu'

@@ -59,7 +59,7 @@ rust_2021_prelude_collisions = "warn"
 rust_2024_incompatible_pat = "warn"
 single_use_lifetimes = "warn"
 unnameable_types = "warn"
-unsafe_attr_outside_unsafe = "warn"
+# unsafe_attr_outside_unsafe = "warn"
 unused_extern_crates = "warn"
 unused_macro_rules = "warn"
 
@@ -958,7 +958,7 @@ fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clipp
                 origin,
                 ver,
                 rustc_version: rustc_version.saturating_sub(1),
-                compat: if res.ran_build_script {
+                compat: if res.ran_build_script && rustc_version > 40 {
                     // not deps, but this is least certain setting.
                     // and it's uncertain, because crates can detect rust ver
                     Compat::BrokenDeps
