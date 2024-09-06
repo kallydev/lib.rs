@@ -44,11 +44,30 @@ unused_qualifications = "warn"
 variant_size_differences = "warn"
 for_loops_over_fallibles = "warn"
 redundant_lifetimes = "warn"
+keyword_idents_2018 = "warn"
+# nightly
+lossy_provenance_casts = "warn"
+fuzzy_provenance_casts = "warn"
+impl_trait_overcaptures = "warn"
+must_not_suspend = "warn"
+non_exhaustive_omitted_patterns = "warn"
+non_local_definitions = "warn"
+rust_2021_incompatible_closure_captures = "warn"
+rust_2021_incompatible_or_patterns = "warn"
+rust_2021_prefixes_incompatible_syntax = "warn"
+rust_2021_prelude_collisions = "warn"
+rust_2024_incompatible_pat = "warn"
+single_use_lifetimes = "warn"
+unnameable_types = "warn"
+unsafe_attr_outside_unsafe = "warn"
+unused_extern_crates = "warn"
+unused_macro_rules = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -90 }
+correctness = { level = "warn", priority = -96 }
 nursery = { level = "warn", priority = -95 }
-perf = { level = "warn", priority = -95 }
+perf = { level = "warn", priority = -94 }
 suspicious = { level = "warn", priority = -95 }
 complexity = { level = "warn", priority = -100 }
 cargo = { level = "warn", priority = -95 }
