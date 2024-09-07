@@ -435,7 +435,13 @@ impl CrateSearchIndex {
             // but don't repeat terms from the query
             .filter(|&(_, (n, _))| n >= 1 && n < too_obvious)
             .map(|(k, (_, v))| (k, v)).collect();
-        counts.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        pick_top_n_unstable_by(&mut counts, 30, |a, b| b.1.total_cmp(&a.1));
+
+        // it's boring to have "foo", "bar", "foo-bar"
+        let top_single_words = counts.iter().take(8.min(counts.len()/2))
+            .map(|&(k, _)| k).filter(|&k| !k.contains('-'))
+            .take(4).collect::<HashSet<_>>();
+        counts.retain(|&(k, _)| !k.contains('-') || !k.split('-').all(|w| top_single_words.contains(w)));
 
         let mut text_len = 0;
         counts.into_iter().map(|(k, _)| k).take_while(|&k| {
