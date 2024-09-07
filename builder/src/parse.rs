@@ -154,7 +154,7 @@ fn parse_analyses(stdout: &str, stderr: &str) -> Vec<Findings> {
 }
 
 const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
-// rg  --no-filename -o '\[stable\(feature.*\]' library/ | fgrep 1. | sort -u | sed -E 's/.*feature ?= ?"(.+)", since ?= ?"1\.(..+)\..".*/(\2, "\1"),/' | sort -V | pbcopy
+// rg  --no-filename -o '\[stable\(feature.*since.*1\..[0-9].*\]' library/ | sort -u | sed -E 's/.*feature ?= ?"(.+)", since ?= ?"1\.(..+)\..".*/(\2, "\1"),/' | sort -V | pbcopy
 
 (17, "addr_from_into_ip"),
 (17, "box_default_extra"),
@@ -801,8 +801,17 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (81, "io_slice_advance"),
 (81, "panic_hook_info"),
 (81, "panic_info_message"),
+(82, "char_indices_offset"),
+(82, "default_iters_sequel"),
+(82, "exact_size_take_repeat"),
+(82, "is_none_or"),
+(82, "is_sorted"),
+(82, "iter_repeat_n"),
+(82, "new_uninit"),
+(82, "ready_into_inner"),
 (82, "simd_x86_updates"),
 (82, "stdarch_wasm_relaxed_simd"),
+(82, "thread_spawn_unchecked"),
 ];
 
 #[derive(Default)]
@@ -817,16 +826,21 @@ impl ErrLogParser {
         let name = name.into();
         let reason = reason.into();
         if !compat.successful() {
-            if self.using_minimal_versions && compat != Compat::DefinitelyIncompatible {
-                debug!("Ignoring minimal-versions result: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
-                return;
-            }
             if self.results_may_be_invalid {
-                if compat != Compat::DefinitelyIncompatible {
+                if compat == Compat::DefinitelyIncompatible {
+                    compat = Compat::BrokenDeps; // must keep something to avoid retrying the same version again
+                } else {
                     debug!("Ignoring potential false negative: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
                     return;
                 }
-                compat = Compat::BrokenDeps;
+            }
+            if self.using_minimal_versions {
+                if compat == Compat::DefinitelyIncompatible {
+                    compat = Compat::SuspectedIncompatible;
+                } else {
+                    debug!("Ignoring minimal-versions result: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
+                    return;
+                }
             }
         }
         self.findings.crates.insert((rustc_override, name, version, compat, reason.into()));
@@ -937,13 +951,16 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
 
                     if let Some(feat) = desc.strip_prefix("use of unstable library feature '") {
                         let feat = feat.split('\'').next().unwrap();
-                        if let Some(rustc_min) = feature_flags.get(feat) {
+                        if let Some(rustc_min) = feature_flags.get(feat).copied() {
                             info!("found feature {} >= {} ({} {})", feat, rustc_min, name, ver);
                             // if testing the crate by itself, then there are no other uses (like non-default feature flags) that could break it.
                             // reports from nested depdendencies may be unreliable.
-                            self.insert(Some(rustc_min-1), &name, ver.clone(), if name == top_level_crate_name { Compat::DefinitelyIncompatible } else { Compat::LikelyIncompatible }, desc);
+                            // but nobody bothers to make optional support for super old features, so assume they're just required
+                            self.insert(Some(rustc_min-1), &name, ver.clone(), if name == top_level_crate_name || rustc_min < 50 {
+                                Compat::DefinitelyIncompatible
+                            } else { Compat::LikelyIncompatible }, desc);
                         } else {
-                            info!("• err: unknown feature !? {}", feat);
+                            warn!("• err: unknown feature !? {}", feat);
                         }
                     }
                     else if desc.starts_with("associated constants are experimental") {
