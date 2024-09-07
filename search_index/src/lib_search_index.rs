@@ -14,7 +14,7 @@ use tantivy::query::{FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, Quer
 use tantivy::schema::{TantivyDocument as Document, OwnedValue as Value, FAST, Field, IndexRecordOption, STORED, STRING, SchemaBuilder, Term, TextFieldIndexing, TextOptions};
 use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
-use util::{crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, CowAscii, SmolStr};
+use util::{crate_name_fuzzy_eq, sort_top_n_unstable_by, pick_top_n_unstable_by, smol_fmt, CowAscii, SmolStr};
 
 mod stemmer;
 
@@ -311,6 +311,12 @@ impl CrateSearchIndex {
         let expanded_limit = (limit + 50 + limit / 2).max(200); // 200 is a hack for https://github.com/tantivy-search/tantivy/issues/700
         let mut docs = self.fetch_docs(&searcher, &query, query_text, expanded_limit)?;
 
+        if cfg!(debug_assertions) {
+            for (nth, d) in docs.iter().take(10).enumerate() {
+                debug!("{nth} {}: s={}, r={}, b={}", d.crate_name, d.score, d.relevance_score, d.crate_base_score);
+            }
+        }
+
         if query_type != QueryType::Keyword { // keywords have their workaround
             // the query could be a crate name, and tantivy keeps missing exact matches!
             self.fix_missing_exact_match(&mut docs, query_text, &searcher)?;
@@ -562,6 +568,7 @@ impl CrateSearchIndex {
             }
         }
         let added = extra_docs.len();
+        debug!("Appended {added} extra docs");
         docs.append(&mut extra_docs);
         added
     }
@@ -756,7 +763,7 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
         top_crates.push(docs.remove(idx));
     }
     // pick top 3 results for popularity, but then sort more by relevance
-    util::sort_top_n_unstable_by(&mut top_crates, 3, |a, b| {
+    sort_top_n_unstable_by(&mut top_crates, 3, |a, b| {
         let a_score = (1. + a.score) * (if a.exact_match && a.crate_base_score > 0.4 { 0.6 } else { 0.4 } + a.crate_base_score.min(0.7)) * ((a.monthly_downloads + 15_000) as f32).sqrt();
         let b_score = (1. + b.score) * (if b.exact_match && b.crate_base_score > 0.4 { 0.6 } else { 0.4 } + b.crate_base_score.min(0.7)) * ((b.monthly_downloads + 15_000) as f32).sqrt();
         b_score.total_cmp(&a_score)
@@ -790,8 +797,15 @@ fn contains_query(a: &str, b: &str) -> bool {
 }
 
 fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: &str) {
+    if docs.is_empty() {
+        return;
+    }
+
     // relevance required for #1 spot
-    let max_relevance = if query_type == QueryType::Relevance { docs.iter().map(|v| v.relevance_score).max_by(f32::total_cmp).unwrap_or(0.) } else { 0. };
+    let (max_relevance, top_4_relevance_score) = if query_type == QueryType::Relevance {
+        sort_top_n_unstable_by(&mut *docs, 4, |a,b| b.relevance_score.total_cmp(&a.relevance_score));
+        (docs[0].relevance_score, docs[3.min(docs.len()-1)].relevance_score)
+    } else { (0., 0.) };
 
     // if the query is specific and contains _-,
     // it's more likely a crate name search than a keyword search
@@ -800,19 +814,31 @@ fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: 
     let mut boosted_matches = 0;
     for doc in docs.iter_mut() {
         doc.score = if query_type == QueryType::Relevance {
-            // if it's a popular crate, it's more likely it was meant to be exact search
-            let quality_crate_bonus = if doc.crate_base_score > 0.33 { doc.crate_base_score.mul_add(doc.crate_base_score, 0.3) } else { 0. };
-            let match_multiplier = quality_crate_bonus + if query_is_specific { 1.8 } else { 1.1 };
+            // if it's a highly ranked crate, it more likely was meant to be an exact search
+            let quality_crate_bonus = (doc.crate_base_score.mul_add(doc.crate_base_score, 0.25) * 2.).min(1.1);
+            let match_multiplier = 1. +
+                quality_crate_bonus *
+                if query_is_specific { 0.9 } else { 0.15 } *
+                2. / (2. + boosted_matches as f32); // boost less if already boosted some
 
-            if doc.exact_match && doc.crate_base_score > 0.1 {
+            if doc.exact_match && doc.crate_base_score > 0.15 {
                 debug_assert!(doc.relevance_score <= max_relevance);
                 debug!("{} is exact {query_text} -> {max_relevance} * {match_multiplier}", doc.crate_name);
-                boosted_matches += 1;
+                boosted_matches += 2;
                 max_relevance * match_multiplier
-            } else if boosted_matches < 4 && contains_query(&doc.crate_name, query_text) {
-                debug!("{} contains {query_text} -> {} * {match_multiplier}", doc.crate_name, doc.relevance_score);
+            } else if boosted_matches < 5 && contains_query(&doc.crate_name, query_text) {
                 boosted_matches += 1;
-                doc.relevance_score * match_multiplier
+                let boosted_score = doc.relevance_score * match_multiplier;
+                let minimal_boost = doc.relevance_score * (1. + (match_multiplier-1.) * 0.1);
+                // boosting based just on the name is okay to bring crates into top 10, but top 3 needs better signal than keyword spam
+                let capped = if boosted_score > top_4_relevance_score {
+                    ((top_4_relevance_score * 3. + boosted_score) * (1./4.)).max(minimal_boost)
+                } else {
+                    boosted_score
+                };
+
+                debug!("{} contains {query_text} -> {} * {match_multiplier} -> {boosted_score}|{capped}|{top_4_relevance_score}", doc.crate_name, doc.relevance_score);
+                capped
             } else {
                 doc.relevance_score
             }
