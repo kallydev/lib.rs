@@ -390,8 +390,25 @@ impl CrateSearchIndex {
         }
 
         let top_keywords = self.find_top_keywords(&docs, query_text);
+        if docs.len() > 5 {
+            Self::downloads_bubble_sort(&mut docs[2..]);
+            Self::downloads_bubble_sort(&mut docs[5..]);
+        }
 
         Ok(SearchResults { crates: docs, dym, dym_added_fuzzy, nothing_found_without_dym, dividing_keywords, top_keywords })
+    }
+
+    // users pay too much attention to download numbers "why is this small crate above mine?",
+    // so gently locally re-sort by downloads to make it happen less often
+    fn downloads_bubble_sort(docs: &mut [CrateFound]) {
+        for pair in docs.chunks_exact_mut(2) {
+            let [a, b] = pair else { continue };
+            // no point re-sorting noisy low download numbers
+            // and don't bubble up top biggest crates because if they haven't been the exact match already, they'll probably off-topic
+            if b.monthly_downloads > 200 && b.monthly_downloads < 1_000_000 && a.monthly_downloads * 3 < b.monthly_downloads {
+                std::mem::swap(a, b);
+            }
+        }
     }
 
     fn find_top_keywords(&self, docs: &[CrateFound], query_text: &str) -> Vec<SmolStr> {
