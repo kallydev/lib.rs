@@ -1,5 +1,5 @@
 use util::error::IntoIoError;
-pub use crate::iter::HistoryIter;
+pub use crate::iter::{HistoryIter, HistoryItem};
 use cargo_toml::{Inheritable, Manifest, Package};
 use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RepositoryInitOptions};
 pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
@@ -267,14 +267,21 @@ pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, 
         return Err(Error::Aborted);
     }
 
-    if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_commit()).inspect_err(|e| warn!("{repo_url:?}: {e}")).is_err() {
+    if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_tree()).inspect_err(|e| warn!("{repo_url:?}: needs cloning again {e}")).is_err() {
         let repo_path = git_repo.path();
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
         fetch_repository(&mut remote, repo_path, opts, stop)
             .inspect_err(|e| if let Error::BrokenRepo(cause) = e {
                 error!("Deleting repo {cause}");
                 let _ = fs::remove_dir_all(repo_path);
+            } else {
+                info!("Not deleting the repo, will try to recover: {e}");
             })?;
+
+        if is_empty && git_repo.head().is_err() {
+            warn!("Had to reset to branch {}", remote.default_branch().as_deref().unwrap_or("???"));
+            git_repo.set_head(&format!("refs/remotes/origin/{}", remote.default_branch()?))?;
+        }
     }
     Ok(git_repo)
 }
@@ -349,6 +356,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
 
     debug!("Fetching {refspecs:?} from {url}");
     let res = remote.connection.fetch(&refspecs, Some(&mut f), None).or_else(|e| {
+        warn!("Fetch of {refspecs:?} is failing {e}");
         let mut retry = false;
         if e.class() == git2::ErrorClass::Net && (e.message() == "unexpected packet type" || e.message().starts_with("error parsing")) {
             refspecs.retain(|s| !s.contains("/hash/"));
@@ -365,21 +373,25 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
             }
         }
         if retry {
-            warn!("Retrying due to {e}: {refspecs:#?}");
-            let s = std::process::Command::new("git")
-                .current_dir(repo_path)
+            let mut git = std::process::Command::new("git");
+            git.current_dir(repo_path)
                 .args(["fetch", "--unshallow", "--no-recurse-submodules",
-                    "--force", "--keep", "--no-auto-gc", "--update-head-ok", "origin"])
-                .args(&refspecs)
-                .status();
-            info!("Git fetch fallback: {s:?} {}", s.as_ref().is_ok_and(|s| s.success()));
-            match remote.connection.fetch(&refspecs, Some(&mut f), None) {
+                    "--force", "--filter=blob:limit=2m", "--keep", "--no-auto-gc", "--update-head-ok", "origin"])
+                .args(&refspecs);
+            warn!("Retrying due to {e}: {refspecs:#?} {git:?}");
+            let s = git.status();
+            warn!("Git fetch fallback: {} {s:?}", s.as_ref().is_ok_and(|s| s.success()));
+            match remote.connection.fetch(&refspecs, Some(&mut f), None).map_err(Error::from)
+                .and_then(|_| remote.default_branch()) {
                 Err(e) => {
-                    error!("Unfixable: {e:?}");
+                    error!("Unfixable: {e} {e:#?}");
                     let _ = fs::remove_dir_all(repo_path);
-                    Err(Error::BrokenRepo("protocol error, missing OIDs"))
+                    Err(Error::BrokenRepo("protocol error, missing OIDs or HEAD"))
                 },
-                Ok(()) => Ok(()),
+                Ok(branch) => {
+                    debug!("Fetched repo default={branch} okay");
+                    Ok(())
+                },
             }
         } else {
             Err(e.into())
@@ -401,7 +413,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
 pub fn iter_blobs<E, F>(repo: &Repository, try_start_path: Option<&str>, cb: F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
-    let head = repo.head().map_err(Error::from)?;
+    let head = repo_head(repo).map_err(Error::from)?;
     let tree = head.peel_to_tree().map_err(Error::from)?;
     iter_blobs_in_tree(repo, &tree, try_start_path, cb)
 }
@@ -522,14 +534,16 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
     let repo_path = base_path.join(&*urlencoding::encode(url));
 
     if let Ok(repo) = Repository::open(&repo_path) {
-        let origin_url_matches = check_origin_url(&repo, url) || {
+        let repo_looks_okay = check_origin_url(&repo, url) || {
             if repo.remote("origin", url).is_err() {
                 repo.remote_set_url("origin", url)?;
             }
-            check_origin_url(&repo, url)
+            check_origin_url(&repo, url) && repo_head_commit(&repo).is_ok_and(|h| h.tree().is_ok())
         };
-        if origin_url_matches {
+        if repo_looks_okay {
             return Ok((repo, false))
+        } else {
+            warn!("Repo at {} is not okay", repo_path.display());
         }
     }
 
@@ -550,8 +564,7 @@ fn check_origin_url(repo: &Repository, url: &str) -> bool {
 
 /// Returns (path, Tree Oid, Cargo.toml)
 pub fn find_manifests(repo: &Repository, stop: &AtomicU32) -> Result<(Vec<FoundManifest>, Vec<ParseError>), Error> {
-    let head = repo.head()?;
-    let commit = head.peel_to_commit()?;
+    let commit = repo_head_commit(repo)?;
     find_manifests_in_tree(repo, &commit, None, stop)
 }
 
@@ -685,8 +698,8 @@ pub fn find_manifests_in_tree(repo: &Repository, commit: &Commit<'_>, try_start_
 }
 
 pub fn path_in_repo(repo: &Repository, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
-    let head = repo.head()?;
-    path_in_repo_in_tree(repo, &head.peel_to_commit()?, crate_name, stop)
+    let commit = repo_head_commit(repo)?;
+    path_in_repo_in_tree(repo, &commit, crate_name, stop)
 }
 
 fn path_in_repo_in_tree(repo: &Repository, commit: &Commit<'_>, crate_name: &str, stop: &AtomicU32) -> Result<Option<FoundManifest>, Error> {
@@ -780,15 +793,29 @@ fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, in
     }
 }
 
+fn repo_head_commit(repo: &Repository) -> Result<Commit<'_>, Error> {
+    Ok(repo_head(repo)?.peel_to_commit()?)
+}
+
+fn repo_head(repo: &Repository) -> Result<Reference<'_>, Error> {
+    match repo.head() {
+        Ok(head) => return Ok(head),
+        Err(e) => {
+            warn!("repo without head? {e} in {}", repo.path().display());
+            for r in ["refs/remotes/origin/HEAD", "HEAD", "FETCH_HEAD", "refs/remotes/origin/main", "refs/heads/main", "refs/heads/master"] {
+                if let Ok(found) = repo.find_reference(r) {
+                    info!("Had to fall back to {r} in {}", repo.path().display());
+                    return Ok(found);
+                }
+            }
+            Err(e.into())
+        },
+    }
+}
+
 /// Callback gets added, removed, number of commits ago.
 pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<String>, HashSet<String>, usize), stop: &AtomicU32) -> Result<PackageVersionTimestamps, Error> {
-    let head = repo.head()
-        .inspect_err(|e| warn!("repo without head? {e}"))
-        .or_else(|_| repo.find_reference("FETCH_HEAD"))
-        .or_else(|_| repo.find_reference("HEAD"))
-        .or_else(|_| repo.find_reference("refs/heads/main"))
-        .or_else(|_| repo.find_reference("refs/heads/master"))
-        .inspect_err(|e| warn!("repo without any branch? {e}"))?;
+    let head = repo_head(repo)?;
 
     let mut newer_deps: HashMap<String, State> = HashMap::with_capacity_and_hasher(100, Default::default());
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity_and_hasher(4, Default::default());
@@ -843,8 +870,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 
 // FIXME: buggy, barely works
 pub fn find_readme(repo: &Repository, package: &Package, stop: &AtomicU32) -> Result<Option<(PathBuf, Markup, bool, Option<[u8; 20]>)>, Error> {
-    let head = repo.head()?;
-    let commit = head.peel_to_commit()?;
+    let commit = repo_head_commit(repo)?;
     let commit_id = commit.id();
     let mut readme = None;
     let mut found_best = false; // it'll find many readmes, including fallbacks
