@@ -766,6 +766,7 @@ fn is_bot(req: &HttpRequest) -> bool {
             ua.bytes().any(|c| c == b'@') ||
             ua.contains("https://") ||
             ua.contains("Headless") ||
+            ua.contains("Bot/") ||
             ua.contains("feed/")
         })
 }
@@ -1250,12 +1251,17 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    let stale = is_bot(&req) || req.headers().contains_key(header::IF_NONE_MATCH);
+    let bot = is_bot(&req);
+    let stale = bot || req.headers().contains_key(header::IF_NONE_MATCH);
     let cache_time = 600;
     let purge = Purge::Crate(origin.clone());
-    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
-        Box::pin(render_crate_page(state.clone(), origin, cache_time))
-    }, purge).await?))
+    let state2 = state.clone();
+    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, Box::pin(async move {
+        if bot {
+            tokio::time::sleep(Duration::from_millis(60)).await; // throttle
+        }
+        render_crate_page(state2, origin, cache_time).await
+    }), purge).await?))
 }
 
 async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -2014,14 +2020,15 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
     let qs = qstring::QString::from(qs.as_str());
     let q = qs.get("q").unwrap_or_default().trim_start();
-    let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();
     if q.is_empty() {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
+    let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();
+    let is_dym_query = !qs.get("dym").unwrap_or_default().is_empty();
 
     // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
     // bots being lost in the see-also links)
-    if (is_fallback_query || q.contains(' ')) && is_bot(&req) {
+    if (is_fallback_query || is_dym_query || q.contains(' ')) && is_bot(&req) {
         return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
     }
 
