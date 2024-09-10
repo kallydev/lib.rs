@@ -36,7 +36,6 @@ log = "0.4.14"
 old_semver = { version = "0.10", package = "semver", features = ["serde"] }
 dashmap = "6.0.1"
 unicase = "2.7.0"
-tracing = { version = "0.1.40", features = ["async-await"] }
 blocking = { path = "../blocking" }
 lasso = { version = "0.7.2", features = ["multi-threaded", "dashmap", "ahasher"] }
 arc-swap = "1.7.1"

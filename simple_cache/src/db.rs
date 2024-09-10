@@ -120,8 +120,6 @@ impl SimpleCache {
 
     #[inline(never)]
     pub fn get(&self, key: (&str, &str)) -> Result<Option<Vec<u8>>, Error> {
-        let span = tracing::debug_span!("get", k = key.0, v = key.1);
-        let _s = span.enter();
         Self::with_retries(&format!("get {key:?}"), || self.get_inner(key))
     }
 

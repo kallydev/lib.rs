@@ -34,7 +34,6 @@ use std::{env, fs, io};
 use svg_render::SvgRenderer;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
-use tracing::Instrument;
 use urlencoding::{decode, Encoded};
 use util::CowAscii;
 
@@ -234,7 +233,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
             }
-        }.instrument(tracing::info_span!("events"))
+        }
     });
 
     // refresher thread
@@ -359,7 +358,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                     }
                 }
             }
-        }.instrument(tracing::info_span!("watchdog"))
+        }
     });
 
     // watchdog
@@ -505,7 +504,6 @@ fn find_category<'a>(slugs: impl Iterator<Item = &'a str>) -> Option<&'static Ca
     found
 }
 
-#[tracing::instrument(level = "debug", skip(state))]
 fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResponse>, ServerError> {
     if !is_alnum(path) {
         return Ok(None);
@@ -589,7 +587,6 @@ async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, Server
         .body(page))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if let Some(u) = query.strip_prefix("username=") {
@@ -613,7 +610,6 @@ async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, Server
         .body(page))
 }
 
-#[tracing::instrument]
 async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     if stopped() {
         return Ok(HttpResponse::ServiceUnavailable()
@@ -774,7 +770,6 @@ fn is_bot(req: &HttpRequest) -> bool {
         })
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let crates = state.crates.load();
@@ -822,7 +817,6 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
     ))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if !query.is_empty() && query.find('=').is_none() {
@@ -852,14 +846,12 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("rest");
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/{rest}"))).finish()
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let crate_name = inf.query("crate");
@@ -892,26 +884,22 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
     HttpResponse::NotFound().body("Crate not found")
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_reverse_dependencies_redir(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("crate");
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{rest}/rev"))).finish()
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_author_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("author");
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{rest}"))).finish()
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_game_redirect(_: HttpRequest) -> HttpResponse {
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/game-development")).finish()
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let origin = match get_origin_from_req_match(&req) {
@@ -972,7 +960,6 @@ fn get_origin_from_subpath(q: &actix_web::dev::Path<Url>) -> Option<Origin> {
 
 static SVG_RENDER: Lazy<SvgRenderer> = Lazy::new(SvgRenderer::new);
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_og_png(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     if req.headers().get(header::ACCEPT).and_then(|h| h.to_str().ok()).is_some_and(|a| a.contains("image/svg")) {
         return handle_og_svg_inner(req, true).await;
@@ -989,7 +976,6 @@ async fn handle_og_png(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(png))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_og_svg(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     handle_og_svg_inner(req, false).await
 }
@@ -1032,7 +1018,6 @@ async fn make_og_svg(req: HttpRequest) -> Result<((String, String), Vec<u8>), Se
     Ok(((link_header1, link_header2), svg))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1051,7 +1036,6 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(page))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let origin = get_origin_from_subpath(req.match_info()).ok_or_else(|| anyhow!("boo"))?;
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1068,7 +1052,6 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .body(page))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_status(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let page = format!("
@@ -1089,7 +1072,6 @@ mem: {}MB",
         .body(page))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state2: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = get_origin_from_subpath(req.match_info()) else {
@@ -1109,7 +1091,6 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(Some(&req), rendered))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author");
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1161,18 +1142,15 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_maintainer_dashboard_html(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     handle_maintainer_dashboard(req, false).await
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_maintainer_dashboard_xml(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     handle_maintainer_dashboard(req, true).await
 }
 
 /// did you put crate name by accident?
-#[tracing::instrument(level = "debug", skip(state))]
 async fn author_by_crate_name(crate_name: &str, state: &ServerState) -> Option<String> {
     let origin = Origin::try_from_crates_io_name(crate_name)?;
     let crate_name = crate_name.to_owned();
@@ -1264,7 +1242,6 @@ fn cache_file_name_for_origin(origin: &Origin) -> String {
     }
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crate page for {:?}", crate_name);
@@ -1281,7 +1258,6 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }, purge).await?))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let origin = match get_origin_from_req_match(&req) {
@@ -1292,7 +1268,6 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
     Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("allver for {:?}", crate_name);
@@ -1303,7 +1278,6 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1313,7 +1287,6 @@ async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerE
     Ok(serve_page(Some(&req), Box::pin(render_crate_features(state.clone(), origin)).await?))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
@@ -1353,7 +1326,6 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
         .finish());
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::Data<ServerState>) -> Result<web::Json<HashMap<String, u32>>, ServerError> {
     let origin = Origin::try_from_crates_io_name(&crate_name).context("bad crate name")?;
     let dl = rt_run_timeout(&state.clone().rt, "api dl", 30, async move {
@@ -1379,7 +1351,6 @@ async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}/audit", Encoded(c)))).body(())
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crev for {:?}", crate_name);
@@ -1407,7 +1378,6 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
     ))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
 
@@ -1429,7 +1399,6 @@ fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn 
     })
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let mut cache_time = 6 * 3600;
@@ -1578,7 +1547,8 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
                 .inspect_err(|_| warn!("too busy for {cache_file_name2}"))?;
             running()?;
             blocking::awatch(format!("page miss {cache_file_name2}"), generate).await
-        }.instrument(tracing::debug_span!("g", cache_file_name))});
+        }
+    });
 
     let rendered = match timeout(Duration::from_secs(if allow_stale {13} else {8}), generate_spawned).await {
         Ok(res) => match res.map_err(KitchenSinkErr::from)? {
@@ -1704,7 +1674,6 @@ impl ServerState {
     }
 }
 
-#[tracing::instrument(level = "debug", skip(state, generate, purge))]
 #[inline(never)]
 // It must not be an `async fn`!
 fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>>, mut purge: Purge) -> impl Future<Output=Result<(), anyhow::Error>> + 'static + Send {
@@ -1790,7 +1759,6 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
     Ok((matches, redir, all, ver))
 }
 
-#[tracing::instrument(level = "debug", skip(state))]
 #[inline(never)]
 fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
     let deadline = Instant::now() + Duration::from_secs(59);
@@ -1830,7 +1798,6 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
     })
 }
 
-#[tracing::instrument(level = "debug", skip(state))]
 async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
     rt_run_timeout(&s.rt, "allver", 60, async move {
@@ -1849,7 +1816,6 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
     }).await
 }
 
-#[tracing::instrument(level = "debug", skip(state))]
 async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
     rt_run_timeout(&s.rt, "deps", 60, async move {
@@ -1881,7 +1847,6 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
     }).await
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = match decode(req.match_info().query("keyword")) {
         Ok(q) if !q.is_empty() => q,
@@ -2044,7 +2009,6 @@ fn is_alnum_dot(q: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-' || c == b'.')
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 #[inline(never)]
 async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let qs = req.query_string().replace('+', "%20");
@@ -2089,7 +2053,6 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await??))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 #[inline(never)]
 async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let (w, page) = writer::<_, ServerError>().await;
@@ -2112,7 +2075,6 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         .streaming::<_, ServerError>(page))
 }
 
-#[tracing::instrument(level = "debug", skip_all)]
 #[inline(never)]
 async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
@@ -2131,14 +2093,14 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }))
 }
 
-#[tracing::instrument(level = "debug", skip(secs, fut))]
 #[inline]
 fn run_timeout<'a, S, R, T: 'static + Send>(label: S, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'a>>
 where
-    S: 'a + fmt::Debug + AsRef<str> + Send + fmt::Display + tracing::Value + Clone,
+    S: 'a + fmt::Debug + AsRef<str> + Send + fmt::Display + Clone,
+    // + tracing::Value,
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {
-    let fut = timeout(Duration::from_secs(secs.into()), fut).instrument(tracing::debug_span!("t", "{}", &label));
+    let fut = timeout(Duration::from_secs(secs.into()), fut);
     let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
     let timeout = fut.map(move |res| {
         res.with_context(|| format!("{label} timed out after >{secs}s"))?
@@ -2161,10 +2123,9 @@ where
 
     Box::pin(SpawnAbortOnDrop(task).map(move |res| -> Result<T, anyhow::Error> {
         res?.with_context(|| format!("{label} timed out after >{secs}s"))?
-    }).instrument(tracing::debug_span!("a", label)))
+    }))
 }
 
-#[tracing::instrument(level = "debug", skip(rt, secs, fut))]
 #[track_caller]
 #[allow(unexpected_cfgs)]
 #[inline]
@@ -2180,7 +2141,7 @@ where
 
     task.map(move |res| -> Result<T, anyhow::Error> {
         res?.with_context(|| format!("{label} timed out after >{secs}s"))?
-    }).instrument(tracing::debug_span!("b", label))
+    })
 }
 
 /// jobs in queue

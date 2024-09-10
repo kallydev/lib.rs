@@ -45,7 +45,6 @@ serde = { version = "1.0.152", features = ["derive"] }
 regex = { version = "1.10.0", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
 tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
 chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
-tracing = { version = "0.1.37", features = ["log-always"] }
 crates-index = { version = "3.1.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.20", features = ["features"] }
 reqwest = { version = "0.12.5", features = ["blocking", "brotli", "gzip", "json"] }

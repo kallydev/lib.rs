@@ -90,7 +90,6 @@ impl ImageFilter for ImageOptimAPIFilter {
 }
 
 impl ImageOptimAPIFilter {
-    #[tracing::instrument(level = "debug", skip(self, deadline))]
     fn image_size(&self, image_url: &str, deadline: Instant) -> Option<(u32, u32)> {
         let api_url = format!("{}{image_url}", self.meta_prefix);
         let c = blocking::block_in_place(image_url, || self.cache.get(image_url));

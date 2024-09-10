@@ -78,7 +78,6 @@ impl DepsStats {
     }
 
     #[inline]
-    #[tracing::instrument(level = "debug", skip(self))]
     pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
         match origin {
             Origin::CratesIo(crate_name) => {
@@ -89,7 +88,6 @@ impl DepsStats {
     }
 
     #[inline]
-    #[tracing::instrument(level = "debug", skip(self))]
     pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
         match origin {
             Origin::CratesIo(crate_name) => {
