@@ -1048,19 +1048,6 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         existing_keywords.insert(normalize_keyword(k), kw);
     }
 
-    // but also explicitly add them word by word
-    let must_keep_keywords: Vec<_> = package.keywords().iter().map(|k| {
-        let mut k = normalize_keyword(k);
-        let alt = inp.tag_synonyms.normalize(&k, 4);
-        if alt != k {
-            k = alt.into();
-        }
-        k
-    }).collect();
-    for k in &must_keep_keywords {
-        existing_keywords.insert(k.as_str(), Weight::new(3., true, Sources::KEYWORDS));
-    }
-
     for k in inp.github_keywords.unwrap_or_default() {
         existing_keywords.insert(inp.tag_synonyms.normalize(&normalize_keyword(k), 3), Weight::new(inp.repo_relevance, true, Sources::REPO_META));
     }
@@ -1075,13 +1062,39 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         all_phrases.push((n.into(), kw));
     }
 
+    // but also explicitly add them word by word
+    let must_keep_keywords: Vec<_> = package.keywords().iter().map(|k| {
+        let mut k = normalize_keyword(k);
+        let alt = inp.tag_synonyms.normalize(&k, 4);
+        if alt != k {
+            k = alt.into();
+        }
+        k
+    }).collect();
+
+    for k in &must_keep_keywords {
+        existing_keywords.insert(k.as_str(), Weight::new(3., true, Sources::KEYWORDS));
+    }
+
+    let tag_synonyms = inp.tag_synonyms;
+    let all_keywords = inp.all_keywords;
+
+    #[cfg(debug_assertions)]
+    all_phrases.sort_by(|a, b| b.1.weight.total_cmp(&a.1.weight));
+
+    auto_keywords_raw(all_phrases, existing_keywords.keywords, all_keywords, tag_synonyms, must_keep_keywords, package.name())
+}
+
+// visible + invisible
+pub fn auto_keywords_raw(all_phrases: Vec<(Cow<'_, str>, Weight)>, existing_keywords: HashMap<SmolStr, Weight>, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms, must_keep_keywords: Vec<SmolStr>, own_name: &str) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
+    let existing_keywords = KeywordBag { keywords: existing_keywords };
+
     // if we have very little input text, then keywords will suck, so make them all less certain
     let input_data_amount = all_phrases.iter().map(|(text, kw)| if kw.visible { kw.weight } else { 0.1 * kw.weight } * text.len() as f32).sum::<f32>();
     let overall_certainity = 0.4 + ((input_data_amount+1.).sqrt() / 16.).min(0.5);
 
     #[cfg(debug_assertions)] {
-        all_phrases.sort_by(|a, b| b.1.weight.total_cmp(&a.1.weight));
-        debug!("guessing auto_keywords {} from {} phrases: dat={input_data_amount:0.2} maxq={overall_certainity:0.2}", package.name(), all_phrases.len());
+        debug!("guessing auto_keywords {} from {} phrases: dat={input_data_amount:0.2} maxq={overall_certainity:0.2}", own_name, all_phrases.len());
         let mut acc = String::new();
         let mut last_w = all_phrases.get(0).map(|(_, w)| w.weight).unwrap_or(0.);
         let mut last_sources = all_phrases.get(0).map(|(_, w)| w.sources).unwrap_or(Sources::empty());
@@ -1098,12 +1111,12 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         debug!("{last_sources:?}  {last_w:0.2}: {acc}");
     }
 
-    debug!("auto_keywords {} - existing_keywords: {existing_keywords:?}", package.name());
-    let mut keywords = combined_keywords(&all_phrases, existing_keywords, inp.all_keywords, inp.tag_synonyms);
+    debug!("auto_keywords {} - existing_keywords: {existing_keywords:?}", own_name);
+    let mut keywords = combined_keywords(&all_phrases, existing_keywords, all_keywords, tag_synonyms);
 
     // TF-IDF etc
     keywords.keywords.iter_mut().for_each(|(w, kw)| {
-        let pop = inp.all_keywords.get(&**w).copied().unwrap_or(0);
+        let pop = all_keywords.get(&**w).copied().unwrap_or(0);
         kw.weight *= 0.5 + popular_keyword_weight(pop);
         if !kw.visible {
             kw.weight *= if w.contains('-') { 0.95 } else { 0.8 };
@@ -1119,7 +1132,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         let kw = if let Some(kw) = keywords.keywords.get_mut(&k) {
             kw
         } else {
-            let syn = inp.tag_synonyms.normalize(&k, 1);
+            let syn = tag_synonyms.normalize(&k, 1);
             if let Some(kw) = keywords.keywords.get_mut(syn) {
                 kw
             } else {
@@ -1152,7 +1165,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
     // Swap normalized synonyms to have higher score than irregular keywords
     let mut synonyms = HashMap::<&str, &mut Weight>::with_capacity_and_hasher(keywords.keywords.len(), Default::default());
     keywords.keywords.iter_mut().for_each(move |(w, kw)| {
-        let norm = inp.tag_synonyms.normalize(w, 3);
+        let norm = tag_synonyms.normalize(w, 3);
         if norm != w {
             if let Some(preferred) = synonyms.get_mut(&norm) {
                 if preferred.weight < kw.weight {
@@ -1167,7 +1180,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         synonyms.insert(norm, kw);
     });
 
-    debug!("auto_keywords {} after tfidf {keywords:?}", package.name());
+    debug!("auto_keywords {} after tfidf {keywords:?}", own_name);
 
     let mut all: Vec<_> = keywords.keywords.into_iter()
         .filter(|(_, kw)| kw.weight > 0.0001) // that's before normalization?
@@ -1184,7 +1197,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
     all.iter_mut().for_each(|(name, kw)| {
         let name = &**name;
 
-        if crate_name_fuzzy_eq(name, package.name()) {
+        if crate_name_fuzzy_eq(name, own_name) {
             kw.weight *= 0.9;
             kw.visible = false;
         }
@@ -1210,11 +1223,11 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         if !dupes.insert(Cow::Borrowed(name)) && !is_original_keyword {
             kw.visible = false;
         }
-        if let Some((replaced, _)) = inp.tag_synonyms.get(name) {
+        if let Some((replaced, _)) = tag_synonyms.get(name) {
             if !dupes.insert(Cow::Borrowed(replaced)) && !is_original_keyword {
                 kw.visible = false;
             }
-            let replaced2 = inp.tag_synonyms.normalize(replaced, 1);
+            let replaced2 = tag_synonyms.normalize(replaced, 1);
             if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) && !is_original_keyword {
                 kw.visible = false;
             }
@@ -1229,7 +1242,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
 
     // Original keywords were good enough to keep
     if num_original_visible_keywords > 2 {
-        debug!("kept {} keywords from {}", num_original_visible_keywords, package.keywords().len());
+        debug!("kept {} keywords", num_original_visible_keywords);
         for (_, kw) in &mut all {
             if !kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED) {
                 kw.visible = false;
@@ -1243,7 +1256,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         let mut dupes = HashSet::default();
         all.iter_mut()
             .filter(move |(k, kw)| {
-                let novel = dupes.insert(SmolStr::from(inp.tag_synonyms.normalize(k, 1)));
+                let novel = dupes.insert(SmolStr::from(tag_synonyms.normalize(k, 1)));
                 kw.visible || (novel && kw.sources.visible())
             })
             .take(3)
@@ -1274,7 +1287,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         }
     });
 
-    debug!("auto_keywords fin {} ({}vis/{num_original_visible_keywords}orig) {out_visible:?} + {out_invisible:?}", package.name(), out_visible.len());
+    debug!("auto_keywords fin {} ({}vis/{num_original_visible_keywords}orig) {out_visible:?} + {out_invisible:?}", own_name, out_visible.len());
     (out_visible, out_invisible)
 }
 
