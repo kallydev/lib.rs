@@ -31,7 +31,7 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::urler::Urler;
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use anyhow::Context;
 use blocking::{awatch, ablock_in_place};
 use categories::Category;

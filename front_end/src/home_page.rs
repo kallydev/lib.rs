@@ -1,6 +1,6 @@
 #![allow(unused_imports)]
 use crate::{Page, Utc};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use cargo_toml::MaintenanceStatus;
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::DateTime;

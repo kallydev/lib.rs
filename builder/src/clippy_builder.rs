@@ -1,7 +1,7 @@
 use crate::DOCKERFILE_COMMON;
 use rand::seq::SliceRandom;
 use rand::Rng;
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use anyhow::Context;
 use cargo_toml::Lints;
 use rand::thread_rng;
@@ -19,7 +19,7 @@ use log::{debug, error, info, warn};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::hash_map::Entry;
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;

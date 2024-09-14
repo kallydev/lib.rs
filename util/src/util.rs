@@ -1,10 +1,10 @@
 pub use smartstring::alias::String as SmolStr;
 
 use std::hash::BuildHasherDefault;
-pub type FxHasherBuilder = BuildHasherDefault<FxHasher>;
+pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
 pub use rustc_hash::FxHasher;
-pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxHasherBuilder>;
-pub type FxHashSet<V> = std::collections::HashSet<V, FxHasherBuilder>;
+pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxBuildHasher>;
+pub type FxHashSet<V> = std::collections::HashSet<V, FxBuildHasher>;
 
 pub mod error;
 

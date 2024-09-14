@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use cargo_toml::Manifest;
 use chrono::{DateTime, Utc};
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
@@ -198,7 +198,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 }
 
 fn warn_unused_features(manifest: &Manifest, warnings: &mut HashSet<Warning>) {
-    let ft = cargo_toml::features::Resolver::<rustc_hash::FxBuildHasher>::new_with_hasher_and_filter(&|_| true).parse(manifest);
+    let ft = cargo_toml::features::Resolver::<util::FxBuildHasher>::new_with_hasher_and_filter(&|_| true).parse(manifest);
     let sus_features = ft.features.iter()
         .filter(|&(_, f)| !f.explicit && !f.key.starts_with('_') && f.is_referenced() && !f.enabled_by.contains("default"))
         .map(|(&k, _)| SmolStr::from(k))

@@ -1,6 +1,6 @@
 use crate::reverse_dependencies::DownloadsBar;
 use crate::{Page, Urler};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::{DateTime, Utc};
 use kitchen_sink::{CrateOwners, CratesIndexVersion, KitchenSink, KitchenSinkErr, Origin, Severity};
 use log::debug;

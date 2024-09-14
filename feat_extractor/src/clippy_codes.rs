@@ -1,5 +1,5 @@
 use std::sync::LazyLock as Lazy;
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 
 pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {
     let expected_size = CLIPPY_SCORE_GROUPS.iter().map(|&g| g.len()).sum::<usize>();

@@ -1,7 +1,7 @@
 use anyhow::bail;
 use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
 use rand::seq::SliceRandom;
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use tokio::task::JoinSet;

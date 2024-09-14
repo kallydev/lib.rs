@@ -1,5 +1,5 @@
 use crate::{Author, Markup, Origin, Readme, SmolStr};
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 pub use cargo_toml::{Dependency, DepsSet, FeatureSet, MaintenanceStatus, Resolver, TargetDepsSet};
 use cargo_toml::{Manifest, OptionalFile};
 use either::Either;
@@ -375,7 +375,7 @@ impl ManifestExt for Manifest {
 
     /// run dev build
     fn direct_dependencies(&self) -> (Vec<RichDep>, Vec<RichDep>, Vec<RichDep>) {
-        let ft = cargo_toml::features::Resolver::<rustc_hash::FxBuildHasher>::new_with_hasher_and_filter(&|_| false).parse(self);
+        let ft = cargo_toml::features::Resolver::<util::FxBuildHasher>::new_with_hasher_and_filter(&|_| false).parse(self);
 
         let (all_default_features, all_default_deps) = ft.features.get("default").map(|f| f.enables_recursive(&ft.features)).unwrap_or_default();
 

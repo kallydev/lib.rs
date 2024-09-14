@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use categories::Synonyms;
 use std::sync::LazyLock as Lazy;
 use rust_stemmers::Algorithm;

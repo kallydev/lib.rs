@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use heck::AsKebabCase;
 use itertools::Itertools;
 use log::error;

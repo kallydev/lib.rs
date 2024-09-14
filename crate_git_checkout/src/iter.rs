@@ -1,4 +1,4 @@
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use git2::{Commit, Oid};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;

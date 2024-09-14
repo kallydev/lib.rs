@@ -6,7 +6,7 @@ use actix_web::guard::fn_guard;
 use actix_web::http::header::HeaderValue;
 use actix_web::http::{header, StatusCode};
 use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
 use blocking::block_in_place;

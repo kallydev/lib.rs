@@ -58,7 +58,7 @@ impl SearchPage<'_> {
 
     pub(crate) fn anti_bot_url_suffix(&self) -> SmolStr {
         use std::hash::Hasher;
-        let mut h = rustc_hash::FxHasher::default();
+        let mut h = util::FxHasher::default();
         self.query.hash(&mut h);
         let decoy = h.finish() as u32;
         smol_fmt!("&dym={decoy}")

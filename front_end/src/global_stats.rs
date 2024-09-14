@@ -1,5 +1,5 @@
 use crate::{templates, Page, Urler};
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use blocking::{ablock_in_place, block_in_place};
 use categories::{Category, CategoryMap, CATEGORIES};
 use chrono::prelude::*;

@@ -24,7 +24,6 @@ chrono = { workspace = true }
 fetcher = { path = "../fetcher/" }
 util = { path = "../util/" }
 log = "0.4.17"
-rustc-hash = "2.0"
 
 [lints]
 workspace = true

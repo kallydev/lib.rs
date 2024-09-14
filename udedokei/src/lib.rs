@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 

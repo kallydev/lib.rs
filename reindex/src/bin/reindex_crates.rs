@@ -1,4 +1,4 @@
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;

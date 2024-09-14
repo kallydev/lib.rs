@@ -28,7 +28,6 @@ crossbeam-channel = "0.5.13"
 fs4 = "0.9"
 log = "0.4.14"
 futures = "0.3.14"
-rustc-hash = "2.0"
 env_logger.workspace = true
 itertools.workspace = true
 tempfile = "3.10.1"

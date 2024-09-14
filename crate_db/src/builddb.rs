@@ -1,5 +1,5 @@
 use util::SmolStr;
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use log::{error, info};
 use std::sync::LazyLock as Lazy;
 use parking_lot::Mutex;

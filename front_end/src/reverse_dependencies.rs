@@ -1,5 +1,5 @@
 use crate::{Page, SmolStr};
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use kitchen_sink::{CResult, DependencyKind, DependerChangesMonthly, Index, KitchenSink, Origin, RevDependencies, SemVer};
 use locale::Numeric;
 use render_readme::Renderer;

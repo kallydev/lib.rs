@@ -1,4 +1,4 @@
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use chrono::prelude::*;
 use feat_extractor::stopwords::{COND_STOPWORDS, KEYWORD_STOPWORDS as STOPWORDS};
 use log::{debug, error, info, warn};

@@ -1,5 +1,5 @@
 use crate::{DepsErr, Origin};
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use std::fs;
 use std::path::Path;
 

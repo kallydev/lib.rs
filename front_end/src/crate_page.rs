@@ -1,7 +1,7 @@
 use crate::download_graph::DownloadsGraph;
 use crate::urler::Urler;
 use crate::{base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain, Page};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use anyhow::Context;
 use cargo_toml::Edition;
 use categories::{Category, CATEGORIES};

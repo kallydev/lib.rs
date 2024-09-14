@@ -2,7 +2,7 @@ use kitchen_sink::comparator;
 use crate::crev_audit::vet::VetVersionRef;
 use crate::urler::Urler;
 use crate::{templates, Page};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use kitchen_sink::vet::{AuditSource, Review as VetReview};
 pub use kitchen_sink::Rating;
 use kitchen_sink::{vet, Advisory, Author, KitchenSink, Level, Origin, Review, SemVer};

@@ -1,5 +1,5 @@
 use crate::{url_domain, Page};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use futures::stream::StreamExt;
 use kitchen_sink::{

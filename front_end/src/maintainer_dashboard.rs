@@ -1,6 +1,6 @@
 use crate::urler::Urler;
 use crate::{templates, Page};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use futures::stream::StreamExt;
 use futures::Stream;
 use itertools::Itertools;

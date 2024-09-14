@@ -9,7 +9,7 @@ use render_readme::Markup;
 use repo_url::Repo;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::Vacant;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::collections::HashSet as StdHashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;

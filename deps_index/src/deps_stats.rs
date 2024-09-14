@@ -1,6 +1,6 @@
 use crate::index::{ArcDepSetInterned, Dep, DepNameVersionSym, DepQuery, DepSetInterned, ICrate, Index, MiniVer};
 use crate::{CratesIoIndexLookup, DepsErr, IVersion, Origin};
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use crates_index::{Crate, Version};
 use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};
 use log::info;

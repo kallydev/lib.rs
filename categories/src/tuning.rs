@@ -2,7 +2,7 @@
 #![allow(clippy::unreadable_literal)]
 
 use crate::CATEGORIES;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use log::{debug, trace};
 use std::collections::hash_map::Entry;
 use std::collections::BTreeMap;

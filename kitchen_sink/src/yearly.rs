@@ -1,5 +1,5 @@
 use crate::MiniVer;
-use rustc_hash::FxHashMap as HashMap;
+use util::FxHashMap as HashMap;
 use chrono::{Datelike, Utc};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};

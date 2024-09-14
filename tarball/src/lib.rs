@@ -5,7 +5,7 @@ use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
-use rustc_hash::FxHashSet as HashSet;
+use util::FxHashSet as HashSet;
 use std::collections::HashSet as StdHashSet;
 use std::io::Read;
 use std::io;

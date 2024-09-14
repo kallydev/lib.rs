@@ -1,5 +1,5 @@
 use crate::{base_urls_fallback, make_link_fixer, render_maybe_markdown_paragraph, templates, Page, Renderer, SmolStr, Urler};
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use cargo_toml::features::{Feature, Features, Kind, Resolver};
 use cargo_toml::Manifest;
 use rich_crate::Repo;
@@ -122,7 +122,7 @@ impl<'a> FeaturesPageCollector<'a> {
     pub(crate) fn new(manifest: &'a Manifest, krate: &'a RichCrateVersion, index: &'a Index) -> Result<Self, KitchenSinkErr> {
         let items_enabled_by_features = krate.features_enable_items();
 
-        let Features { features, dependencies: all_deps, removed_hidden_features , .. } = Resolver::<rustc_hash::FxBuildHasher>::new_with_hasher_and_filter(&|k| {
+        let Features { features, dependencies: all_deps, removed_hidden_features , .. } = Resolver::<util::FxBuildHasher>::new_with_hasher_and_filter(&|k| {
             items_enabled_by_features.contains_key(k)
         }).parse(manifest);
         let mut all_deps: HashMap<_, _> = all_deps.into_iter().map(|(k, d)| {

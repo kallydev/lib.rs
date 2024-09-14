@@ -47,7 +47,6 @@ style = { path = "../style" } # compiles SCSS
 textwrap = "0.16.1"
 validator = { version = "0.1.0", path = "../validator" }
 blake3 = "1.5.3"
-rustc-hash = "2.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
 itertools.workspace = true
 hex = "0.4.3"
