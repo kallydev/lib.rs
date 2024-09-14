@@ -28,6 +28,7 @@ async fn main() -> Result<(), anyhow::Error> {
 }
 
 fn related_compounds(all_kw: &HashMap<SmolStr, u32>, index: &CrateSearchIndex) -> Result<(), anyhow::Error> {
+    println!("# related_compounds");
     for k1 in all_kw.keys() {
         let res = index.search(k1, 100, QueryType::Relevance)?;
         if res.dividing_keywords.is_empty() {
@@ -50,6 +51,7 @@ fn related_compounds(all_kw: &HashMap<SmolStr, u32>, index: &CrateSearchIndex) -
 }
 
 fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+    println!("# other_group");
     for k in all_kw.keys() {
         let mut groups = HashSet::default();
         let mut check = |prefixed: String| {
@@ -79,6 +81,7 @@ fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSe
 }
 
 fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+    println!("# top_other");
     let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::default();
     for k in all_kw.keys() {
         let k = synon.normalize(k, 1);
@@ -97,6 +100,7 @@ fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSear
 }
 
 fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a str> + Clone) {
+    println!("# normalize_dashes");
     let mut most_popular: HashMap<String, &str> = HashMap::default();
     for k in all_kw.clone() {
         let nodashed = k.replace('-', "");
@@ -114,6 +118,7 @@ fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a s
 }
 
 fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+    println!("# normalize_flip");
     for (k, &kw) in all_kw {
         if let Some((a, b)) = k.split_once('-') {
             let flipped = smol_fmt!("{b}-{a}");
@@ -135,6 +140,7 @@ fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
 }
 
 fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+    println!("# normalize_plural");
     let mut all_kw = all_kw.iter()
         .filter(|&(_, v)| *v > 2)
         .map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, u32)>>();
@@ -145,7 +151,7 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
         let singular = k.strip_suffix('s').unwrap_or(k);
         let print = |k, prev, n| {
             let prev = synon.normalize(prev, 1);
-            if k != prev && synon.get(k).is_none() { println!("{k},{prev},{n}"); }
+            if k != prev && synon.get(k).is_none() && synon.get(prev).is_none() { println!("{k},{prev},{n}"); }
         };
         if singular.len() > 2 {
             most_popular.entry(singular)
