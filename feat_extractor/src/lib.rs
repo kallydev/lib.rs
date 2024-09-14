@@ -325,7 +325,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                     }
                 })
                 .map(|(word, mut kw)| {
-                    let word = word.trim_matches(|c: char| c.is_ascii_punctuation())
+                    let word = word.trim_matches(|c: char| c.is_ascii_punctuation() || c == '®' || c.is_control() || c.is_whitespace())
                         .trim_end_matches("'s").trim_end_matches("'d").trim_end_matches("'ll");
                     if !word.starts_with(|c: char| c.is_ascii_alphabetic()) { kw.weight *= 0.8 };
                     (word, kw)
@@ -941,7 +941,7 @@ impl Weight {
     }
 }
 
-pub struct KeywordBag {
+struct KeywordBag {
     keywords: HashMap<SmolStr, Weight>,
 }
 
@@ -963,11 +963,6 @@ impl KeywordBag {
         }).or_insert(kw);
     }
 
-    pub fn extend(&mut self, visible: bool, sources: Sources, keywords: impl IntoIterator<Item = (impl Into<SmolStr>, f32)>) {
-        for (name, weight) in keywords {
-            self.insert(name, Weight::new(weight, visible, sources));
-        }
-    }
 }
 
 impl fmt::Debug for KeywordBag {

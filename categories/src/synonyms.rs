@@ -115,6 +115,10 @@ pub fn normalize_keyword(k: &str) -> SmolStr {
             k = k.replace('%', "percent").into();
         }
 
+        if k.contains('&') {
+            k = k.replace('&', " and ").into();
+        }
+
         // MiB, GiB
         if k.ends_with("iB") {
             k.to_mut().make_ascii_lowercase();
