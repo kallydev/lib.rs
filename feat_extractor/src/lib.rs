@@ -300,13 +300,21 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
 
     let all_words: Vec<_> = ranked_phrases.iter()
         .map(move |(line, kw)| {
-            // support negation in the sentences?
+            let mut rest_of_line_weight = 1.;
             line.split([' ', '\t', '\n', '.', ',', '(', ')' , ';', '"', '{', '}', '#', '!', '?', '`', '['])
                 .map(move |word| (word, *kw))
                 .flat_map(|(mut word, mut kw)| {
-                    if kw.sources.intersects(Sources::README | Sources::DOCS | Sources::REPO_META) {
+                    if kw.sources.intersects(Sources::README | Sources::DOCS | Sources::REPO_META | Sources::GUESS) {
                         word = trim_sentence_intro(word);
                     }
+                    let word_lc = &*word.as_ascii_lowercase();
+                    if matches!(word_lc, "excluding" | "except" | "excludes" | "unlike") {
+                        rest_of_line_weight *= 0.2;
+                    } else if matches!(word_lc, "not" | "without" | "doesn't" | "isn't" | "wasn't" | "never") {
+                        rest_of_line_weight *= 0.8;
+                    }
+
+                    kw.weight *= rest_of_line_weight;
                     if word.len() < 30 && !word.contains("::") {
                         Either::Left([(word, kw)].into_iter())
                     } else {
@@ -1084,11 +1092,11 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
     #[cfg(debug_assertions)]
     all_phrases.sort_by(|a, b| b.1.weight.total_cmp(&a.1.weight));
 
-    auto_keywords_raw(all_phrases, existing_keywords.keywords, all_keywords, tag_synonyms, must_keep_keywords, package.name())
+    auto_keywords_raw(&all_phrases, existing_keywords.keywords, all_keywords, tag_synonyms, must_keep_keywords, package.name())
 }
 
 // visible + invisible
-pub fn auto_keywords_raw(all_phrases: Vec<(Cow<'_, str>, Weight)>, existing_keywords: HashMap<SmolStr, Weight>, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms, must_keep_keywords: Vec<SmolStr>, own_name: &str) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
+pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywords: HashMap<SmolStr, Weight>, all_keywords: &HashMap<SmolStr, u32>, tag_synonyms: &Synonyms, must_keep_keywords: Vec<SmolStr>, own_name: &str) -> (Vec<(f32, SmolStr)>, Vec<(f32, SmolStr)>) {
     let existing_keywords = KeywordBag { keywords: existing_keywords };
 
     // if we have very little input text, then keywords will suck, so make them all less certain
@@ -1100,7 +1108,7 @@ pub fn auto_keywords_raw(all_phrases: Vec<(Cow<'_, str>, Weight)>, existing_keyw
         let mut acc = String::new();
         let mut last_w = all_phrases.get(0).map(|(_, w)| w.weight).unwrap_or(0.);
         let mut last_sources = all_phrases.get(0).map(|(_, w)| w.sources).unwrap_or(Sources::empty());
-        for (text, kw) in &all_phrases {
+        for (text, kw) in all_phrases {
             if last_sources.bits() != kw.sources.bits() || acc.len() > 120 || kw.weight < last_w - 0.05 {
                 debug!("{last_sources:?} {last_w:0.2}: {acc}");
                 last_w = kw.weight;
@@ -1352,7 +1360,7 @@ fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)
 }
 
 // Remove "this is a …"
-fn trim_sentence_intro(mut text: &str) -> &str {
+pub fn trim_sentence_intro(mut text: &str) -> &str {
     while let Some((word, rest)) = text.split_once(|c: char| c.is_ascii_whitespace() || c == ',' || c == '.' || c == ':') {
         let word = word.trim_matches(|c: char| c.is_ascii_punctuation()).trim_end_matches("'s");
         if !word.is_empty() {
