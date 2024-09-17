@@ -87,8 +87,14 @@ impl Synonyms {
 }
 
 #[must_use]
-pub fn normalize_keyword(k: &str) -> SmolStr {
-    let k = k.split(|c: char| c.is_ascii_whitespace() || c == '_' || c == '-').map(|k| {
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn normalize_keyword(k_input: &str) -> SmolStr {
+    debug_assert!(!k_input.trim_start().is_empty(), "{k_input}");
+    if k_input.as_bytes().iter().all(|&b| (b.is_ascii_lowercase() && b.is_ascii_alphanumeric()) || b == b'-') {
+        return k_input.trim_matches('-').into();
+    }
+
+    let k = k_input.split(|c: char| c.is_ascii_whitespace() || c == '_' || c == '-').map(|k| {
         let mut k = match k.trim_end_matches("'s").trim_end_matches("’s") {
             "I/O" => "io",
             "i/o" => "io",
