@@ -23,7 +23,7 @@ quick-error = "2.0.1"
 ahash = { version = "0.8.3", features = ["serde"] }
 futures = "0.3.28"
 semver = { version = "1.0.18", features = ["serde"] }
-env_logger = { version = "0.11.1", default-features = false }
+env_logger.workspace = true
 base64 = "0.13.1"
 parking_lot = "0.12.1"
 unicase = "2.7.0"
