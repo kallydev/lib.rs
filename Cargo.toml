@@ -139,7 +139,7 @@ upper_case_acronyms = "allow" # they're acronyms!
 
 [profile.dev]
 opt-level = 1
-debug = false
+debug = "line-tables-only"
 
 
 [profile.dev.package]
