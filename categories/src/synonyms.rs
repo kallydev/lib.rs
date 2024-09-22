@@ -73,6 +73,46 @@ impl Synonyms {
     }
 
     #[must_use]
+    pub fn max_normalize<'a>(&'a self, keyword: &'a str) -> Cow<'a, str> {
+        self.max_normalize_inner(&keyword, 2)
+    }
+
+    fn max_normalize_inner<'a>(&'a self, keyword: &'a str, mut depth: u8) -> Cow<'a, str> {
+        let mut keyword = Cow::Borrowed(self.mapping.get(keyword).map(|(k,_)| {
+            self.mapping.get(k.as_str()).map(|(k2,_)| k2.as_str()).unwrap_or(k)
+        }).unwrap_or(keyword));
+        if depth == 0 {
+            return keyword;
+        }
+        depth -= 1;
+        let mut has_multiple_hyphens = false;
+        if let Some((start, end)) = keyword.split_once('-') {
+            if end.contains('-') {
+                has_multiple_hyphens = true;
+            }
+            let start2 = self.max_normalize_inner(start, depth);
+            let end2 = self.max_normalize_inner(end, depth);
+            if start2 != start || end2 != end {
+                keyword = if start2 != end2 {
+                    format!("{start2}-{end2}").into()
+                } else {
+                    start2.to_string().into()
+                };
+            }
+        }
+        if has_multiple_hyphens {
+            if let Some((start, end)) = keyword.rsplit_once('-') {
+                let start2 = self.max_normalize_inner(start, depth);
+                let end2 = self.max_normalize_inner(end, depth);
+                if start2 != start || end2 != end {
+                    keyword = format!("{start2}-{end2}").into();
+                }
+            }
+        }
+        keyword
+    }
+
+    #[must_use]
     pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
         if let Some(alt) = self.get_matching(keyword, 2.max(min_votes).min(5)) {
             debug_assert_ne!(alt, keyword);
@@ -98,7 +138,7 @@ impl Synonyms {
 #[must_use]
 #[cfg_attr(debug_assertions, track_caller)]
 pub fn normalize_keyword(k_input: &str) -> SmolStr {
-    debug_assert!(!k_input.trim_start().is_empty(), "{k_input}");
+    debug_assert!(!k_input.trim_start().is_empty(), "empty kw: '{k_input}' {}", k_input.len());
     if k_input.as_bytes().iter().all(|&b| (b.is_ascii_lowercase() && b.is_ascii_alphanumeric()) || b == b'-') {
         return k_input.trim_matches('-').into();
     }

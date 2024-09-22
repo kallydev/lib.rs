@@ -5,14 +5,15 @@ use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
 use search_index::{CrateSearchIndex, QueryType};
-use std::cmp::Reverse;
+use std::{cmp::Reverse, path::Path};
 use util::{smol_fmt, SmolStr};
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     let crates = KitchenSink::new_default().await?;
+    let synon = Synonyms::new(crates.main_data_dir())?;
+
     let all_kw = crates.crate_db.all_explicit_keywords()?;
-    let synon = Synonyms::new(&KitchenSink::data_path()?)?;
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
 
     if false {
@@ -22,7 +23,7 @@ async fn main() -> Result<(), anyhow::Error> {
     normalize_flip(&synon, all_kw);
     normalize_dashes(&synon, all_kw.keys().map(|k| k.as_str()));
     normalize_plural(&synon, all_kw);
-    top_other(all_kw, &synon, &index);
+    top_other(all_kw, &synon, &index, &crates.main_data_dir().join("ambiguate.csv"));
     other_group(all_kw, &synon, &index);
     Ok(())
 }
@@ -80,8 +81,10 @@ fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSe
     }
 }
 
-fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex, dest: &Path) {
     println!("# top_other");
+    use std::fmt::Write;
+    let mut results = String::new();
     let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::default();
     for k in all_kw.keys() {
         let k = synon.normalize(k, 1);
@@ -91,12 +94,14 @@ fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSear
             if let Some(reverse) = rev_match.get(other) {
                 if reverse == k && synon.normalize(k, 1) != other {
                     println!("{other},{k},2");
+                    let _ = writeln!(&mut results, "{other},{k}");
                 }
             } else {
                 rev_match.insert(k.into(), other.into());
             }
         }
     }
+    std::fs::write(dest, results).unwrap();
 }
 
 fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a str> + Clone) {
