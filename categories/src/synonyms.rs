@@ -151,7 +151,11 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
-    smol_fmt!("{}", AsKebabCase(k.as_str()))
+    let res = smol_fmt!("{}", AsKebabCase(k.as_str()));
+    if cfg!(debug_assertions) && res.trim_start().is_empty() {
+        log::error!("'{k_input}' created empty keyword");
+    }
+    res
 }
 
 #[test]

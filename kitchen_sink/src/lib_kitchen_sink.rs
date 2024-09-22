@@ -55,6 +55,11 @@ pub use crate_db::builddb::CompatByCrateVersion;
 pub use crate_db::builddb::CompatRanges;
 pub use crate_db::CrateOwnerRow;
 pub use crate_db::SortOrder;
+pub mod keyword_dump {
+    pub use crate_db::CrateKeyword;
+    pub use crate_db::KeywordId;
+    pub use crate_db::CrateId;
+}
 pub use crates_io_client::CrateDepKind;
 pub use crates_io_client::CrateDependency;
 use crates_io_client::CrateMetaFile;

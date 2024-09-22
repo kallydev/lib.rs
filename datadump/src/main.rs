@@ -831,9 +831,6 @@ struct CrateVersionRow {
     crate_size: Option<NonZeroU64>,
     #[serde(deserialize_with = "date_fudge")]
     created_at: DateTime<Utc>,
-    downloads: u64,
-    features: String, // json
-    has_lib: bool,
     id: CrateVersionId,
     num: SmolStr, // ver
     published_by: Option<NonZeroU32>,

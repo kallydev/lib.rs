@@ -1082,7 +1082,54 @@ impl CrateDb {
         })
     }
 
+    pub fn raw_keyword_dump(&self, min_ranking: f32) -> FResult<(HashMap<usize, CrateId>, HashMap<u32, KeywordId>)> {
+        self.with_read("kwdump", |conn| {
+            let mut cid = conn.prepare("SELECT id, origin, ranking FROM crates WHERE ranking > ?1")?;
+            let mut kid = conn.prepare("SELECT id, keyword, visible FROM keywords")?;
+            let mut ck = conn.prepare("SELECT crate_id, keyword_id, weight, explicit FROM crate_keywords")?;
 
+            let mut crates = cid.query_map([&min_ranking], |row| Ok((row.get_unwrap(0), CrateId {
+                origin: Origin::from_str(row.get_ref(1)?.as_str()?),
+                ranking: row.get(2).unwrap_or(0.), // ranking is NULL for broken or not-indexed-yet crates
+                keywords: Vec::new(),
+            })))?.collect::<Result<HashMap<usize, _>, _>>()?;
+
+            let keywords = kid.query_map([], |row| Ok((row.get_unwrap(0), KeywordId {
+                str: row.get_ref(1)?.as_str()?.into(),
+                visible: row.get_unwrap(2),
+            })))?.collect::<Result<HashMap<u32, _>, _>>()?;
+
+            ck.query_map([], |row| {
+                if let Some(c) = crates.get_mut(&row.get_unwrap(0)) {
+                    c.keywords.push(CrateKeyword {
+                        keyword_id: row.get_unwrap(1),
+                        weight: row.get_unwrap(2),
+                        explicit: row.get_unwrap(3),
+                    });
+                }
+                Ok(())
+            })?.collect::<Result<()>>()?;
+
+            Ok((crates, keywords))
+        })
+    }
+}
+
+pub struct CrateKeyword {
+    pub keyword_id: u32,
+    pub weight: f32,
+    pub explicit: bool,
+}
+
+pub struct CrateId {
+    pub origin: Origin,
+    pub ranking: f32,
+    pub keywords: Vec<CrateKeyword>,
+}
+
+pub struct KeywordId {
+    pub str: SmolStr,
+    pub visible: bool,
 }
 
 fn unprefixed(mut s: &str) -> &str {
