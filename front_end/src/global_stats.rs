@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use kitchen_sink::{CompatByCrateVersion, CrateOwnerStat, DepsStats, KitchenSink, Origin, RendCtx};
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
-use rand::seq::SliceRandom;
+use rand::{rngs::SmallRng, seq::SliceRandom, SeedableRng};
 use render_readme::Renderer;
 use std::cmp::Reverse;
 use util::{smol_fmt, SmolStr};
@@ -915,6 +915,8 @@ impl Histogram {
             b
         }
 
+        let mut rng = SmallRng::from_entropy();
+
         #[allow(clippy::unused_peekable)] // used
         let mut buckets: Vec<_> = bucket_thresholds.windows(2)
             .map(|thr_pair| (thr_pair[0], thr_pair[1]))
@@ -935,7 +937,7 @@ impl Histogram {
                     b.threshold = threshold;
                 }
             }
-            b.examples.shuffle(&mut rand::thread_rng());
+            b.examples.shuffle(&mut rng);
             b
         })
         .filter(|bucket| bucket.count > 0)

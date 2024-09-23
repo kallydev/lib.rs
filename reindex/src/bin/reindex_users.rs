@@ -1,6 +1,8 @@
 use anyhow::bail;
 use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
+use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
+use rand::SeedableRng;
 use util::FxHashSet as HashSet;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -29,7 +31,7 @@ fn dump_error(e: &anyhow::Error) {
 
 async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
     let mut all_crates = crates.index()?.all_crates()?;
-    all_crates.shuffle(&mut rand::thread_rng());
+    all_crates.shuffle(&mut SmallRng::from_entropy());
 
     let mut waiting = JoinSet::new();
     let concurrency = Arc::new(tokio::sync::Semaphore::new(16));

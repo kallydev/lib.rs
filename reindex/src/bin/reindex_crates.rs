@@ -1,3 +1,4 @@
+use rand::rngs::SmallRng;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use anyhow::anyhow;
@@ -15,7 +16,6 @@ use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
-use rand::thread_rng;
 use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs, ExperienceAtReleaseDate};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
@@ -156,7 +156,7 @@ fn run() -> anyhow::Result<()> {
         urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
         all.retain(filter);
-        all.shuffle(&mut thread_rng());
+        all.shuffle(&mut SmallRng::from_entropy());
         let r = Arc::clone(&r);
         let all = all.into_iter().filter(move |origin| {
             // reindexing of the bulk of sturgeon's law takes too much time

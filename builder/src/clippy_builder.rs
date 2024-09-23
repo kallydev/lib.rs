@@ -1,10 +1,10 @@
 use crate::DOCKERFILE_COMMON;
+use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
-use rand::Rng;
+use rand::{Rng, SeedableRng};
 use util::FxHashMap as HashMap;
 use anyhow::Context;
 use cargo_toml::Lints;
-use rand::thread_rng;
 use crate::dockerize::{Docker, Line};
 use crate::TEMP_JUNK_DIR;
 use crate::parse::CompilerMessage;
@@ -529,6 +529,8 @@ struct Batch<'a> {
     built_versions: HashMap<SmolStr, SemVer>,
     built_versions_nightly: HashMap<SmolStr, SemVer>,
 
+    rng: SmallRng,
+
     pub borked: HashSet<SmolStr>,
 }
 
@@ -559,7 +561,7 @@ impl Batch<'_> {
 
         let origin = Origin::from_crates_io_name(crate_version.name());
         let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
-        if rank < thread_rng().gen_range(0.1..0.4) {
+        if rank < self.rng.gen_range(0.1..0.4) {
             return Ok(AddResult::Sucks);
         }
 
@@ -579,7 +581,7 @@ impl Batch<'_> {
             return Ok(AddResult::Dupe);
         }
 
-        if thread_rng().gen_bool(0.9) {
+        if self.rng.gen_bool(0.9) {
             let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
             if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
                 return Ok(AddResult::Sucks);
@@ -750,6 +752,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         lookup: &*crates.index()?.crates_io_crates()?,
         built_versions: HashMap::default(),
         built_versions_nightly: HashMap::default(),
+        rng: SmallRng::from_entropy(),
     };
 
     let mut ideal_batch_size = 20;
@@ -814,7 +817,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             if was_ok {
                 to_retry.clear();
             } else {
-                to_retry.shuffle(&mut thread_rng());
+                to_retry.shuffle(&mut self.rng);
                 to_retry.truncate(to_retry.len()/2);
                 for v in &to_retry {
                     debug!("will retry {}@{}", v.name(), v.version());
@@ -849,7 +852,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
         nightly: false,
     };
 
-    list.shuffle(&mut thread_rng());
+    list.shuffle(&mut self.rng);
     let mut was_ok = true;
     match build_batch(&list, &self.built_versions, docker, &opts, crates).await {
         Ok(mut results_by_crate) => {

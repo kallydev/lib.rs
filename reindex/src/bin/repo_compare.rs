@@ -1,6 +1,8 @@
 #![allow(dead_code)]
 #![allow(unused)]
 
+use rand::rngs::SmallRng;
+use rand::SeedableRng;
 use util::FxHashMap as HashMap;
 use anyhow::anyhow;
 use blocking::awatch;
@@ -24,7 +26,6 @@ use kitchen_sink::{
 use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
-use rand::thread_rng;
 use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
@@ -73,7 +74,7 @@ fn run() -> anyhow::Result<()> {
         explicit_crates
     } else {
         let mut all = kitchen_sink.index()?.all_crates()?;
-        all.shuffle(&mut thread_rng());
+        all.shuffle(&mut SmallRng::from_entropy());
         all
     };
     running()?;

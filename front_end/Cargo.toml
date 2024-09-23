@@ -41,7 +41,7 @@ chrono-humanize = "0.2.1"
 log = "0.4.11"
 anyhow = "1.0.41"
 peeking_take_while = "1.0.0"
-rand = "0.8.4"
+rand.workspace = true
 treemap = { git = "https://github.com/kornelski/treemap-rs", rev = "4a0beac18a61780b5f9e5910851c7b94c45be8b3" }
 style = { path = "../style" } # compiles SCSS
 textwrap = "0.16.1"
