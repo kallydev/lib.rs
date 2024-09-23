@@ -84,6 +84,15 @@ impl Synonyms {
         }
         keyword
     }
+
+    #[inline]
+    pub fn map(&self, word: SmolStr) -> SmolStr {
+        if let Some(w) = self.get_matching(&word, 2) {
+            w.into()
+        } else {
+            word
+        }
+    }
 }
 
 #[must_use]
@@ -144,16 +153,23 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
         }
 
         k
-    }).join(" ");
+    })
+    .filter(|k| !k.is_empty())
+    .take(30)
+    .join(" ");
 
     // heck messes up CJK
     if !k.is_ascii() {
         return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
     }
 
-    let res = smol_fmt!("{}", AsKebabCase(k.as_str()));
+    let mut res = smol_fmt!("{}", AsKebabCase(k.as_str()));
     if cfg!(debug_assertions) && res.trim_start().is_empty() {
         log::error!("'{k_input}' created empty keyword");
+    }
+    if res.len() > 65 && res.get(..55).is_some() {
+        res.truncate(55);
+        res.push('…');
     }
     res
 }
