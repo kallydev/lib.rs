@@ -39,6 +39,8 @@ use util::CowAscii;
 
 mod cdn;
 mod writer;
+mod cached;
+use cached::*;
 
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
@@ -117,15 +119,6 @@ fn main() -> ExitCode {
 }
 
 const FOREGROUND_JOB_MAX_PERMITS: usize = 32;
-
-#[derive(Debug)]
-enum Purge {
-    Nothing,
-    Trending,
-    Category(&'static Category),
-    Stats,
-    Crate(Origin),
-}
 
 async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     unsafe { signal_hook::low_level::register(signal_hook::consts::SIGHUP, || HUP_SIGNAL.store(1, Ordering::SeqCst)) }?;
@@ -1229,20 +1222,6 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     Ok(serve_page(Some(&req), rendered))
 }
 
-fn cache_file_name_for_origin(origin: &Origin) -> String {
-    match origin {
-        Origin::CratesIo(crate_name) => {
-            assert!(!crate_name.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
-            format!("{crate_name}.html")
-        },
-        Origin::GitHub(r) | Origin::GitLab(r) => {
-            assert!(!r.package.as_bytes().iter().any(|&b| b == b'/' || b == b'.'));
-            let slug = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-            format!("{slug},{},{},{}.html", r.repo.owner, r.repo.repo, r.package)
-        },
-    }
-}
-
 async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
     debug!("crate page for {:?}", crate_name);
@@ -1428,9 +1407,6 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     ))
 }
 
-const CACHE_MAGIC_TAG: &[u8; 4] = b"  <c";
-
-
 struct RenderLock<'k> {
     key: &'k str,
     lock: Arc<tokio::sync::Mutex<()>>,
@@ -1470,39 +1446,6 @@ impl<'k> RenderLock<'k> {
     }
 }
 
-fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<'static>, anyhow::Error> {
-    let mut page_cached = fs::read(cache_file)?;
-
-    if !is_acceptable || page_cached.len() <= 8 {
-        let _ = fs::remove_file(cache_file); // next req will block instead of an endless refresh loop
-    }
-    if page_cached.len() <= 8 {
-        anyhow::bail!("bad cache");
-    }
-
-    let trailer_pos = page_cached.len() - 8; // The worst data format :)
-    let is_awful_format = page_cached[trailer_pos..trailer_pos + 4] == CACHE_MAGIC_TAG[..];
-
-    if !is_awful_format {
-        Ok(rmp_serde::from_slice::<CachedPage<'_>>(&page_cached).map_err(|e| {
-            error!("bad cache: {e:?} {}", cache_file.display());
-            let _ = fs::remove_file(cache_file);
-            e
-        })?)
-    } else {
-        let trailer_pos = page_cached.len() - 8; // The worst data format :)
-        let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
-        let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
-        page_cached.truncate(trailer_pos);
-        Ok(CachedPage {
-            html: page_cached.into(),
-            last_modified,
-            cache_time: None,
-            content_encoding: None,
-        })
-    }
-}
-
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
 #[inline(never)]
@@ -1520,7 +1463,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
 
-        if let Ok(page) = get_cached_page(&cache_file, is_acceptable) {
+        if let Ok(page) = CachedPage::get_cached_page(&cache_file, is_acceptable) {
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
@@ -1580,12 +1523,12 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             let Page::Html(StatusCode::OK, body) = rendered.page else {
                 return;
             };
-            let _ = write_serialized_cache(&CachedPage {
+            let _ = CachedPage {
                 html: body.into(),
                 cache_time: Some(rendered.cache_time),
                 last_modified: rendered.last_modified,
                 content_encoding: rendered.enc,
-            }, &cache_file);
+            }.write_serialized_cache(&cache_file);
         });
     }
 
@@ -1605,51 +1548,6 @@ fn not_found_from_err(kerr: &KitchenSinkErr) -> Option<(&str, &str)> {
         KitchenSinkErr::Context(_, e) => return not_found_from_err(e),
         _other => return None,
     })
-}
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct CachedPage<'a> {
-    html: Cow<'a, [u8]>,
-    last_modified: Option<DateTime<Utc>>,
-    cache_time: Option<u32>,
-    content_encoding: Option<String>,
-}
-
-impl Rendered {
-    pub fn compress(&mut self) -> Result<(), anyhow::Error> {
-        if self.enc.is_some() {
-            return Ok(());
-        }
-        let body = match &mut self.page {
-            Page::Html(_, body) | Page::Feed(_, body) => body,
-            Page::Redirect(..) => return Ok(()),
-        };
-        let mut out = Vec::with_capacity(body.len() / 6 + 1000);
-        let params = brotli::enc::BrotliEncoderParams {
-            quality: 11,
-            size_hint: body.len(),
-            high_entropy_detection_quality: 0,
-            large_window: false,
-            appendable: false,
-            ..Default::default()
-        };
-        brotli::enc::BrotliCompress(&mut body.as_slice(), &mut out, &params)?;
-        log::debug!("br-compressed {} to {}", body.len(), out.len());
-        *body = out;
-        self.enc = Some("br".into());
-        Ok(())
-    }
-}
-
-fn write_serialized_cache(page: &CachedPage<'_>, cache_file: &Path) -> Result<(), anyhow::Error> {
-    let mut file = io::BufWriter::new(fs::File::create(cache_file)?);
-    rmp_serde::encode::write(&mut file, &page).map_err(|e| {
-        error!("warning: Failed writing to {}: {e}", cache_file.display());
-        drop(file);
-        let _ = fs::remove_file(cache_file);
-        e
-    })?;
-    Ok(())
 }
 
 impl ServerState {
@@ -1715,12 +1613,12 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
 
                         info!("Done refresh of {} in {}ms <{purge:?} {should_purge_now}>", cache_file.display(), start.elapsed().as_millis() as u32);
 
-                        write_serialized_cache(&CachedPage {
+                        CachedPage {
                             html: body.into(),
                             last_modified: p.last_modified,
                             cache_time: Some(p.cache_time),
                             content_encoding: p.enc,
-                        }, &cache_file)?;
+                        }.write_serialized_cache(&cache_file)?;
                     }
                     Ok(Rendered { .. }) => {
                         warn!("Refresh of {} bailed out after {}ms  <{purge:?}>", cache_file.display(), start.elapsed().as_millis() as u32);
@@ -1902,25 +1800,6 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     } else {
         HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(&query)))).finish()
     })
-}
-
-#[derive(Debug, Clone)]
-enum Page {
-    Html(StatusCode, Vec<u8>),
-    Feed(StatusCode, Vec<u8>),
-    Redirect(String),
-}
-
-#[derive(Debug, Clone)]
-struct Rendered {
-    page: Page,
-    // s
-    cache_time: u32,
-    /// for purgeable urls
-    cdn_cache: bool,
-    refresh: bool,
-    enc: Option<String>,
-    last_modified: Option<DateTime<Utc>>,
 }
 
 #[inline(never)]
