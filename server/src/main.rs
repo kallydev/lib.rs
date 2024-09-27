@@ -1,4 +1,3 @@
-use std::fmt;
 use crate::cdn::Cdn;
 use crate::writer::writer;
 use actix_web::dev::Url;
@@ -45,6 +44,8 @@ mod renderlock;
 use renderlock::*;
 mod error;
 use error::*;
+mod runtime;
+use runtime::*;
 
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
@@ -1939,57 +1940,6 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         page: Page::Feed(StatusCode::OK, page),
         cdn_cache: false, enc: None, cache_time: 10800, refresh: false, last_modified: None
     }))
-}
-
-#[inline]
-fn run_timeout<'a, S, R, T: 'static + Send>(label: S, secs: u32, fut: R) -> Pin<Box<dyn Future<Output = Result<T, anyhow::Error>> + Send + 'a>>
-where
-    S: 'a + fmt::Debug + AsRef<str> + Send + fmt::Display + Clone,
-    // + tracing::Value,
-    R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
-{
-    let fut = timeout(Duration::from_secs(secs.into()), fut);
-    let fut = kitchen_sink::NonBlock::new(label.clone(), fut);
-    let timeout = fut.map(move |res| {
-        res.with_context(|| format!("{label} timed out after >{secs}s"))?
-    });
-    Box::pin(timeout)
-}
-
-#[inline]
-#[track_caller]
-#[allow(unexpected_cfgs)]
-fn rt_run_timeout<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> Pin<Box<dyn Future<Output=Result<T, anyhow::Error>> + 'static + Send>>
-where
-    R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
-{
-    let fut = kitchen_sink::NonBlock::new(label, timeout(Duration::from_secs(secs.into()), fut));
-    #[cfg(tokio_unstable)]
-    let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
-    #[cfg(not(tokio_unstable))]
-    let task = rt.spawn(fut);
-
-    Box::pin(SpawnAbortOnDrop(task).map(move |res| -> Result<T, anyhow::Error> {
-        res?.with_context(|| format!("{label} timed out after >{secs}s"))?
-    }))
-}
-
-#[track_caller]
-#[allow(unexpected_cfgs)]
-#[inline]
-fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
-where
-    R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
-{
-    let fut = kitchen_sink::NonBlock::new(label, timeout(Duration::from_secs(secs.into()), fut));
-    #[cfg(tokio_unstable)]
-    let task = tokio::task::Builder::new().name(label).spawn_on(fut, rt).unwrap();
-    #[cfg(not(tokio_unstable))]
-    let task = rt.spawn(fut);
-
-    task.map(move |res| -> Result<T, anyhow::Error> {
-        res?.with_context(|| format!("{label} timed out after >{secs}s"))?
-    })
 }
 
 #[inline(never)]
