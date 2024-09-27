@@ -41,6 +41,8 @@ mod cdn;
 mod writer;
 mod cached;
 use cached::*;
+mod renderlock;
+use renderlock::*;
 
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
@@ -54,9 +56,6 @@ use dhat::Alloc as GlobalAlloc;
 static ALLOCATOR: Cap<GlobalAlloc> = Cap::new(GlobalAlloc, MAX_MEM);
 
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
-
-/// Makes sure that the same page isn't rendered multiple times in parallel
-static PAGES_RENDER: Lazy<std::sync::Mutex<HashMap<Box<str>, Arc<tokio::sync::Mutex<()>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::default()));
 
 struct ServerState {
     markup: Renderer,
@@ -1407,45 +1406,6 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
     ))
 }
 
-struct RenderLock<'k> {
-    key: &'k str,
-    lock: Arc<tokio::sync::Mutex<()>>,
-}
-
-struct RenderLockGuard<'k, 'l> {
-    key: &'k str,
-    _guard: tokio::sync::MutexGuard<'l, ()>,
-}
-
-impl Drop for RenderLockGuard<'_, '_> {
-    fn drop(&mut self) {
-        // this is a bit crap, it should check refcount?
-        PAGES_RENDER.lock().unwrap().remove(self.key);
-    }
-}
-
-impl<'k> RenderLock<'k> {
-    pub fn new(key: &'k str) -> Self {
-        let lock = PAGES_RENDER.lock().unwrap().entry(key.into()).or_default().clone();
-        Self { key, lock }
-    }
-
-    async fn lock(&self) -> Result<RenderLockGuard<'k, '_>, ServerError> {
-        let guard = if let Ok(g) = self.lock.try_lock() {g} else {
-            debug!("throttling rendering of {}, because one is already running", self.key);
-            timeout(Duration::from_secs(125), self.lock.lock()).await
-                .map_err(|_| {
-                    PAGES_RENDER.lock().unwrap().remove(self.key);
-                    anyhow!("Timed out waiting for cache lock of {}", self.key)
-                })?
-        };
-        Ok(RenderLockGuard {
-            key: self.key,
-            _guard: guard,
-        })
-    }
-}
-
 /// takes path to storage, freshness in seconds, and a function to call on cache miss
 /// returns (page, fresh in seconds)
 #[inline(never)]
@@ -2030,9 +1990,6 @@ where
     })
 }
 
-/// jobs in queue
-#[derive(Debug)]
-struct WorkInProgressError(usize);
 
 struct ServerError {
     pub(crate) err: anyhow::Error,
@@ -2087,20 +2044,6 @@ impl fmt::Debug for ServerError {
     }
 }
 impl std::error::Error for ServerError {
-}
-
-impl fmt::Display for WorkInProgressError {
-    #[cold]
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "The page is being generated, and should be ready in a few seconds. Lib.rs must fetch and process new data.\nThere {} {} job{} in the queue. Please refresh the page.",
-            if self.0 == 1 { "is" } else { "are" },
-            self.0,
-            if self.0 == 1 { "" } else { "s" },
-        )
-    }
-}
-
-impl std::error::Error for WorkInProgressError {
 }
 
 impl actix_web::ResponseError for ServerError {
