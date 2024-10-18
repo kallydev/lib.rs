@@ -217,7 +217,11 @@
                       }
                       <span class=new vocab="" property="">new</span>
                     }
-                    @limit_text_len(gr.ver.num, 10, 25)
+                    @if let Some((v, suffix)) = gr.ver.num.split_once('+') {
+                      @limit_text_len(v, 10, 25)<span>+@limit_text_len(suffix, 5, 20)</span>
+                    } else {
+                      @limit_text_len(gr.ver.num, 10, 25)
+                    }
                     @if c.changelog_url.is_some() && c.is_version_new(&gr.ver, i) { </a> }
                   </th><td @if i == 0 {property="datePublished"} class="date">
                     @if gr.ver.yanked {

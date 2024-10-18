@@ -1,3 +1,4 @@
+use crate::limit_text_len;
 use crate::reverse_dependencies::DownloadsBar;
 use crate::{Page, Urler};
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
@@ -44,6 +45,20 @@ pub(crate) struct VerRow<'a> {
     pub version_url: Option<String>,
     pub version_url_label: &'static str,
     pub links_changed: Option<(Option<&'a str>, Option<&'a str>)>,
+}
+
+impl VerRow<'_> {
+    pub fn version_split(&self) -> (String, Option<String>) {
+        let mut ver_str = self.version.to_string();
+        if let Some((ver, suffix)) = ver_str.split_once('+') {
+            let suffix = limit_text_len(suffix, 30, 40).into_owned();
+            let len = ver.len();
+            ver_str.truncate(len);
+            (ver_str, Some(suffix))
+        } else {
+            (ver_str, None)
+        }
+    }
 }
 
 /// Don't display everything for weird crates

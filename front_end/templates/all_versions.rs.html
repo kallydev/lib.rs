@@ -47,12 +47,16 @@
           <th class="ver">
             @if !v.yanked {
               @if let Some(url) = url.crates_io_crate_at_version(&c.origin, &v.version.to_string()) {
-                <a href="@url">@v.version</a>
-              } else {
-                @v.version
+                <a href="@url">@if let (ver, suffix) = v.version_split() {
+                  @ver@if let Some(s) = suffix {<span>+@s</span>}
+                }</a>
+              } else if let (ver, suffix) = v.version_split() {
+                @ver@if let Some(s) = suffix {<span>+@s</span>}
               }
             } else {
-              <del title="yanked">@v.version</del>
+              <del title="yanked">@if let (ver, suffix) = v.version_split() {
+                @ver@if let Some(s) = suffix {<span>+@s</span>}
+              }</del>
             }
             @if let Some(url) = &v.security_advisory_url {
               <a href="@url" title="issue">⚠️</a>
