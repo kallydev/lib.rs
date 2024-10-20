@@ -232,6 +232,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         move || {
         App::new()
             .app_data(state.clone())
+            .app_data(web::FormConfig::default().limit(10_000_000))
             .wrap(middleware::Compress::default())
             .wrap(middleware::DefaultHeaders::new().add(("x-powered-by", HeaderValue::from_static(concat!("actix-web lib.rs/", env!("CARGO_PKG_VERSION"))))))
             .wrap(middleware::Logger::new("%{r}a \"%r\" %s %b \"%{Referer}i\" \"%{User-Agent}i\" %D"))
@@ -539,7 +540,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
         })
     }
     if let Some(keyword) = found_keyword {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{}", Encoded(&keyword)))).finish());
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("/keywords/{}", Encoded(&keyword)))).finish());
     }
     if let Some(author) = found_author {
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&author)))).finish());
@@ -647,7 +648,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
 async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if !query.is_empty() && query.find('=').is_none() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={query}"))).finish());
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("/search?q={query}"))).finish());
     }
 
     let state: &AServerState = req.app_data().expect("appdata");
@@ -1555,7 +1556,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = query.as_ascii_lowercase();
     let norm = state.index.normalize_keyword(&query);
     if norm != query {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/keywords/{norm}"))).finish());
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("/keywords/{norm}"))).finish());
     }
 
     // keywords equal categories should be categories
