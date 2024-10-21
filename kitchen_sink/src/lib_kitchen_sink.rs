@@ -722,13 +722,15 @@ impl KitchenSink {
         let deadline = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
             static CPU_HEAVY: Mutex<()> = Mutex::new(());
-            let _c = CPU_HEAVY.try_lock_until(deadline.into());
-            if Instant::now() > deadline {
+            let locked = CPU_HEAVY.try_lock_until(deadline.into());
+            if locked.is_none() || Instant::now() >= deadline {
                 return Err(KitchenSinkErr::TimedOut("trending".into(), 70));
             }
             running()?;
-            crates.trending_crates_raw(top_n).kontext("Can't get trending crates")
-        })).await??;
+            let index = crates.index()?;
+            let stats = index.deps_stats()?;
+            crates.trending_crates_raw(top_n, index, stats, deadline).kontext("Can't get trending crates")
+        })).await?.inspect_err(|_| rend.set_incomplete())?;
 
         let stats = self.index()?.deps_stats()?;
         // apply some rank weight to downgrade spam, and pull main crates before their -sys or -derive
@@ -787,7 +789,7 @@ impl KitchenSink {
     }
 
     // actually gives 2*top_n…
-    fn trending_crates_raw(&self, top_n: usize) -> KResult<Vec<(Origin, f64)>> {
+    fn trending_crates_raw(&self, top_n: usize, index: &Index, stats: &DepsStats, deadline: Instant) -> KResult<Vec<(Origin, f64)>> {
         let mut now = Utc::now().date_naive();
         let mut day_of_year = now.ordinal0() as usize;
         if day_of_year < 7 {
@@ -823,16 +825,12 @@ impl KitchenSink {
             sum as f32 / (n.max(min_days) as f32) // too few days are too noisy, and div/0
         }
 
-        let index = self.index()?;
-        let stats = index.deps_stats()?;
-
         let all_crates = block_in_place("all_c", || index.all_crates())?;
-        let mut ratios = Vec::new();
-        ratios.try_reserve(all_crates.len()/8)?;
 
         let _ = self.summed_year_downloads("libc", curr_year, false); // prefetch outside of par_iter reduce locking there
 
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut ratios = Vec::new();
+        ratios.try_reserve(all_crates.len()/8)?;
         ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
