@@ -54,7 +54,7 @@ impl AllDownloads {
 
     /// Crates.io crate name
     pub fn get_crate_year_raw(&self, crate_name: &str, year: u16) -> Result<Option<PerVersionDownloads>, Error> {
-        let mut t = self.by_year.try_lock_for(Duration::from_secs(10)).expect("deadlock in dl");
+        let mut t = self.by_year.try_lock_for(Duration::from_secs(10)).ok_or(Error::Timeout)?;
         let cache = self.get_cache(&mut t, year)?;
         cache.get(crate_name)
     }
@@ -68,7 +68,7 @@ impl AllDownloads {
     }
 
     pub fn set_crate_year_raw(&self, crate_name: &str, year: u16, v: &PerVersionDownloads) -> Result<(), Error> {
-        let mut t = self.by_year.try_lock_for(Duration::from_secs(13)).expect("deadlock in dl set");
+        let mut t = self.by_year.try_lock_for(Duration::from_secs(15)).ok_or(Error::Timeout)?;
         self.get_cache(&mut t, year)?.set(crate_name, v)?;
         Ok(())
     }
@@ -79,7 +79,7 @@ impl AllDownloads {
     }
 
     fn get_full_year(&self, year: u16) -> Result<Arc<TempCache<PerVersionDownloads>>, Error> {
-        let mut t = self.by_year.try_lock_for(Duration::from_secs(10)).expect("deadlock in dl (full)");
+        let mut t = self.by_year.try_lock_for(Duration::from_secs(10)).ok_or(Error::Timeout)?;
         let cache = self.get_cache(&mut t, year)?;
         Ok(Arc::clone(cache))
     }
@@ -107,7 +107,7 @@ impl AllDownloads {
 
     pub fn save(&self) -> Result<(), Error> {
         self.sum_cache.save()?;
-        let t = self.by_year.try_lock_for(Duration::from_secs(10)).expect("deadlock in dl (save)");
+        let t = self.by_year.try_lock_for(Duration::from_secs(10)).ok_or(Error::Timeout)?;
         for y in t.values() {
             y.save()?;
         }
