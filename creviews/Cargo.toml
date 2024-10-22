@@ -11,7 +11,7 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 mini-vet = "1"
-rustsec = "0.30.0-pre.0"
+rustsec = "0.30.0-rc.1"
 crev-data = "0.25.9"
 crev-wot = "0.25.9"
 log = "0.4.22"

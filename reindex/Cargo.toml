@@ -36,10 +36,10 @@ anyhow = "1.0.41"
 rustc-hash = "2.0"
 itertools.workspace = true
 rich_crate = { path = "../rich_crate" }
-reqwest = "0.12.4"
-serde = { version = "1.0.159", features = ["derive"] }
-serde_json = "1.0.95"
-cargo-lock = "9.0.0"
+reqwest = "0.12.8"
+serde = { version = "1.0.211", features = ["derive"] }
+serde_json = "1.0.132"
+cargo-lock = "10.0.0"
 chrono = { workspace = true }
 
 [dev-dependencies]

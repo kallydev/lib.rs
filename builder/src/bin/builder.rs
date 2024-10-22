@@ -46,22 +46,20 @@ RUN rustup set profile minimal
 pub(crate) const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    40+1,
-    50+1,
-    55+1,
-    60+1,
-    65+1,
-    67+1,
-    69+1,
-    71+1,
-    73+1,
-    75+1,
-    77+1,
-    71,
-    64,
-    63,
     31,
+    42,
+    52,
     57,
+    62,
+    64,
+    67,
+    69,
+    71,
+    73,
+    75,
+    77,
+    79,
+    81,
 ];
 
 struct ToCheck {

@@ -14,10 +14,10 @@ doctest = false
 [dependencies]
 serde = { workspace = true }
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
-parking_lot = "0.12.0"
-urlencoding = "2.0.0"
+parking_lot = "0.12.3"
+urlencoding = "2.1.3"
 tokio = { workspace = true }
-futures = "0.3.4"
+futures = "0.3.31"
 rand.workspace = true
 semver = "1.0.23"
 chrono = { workspace = true }
