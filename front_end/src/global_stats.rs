@@ -292,9 +292,9 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     let sum_scale = 100. / sum as f64;
     let mut prev_stable = None;
     let mut prev_nightly = None;
-    out.into_iter()
+    let mut version_list: Vec<_> = out.into_iter()
         .filter(|&(_, nightly, ..)| !nightly)
-        .filter(|&(ver, ..)| ver >= 65 || ver % 5 == 0)
+        .filter(|&(ver, ..)| ver >= 50 || ver % 5 == 0)
         .filter(|&(.., total, _)| (total as f64) < (sum as f64 * 0.999))
         .map(move |(ver, _, _, total, total_nightly)| {
             let stable = total as f64 * sum_scale;
@@ -304,8 +304,11 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
         })
         .filter(|&(_, stable, nightly)| {
             // don't show extra column if it's within 0.1%
-            let looks_the_same = prev_stable.is_some_and(|prev| prev + 0.01 >= stable) &&
-                prev_nightly.is_some_and(|prev| prev + 0.01 >= nightly);
+            let looks_the_same = prev_stable.is_some_and(|prev: f32| {
+                    let next_threshold = if prev.round() <= 98.0 { prev.round()+1. } else { prev + 0.099 };
+                    next_threshold >= stable
+                }) &&
+                prev_nightly.is_some_and(|prev: f32| prev.round()+1. >= nightly);
             if looks_the_same {
                 false
             } else {
@@ -314,7 +317,17 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
                 true
             }
         })
-        .collect()
+        .collect();
+
+    // remove nightly columns that already maxed out
+    let nightly_max = version_list.last().map(|&(_, _, n)| n.round()).unwrap_or_default();
+    if let Some(pos) = version_list.iter().position(|&(_, _, n)| n.round() >= nightly_max) {
+        for (_,_,n) in version_list.iter_mut().skip(pos+1) {
+            *n = -1.;
+        }
+    }
+
+    version_list
 }
 
 fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> Option<Vs> {

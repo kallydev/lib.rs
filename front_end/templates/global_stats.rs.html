@@ -68,7 +68,7 @@
             @GlobalStats::relative_increase((stats.dl_per_day_this_year.0 + stats.dl_per_day_this_year.1, stats.dl_per_day_last_year.0 + stats.dl_per_day_last_year.1)) per year.</p>
 
             <p>crates.io has served @if let Some((val, unit)) = Some(format_downloads_verbose(stats.max_daily_downloads_rate)) { @val @unit } downloads in a <em>single day</em>,
-                which is more than all downloads in the first <em>@((stats.weeks_to_reach_max_downloads as f32 / (365./12./7.)).floor()) months</em> since the release of Rust 1.0 in May 2015.</p>
+                which is more than all&nbsp;downloads in the first <em>@((stats.weeks_to_reach_max_downloads as f32 / (365./12./7.)).floor()) months</em> since the release of Rust 1.0 in May 2015.</p>
 
             <p>Traffic during weekdays is typically @GlobalStats::relative_increase(stats.dl_per_day_this_year) higher than during weekends
                 (@if stats.dl_ratio_up() {up} else {down} from @GlobalStats::relative_increase(stats.dl_per_day_last_year) a year before).</p>
@@ -113,7 +113,7 @@
         <h2>Dependencies</h2>
         <section id="num-deps">
             <h3>Number of direct dependencies</h3>
-            <p>Number of libraries explicitly used by each crate. Includes dev, build-time and optional dependencies.</p>
+            <p>Number of libraries explicitly used by each crate. Includes&nbsp;dev, build-time and optional dependencies.</p>
             @:histogram_html(&stats.hs_deps1, 0, url, url_for_crate_name)
             @:histogram_html(&stats.hs_deps2, 5, url, url_for_crate_name)</section>
         <section id="rev-deps">
@@ -139,22 +139,22 @@
             @:histogram_html(&stats.hs_releases, 5, url, versions_for_crate_name)</section>
         <section id="crates-per-user">
             <h3>Number of crates per user</h3>
-            <p>How many crates a single account (user or team) owns. Excluding all other people in the world who have 0 crates.</p>
+            <p>How many crates a single account (user or team) owns. Excluding&nbsp;all other people in the world who have 0 crates.</p>
             @:histogram_html(&stats.hs_owner_crates, 8, url, Urler::crate_owner_by_github_login)</section>
         <h2>Sizes</h2>
         <section id="crate-sizes">
             <h3>Crate size (KB)</h3>
-            <p>Amount of data downloaded as a compressed tarball. Size of code + bundled data files. Individual crate pages show size of uncompressed code.</p>
+            <p>Amount of data downloaded as a compressed tarball. Size of code&nbsp;+&nbsp;bundled data files. Individual crate pages show size of uncompressed code.</p>
             @:histogram_html(&stats.hs_sizes, 5, url, url_for_crate_name)</section>
         <section id="crate-bandwidth">
             <h3>Crate total bandwidth (GB)</h3>
-            <p>Amount of data downloaded as a compressed tarball &times; number of downloads per month.</p>
+            <p>Amount of data downloaded as a compressed tarball&nbsp;&times;&nbsp;number of downloads per month.</p>
             @:histogram_html(&stats.hs_bandwidth_sizes, 10, url, url_for_crate_name)</section>
     </section>
 
     <section id="categories">
         <h2>Categories</h2>
-        <p>Number of crates in each category. The area is proportional to the number of distinct crate owners publishing in each category. Colors are only for decoration.</p>
+        <p>Number of crates in each category. The area is proportional to the number&nbsp;of distinct crate&nbsp;owners publishing&nbsp;in each category. Colors are only for decoration.</p>
         <svg viewBox="0 0 1000 600" width=1000 height=600 style="width:100%; margin: 1em auto 0">
             <style>
             rect.cat @{stroke: white;@}
@@ -181,7 +181,7 @@
     </section>
     <section id="vs">
         <h2>Ecosystem</h2>
-        <p>Number of crates that have each of the alternatives in their dependencies. More popular doesn't mean better. These crates and categories were hand-picked.</p>
+        <p>Number of crates that have each of the alternatives in their dependencies. More&nbsp;popular doesn't mean better. These&nbsp;crates and categories were hand-picked.</p>
         @for vs in &stats.vs {
             <table>
                 <caption>@vs.label</caption>
@@ -196,9 +196,10 @@
     </section>
     <section id="rustc">
         <h2>Rustc compatibility</h2>
-        <p>Percentage of crates (in their current version) that can be compiled with a given Rust version. The data is based on sampling of <code>cargo check</code> and <code>clippy::incompatible_msrv</code> on Linux/aarch64. Excludes crates that never built (e.g. because they need nightly, or Windows, or unusual C dependencies).</p>
-        <p>These stats are best-case scenarios that assume use of a most-compatible <code>Cargo.lock</code> file. Fresh projects without a lockfile will be less compatible due to too-new transitive dependencies.</p>
-        <p>Compatibility weighed by crates' popularity is not a realistic representation of ecosystem-wide compatibility. Actual compatibility is always worse, because <abbr title="minimum supported rust version">MSRV</abbr> of projects is not an average of their dependencies <abbr title="minimum supported rust version">MSRV</abbr>, but entirely dependent on their least-compatible dependency.</p>
+        <p>Percentage of crates (in their current version) that can be compiled with a given Rust version. The&nbsp;data is based on sampling of <code>cargo check</code> and <code>clippy::incompatible_msrv</code> on Linux/aarch64. Excludes&nbsp;crates that never built (e.g. because they need nightly, or Windows, or unusual C dependencies).</p>
+        <p>These stats are best-case scenarios that assume use of a most-compatible <code>Cargo.lock</code> file. Fresh&nbsp;projects without a lockfile will be less compatible due to too-new transitive dependencies.</p>
+        <p>Compatibility weighed by crates' popularity is not a realistic representation of ecosystem-wide compatibility.
+            Actual&nbsp;compatibility is always worse, because <abbr title="minimum supported rust version">MSRV</abbr> of projects is not an average of their dependencies <abbr title="minimum supported rust version">MSRV</abbr>, but entirely dependent on their least-compatible dependency.</p>
         <svg width=1 height=1><defs>
         <linearGradient id="svggrad1" x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" style="stop-color:#8c9f8c;" />
@@ -216,8 +217,15 @@
         </section>
         @if let Some(usage) = &stats.rustc_usage {
             <section>
-                <h3>Usage of Rust versions based on crates.io requests</h3>
-                <p>This is based on preliminary request log data. This is not limited to real users, and includes automated traffic like CI.</p>
+                <h3>Usage of Rust versions based on crates.io traffic</h3>
+                <p>This is based on crates.io request log data from the&nbsp;last week. This&nbsp;is not&nbsp;limited to real users, and includes automated traffic like CI.
+                    @if let Some((_,_,nightly)) = usage.iter().max_by_key(|(_,_,n)| (n*100.) as u32) {
+                        @((100. - nightly).round())%&nbsp;of&nbsp;requests were from stable (non-nightly) Rust versions.
+                    }
+                    @if let Some((ver,stable,_)) = usage.last() {
+                        Less&nbsp;than @(((100.-stable)*100.).round()/100.)%&nbsp;of&nbsp;requests came from Rust versions older than 1.@ver.
+                    }
+                </p>
                 @:global_stats_rustc_use_html(usage)
             </section>
         }
