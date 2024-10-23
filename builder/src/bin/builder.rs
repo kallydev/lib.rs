@@ -619,7 +619,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
             local rustver="$1"
             local crate_name="$2"
             local libver="$3"
-            export CARGO_TARGET_DIR=/home/rustyuser/cargo_target/$rustver;
+            export CARGO_TARGET_DIR=/home/rustyuser/target/$rustver;
             rm -rf "$CARGO_TARGET_DIR"/debug/*/"$crate_name-"*; # eats disk space
             rm -rf "$CARGO_TARGET_DIR"/debug/*/"lib$crate_name-"*;
             yeet ~/.cargo/registry/src/*/"$crate_name-$libver";
@@ -635,7 +635,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
             cd "crate-$crate_name-$libver";
             touch src/lib.rs
             cp "$job_inputs_dir/Cargo."* ./
-            export CARGO_TARGET_DIR=/home/rustyuser/cargo_target/$rustver;
+            export CARGO_TARGET_DIR=/home/rustyuser/target/$rustver;
             {{
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
                 RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +nightly -Zno-index-update -Zmsrv-policy generate-lockfile || true
@@ -673,7 +673,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
     self.docker.run_script(&script, &[
         (&format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", Mount::Delegated),
         (&format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", Mount::Delegated),
-        (&format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/cargo_target", Mount::Delegated),
+        (&format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/target", Mount::Delegated),
         (&format!("{}", self.job_inputs_root.display()), "/home/rustyuser/job_inputs:ro", Mount::Rw),
     ], Some(out_chan))?;
 

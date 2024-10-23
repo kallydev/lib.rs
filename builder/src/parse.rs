@@ -812,6 +812,15 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (82, "simd_x86_updates"),
 (82, "stdarch_wasm_relaxed_simd"),
 (82, "thread_spawn_unchecked"),
+(83, "bufread_skip_until"),
+(83, "char_min"),
+(83, "control_flow_enum"),
+(83, "debug_more_non_exhaustive"),
+(83, "default_iters_hash"),
+(83, "entry_insert"),
+(83, "io_error_a_bit_more"),
+(83, "option_get_or_insert_default"),
+(83, "waker_getters"),
 ];
 
 #[derive(Default)]
@@ -1140,6 +1149,9 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                     else if desc.starts_with("where clauses on associated types are unstable") {
                         self.insert(Some(64), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
+                    else if desc.starts_with("C-unwind ABI is experimental and subject to change") {
+                        self.insert(Some(70), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
+                    }
                     else if desc.starts_with("functions in traits cannot be declared `async`") {
                         self.insert(Some(74), &name, ver.clone(), Compat::DefinitelyIncompatible, desc);
                     }
@@ -1164,7 +1176,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                     else if desc.starts_with("cannot find function `size_of` in this scope") {
                         self.insert(Some(79), &name, ver.clone(), Compat::SuspectedIncompatible, desc);
                     }
-                    else if desc.starts_with("use of unstable library feature 'lazy_cell'") {
+                    else if desc.starts_with("use of unstable library feature 'lazy_cell'") || desc.starts_with("cannot find function `size_of` in this scope") {
                         self.insert(Some(79), &name, ver.clone(), Compat::LikelyIncompatible, desc);
                     }
                     else if desc.starts_with("For more information about an error") ||
