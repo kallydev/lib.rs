@@ -2,7 +2,7 @@
 edition = "2021"
 description = "Analyze git repository containing Cargo crates"
 name = "crate_git_checkout"
-version = "0.5.0"
+version = "0.5.1"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
@@ -12,7 +12,7 @@ path = "src/crate_git_checkout.rs"
 doctest = false
 
 [dependencies]
-git2 = "0.18.3"
+git2 = "0.19"
 cargo_toml = { workspace = true }
 render_readme = { path = "../render_readme" }
 repo_url = { path = "../repo_url" }

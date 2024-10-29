@@ -1,7 +1,7 @@
 use util::error::IntoIoError;
 pub use crate::iter::{HistoryIter, HistoryItem};
 use cargo_toml::{Inheritable, Manifest, Package};
-use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RepositoryInitOptions};
+use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RemoteUpdateFlags, RepositoryInitOptions};
 pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
 use lazy_static::lazy_static;
 use log::{debug, error, info, warn};
@@ -406,7 +406,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
         // this is due to wrong sha
         return Err(e);
     }
-    let _ = remote.connection.update_tips(None, true, AutotagOption::None, None)
+    let _ = remote.connection.update_tips(None, RemoteUpdateFlags::UPDATE_FETCHHEAD, AutotagOption::None, None)
         .inspect_err(|e| warn!("update tips err: {e}"));
 
     Ok(())
