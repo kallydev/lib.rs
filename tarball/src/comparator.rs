@@ -24,8 +24,8 @@ use std::time::{Duration, Instant};
 use util::{pick_top_n_unstable_by, SmolStr};
 
 /// Some have super long `authors = []` list
-const MAX_CARGO_TOML_SIZE: u64 = 45_000;
-const MAX_CARGO_LOCK_SIZE: u64 = 130_000;
+const MAX_CARGO_TOML_SIZE: u64 = 65_000;
+const MAX_CARGO_LOCK_SIZE: u64 = 160_000;
 const MAX_DIFF_LEN: usize = 5_000_000;
 
 
@@ -98,6 +98,7 @@ pub enum Issue {
     MismatchedProduct(String),
     MismatchedPackage(String),
     MismatchedDependency(String),
+    MismatchedAbsentBuildRs,
     // not used
     ManifestNotCompared,
 
@@ -160,6 +161,7 @@ impl Issue {
             Self::MismatchedProduct(_) => true,
             Self::MismatchedPackage(_) => true,
             Self::MismatchedDependency(_) => true,
+            Self::MismatchedAbsentBuildRs => false,
             Self::ManifestNotCompared => true, // Unused
             Self::ManifestOrigMissing => true,
             Self::ManifestCargoMissing => true,
@@ -181,7 +183,7 @@ impl Issue {
             Self::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock" => false,
             Self::NotFoundInRepo(_) => true,
 
-            Self::FoundInRepoButNotAtPath(p) if p.as_os_str().eq_ignore_ascii_case("README.md") || p.as_os_str().eq_ignore_ascii_case("LICENSE") || p.as_os_str() == "Cargo.lock" => false,
+            Self::FoundInRepoButNotAtPath(p) if ["README.md", "LICENSE", "LICENSE-MIT", "LICENSE-APACHE"].into_iter().any(|f| p.as_os_str().eq_ignore_ascii_case(f)) || p.as_os_str() == "Cargo.lock" => false,
             Self::FoundInRepoButNotAtPath(_) => true,
 
             Self::FetchError(_) => false,
@@ -196,6 +198,7 @@ impl Issue {
             Self::MismatchedProduct(msg) |
             Self::MismatchedPackage(msg) => format!("Manifest properties don't match: {msg}.").into(),
             Self::MismatchedDependency(msg) => format!("Dependencies don't match: {msg}.").into(),
+            Self::MismatchedAbsentBuildRs => "build.rs is used in git, but disabled in the crates.io package".into(),
             Self::ManifestWithoutPackage => "Cargo.toml could not be parsed, missing [package]".into(),
             Self::MismatchedFeatures => "Cargo.toml and Cargo.toml.orig had different [features]".into(),
             Self::ManifestNotCompared => "<unused>".into(),
@@ -391,6 +394,7 @@ impl Report {
                 Issue::MismatchedProduct(_) => { wrong_manifest = true; }
                 Issue::MismatchedPackage(_) => { wrong_manifest = true; }
                 Issue::MismatchedDependency(_) => { wrong_manifest = true; }
+                Issue::MismatchedAbsentBuildRs => { wrong_manifest = true; },
                 Issue::ManifestOrigMissing => { bad_tarball = true; }
                 Issue::ManifestCargoMissing => { bad_tarball = true; }
                 Issue::ManifestParsingError(_) => { wrong_manifest = true; }
@@ -473,6 +477,7 @@ impl Report {
                 Issue::MismatchedProduct(_) => (!fuzzy_fallbacks && !sha1_may_be_bad && !repo_may_be_bad, Manifest),
                 Issue::MismatchedPackage(_) => (!fuzzy_fallbacks && !sha1_may_be_bad && !repo_may_be_bad, Manifest),
                 Issue::MismatchedDependency(_) => (!fuzzy_fallbacks && !sha1_may_be_bad && !repo_may_be_bad, Manifest),
+                Issue::MismatchedAbsentBuildRs => (false, Manifest),
                 Issue::ManifestOrigMissing => (!needs_vcs_info, Manifest),
                 Issue::ManifestCargoMissing => (!needs_vcs_info, Manifest),
                 Issue::ManifestParsingError(_) => (!fuzzy_fallbacks && !sha1_may_be_bad && !repo_may_be_bad, Manifest),
@@ -528,6 +533,7 @@ impl Report {
                 Issue::MismatchedProduct(_) => None,
                 Issue::MismatchedPackage(_) => (!repo_may_be_bad || needs_valid_repo_tag).then(|| format!("If you have a monorepo, you can use git tags in format `cratename/v{}`", safe_markdown_code(self.crate_version.as_deref().unwrap_or("1.2.3"))).into()),
                 Issue::MismatchedDependency(_) => (!sha1_may_be_bad || needs_valid_repo_tag).then(|| "Make sure to commit and tag after updating `Cargo.toml`".into()),
+                Issue::MismatchedAbsentBuildRs => None,
                 Issue::ManifestNotCompared => None,
                 Issue::ManifestOrigMissing => None,
                 Issue::ManifestCargoMissing => None,
@@ -1672,10 +1678,15 @@ impl<'a> Comparator<'a> {
 
         if build_ppub != build_porig {
             warn!("Build mismatch in {}: {:?} vs {:?}", self.crate_name, ppub.build, porig.build);
-            return Err(Issue::MismatchedPackage(format!("package.build: crates.io={}, orig={}",
-                ppub.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
-                porig.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
-            )));
+            if !build_ppub {
+                // A missing build.rs can't cause more damage than a present one
+                self.report.push(Issue::MismatchedAbsentBuildRs);
+            } else {
+                return Err(Issue::MismatchedPackage(format!("package.build: crates.io={}, orig={}",
+                    ppub.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
+                    porig.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
+                )));
+            }
         }
 
         Ok(())

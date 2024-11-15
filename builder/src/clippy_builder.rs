@@ -817,7 +817,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             if was_ok {
                 to_retry.clear();
             } else {
-                to_retry.shuffle(&mut self.rng);
+                to_retry.shuffle(&mut batch.rng);
                 to_retry.truncate(to_retry.len()/2);
                 for v in &to_retry {
                     debug!("will retry {}@{}", v.name(), v.version());
