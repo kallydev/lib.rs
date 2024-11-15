@@ -11,11 +11,11 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 mini-vet = "1"
-rustsec = "0.30.0-rc.1"
-crev-data = "0.25.9"
-crev-wot = "0.25.9"
+rustsec = "0.30"
+crev-data = "0.26"
+crev-lib = "0.26"
+crev-wot = "0.26"
 log = "0.4.22"
-crev-lib = "0.25.4"
 reqwest.workspace = true
 toml = "0.8.19"
 serde = { workspace = true }
@@ -24,7 +24,7 @@ ahash = { version = "0.8.3", features = ["serde"] }
 futures = "0.3.28"
 semver = { version = "1.0.18", features = ["serde"] }
 env_logger.workspace = true
-base64 = "0.13.1"
+base64 = "0.22.1"
 parking_lot = "0.12.1"
 unicase = "2.7.0"
 

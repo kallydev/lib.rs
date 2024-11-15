@@ -27,7 +27,7 @@ serde.workspace = true
 semver = "1.0.14"
 tokio = { workspace = true }
 log = "0.4.17"
-thiserror = "1.0.35"
+thiserror = "2.0.3"
 blake3 = "1.3.1"
 once_cell = { version = "1.19", features = ["parking_lot"] }
 parse_cfg = "4"
