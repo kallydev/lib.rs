@@ -1,6 +1,7 @@
 @use crate::Page;
 @use crate::format_downloads_verbose;
 @use crate::GlobalStats;
+@use crate::global_stats::round2;
 @use crate::global_stats::format_number;
 @use crate::global_stats::Vs;
 @use crate::global_stats::url_for_crate_name;
@@ -40,26 +41,26 @@
             <svg viewBox="0 -5 1030 116" width=1040 height=116 style="width:100%; margin: 1em auto 0">
                 <title>Download history of all crates since 2015</title>
                 @for y in (0..stats.max_downloads_per_week).step_by(stats.dl_grid_line_every as _) {
-                    <line x1=0 x2=1000 y1="@(100. - y as f64 / (stats.max_downloads_per_week as f64 / 100.))" y2="@(100. - y as f64 / (stats.max_downloads_per_week as f64 / 100.))"
+                    <line x1=0 x2=1000 y1="@round2(100. - y as f32 / (stats.max_downloads_per_week as f32 / 100.))" y2="@round2(100. - y as f32 / (stats.max_downloads_per_week as f32 / 100.))"
                         stroke-width=1 stroke-linecap="butt" stroke="#aaaaaa" stroke-opacity=0.3 />
                     @if y > 0 {
-                        <text stroke="none" fill="#999999" font-size="11" x="1003" y="@(103. - y as f64 / (stats.max_downloads_per_week as f64 / 100.))">@((y as f64 / 7_000_000.).round())M</text>
+                        <text stroke="none" fill="#999999" font-size="11" x="1003" y="@round2(103. - y as f32 / (stats.max_downloads_per_week as f32 / 100.))">@((y as f32 / 7_000_000.).round())M</text>
                     }
                 }
                 <path d="M0 100
     @for (i, (weekday, weekend)) in dl_by_week.iter().copied().enumerate() {
-    L@(i as f64 / (dl_by_week.len() as f64 / 1000.)) @(100. - (weekday + weekend) as f64 / (stats.max_downloads_per_week as f64 / 100.))
+    L@round2(i as f32 / (dl_by_week.len() as f32 / 1000.)) @round2(100. - (weekday + weekend) as f32 / (stats.max_downloads_per_week as f32 / 100.))
     }
     V100" fill="#fcbc4a" stroke-width="1" stroke="black" />
                 @for x in (0..dl_by_week.len() as u32).step_by(52).skip(1) {
                     <line y1=100 y2=105
-                    x1="@((x - stats.start_week_offset) as f64 / (dl_by_week.len() as f64 / 1000.))"
-                    x2="@((x - stats.start_week_offset) as f64 / (dl_by_week.len() as f64 / 1000.))"
+                    x1="@round2((x - stats.start_week_offset) as f32 / (dl_by_week.len() as f32 / 1000.))"
+                    x2="@round2((x - stats.start_week_offset) as f32 / (dl_by_week.len() as f32 / 1000.))"
                         stroke-width=1 stroke-linecap="butt" stroke="#aaaaaa" stroke-opacity=0.3 />
                 }
                 @for x in (0..(dl_by_week.len() as u32 - 26)).step_by(52) {
                     <text stroke="none" fill="#999999" text-anchor=middle font-size="11" y="111"
-                    x="@((x + 26_u32.saturating_sub(stats.start_week_offset)) as f64 / (dl_by_week.len() as f64 / 1000.))">@(x / 52 + 2015)</text>
+                    x="@round2((x + 26_u32.saturating_sub(stats.start_week_offset)) as f32 / (dl_by_week.len() as f32 / 1000.))">@(x / 52 + 2015)</text>
                 }
             </svg>
             <p class=legend>Daily downloads since Rust 1.0, 7-day average</p>
@@ -75,30 +76,30 @@
             <svg viewBox="0 -5 1030 116" width=1040 height=116 style="width:100%; margin: 1em auto 0">
                 <title>@stats.max_total_owners crate owners registered on crates.io</title>
                 @for y in (0..stats.max_total_owners).step_by((stats.max_total_owners as usize / 6_000 * 1_000).max(1)) {
-                    <line x1=0 x2=1000 y1="@(100. - y as f64 / (stats.max_total_owners as f64 / 100.))" y2="@(100. - y as f64 / (stats.max_total_owners as f64 / 100.))"
+                    <line x1=0 x2=1000 y1="@round2(100. - y as f32 / (stats.max_total_owners as f32 / 100.))" y2="@round2(100. - y as f32 / (stats.max_total_owners as f32 / 100.))"
                         stroke-width=1 stroke-linecap="butt" stroke="#aaaaaa" stroke-opacity=0.3 />
                     @if y > 0 {
-                        <text fill="#999999" font-size="11" x="1003" y="@(103. - y as f64 / (stats.max_total_owners as f64 / 100.))">@((y as f64 / 1_000.).round())K</text>
+                        <text fill="#999999" font-size="11" x="1003" y="@round2(103. - y as f32 / (stats.max_total_owners as f32 / 100.))">@((y as f32 / 1_000.).round())K</text>
                     }
                 }
                 @for (i, num) in stats.total_owners_at_month.iter().copied().enumerate() {
                     <rect
-                        x="@((0.1 + i as f64) / (stats.total_owners_at_month.len() as f64 / 1000.))"
-                        width="@(0.8 / (stats.total_owners_at_month.len() as f64 / 1000.))"
-                        y="@(100. - num as f64 / (stats.max_total_owners as f64 / 100.))"
-                        height="@(num as f64 / (stats.max_total_owners as f64 / 100.))"
+                        x="@round2((0.1 + i as f32) / (stats.total_owners_at_month.len() as f32 / 1000.))"
+                        width="@round2(0.8 / (stats.total_owners_at_month.len() as f32 / 1000.))"
+                        y="@round2(100. - num as f32 / (stats.max_total_owners as f32 / 100.))"
+                        height="@round2(num as f32 / (stats.max_total_owners as f32 / 100.))"
                         fill="#4aa9fc" stroke="none"
                     />
                 }
                 @for x in (0..stats.total_owners_at_month.len() as u32).step_by(12).skip(1) {
                     <line y1=100 y2=105
-                    x1="@((x - 5) as f64 / (stats.total_owners_at_month.len() as f64 / 1000.))"
-                    x2="@((x - 5) as f64 / (stats.total_owners_at_month.len() as f64 / 1000.))"
+                    x1="@round2((x - 5) as f32 / (stats.total_owners_at_month.len() as f32 / 1000.))"
+                    x2="@round2((x - 5) as f32 / (stats.total_owners_at_month.len() as f32 / 1000.))"
                         stroke-width=1 stroke-linecap="butt" stroke="#aaaaaa" stroke-opacity=0.3 />
                 }
                 @for x in (0..(stats.total_owners_at_month.len() as u32 - 5)).step_by(12) {
                     <text stroke="none" fill="#999999" text-anchor=middle font-size="11" y="111"
-                    x="@((x + 6 - 5) as f64 / (stats.total_owners_at_month.len() as f64 / 1000.))">@(x / 12 + 2015)</text>
+                    x="@round2((x + 6 - 5) as f32 / (stats.total_owners_at_month.len() as f32 / 1000.))">@(x / 12 + 2015)</text>
                 }
             </svg>
             <p class=legend>Number of users/teams owning a crate on crates.io</p>
@@ -163,17 +164,17 @@
             @}
             </style>
             @for b in &stats.categories {
-                <rect class="cat" fill="@b.color" fill-opacity="0.7" x=@b.bounds.x y=@b.bounds.y width=@b.bounds.w height=@b.bounds.h>
+                <rect class="cat" fill="@b.color" fill-opacity="0.7" x=@round2(b.bounds.x as f32) y=@round2(b.bounds.y as f32) width=@round2(b.bounds.w as f32) height=@round2(b.bounds.h as f32)>
                     <title>@b.title (@b.count crates, @b.owners authors)</title></rect>
                 <a href="@url.category(&b.cat, Default::default())">
                 @for (i, w) in b.label.lines().enumerate() {<text
-                    font-size="@b.font_size" fill="black" stroke="none" x="@(b.bounds.x + 3.)" y="@b.line_y(i)"
+                    font-size="@round2(b.font_size)" fill="black" stroke="none" x="@round2(b.bounds.x as f32 + 3.)" y="@round2(b.line_y(i))"
                     text-anchor=start><title>@b.title (@b.count crates, @b.owners authors)</title>@w
 </text>}
                 </a>
                 @if b.can_fit_count() {
-                    <text font-size="@(b.font_size.min(10.5))" fill="black" opacity="0.5" stroke="none"
-                    x="@(b.bounds.x + 3.)" y="@b.line_y(b.label.lines().count())"
+                    <text font-size="@round2(b.font_size.min(10.5))" fill="black" opacity="0.5" stroke="none"
+                    x="@round2(b.bounds.x as f32 + 3.)" y="@round2(b.line_y(b.label.lines().count()))"
                                     text-anchor=start>@b.count <title>@b.count crates, @b.owners authors</title></text>
                 }
             }

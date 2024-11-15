@@ -599,7 +599,7 @@ pub struct TreeBox {
     pub cat: &'static Category,
     pub title: String,
     pub label: String,
-    pub font_size: f64,
+    pub font_size: f32,
     /// SVG fill
     pub color: SmolStr,
     pub count: u32,
@@ -609,11 +609,11 @@ pub struct TreeBox {
 }
 
 impl TreeBox {
-    #[must_use] pub(crate) fn line_y(&self, nth: usize) -> f64 {
-        (self.font_size * 1.1).mul_add((nth+1) as f64, self.bounds.y + 1.)
+    #[must_use] pub(crate) fn line_y(&self, nth: usize) -> f32 {
+        (self.font_size * 1.1).mul_add((nth+1) as f32, self.bounds.y as f32 + 1.)
     }
     #[must_use] pub(crate) fn can_fit_count(&self) -> bool {
-        self.line_y(self.label.lines().count()) + 1. - self.bounds.y < self.bounds.h
+        self.line_y(self.label.lines().count()) + 1. - (self.bounds.y as f32) < self.bounds.h as f32
     }
 }
 
@@ -790,26 +790,26 @@ fn postprocess_treebox_items(items: &mut [TreeBox]) {
         let c = l.to_rgb();
         item.color = smol_fmt!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]);
 
-        let ideal_max_width = (item.bounds.w * 1.2 / (item.font_size / 1.7)) as usize;
+        let ideal_max_width = (item.bounds.w as f32 * 1.2 / (item.font_size / 1.7)) as usize;
         let maybe_label = textwrap::wrap(&item.label, textwrap::Options::new(ideal_max_width).break_words(false));
 
         let chars = maybe_label.iter().map(|w| w.len()).max().unwrap_or(1);
         let lines = maybe_label.len();
         let try_font_size = item.font_size
-            .min(item.bounds.h / (lines as f64 * 1.05) - 4.)
-            .min(item.bounds.w * 1.6 / chars as f64)
+            .min(item.bounds.h as f32  / (lines as f32 * 1.05) - 4.)
+            .min(item.bounds.w as f32  * 1.6 / chars as f32)
             .max(4.);
 
-        let max_width = (item.bounds.w / (try_font_size / 1.7)) as usize;
-        let must_break = ideal_max_width < chars * 2 / 3 && item.bounds.h > item.font_size * 2.;
+        let max_width = (item.bounds.w as f32 / (try_font_size / 1.7)) as usize;
+        let must_break = ideal_max_width < chars * 2 / 3 && item.bounds.h as f32 > item.font_size * 2.;
 
         let label = textwrap::wrap(&item.label, textwrap::Options::new(max_width).break_words(must_break));
         let chars = label.iter().map(|w| w.len()).max().unwrap_or(1);
         let lines = label.len();
         item.label = label.join("\n");
         item.font_size = item.font_size
-            .min(item.bounds.h / (lines as f64 * 1.05) - 4.)
-            .min(item.bounds.w * 1.6 / chars as f64)
+            .min(item.bounds.h as f32  / (lines as f32 * 1.05) - 4.)
+            .min(item.bounds.w as f32  * 1.6 / chars as f32)
             .max(4.);
     }
 }
@@ -967,6 +967,10 @@ impl Histogram {
             buckets,
         }
     }
+}
+
+#[must_use] pub(crate) fn round2(num: f32) -> SmolStr {
+    smol_fmt!("{:0.2}", num)
 }
 
 #[must_use] pub(crate) fn url_for_crate_name(url: &Urler, name: &str) -> String {
