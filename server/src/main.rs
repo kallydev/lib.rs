@@ -370,23 +370,9 @@ async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError
         return Ok(HttpResponse::BadRequest().body(vec![]));
     }
 
-    info!("libs.rs from {}", req.headers().get(header::REFERER).and_then(|h| h.to_str().ok()).unwrap_or("no-referrer"));
-    let mut page = Vec::with_capacity(5000);
-    front_end::render_static_trusted_html(&mut page, "Wrong domain".into(), format!(r##"
-        <h1>The domain is <b>lib.rs</b>, singular</h1>
-        <p>You've navigated to lib<mark>s</mark>.rs, but the site uses <b>lib.rs</b> domain (3-letter name, like src/lib.rs).</p>
-        <p>Please update your links/bookmarks/muscle memory, because the longer alias domain may stop working.</p>
-        <p><a rel="canonical" href="https://lib.rs{path}">&rarr; lib.rs</a><p>
-    "##))?;
-
-    Ok(HttpResponse::Ok()
-        .content_type("text/html;charset=UTF-8")
-        .insert_header((header::CACHE_CONTROL, "public, max-age=604800"))
-        .append_header((header::LINK, format!("<https://lib.rs{path}>; rel=\"canonical\"")))
-        .insert_header((header::CONTENT_LOCATION, format!("https://lib.rs{path}")))
-        .insert_header((header::REFRESH, format!("60;url=https://lib.rs{path}")))
-        .no_chunking(page.len() as u64)
-        .body(page))
+    Ok(HttpResponse::PermanentRedirect()
+        .append_header((header::LOCATION, format!("https://lib.rs{path}")))
+        .body(vec![]))
 }
 
 async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -395,13 +381,21 @@ async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, Server
         return Ok(HttpResponse::BadRequest().body(vec![]));
     }
 
-    info!("crates.rs from {}", req.headers().get(header::REFERER).and_then(|h| h.to_str().ok()).unwrap_or("no-referrer"));
+    let referrer = req.headers().get(header::REFERER).and_then(|h| h.to_str().ok());
+    info!("crates.rs from {}", referrer.unwrap_or("no-referrer"));
+
+    // The warning is meant only for people typing the URL. Links from web pages should be intentional.
+    if referrer.is_some() {
+        return Ok(HttpResponse::PermanentRedirect()
+            .insert_header((header::LOCATION, format!("https://lib.rs{path}")))
+            .body(vec![]));
+    }
+
     let mut page = Vec::with_capacity(5000);
     front_end::render_static_trusted_html(&mut page, "Unofficial".into(), format!(r##"
         <h1>crates.<em>rs</em> is unofficial</h1>
         <p>The official crate repository is <a rel="alternate" href="https://crates.io{path}">crates.<b>io</b></a>.</p>
-        <p>crates.<b>rs</b> is a former domain name of <a rel="canonical" href="https://lib.rs{path}">the lib.rs website</a>.</p>
-        <p>Please update your links/bookmarks/habits, because the crates.rs domain will be phased out.</p>
+        <p><a rel="canonical" href="https://lib.rs{path}">Continue to the lib.rs website</a>.</p>
     "##))?;
 
     Ok(HttpResponse::Ok()
