@@ -244,10 +244,11 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
             Ok(())
         });
 
+        let target_dir = format!("{TEMP_JUNK_DIR}/target{}", if opts.nightly { "/nightly" } else { "" });
         let dirs = [
             (&*format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", Mount::Delegated),
             (&*format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", Mount::Delegated),
-            (&*format!("{TEMP_JUNK_DIR}/target"), "/home/rustyuser/target", Mount::Delegated),
+            (&*target_dir, "/home/rustyuser/target", Mount::Delegated),
             (job_workdir.to_str().unwrap(), &format!("/home/rustyuser/{JOB_REL_DIR}"), Mount::Rw),
         ];
 
