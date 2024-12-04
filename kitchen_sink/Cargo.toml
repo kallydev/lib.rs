@@ -1,10 +1,10 @@
 [package]
-edition = "2021"
+edition.workspace = true
 name = "kitchen_sink"
 version = "0.9.12"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
-rust-version = "1.77"
+rust-version = "1.85"
 
 [lib]
 name = "kitchen_sink"

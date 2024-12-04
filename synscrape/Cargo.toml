@@ -1,5 +1,5 @@
 [package]
-edition = "2021"
+edition.workspace = true
 name = "synscrape"
 version = "1.0.0"
 authors = ["Kornel <kornel@geekhood.net>"]

@@ -1,6 +1,6 @@
 
 [workspace]
-resolver = "2"
+resolver = "3"
 default-members = ["server"]
 members = [
 "builder",
@@ -39,6 +39,9 @@ members = [
 "validator",
 "style",
 ]
+
+[workspace.package]
+edition = "2024"
 
 [workspace.dependencies]
 serde = { version = "1.0.152", features = ["derive"] }

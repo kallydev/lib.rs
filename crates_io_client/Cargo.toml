@@ -1,6 +1,6 @@
 [package]
 version = "0.8.8"
-edition = "2021"
+edition.workspace = true
 name = "crates_io_client"
 authors = ["Kornel <kornel@geekhood.net>"]
 description = "Unofficial, minimal client that gets data from crates.io internal JS API"

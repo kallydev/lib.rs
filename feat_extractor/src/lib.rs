@@ -353,7 +353,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
         .filter(|set: &Vec<_>| !set.is_empty())
         .collect();
 
-    for (w, mut kw) in all_words.iter().flatten() {
+    for &(ref w, mut kw) in all_words.iter().flatten() {
         for _ in w.split('-').filter(move |&w| keyword_stopwords.contains(w)) {
             kw.weight *= 0.6;
         }

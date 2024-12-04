@@ -2,7 +2,7 @@
 name = "creviews"
 version = "0.1.7"
 authors = ["Kornel <kornel@geekhood.net>"]
-edition = "2021"
+edition.workspace = true
 publish = false
 
 [lib]

@@ -2,7 +2,7 @@
 name = "deps_index"
 version = "0.1.4"
 authors = ["Kornel <kornel@geekhood.net>"]
-edition = "2021"
+edition.workspace = true
 publish = false
 
 [lib]

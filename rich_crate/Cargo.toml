@@ -1,5 +1,5 @@
 [package]
-edition = "2021"
+edition.workspace = true
 name = "rich_crate"
 version = "0.6.0"
 authors = ["Kornel <kornel@geekhood.net>"]

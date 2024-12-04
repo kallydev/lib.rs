@@ -2,7 +2,7 @@
 name = "crates-server"
 version = "1.104.0"
 authors = ["Kornel <kornel@geekhood.net>"]
-edition = "2021"
+edition.workspace = true
 description = "Crates.rs web server"
 readme = "README.md"
 publish = false
