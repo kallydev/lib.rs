@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;

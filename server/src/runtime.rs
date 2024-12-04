@@ -43,7 +43,7 @@ where
 #[track_caller]
 #[allow(unexpected_cfgs)]
 #[inline]
-pub(crate) fn rt_run_timeout_bg<R, T: 'static + Send>(rt: &Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send
+pub(crate) fn rt_run_timeout_bg<'h, R, T: 'static + Send>(rt: &'h Handle, label: &'static str, secs: u32, fut: R) -> impl Future<Output=Result<T, anyhow::Error>> + 'static + Send + use<R, T>
 where
     R: 'static + Send + Future<Output = Result<T, anyhow::Error>>,
 {

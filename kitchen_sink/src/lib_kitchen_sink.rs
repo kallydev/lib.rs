@@ -1376,7 +1376,7 @@ impl KitchenSink {
     pub async fn changelog_url(&self, k: &RichCrateVersion) -> Option<String> {
         let repo = k.repository()?;
         let mut fallback_changelog_url = None;
-        if let Repo::GitHub(ref gh) = repo.host() {
+        if let Repo::GitHub(gh) = repo.host() {
             trace!("get gh changelog_url");
             let releases = self.gh.releases(gh, &self.cachebust_string_for_repo(repo).await.ok()?).await.ok()??;
             if releases.iter().any(|rel| rel.body.as_ref().is_some_and(|b| b.len() > 15)) {
@@ -1740,7 +1740,7 @@ impl KitchenSink {
             // Process crate's text to guess non-lowercased name
             let mut words = vec![package.name.as_str()];
             let readme_txt;
-            if let Some(ref r) = files.readme {
+            if let Some(r) = &files.readme {
                 readme_txt = render_readme::Renderer::new(None).visible_text_by_section(&r.markup);
                 for (s, txt) in &readme_txt {
                     words.push(s);
@@ -2018,7 +2018,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn github_repo(&self, crate_repo: &Repo) -> Result<Option<GitHubRepo>, KitchenSinkErr> {
         Ok(match crate_repo.host() {
-            Repo::GitHub(ref repo) => {
+            Repo::GitHub(repo) => {
                 let cachebust = &self.cachebust_string_for_repo(crate_repo).await?; // must use this, not version, because there are multiple crates per repo
                 let repo_fetch = self.gh.repo(repo, cachebust)
                     .map_err(|e| KitchenSinkErr::GitHub(format!("{crate_repo:?} {e}")));
@@ -2055,7 +2055,7 @@ impl KitchenSink {
     pub fn is_readme_short(&self, readme: Option<&Markup>) -> bool {
         if let Some(r) = readme {
             match r {
-                Markup::Markdown(ref s) | Markup::Rst(ref s) | Markup::AsciiDoc(ref s) | Markup::Html(ref s) => s.len() < 1000,
+                Markup::Markdown(s) | Markup::Rst(s) | Markup::AsciiDoc(s) | Markup::Html(s) => s.len() < 1000,
             }
         } else {
             true
@@ -3142,7 +3142,7 @@ impl KitchenSink {
 
     pub async fn fetch_rich_crate_version_data(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, HashSet<Warning>, u64)> {
         let ((source_data, manifest, warnings), cache_key) = match origin {
-            Origin::CratesIo(ref name) => {
+            Origin::CratesIo(name) => {
                 let (name, version, is_yanked, cache_key) = {
                     let index = self.index()?;
                     let crates = index.crates_io_crates().map_err(KitchenSinkErr::from).kontext("Crates index failed to load")?;
@@ -3294,7 +3294,7 @@ impl KitchenSink {
         }).map_err(KitchenSinkErr::from))).await??;
         self.crate_db.index_repo_crates(repo_url, manif).kontext("index rev repo")?;
 
-        if let Repo::GitHub(ref repo) = repo_url {
+        if let Repo::GitHub(repo) = repo_url {
             if let Some(commits) = watch("commits", self.repo_commits(repo, as_of_version)).await.kontext("Can't get commit history from GitHub")? {
                 let fetch_time = SystemTime::now() - Duration::from_secs(3600 * 24 * 60); // cache length of gh.repo_commits
                 for c in commits {
@@ -4010,7 +4010,7 @@ impl KitchenSink {
     async fn contributors_from_repo(&self, repo_url: &Repo, found_crate_in_repo: bool) -> KResult<HashMap<String, (f64, MinimalUser)>> {
         match repo_url.host() {
             // TODO: warn on errors?
-            Repo::GitHub(ref repo) => {
+            Repo::GitHub(repo) => {
                 // don't use repo URL if it's not verified to belong to the crate
                 if !found_crate_in_repo {
                     return Ok(HashMap::default());
@@ -4154,7 +4154,7 @@ impl KitchenSink {
                 not_a_person: false,
                 trust: None,
             };
-            if let Some(ref email) = author.email {
+            if let Some(email) = &author.email {
                 if let Ok(Some(github)) = self.user_by_email(email) {
                     let id = github.id;
                     ca.github = Some(github);
@@ -4162,7 +4162,7 @@ impl KitchenSink {
                     continue;
                 }
             }
-            if let Some(ref url) = author.url {
+            if let Some(url) = &author.url {
                 if let Some(rest) = url.as_ascii_lowercase().strip_prefix("https://github.com/") {
                     let login = rest.split(['/', ':']).next().unwrap_or_default(); // ':' because user_by_github_login panics on it
                     if let Ok(Some(gh)) = Box::pin(blocking::awatch(login, self.user_by_github_login(login))).await {
@@ -5537,7 +5537,7 @@ impl CrateAuthor {
     #[inline(never)]
     pub fn name(&self) -> &str {
         if self.trust.unwrap_or(1.) < 1. {
-            if let Some(ref gh) = self.github {
+            if let Some(gh) = &self.github {
                 return &gh.login;
             }
         }
@@ -5552,7 +5552,7 @@ impl CrateAuthor {
                 return name;
             }
         }
-        if let Some(ref gh) = self.github {
+        if let Some(gh) = &self.github {
             &gh.login
         } else if let Some(email) = self.info.as_ref().and_then(|i| i.email.as_deref()) {
             email.split('@').next().unwrap()

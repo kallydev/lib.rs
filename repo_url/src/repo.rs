@@ -132,11 +132,11 @@ impl Repo {
     #[must_use]
     pub fn contributors_http_url(&self) -> Cow<'_, str> {
         match self {
-            Self::GitHub(SimpleRepo { ref owner, ref repo }) => format!("https://github.com/{owner}/{repo}/graphs/contributors").into(),
-            Self::GitLab(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitHub(SimpleRepo { owner, repo }) => format!("https://github.com/{owner}/{repo}/graphs/contributors").into(),
+            Self::GitLab(SimpleRepo { owner, repo }) => {
                 format!("https://gitlab.com/{owner}/{repo}{}/graphs/master", if repo.contains('/') { "/-" } else { "" }).into()
             },
-            Self::BitBucket(SimpleRepo { ref owner, ref repo }) => {
+            Self::BitBucket(SimpleRepo { owner, repo }) => {
                 // not really…
                 format!("https://bitbucket.org/{owner}/{repo}/commits/all").into()
             },
@@ -164,16 +164,16 @@ impl Repo {
         let treeish_revision = treeish_revision.unwrap_or("HEAD");
         let slash = if !base_dir_in_repo.is_empty() && !base_dir_in_repo.ends_with('/') { "/" } else { "" };
         match self {
-            Self::GitHub(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitHub(SimpleRepo { owner, repo }) => {
                 format!("https://github.com/{owner}/{repo}/blob/{treeish_revision}/{base_dir_in_repo}{slash}")
             },
-            Self::GitLab(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitLab(SimpleRepo { owner, repo }) => {
                 format!(
                     "https://gitlab.com/{owner}/{repo}{}/blob/{treeish_revision}/{base_dir_in_repo}{slash}",
                     if repo.contains('/') { "/-" } else { "" }
                 )
             },
-            Self::BitBucket(SimpleRepo { ref owner, ref repo }) => {
+            Self::BitBucket(SimpleRepo { owner, repo }) => {
                 format!("https://bitbucket.org/{owner}/{repo}/src/{treeish_revision}/{base_dir_in_repo}{slash}")
             },
             Self::Other(url) => url.to_string(), // FIXME: how to add base dir?
@@ -189,16 +189,16 @@ impl Repo {
         assert!(!base_dir_in_repo.starts_with('/'));
         let slash = if !base_dir_in_repo.is_empty() && !base_dir_in_repo.ends_with('/') { "/" } else { "" };
         match self {
-            Self::GitHub(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitHub(SimpleRepo { owner, repo }) => {
                 format!("https://raw.githubusercontent.com/{owner}/{repo}/{treeish_revision}/{base_dir_in_repo}{slash}")
             },
-            Self::GitLab(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitLab(SimpleRepo { owner, repo }) => {
                 format!(
                     "https://gitlab.com/{owner}/{repo}{}/raw/{treeish_revision}/{base_dir_in_repo}{slash}",
                     if repo.contains('/') { "/-" } else { "" }
                 )
             },
-            Self::BitBucket(SimpleRepo { ref owner, ref repo }) => {
+            Self::BitBucket(SimpleRepo { owner, repo }) => {
                 format!("https://bitbucket.org/{owner}/{repo}/raw/{treeish_revision}/{base_dir_in_repo}{slash}")
             },
             Self::Other(url) => url.to_string(), // FIXME: how to add base dir?
@@ -209,13 +209,13 @@ impl Repo {
     #[must_use]
     pub fn canonical_git_url(&self) -> String {
         match self {
-            Self::GitHub(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitHub(SimpleRepo { owner, repo }) => {
                 format!("https://github.com/{owner}/{repo}.git")
             },
-            Self::GitLab(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitLab(SimpleRepo { owner, repo }) => {
                 format!("https://gitlab.com/{owner}/{repo}.git")
             },
-            Self::BitBucket(SimpleRepo { ref owner, ref repo }) => {
+            Self::BitBucket(SimpleRepo { owner, repo }) => {
                 format!("https://bitbucket.org/{owner}/{repo}")
             },
             Self::Other(url) => url.to_string(),
@@ -242,13 +242,13 @@ impl Repo {
             String::new()
         };
         match self {
-            Self::GitHub(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitHub(SimpleRepo { owner, repo }) => {
                 format!("https://github.com/{owner}/{repo}{path_part}")
             },
-            Self::GitLab(SimpleRepo { ref owner, ref repo }) => {
+            Self::GitLab(SimpleRepo { owner, repo }) => {
                 format!("https://gitlab.com/{owner}/{repo}{}{path_part}", if repo.contains('/') { "/-" } else { "" })
             },
-            Self::BitBucket(SimpleRepo { ref owner, ref repo }) => {
+            Self::BitBucket(SimpleRepo { owner, repo }) => {
                 format!("https://bitbucket.org/{owner}/{repo}{path_part}")
             },
             Self::Other(url) => url.to_string(),
@@ -259,7 +259,7 @@ impl Repo {
     #[must_use]
     pub fn url_owner_name(&self) -> Option<&str> {
         match self {
-            Self::GitHub(SimpleRepo { ref owner, .. }) | Self::BitBucket(SimpleRepo { ref owner, .. }) | Self::GitLab(SimpleRepo { ref owner, .. }) => {
+            Self::GitHub(SimpleRepo { owner, .. }) | Self::BitBucket(SimpleRepo { owner, .. }) | Self::GitLab(SimpleRepo { owner, .. }) => {
                 Some(owner)
             },
             Self::Other(_) => None,

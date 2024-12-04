@@ -752,7 +752,7 @@ impl<'a> CratePage<'a> {
         for v in all {
             if v.semver.major == 0 {
                 cnt.unstable += 1;
-                if let Some(ref prev) = prev {
+                if let Some(prev) = &prev {
                     if v.semver.minor != prev.semver.minor {
                         cnt.breaking += 1;
                         if v.created_at >= recent {
@@ -764,7 +764,7 @@ impl<'a> CratePage<'a> {
                 if v.semver.pre.is_empty() {
                     cnt.stable += 1;
                 }
-                if let Some(ref prev) = prev {
+                if let Some(prev) = &prev {
                     if v.semver.major != prev.semver.major {
                         cnt.major += 1;
                         if v.created_at >= recent {
@@ -773,7 +773,7 @@ impl<'a> CratePage<'a> {
                     }
                 }
             }
-            if let Some(ref prev) = prev {
+            if let Some(prev) = &prev {
                 if v.semver.major == prev.semver.major &&
                     v.semver.minor == prev.semver.minor &&
                     (v.semver.patch != prev.semver.patch || v.semver.pre != prev.semver.pre)
@@ -863,7 +863,7 @@ impl<'a> CratePage<'a> {
             let (label, owner_label) = if self.has_verified_repository_link {
                 let label_prefix = r.repo.site_link_label(r.exact_url.is_some());
                 match r.repo.host() {
-                    Repo::GitHub(ref host) | Repo::GitLab(ref host) | Repo::BitBucket(ref host) => {
+                    Repo::GitHub(host) | Repo::GitLab(host) | Repo::BitBucket(host) => {
                         (label_prefix, Some(host.owner.as_str()))
                     },
                     Repo::Other(url) => (label_prefix, parsed_url_domain(url)),

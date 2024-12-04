@@ -1302,7 +1302,7 @@ impl KeywordInsert {
                             k.0 /= 3.0;
                         }
                     },
-                    None => for (_, (ref mut w, _)) in self.keywords.iter_mut().filter(|(k, _)| k != cond) {
+                    None => for (_, &mut (ref mut w, _)) in self.keywords.iter_mut().filter(|(k, _)| k != cond) {
                         *w /= 2.0;
                     }
                 }
