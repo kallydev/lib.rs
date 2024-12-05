@@ -821,6 +821,17 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (83, "io_error_a_bit_more"),
 (83, "option_get_or_insert_default"),
 (83, "waker_getters"),
+(84, "box_from_mut_slice"),
+(84, "exposed_provenance"),
+(84, "ipv6_is_unique_local"),
+(84, "isqrt"),
+(84, "nonzero_fmt_exp"),
+(84, "os_darwin"),
+(84, "pin_deref_mut"),
+(84, "shared_from_mut_slice"),
+(84, "strict_provenance"),
+(84, "unsafe_cell_from_mut"),
+
 ];
 
 #[derive(Default)]
