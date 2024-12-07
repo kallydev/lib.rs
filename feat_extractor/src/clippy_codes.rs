@@ -32,6 +32,7 @@ pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {
 const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
     // Looks broken
     &[
+        "dangling_pointers_from_temporaries",
         "rc_mutex",
         "static_mut_refs",
         "unused_io_amount",

@@ -4673,6 +4673,15 @@ impl KitchenSink {
             "crates.io:is-terminal", // in libstd now
             "crates.io:serde_yaml", // unmaintained
             "crates.io:instant", // unmaintained
+            "crates.io:test-log", // inflated popularity (by CI?)
+            "crates.io:serde_test", // inflated popularity (by CI?)
+            "crates.io:hex-literal", // too trivial
+            "crates.io:assert_matches", // too trivial
+            "crates.io:tracing-appender", // main tracing crate is enough
+            "crates.io:simplelog", // the list is full of loggers already
+            "crates.io:simple_logger", // the list is full of loggers already
+            "crates.io:bs58", // for magic beans
+            "crates.io:wasm-bindgen-test", // internal
         ];
 
         let mut out = Vec::with_capacity(limit * 2);

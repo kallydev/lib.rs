@@ -137,7 +137,7 @@ wildcard_imports = "allow"
 "#;
 
 const DOCKERFILE: &str = r#"
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --verbose --default-toolchain beta
 ENV PATH="$PATH:/home/rustyuser/.cargo/bin"
 RUN rustup component add rustfmt clippy
 RUN rustup toolchain install nightly --component clippy --component rustfmt --no-self-update
@@ -244,7 +244,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
             Ok(())
         });
 
-        let target_dir = format!("{TEMP_JUNK_DIR}/target{}", if opts.nightly { "/nightly" } else { "" });
+        let target_dir = format!("{TEMP_JUNK_DIR}/target{}", if opts.nightly { "-nightly" } else { "" });
         let dirs = [
             (&*format!("{TEMP_JUNK_DIR}/git"), "/home/rustyuser/.cargo/git", Mount::Delegated),
             (&*format!("{TEMP_JUNK_DIR}/registry"), "/home/rustyuser/.cargo/registry", Mount::Delegated),
@@ -254,11 +254,12 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
 
         let extra_flags = if opts.keep_going { "--future-incompat-report --keep-going" } else { "" };
         let feature_flags = if opts.default_features { "" } else { "--no-default-features" };
-        let nightly_flag = if opts.nightly { "+nightly" } else { "+stable" };
+        let toolchain_name = if opts.nightly { "nightly" } else { "beta" };
         let build_res = docker.run_script(&format!(r##"
-            cargo {nightly_flag} --version # used by the parser!
-            timeout 20 cargo {nightly_flag} fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
-            timeout 200 nice cargo {nightly_flag} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
+            export RUSTUP_TOOLCHAIN={toolchain_name}
+            cargo +{toolchain_name} --version # used by the parser!
+            timeout 20 cargo +{toolchain_name} fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=always || {{ rm -f "{JOB_REL_DIR}/Cargo.lock"; timeout 30 cargo fetch --manifest-path="{JOB_REL_DIR}/Cargo.toml" || exit 12; }}
+            timeout 200 nice cargo +{toolchain_name} clippy -vvv --manifest-path="{JOB_REL_DIR}/Cargo.toml" --color=never --message-format=json --frozen --bins --lib {extra_flags} {feature_flags} --workspace
         "##), &dirs, Some(send));
 
         // // registry readonly
@@ -318,7 +319,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
                         return Ok(());
                     }
                     if code == "E0602" {
-                        anyhow::bail!("Invalid clippy lint!? {message_text:?}");
+                        anyhow::bail!("Invalid clippy lint in {crate_origin:?}!? {message_text:?}");
                     }
                     match dst.entry(code) {
                         Entry::Occupied(mut e) => {
@@ -798,6 +799,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         if crate::out_of_disk_space() {
             error!("Stopping early due to disk space");
             let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target"));
+            let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("target-nightly"));
             let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry"));
             anyhow::bail!("disk space");
         }
@@ -1100,6 +1102,16 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alrea
         writeln!(&mut members, "\"{rel_dir}\",")?;
         writeln!(&mut patches, "{}.path = \"{rel_dir}\"", c.krate.name())?;
 
+        let crate_cargo_toml_path = host_dir.join("Cargo.toml");
+        if let Ok(toml) = std::fs::read_to_string(&crate_cargo_toml_path) {
+            // nightly lint breaks builds with stable!
+            if toml.contains("dangling_pointers_from_temporaries") {
+                let toml = toml.lines().filter(|l| !l.contains("dangling_pointers_from_temporaries")).join("\n");
+                std::fs::write(&crate_cargo_toml_path, toml)?;
+                let _ = chownperm(&crate_cargo_toml_path, false);
+            }
+        }
+
         let lock = std::fs::read_to_string(host_dir.join("Cargo.lock")).ok()
             .and_then(|l| toml::from_str::<Lockfile>(&l).inspect_err(|e| warn!("lock {e}")).ok());
         if let Some(lock) = lock {
@@ -1187,12 +1199,12 @@ strip = "none"
 }
 
 fn prepare_dirs() -> Result<PathBuf, anyhow::Error> {
-    for &p in &["clippy inputs", "target", "registry/src", "registry/index/github.com-1ecc6299db9ec823/.cache"] {
+    for &p in &["clippy inputs", "target", "target-nightly", "registry/src", "registry/index/github.com-1ecc6299db9ec823/.cache"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::remove_dir_all(p);
     }
 
-    for &(p, rw) in &[("git", false), ("registry", false), ("target", false), ("clippy inputs", true)] {
+    for &(p, rw) in &[("git", false), ("registry", false), ("target", false), ("target-nightly", false), ("clippy inputs", true)] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         std::fs::create_dir_all(&p).with_context(|| format!("Can't create dir {p:?}"))?;
         let _ = chownperm(&p, rw).inspect_err(|e| warn!("chmod fail {p:?} {e}"));

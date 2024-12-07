@@ -20,6 +20,7 @@ pub struct CatPage<'a> {
     pub markup: &'a Renderer,
     pub count: usize,
     pub main_page_nav: bool,
+    pub footnote: &'static str,
     pub sort_order: SortOrder,
 }
 
@@ -74,6 +75,7 @@ impl<'a> CatPage<'a> {
 
         Ok(Self {
             main_page_nav: cat.slug == "std",
+            footnote: if cat.slug == "std" { "The list is curated to remove duplicate, deprecated, internal crates, etc." } else { "" },
             crates,
             count: count.0 as usize,
             keywords: keywords?,
