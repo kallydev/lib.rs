@@ -719,17 +719,17 @@ impl KitchenSink {
     pub async fn trending_crates(self: std::sync::Arc<Self>, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
         let crates = self.clone();
         let prewarmed = self.prewarm_complete.load(Relaxed);
-        let deadline = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
+        let deadline_time = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
+        static CPU_HEAVY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let locked: KResult<_> = deadline("trb-prelock", deadline_time.into(), CPU_HEAVY.lock().map(Ok)).await;
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
-            static CPU_HEAVY: Mutex<()> = Mutex::new(());
-            let locked = CPU_HEAVY.try_lock_until(deadline.into());
-            if locked.is_none() || Instant::now() >= deadline {
+            if locked.is_err() || Instant::now() >= deadline_time {
                 return Err(KitchenSinkErr::TimedOut("trending".into(), 70));
             }
             running()?;
             let index = crates.index()?;
             let stats = index.deps_stats()?;
-            crates.trending_crates_raw(top_n, index, stats, deadline).kontext("Can't get trending crates")
+            crates.trending_crates_raw(top_n, index, stats, deadline_time).kontext("Can't get trending crates")
         })).await?.inspect_err(|_| rend.set_incomplete())?;
 
         let stats = self.index()?.deps_stats()?;
