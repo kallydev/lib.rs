@@ -10,7 +10,7 @@ doctest = false
 
 [dependencies]
 crates-index.workspace = true
-flate2 = { version = "1.0.30", features = ["cloudflare_zlib"], default-features = false } # for crates-index
+flate2 = { version = "1.0.35", features = ["cloudflare_zlib"], default-features = false } # for crates-index
 rich_crate = { path = "../rich_crate", version = "0.6" }
 repo_url = { path = "../repo_url", version = "0.3.0" }
 util = { path = "../util" }

@@ -25,7 +25,7 @@ udedokei = { path = "../udedokei" }
 manifest = { path = "../manifest" }
 blocking = { path = "../blocking" }
 sha1 = "0.10.6"
-crossbeam-channel = "0.5.12"
+crossbeam-channel = "0.5.14"
 gix-submodule = "0.15"
 gix-config = "0.41"
 rustc-hash = "2.0"

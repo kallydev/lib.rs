@@ -464,7 +464,8 @@ impl<'a> FeaturesPage<'a> {
         let mut tmp = None;
         let base_url = base_urls_fallback(self.ver, &mut tmp);
         let own_crate_name = Some(self.ver.short_name());
-        let check = &move |name: &str| Origin::try_from_crates_io_name(name).is_some_and(move |o| self.kitchen_sink.crate_exists(&o));
+        let kitchen_sink = self.kitchen_sink;
+        let check = &move |name: &str| Origin::try_from_crates_io_name(name).is_some_and(move |o| kitchen_sink.crate_exists(&o));
         let res = render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
             base_url, own_crate_name,
             nofollow: render_readme::Links::Ugc,

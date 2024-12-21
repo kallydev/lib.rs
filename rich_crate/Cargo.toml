@@ -15,7 +15,7 @@ crates_io_client = { path = "../crates_io_client", version = "0.8.2" }
 render_readme = { path = "../render_readme" }
 udedokei = { path = "../udedokei" }
 util = { path = "../util" }
-cargo_author = "1.0.6"
+cargo_author = "1.0.7"
 cargo_toml = { workspace = true }
 repo_url = { path = "../repo_url" }
 manifest = { path = "../manifest" }

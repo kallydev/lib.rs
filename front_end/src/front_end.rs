@@ -857,7 +857,7 @@ pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(ver: &'c RichCrateVersion, temp: 
     })
 }
 
-pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a dyn for<'x> Fn(&'x str) -> bool>) -> impl Fn(&str) -> Option<(String, String)> + 'a {
+pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Option<(&'a str, &'a str)>, crate_exists: Option<&'a (dyn for<'x> Fn(&'x str) -> bool + Send + Sync)>) -> impl Fn(&str) -> Option<(String, String)> + 'a + Send + Sync {
     move |link_ref| {
         let mut link_trimmed = link_ref.trim().trim_matches('`').trim_start_matches('<');
 

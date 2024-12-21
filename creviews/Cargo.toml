@@ -25,8 +25,8 @@ futures = "0.3.28"
 semver = { version = "1.0.18", features = ["serde"] }
 env_logger.workspace = true
 base64 = "0.22.1"
-parking_lot = "0.12.1"
-unicase = "2.7.0"
+parking_lot = "0.12.3"
+unicase = "2.8.0"
 
 [dev-dependencies]
 tokio = { workspace = true }
