@@ -1208,9 +1208,13 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                 if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2018") {
                     self.insert(Some(30), &name, ver.clone(), Compat::DefinitelyIncompatible, "edition 2018");
                 }
-                if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2021") {
+                else if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2021") {
                     self.insert(Some(55), &name, ver.clone(), Compat::DefinitelyIncompatible, "edition 2021");
                 }
+                else if msg.target.as_ref().and_then(|t| t.edition.as_ref()).is_some_and(|e| e == "2024") {
+                    self.insert(Some(84), &name, ver.clone(), Compat::DefinitelyIncompatible, "edition 2024");
+                }
+
                 if level == "error" {
                     let reason = desc.unwrap_or(line);
                     self.insert(None, name, ver, if crappy_reason(reason) { Compat::BrokenDeps  /* just weakest*/ } else { Compat::SuspectedIncompatible }, reason);
