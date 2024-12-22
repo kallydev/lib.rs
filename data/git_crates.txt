@@ -188,6 +188,8 @@ github:kitech/qt.rs/qt5
 github:klutzy/suruga/suruga
 github:kolloch/crate2nix/crate2nix
 github:kondrak/rust64/rust64
+github:koute/bytehound/bytehound-cli
+github:koute/bytehound/bytehound-gather
 github:koute/pinky/emumisc
 github:koute/pinky/mos6502
 github:koute/pinky/nes

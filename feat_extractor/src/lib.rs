@@ -681,6 +681,7 @@ pub fn is_deprecated_requirement(name: &str, requirement: &VersionReq) -> bool {
         "serde_derive_internals" | "serde_codegen_internals" | "serde_macros" | "serde_codegen" => true,
         "twoway" => true,
         // says so in the readme
+        "fast-xml" => true,
         "instant" => true,
         "rusty_v8" => true,
         "auto_uds" => true,
