@@ -1969,9 +1969,9 @@ impl KitchenSink {
                 *cat = "science::robotics".to_string();
                 extra_keywords.push("drones".into());
             }
-            if cat == "science::neuroscience" {
-                *cat = "science::bio".into();
-                extra_keywords.push("neuroscience".into());
+            if cat.starts_with("science::bioinformatics") || cat == "science::neuroscience" {
+                *cat = "science::bio".to_string();
+                extra_keywords.push(cat.split("::").last().unwrap().into());
             }
             if cat == "aerospace::unmanned-aerial-vehicles" {
                 *cat = "science::robotics".to_string();
@@ -1988,6 +1988,9 @@ impl KitchenSink {
             if cat == "os::linux-apis" {
                 *cat = "os::unix-apis".to_string();
                 extra_keywords.push("linux".into());
+            }
+            if cat == "os::android-apis" {
+                extra_keywords.push("mobile".into());
             }
             if cat == "os::freebsd-apis" {
                 *cat = "os::unix-apis".to_string();

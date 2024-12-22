@@ -219,6 +219,9 @@ impl Category {
     "aerospace::space-protocols" |
     "aerospace::unmanned-aerial-vehicles" |
     "aerospace" |
+    "science::bioinformatics::genomics" |
+    "science::bioinformatics::proteomics" |
+    "science::bioinformatics::sequence-analysis" |
     "api-bindings" |
     "computer-vision" |
     "external-ffi-bindings" |
@@ -230,6 +233,7 @@ impl Category {
     "multimedia::encoding" |
     "os::freebsd-apis" |
     "os::linux-apis" |
+    "os::android-apis" |
     "virtualization" |
     "science::neuroscience")
 }
