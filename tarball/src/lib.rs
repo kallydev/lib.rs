@@ -170,12 +170,12 @@ impl ArchiveChecker {
     }
 
     fn is_safe_path(&mut self, path: &Path) -> Result<bool, &'static str> {
-        if !path.starts_with(&self.prefix) {
+        let Ok(unprefixed_path) = path.strip_prefix(&self.prefix) else {
             warn!("broken path {path:?} for {}/", self.prefix.display());
             return Err("not in crate dir");
-        }
+        };
         // TODO: check for rtl codepoints
-        let safe_charset = path.to_str().filter(|s| s.chars().all(|c| c >= ' ' && c != '\\' && !c.is_control()));
+        let safe_charset = unprefixed_path.to_str().filter(|s| s.chars().all(|c| c >= ' ' && c != '\\' && !c.is_control()));
         let Some(safe_charset) = safe_charset else {
             warn!("Non-UTF-8 or invalid chars in path {path:?}");
             return Err("non-UTF-8");
@@ -198,13 +198,14 @@ impl ArchiveChecker {
             }
         }
 
-        let Some(file_name) = path.file_name() else {
+        let Some(file_name) = unprefixed_path.file_name() else {
             return Err("no file name");
         };
 
-        // Can cause different behavior on case-insensitive file systems
+        // Can cause different behavior on case-insensitive file systems,
+        // but only at the root. There may be data files with similar names elsewhere.
         for must_match_case in ["Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json", "rust-toolchain", "rust-toolchain.toml"] {
-            if file_name != must_match_case && file_name.eq_ignore_ascii_case(must_match_case) {
+            if file_name != must_match_case && unprefixed_path.as_os_str().eq_ignore_ascii_case(must_match_case) {
                 warn!("Sneaky case of {file_name:?}");
                 return Err("wrong case");
             }
@@ -217,7 +218,7 @@ impl ArchiveChecker {
             }
         }
 
-        for c in path.components() {
+        for c in unprefixed_path.components() {
             match c {
                 Component::Normal(name) => {
                     assert_ne!("..", name); // should be ParentDir
