@@ -831,7 +831,14 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (84, "shared_from_mut_slice"),
 (84, "strict_provenance"),
 (84, "unsafe_cell_from_mut"),
-
+(85, "async_closure"),
+(85, "build_hasher_default_const_new"),
+(85, "io_error_crosses_devices"),
+(85, "io_error_quota_exceeded"),
+(85, "noop_waker"),
+(85, "num_midpoint"),
+(85, "prelude_2024"),
+(85, "ptr_fn_addr_eq"),
 ];
 
 #[derive(Default)]
