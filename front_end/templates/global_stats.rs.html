@@ -36,7 +36,35 @@
     <main id="global-stats">
         <div class="inner-col">
         <section>
-            <h2>Growth of the crates.io registry</h2>
+            <nav class="toc">
+                <ul>
+                    <li><a href="#downloads-growth">Growth of downloads and crate owners</a></li>
+                    <li>Histograms
+                        <ul>
+                            <li><a href="#crates-stats-histograms">Number of direct dependencies</a></li>
+                            <li><a href="#num-deps">Number of direct dependencies</a></li>
+                            <li><a href="#rev-deps">Number of transitive reverse dependencies (popularity)</a></li>
+                            <li><a href="#crate-time-in-dev">How long a crate has been in development</a></li>
+                            <li><a href="#time-without-updates">Time without any updates</a></li>
+                            <li><a href="#crate-age">How old crates are</a></li>
+                            <li><a href="#releases-per-crate">Number of releases per crate</a></li>
+                            <li><a href="#crates-per-user">Number of crates per user</a></li>
+                            <li><a href="#crate-sizes">Crate source size</a></li>
+                            <li><a href="#crate-bandwidth">Total bandwidth of top crates</a></li>
+                        </ul>
+                    </li>
+                    <li><a href="#categories">Popular categories</a></li>
+                    <li><a href="#vs">Major competing crates</a></li>
+                    <li>Rust compatibility
+                        <ul>
+                            <li><a href="#rustc">Versions of Rust supported by latest crates</a></li>
+                            <li><a href="#rustc-usage">Versions of Rust used by crates.io users</a></li>
+                        </ul>
+                    </li>
+                </ul>
+            </nav>
+
+            <h2 id="downloads-growth">Growth of the crates.io registry</h2>
 
             <svg viewBox="0 -5 1030 116" width=1040 height=116 style="width:100%; margin: 1em auto 0">
                 <title>Download history of all crates since 2015</title>
