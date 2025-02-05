@@ -3455,10 +3455,10 @@ impl KitchenSink {
                     // close small gaps in the data
                     let speculatively_back_compat = newest_rust_at_release_date.saturating_sub(back_compat_policy).max(max_newest_bad + 1);
                     if speculatively_back_compat < newest_rust_at_release_date {
-                        c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}")));
+                        c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}").into()));
                     }
                 }
-                c.add_compat(newest_rust_at_release_date, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}")));
+                c.add_compat(newest_rust_at_release_date, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}").into()));
             }
         }
     }
@@ -3718,7 +3718,7 @@ impl KitchenSink {
                                         (best_newest_bad_matching.saturating_sub(1), "??fallback")
                                     };
                                     let reason = format!("MSRV >{dep_newest_bad_likely} {}@{req}={dep_found_ver}; {dep_reason}", dep_origin.package_name_icase());
-                                    if parent_compat.add_compat(dep_newest_bad_likely, Compat::BrokenDepsLikely, Some(reason.clone())) {
+                                    if parent_compat.add_compat(dep_newest_bad_likely, Compat::BrokenDepsLikely, Some(reason.as_str().into())) {
                                         let _ = db.set_compat(all.origin(), &crate_ver, dep_newest_bad_likely, Compat::BrokenDepsLikely, &reason);
                                     }
                                 }
@@ -3726,8 +3726,8 @@ impl KitchenSink {
                                 let prev_newest_bad = parent_compat.newest_bad().unwrap_or(0);
                                 if prev_newest_bad < dep_newest_bad {
                                     // non-permanent
-                                    let reason = format!("{} {req}={dep_found_ver} bumps MSRV >{dep_newest_bad}", dep_origin.package_name_icase());
-                                    if parent_compat.add_compat(dep_newest_bad, Compat::BrokenDeps, Some(reason.clone())) {
+                                    let reason = format!("{} {req}={dep_found_ver} bumps MSRV >{dep_newest_bad}", dep_origin.package_name_icase()).into_boxed_str();
+                                    if parent_compat.add_compat(dep_newest_bad, Compat::BrokenDeps, Some(reason)) {
                                         debug!("https://lib.rs/compat/{}#{crate_ver} MSRV bumped from >{} to >{dep_newest_bad} because of https://lib.rs/compat/{}#{dep_found_ver} = {req}", all.name(), prev_newest_bad, dep_origin.package_name_icase());
                                     }
                                 }

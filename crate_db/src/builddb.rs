@@ -83,14 +83,14 @@ pub struct CompatibilityInfo {
     pub rustc_version: RustcMinorVersion, // 1.x.0
     pub crate_version: SemVer,
     pub compat: Compat,
-    pub reason: Option<String>,
+    pub reason: Option<Box<str>>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct CompatRanges {
     has_ever_built: bool,
-    ok: BTreeMap<RustcMinorVersion, (Compat, Option<String>)>,
-    bad: BTreeMap<RustcMinorVersion, (Compat, Option<String>)>,
+    ok: BTreeMap<RustcMinorVersion, (Compat, Option<Box<str>>)>,
+    bad: BTreeMap<RustcMinorVersion, (Compat, Option<Box<str>>)>,
     required_deps: BTreeMap<Box<str>, (SemVer, RustcMinorVersion)>,
 }
 
@@ -114,7 +114,7 @@ impl CompatRanges {
     }
 
     /// note that it compiled fine with this version
-    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<String>) -> bool {
+    pub fn add_compat(&mut self, rustc_minor_ver: RustcMinorVersion, new_compat: Compat, mut reason: Option<Box<str>>) -> bool {
         let mut modified = true;
         if new_compat.successful() {
             if new_compat == Compat::VerifiedWorks {
@@ -418,7 +418,7 @@ impl BuildDb {
                         changes_left -= 1;
                     }
                     let guessed_compat = prev_oldest_ok_c + (4u16.saturating_sub(changes_left));
-                    c.add_compat(guessed_compat, Compat::MaybeWorks, Some(format!("assumed from prev {prev_ver}")));
+                    c.add_compat(guessed_compat, Compat::MaybeWorks, Some(format!("assumed from prev {prev_ver}").into()));
                     c.normalize();
                     if new_oldest_ok <= guessed_compat {
                         prev = Some((new_oldest_ok, ver));
