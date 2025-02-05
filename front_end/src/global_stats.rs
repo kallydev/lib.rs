@@ -563,6 +563,9 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
     let width = 330;
     for c in &mut rustc_versions {
         let sum = c.sum();
+        if sum == 0 {
+            continue;
+        }
 
         c.bad = (c.bad * width + width / 2) / sum;
         c.ok = (c.ok * width + width / 2) / sum;
