@@ -48,7 +48,7 @@ fetcher = { path = "../fetcher" }
 arc-swap = "1.7.1"
 signal-hook = "0.3.17"
 locale = "0.2.2"
-cap = { version = "0.1.2", features = ["stats"] }
+cap = { version = "0.1.2", features = ["stats"], optional = true }
 futures = "0.3.31"
 actix-files = "0.6.6"
 qstring = "0.7.2"
@@ -67,7 +67,7 @@ brotli = "7"
 
 [features]
 dhat-heap = ["dep:dhat"]
-
+cap-alloc = ["dep:cap"]
 
 [lints]
 workspace = true

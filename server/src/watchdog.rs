@@ -1,5 +1,6 @@
 use crate::periodic_new_page_refresh;
 use crate::HUP_SIGNAL;
+#[cfg(feature = "cap-alloc")]
 use crate::MAX_MEM;
 use blocking::block_in_place;
 use kitchen_sink::{stop, KitchenSink, KitchenSinkErr};
@@ -10,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use crate::AServerState;
+
+#[cfg(feature = "cap-alloc")]
 use crate::ALLOCATOR;
 
 pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicBool>, data_dir: PathBuf, github_token: String) -> tokio::task::JoinHandle<()> {
@@ -45,12 +48,17 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                 tokio::task::spawn_blocking(|| {}).await.unwrap();
                 let latency = ls_start.elapsed();
                 if latency > Duration::from_millis(500) {
+                    #[cfg(feature = "cap-alloc")]
+                    let allocated = ALLOCATOR.allocated()/1_000_000;
+                    #[cfg(not(feature = "cap-alloc"))]
+                    let allocated = 0;
+
                     latency_failures += 1;
                     warn!("NOP latency is {}ms; sem free: {}bg {}fg; {}MB mem used; {latency_failures} failed in a row",
                         latency.as_millis(),
                         state.background_job.available_permits(),
                         state.foreground_job.available_permits(),
-                        ALLOCATOR.allocated()/1_000_000);
+                        allocated);
                     if latency_failures == 2 {
                         eprintln!("Flushing due to async latency");
                         blocking::dump_all();
@@ -66,7 +74,9 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
 
                 timestamp.store(state.start_time.elapsed().as_secs() as u32, Ordering::SeqCst);
                 let should_do_full_reload = if 1 == HUP_SIGNAL.swap(0, Ordering::SeqCst) {
+                    #[cfg(feature = "cap-alloc")]
                     info!("HUP! peak mem was {}MB", ALLOCATOR.max_allocated() / 1_000_000);
+
                     true
                 } else if last_full_reload.elapsed() > Duration::from_secs(3 * 3600) {
                     info!("Reloading state on a timer (3h)");
@@ -79,6 +89,7 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
                     match blocking::awatch("loading newksink", KitchenSink::new(&data_dir, &github_token)).await {
                         Ok(k) => {
+                            #[cfg(feature = "cap-alloc")]
                             let mem_before = ALLOCATOR.allocated() as isize;
                             info!("Reloading state");
                             timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
@@ -107,8 +118,11 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                             let old = state.crates.swap(k);
                             info!("Swapped state; old has {} ref", Arc::strong_count(&old));
                             drop(old);
-                            let mem_after = ALLOCATOR.allocated() as isize;
-                            info!("Reloaded state; added {}KB mem", mem_after - mem_before);
+
+                            #[cfg(feature = "cap-alloc")] {
+                                let mem_after = ALLOCATOR.allocated() as isize;
+                                info!("Reloaded state; added {}KB mem", mem_after - mem_before);
+                            }
                             periodic_new_page_refresh(state.clone());
                         },
                         Err(e) => {
@@ -124,6 +138,7 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                     last_quick_update = Instant::now();
                 }
 
+                #[cfg(feature = "cap-alloc")]
                 if ALLOCATOR.allocated() > MAX_MEM * 8 / 10 {
                     warn!("High memory usage {}MB; flushing caches", ALLOCATOR.allocated() / 1_000_000);
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
@@ -158,10 +173,15 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                     blocking::dump_all();
                 }
 
+                #[cfg(feature = "cap-alloc")]
+                let allocated = ALLOCATOR.allocated()/1_000_000;
+                #[cfg(not(feature = "cap-alloc"))]
+                let allocated = 0;
+
                 warn!("Update loop is {}s behind; sem free: {}bg {}fg; {}MB mem used", expected - rt_timestamp,
                     state.background_job.available_permits(),
                     state.foreground_job.available_permits(),
-                    ALLOCATOR.allocated()/1_000_000);
+                    allocated);
                 if rt_timestamp + 45 < expected {
                     error!("tokio is dead");
                     blocking::dump_all();

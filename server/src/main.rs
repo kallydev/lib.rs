@@ -9,6 +9,7 @@ use util::FxHashMap as HashMap;
 use anyhow::{anyhow, Context};
 use arc_swap::ArcSwap;
 use blocking::block_in_place;
+#[cfg(feature = "cap-alloc")]
 use cap::Cap;
 use categories::{Category, CATEGORIES};
 use chrono::prelude::*;
@@ -48,13 +49,12 @@ use runtime::*;
 mod watchdog;
 use watchdog::*;
 
+#[cfg(feature = "cap-alloc")]
 const MAX_MEM: usize = 7 * 1024 * 1024 * 1024;
 
-#[cfg(not(feature = "dhat-heap"))]
-use std::alloc::System as GlobalAlloc;
-
+#[cfg(feature = "cap-alloc")]
 #[global_allocator]
-static ALLOCATOR: Cap<GlobalAlloc> = Cap::new(GlobalAlloc, MAX_MEM);
+static ALLOCATOR: Cap<std::alloc::System> = Cap::new(std::alloc::System, MAX_MEM);
 
 static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
@@ -167,7 +167,9 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         cdn,
     });
 
-    debug!("Startup mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
+    #[cfg(feature = "cap-alloc")] {
+        debug!("Startup mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
+    }
 
     let enabled = Arc::new(AtomicBool::new(true));
 
@@ -876,6 +878,11 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
 async fn handle_status(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
+    #[cfg(feature = "cap-alloc")]
+    let allocated = ALLOCATOR.allocated()/1_000_000;
+    #[cfg(not(feature = "cap-alloc"))]
+    let allocated = 0;
+
     let page = format!("
 up: {} min
 bg: {}
@@ -884,7 +891,7 @@ mem: {}MB",
     state.start_time.elapsed().as_secs()/60,
     state.background_job.available_permits(),
     state.foreground_job.available_permits(),
-    ALLOCATOR.allocated()/1_000_000);
+    allocated);
 
     let page: Vec<_> = page.into();
     Ok(HttpResponse::Ok()
