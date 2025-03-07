@@ -910,10 +910,11 @@ impl CrateDb {
                         and k.ranking > 0.33 -- skip spam
                     group by v.crate_id
                     having count(*) > 1 -- so these are updates, not new releases
+                        and max(created) > ?2
                     order by 1 desc
                     limit 20
             "#)?;
-            let q = query.query_map([&slug], |row| {
+            let q = query.query_map((slug, (Utc::now() - Duration::from_secs(3600*24*31*2)).timestamp()), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(1).as_str()?), row.get_unwrap(2)))
             })?;
             let q = q.filter_map(|r| r.map_err(|e| error!("upd: {}", e)).ok());
@@ -925,19 +926,21 @@ impl CrateDb {
     ///
     /// Returns `origin` strings
     pub fn recently_updated_crates(&self, limit: u32) -> FResult<Vec<(Origin, f64)>> {
-        self.with_read("recently_updated_crates", move |conn| {
+        self.with_read("all_recently_updated_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select max(created) + 3600*24*7 * k.ranking, -- week*rank ~= best this week
                     k.ranking,
                     k.origin
                     from crate_versions v
                     join crates k on v.crate_id = k.id
+                    where k.ranking > 0.15 -- skip spam
                     group by v.crate_id
                     having count(*) > 1 -- so these are updates, not new releases
+                        and max(created) > ?2
                     order by 1 desc
                     limit ?1
             "#)?;
-            let q = query.query_map([&limit], |row| {
+            let q = query.query_map((limit, (Utc::now() - Duration::from_secs(3600*24*7*2)).timestamp()), |row| {
                 let origin = Origin::from_str(row.get_ref_unwrap(2).as_str()?);
                 Ok((origin, row.get(1)?))
             })?;
@@ -950,7 +953,7 @@ impl CrateDb {
     ///
     /// Returns `origin` strings
     pub fn most_downloaded_crates(&self, limit: u32) -> FResult<Vec<(Origin, u32)>> {
-        self.with_read("recently_updated_crates", move |conn| {
+        self.with_read("most_downloaded_crates", move |conn| {
             let mut query = conn.prepare_cached(r#"
                 select recent_downloads, origin from crates order by recent_downloads * min(0.5, ranking) desc limit ?1
             "#)?;
