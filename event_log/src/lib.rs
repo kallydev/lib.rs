@@ -100,7 +100,8 @@ pub struct EventBatch<'sub, T: DeserializeOwned + Serialize + Clone> {
 }
 
 impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
-    #[must_use] pub fn is_empty(&self) -> bool {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
         self.events.is_empty()
     }
 

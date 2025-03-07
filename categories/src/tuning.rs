@@ -1,11 +1,12 @@
 #![allow(clippy::type_complexity)]
 #![allow(clippy::unreadable_literal)]
 
-use itertools::Itertools;
 use crate::CATEGORIES;
+use itertools::Itertools;
 use log::trace;
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
+use std::sync::LazyLock;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, sort_top_n_unstable_by};
 
 /// If one is present, adjust score of a category
@@ -2165,7 +2166,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         }
     }
 
-    const RECOGNIZED: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    static RECOGNIZED: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         let mut recognizable_keywords = HashSet::default();
         for (cond, _) in KEYWORD_CATEGORIES {
             match cond {

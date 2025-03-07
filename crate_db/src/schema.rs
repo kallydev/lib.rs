@@ -1,5 +1,4 @@
-use crate::CrateDb;
-use crate::Error;
+use crate::{CrateDb, Error};
 use rusqlite::Connection;
 
 impl CrateDb {

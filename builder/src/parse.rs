@@ -115,7 +115,8 @@ pub(crate) fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> i
                 if l == DIVIDER {
                     outs.push_back(std::mem::take(&mut stdout));
                 } else {
-                    stdout.push_str(&l); stdout.push('\n');
+                    stdout.push_str(&l);
+                    stdout.push('\n');
                     println!("> {l}");
                 }
             },
@@ -123,7 +124,8 @@ pub(crate) fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> i
                 if l == DIVIDER {
                     errs.push_back(std::mem::take(&mut stderr));
                 } else {
-                    stderr.push_str(&l); stderr.push('\n');
+                    stderr.push_str(&l);
+                    stderr.push('\n');
                     eprintln!("err> {l}");
                 }
             },

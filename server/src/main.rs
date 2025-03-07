@@ -1548,7 +1548,8 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
 async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    let res = rt_run_timeout(&s.rt, "allver", 60, async move {
+    
+    rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
@@ -1561,13 +1562,13 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, cache: Cache::Normal, enc: None, last_modified})
-    }).await;
-    res
+    }).await
 }
 
 async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    let res = rt_run_timeout(&s.rt, "deps", 60, async move {
+    
+    rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
@@ -1581,8 +1582,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 3*24*3600, enc: None, cache: Cache::Normal, last_modified})
-    }).await;
-    res
+    }).await
 }
 
 async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {

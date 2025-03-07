@@ -158,7 +158,8 @@ pub struct Client {
 
 impl Client {
     /// Reads `GITHUB_TOKEN` env var.
-    #[must_use] pub fn new_from_env() -> Self {
+    #[must_use]
+    pub fn new_from_env() -> Self {
         Self::new(std::env::var("GITHUB_TOKEN").ok().as_deref())
     }
 

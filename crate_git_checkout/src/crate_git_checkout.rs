@@ -1,24 +1,22 @@
-use util::error::IntoIoError;
-pub use crate::iter::{HistoryIter, HistoryItem};
+pub use crate::iter::{HistoryItem, HistoryIter};
 use cargo_toml::{Inheritable, Manifest, Package};
+pub use git2;
 use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RemoteUpdateFlags, RepositoryInitOptions};
-pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
+pub use git2::{Error as GitError, FileMode, Object, ObjectType, Oid, Repository, Tree, TreeEntry};
 use log::{debug, error, info, warn};
 use render_readme::Markup;
 use repo_url::Repo;
 use std::cmp::Reverse;
-use std::collections::hash_map::Entry::Vacant;
-use util::{FxBuildHasher, FxHashMap as HashMap, FxHashSet as HashSet};
 use std::collections::HashSet as StdHashSet;
+use std::collections::hash_map::Entry::Vacant;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Acquire;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, io};
-use util::{PushString, SmolStr};
-pub use git2::Error as GitError;
-pub use git2;
+use util::error::IntoIoError;
+use util::{FxBuildHasher, FxHashMap as HashMap, FxHashSet as HashSet, PushString, SmolStr};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

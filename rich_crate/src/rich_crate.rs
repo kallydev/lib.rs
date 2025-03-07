@@ -27,34 +27,40 @@ pub struct CrateVersion {
 }
 
 impl RichCrate {
-    #[must_use] pub fn new(origin: Origin, name: SmolStr, versions: Vec<CrateVersion>) -> Self {
+    #[must_use]
+    pub fn new(origin: Origin, name: SmolStr, versions: Vec<CrateVersion>) -> Self {
         Self { origin, name, versions }
     }
 
-    #[must_use] pub fn name(&self) -> &str {
+    #[must_use]
+    pub fn name(&self) -> &str {
         &self.name
     }
 
-    #[must_use] pub fn origin(&self) -> &Origin {
+    #[must_use]
+    pub fn origin(&self) -> &Origin {
         &self.origin
     }
 
-    #[must_use] pub fn versions(&self) -> &[CrateVersion] {
+    #[must_use]
+    pub fn versions(&self) -> &[CrateVersion] {
         &self.versions
     }
 
-    #[must_use] pub fn most_recent_version(&self) -> &str {
-        self.versions.iter()
-            .filter(|v| !v.yanked)
+    #[must_use]
+    pub fn most_recent_version(&self) -> &str {
+        self.versions.iter().filter(|v| !v.yanked)
             .max_by_key(|v| &v.created_at)
             .map_or("", |v| v.num.as_str())
     }
 
-    #[must_use] pub fn most_recent_release(&self) -> DateTime<Utc> {
+    #[must_use]
+    pub fn most_recent_release(&self) -> DateTime<Utc> {
         *self.versions.iter().map(|v| &v.created_at).max().unwrap()
     }
 
-    #[must_use] pub fn is_yanked(&self) -> bool {
+    #[must_use]
+    pub fn is_yanked(&self) -> bool {
         self.versions.iter().all(|v| v.yanked)
     }
 }
@@ -77,7 +83,8 @@ pub struct DependerChangesMonthly {
 }
 
 impl DependerChangesMonthly {
-    #[must_use] pub fn running_total(&self) -> u32 {
+    #[must_use]
+    pub fn running_total(&self) -> u32 {
         self.added_total - self.removed_total - self.expired_total
     }
 }

@@ -1,6 +1,6 @@
-use itertools::Itertools;
 use cargo_toml::{Manifest, Package};
 use deunicode::deunicode_char;
+use itertools::Itertools;
 use libflate::{deflate, gzip};
 use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
@@ -643,7 +643,6 @@ fn is_lib_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
         Path::new("src/lib.rs")
     };
     path == expected_path
-
 }
 
 fn is_bin_filename(path: &Path, manifest: Option<&Manifest>) -> bool {

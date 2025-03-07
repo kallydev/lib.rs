@@ -27,6 +27,7 @@ struct OriginStringified(String);
 
 impl TryFrom<OriginStringified> for Origin {
     type Error = &'static str;
+
     fn try_from(value: OriginStringified) -> Result<Self, Self::Error> {
         Ok(Self::from_str(value.0))
     }
@@ -71,7 +72,8 @@ impl Origin {
     }
 
     #[inline(always)]
-    #[must_use] pub fn is_valid_crate_name(name: &str) -> bool {
+    #[must_use]
+    pub fn is_valid_crate_name(name: &str) -> bool {
         !name.is_empty() && is_alnum(name)
     }
 
@@ -136,7 +138,8 @@ impl Origin {
     }
 
     #[inline]
-    #[must_use] pub fn is_crates_io(&self) -> bool {
+    #[must_use]
+    pub fn is_crates_io(&self) -> bool {
         matches!(self, Self::CratesIo(_))
     }
 

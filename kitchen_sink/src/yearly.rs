@@ -1,20 +1,19 @@
-pub use simple_cache::Error;
-use chrono::{Datelike, Utc};
 use crate::MiniVer;
+use chrono::{Datelike, Utc};
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
+pub use simple_cache::Error;
 use simple_cache::TempCache;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
 use std::time::Duration;
-use util::FxHashMap as HashMap;
-use util::{PushInCapacity, SmolStr};
+use util::{FxHashMap as HashMap, PushInCapacity, SmolStr};
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]

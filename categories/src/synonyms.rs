@@ -1,3 +1,4 @@
+use arrayvec::ArrayVec;
 use heck::AsKebabCase;
 use itertools::Itertools;
 use log::error;
@@ -5,8 +6,7 @@ use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::{fmt, fs, io};
-use arrayvec::ArrayVec;
-use util::{smol_fmt, CowAscii, FxHashMapSeed as HashMap, SmolStr};
+use util::{CowAscii, FxHashMapSeed as HashMap, SmolStr, smol_fmt};
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -193,11 +193,13 @@ pub enum SpecificsAction<'a> {
 }
 
 impl<'a> SpecificsAction<'a> {
+    #[must_use]
     pub fn cond(&self) -> &SpecificsCond<'a> {
         let (Self::Increase(w) | Self::Decrease(w) | Self::Fold(w)) = self;
         w
     }
 
+    #[must_use]
     pub fn keyword(&self) -> &'a str {
         self.cond().with
     }
@@ -431,14 +433,14 @@ impl Specifics {
 
     #[inline]
     #[must_use]
-    pub fn get_combined<'s,'w>(&'s self, word: &'w str) -> Option<(&'s str, impl Iterator<Item = SpecificsCond<'s>> + 's)> {
+    pub fn get_combined<'s>(&'s self, word: &str) -> Option<(&'s str, impl Iterator<Item = SpecificsCond<'s>> + 's)> {
         let (k, v) = self.combine.get_key_value(word)?;
         Some((k, v.split(',').map(SpecificsCond::new)))
     }
 
     #[inline]
     #[must_use]
-    pub fn get_splits<'s,'w>(&'s self, word: &'w str) -> Option<(&'s str, usize, impl Iterator<Item = &'s str> + 's)> {
+    pub fn get_splits<'s>(&'s self, word: &str) -> Option<(&'s str, usize, impl Iterator<Item = &'s str> + 's)> {
         let (k, v) = self.split.get_key_value(word)?;
         let mut rest = k.as_str();
         let mut iter = v.clone().into_iter().map(usize::from);
@@ -446,25 +448,22 @@ impl Specifics {
             if rest.is_empty() {
                 return None;
             }
-            match iter.next() {
-                Some(n) => {
-                    let (part, r) = rest.split_at_checked(n+1)?;
-                    rest = r;
-                    let (part, _) = part.split_at_checked(n)?;
-                    Some(part)
-                },
-                None => {
-                    let part = rest;
-                    rest = &rest[..0];
-                    Some(part)
-                }
+            if let Some(n) = iter.next() {
+                let (part, r) = rest.split_at_checked(n+1)?;
+                rest = r;
+                let (part, _) = part.split_at_checked(n)?;
+                Some(part)
+            } else {
+                let part = rest;
+                rest = &rest[..0];
+                Some(part)
             }
         })))
     }
 
     #[inline]
     #[must_use]
-    pub fn get_relations<'s,'w>(&'s self, word: &'w str) -> Option<(&'s str, impl Iterator<Item = SpecificsAction<'s>> + 's)> {
+    pub fn get_relations<'s>(&'s self, word: &str) -> Option<(&'s str, impl Iterator<Item = SpecificsAction<'s>> + 's)> {
         let (k, v) = self.relate.get_key_value(word)?;
         Some((k, v.split(',').filter_map(move |action| {
             let (prefix, suffix) = action.split_at_checked(1)?;
@@ -579,7 +578,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
             items_left -= 1;
             let a_ex = a.include_exclude.len();
             let b_ex = b.include_exclude.len();
-            chunk_len += a.with.len() + a_ex/4 + 3;
+            chunk_len += a.with.len() + a_ex / 4 + 3;
             if items_left <= 1 && aplus == bplus {
                 return true;
             }
@@ -596,7 +595,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
         for chunk in chunked {
             let common = dump_list_common(chunk);
 
-            let mut s = format!("{k}");
+            let mut s = k.to_string();
             for &(cond, cond_kw) in common.keys().sorted_unstable() {
                 write!(&mut s, "{}{cond_kw}", cond as char).unwrap();
             }
@@ -658,9 +657,9 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
         // iOS etc.
         let mut chars = k.chars();
         if let Some((first, second)) = chars.next().zip(chars.next()) {
-            if first.is_ascii_lowercase() && second.is_ascii_uppercase() {
-                k.to_mut().make_ascii_lowercase();
-            } else if k.len() == 3 && first.is_ascii_uppercase() && second.is_ascii_lowercase() && chars.next().is_some_and(|t| t.is_ascii_uppercase()) {
+            let like_ios = first.is_ascii_lowercase() && second.is_ascii_uppercase();
+            let like_tex = k.len() == 3 && first.is_ascii_uppercase() && second.is_ascii_lowercase() && chars.next().is_some_and(|t| t.is_ascii_uppercase());
+            if like_ios || like_tex {
                 k.to_mut().make_ascii_lowercase();
             }
         }

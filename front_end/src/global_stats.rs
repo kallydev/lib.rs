@@ -51,7 +51,8 @@ pub struct GlobalStats {
 pub type CallbackFn = fn(&Urler, &str) -> String;
 
 impl GlobalStats {
-    #[must_use] pub(crate) fn relative_increase(val: (u64, u64)) -> String {
+    #[must_use]
+    pub(crate) fn relative_increase(val: (u64, u64)) -> String {
         format!("{:.1}×", val.0 as f64 / val.1 as f64)
     }
 
@@ -975,27 +976,33 @@ impl Histogram {
     }
 }
 
-#[must_use] pub(crate) fn round2(num: f32) -> SmolStr {
+#[must_use]
+pub(crate) fn round2(num: f32) -> SmolStr {
     smol_fmt!("{:0.2}", num)
 }
 
-#[must_use] pub(crate) fn url_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use]
+pub(crate) fn url_for_crate_name(url: &Urler, name: &str) -> String {
     url.crate_by_origin(&Origin::from_crates_io_name(name))
 }
 
-#[must_use] pub(crate) fn url_for_rev_deps(url: &Urler, name: &str) -> String {
+#[must_use]
+pub(crate) fn url_for_rev_deps(url: &Urler, name: &str) -> String {
     url.reverse_deps(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-#[must_use] pub(crate) fn versions_for_crate_name(url: &Urler, name: &str) -> String {
+#[must_use]
+pub(crate) fn versions_for_crate_name(url: &Urler, name: &str) -> String {
     url.all_versions(&Origin::from_crates_io_name(name)).unwrap()
 }
 
-#[must_use] pub(crate) fn format_number(num: u32) -> String {
+#[must_use]
+pub(crate) fn format_number(num: u32) -> String {
     Numeric::english().format_int(num)
 }
 
-#[must_use] pub(crate) fn format_bytes(bytes: u64) -> String {
+#[must_use]
+pub(crate) fn format_bytes(bytes: u64) -> String {
     let (num, unit) = match bytes {
         0..=        999_999 => (bytes.div_ceil(1000), "KB"),
         0..=      9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),

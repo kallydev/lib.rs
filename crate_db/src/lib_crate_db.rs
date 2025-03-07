@@ -1,16 +1,15 @@
-use util::FxHashMap as HashMap;
 use chrono::prelude::*;
 use feat_extractor::stopwords::{COND_STOPWORDS, KEYWORD_STOPWORDS as STOPWORDS};
 use itertools::Itertools;
 use log::{debug, error, info, warn};
+use parking_lot::{Mutex, MutexGuard};
 use rich_crate::{CrateOwner, CrateVersionSourceData, Manifest, ManifestExt, Markup, Origin, Readme, Repo, RichCrate};
 use rusqlite::*;
 use std::borrow::Cow;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
-use parking_lot::{Mutex, MutexGuard};
-use util::{CowAscii, SmolStr};
+use util::{CowAscii, FxHashMap as HashMap, SmolStr};
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 
@@ -33,12 +32,10 @@ impl Error {
     #[must_use]
     pub fn sqlite_code(&self) -> Option<ErrorCode> {
         match self {
-            Self::CrateDbError(e) | Self::Db(e, _) => {
-                match e {
-                    rusqlite::Error::SqliteFailure(e, _) => Some(e.code),
-                    _ => None,
-                }
-            }
+            Self::CrateDbError(e) | Self::Db(e, _) => match e {
+                rusqlite::Error::SqliteFailure(e, _) => Some(e.code),
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -47,7 +44,6 @@ impl Error {
 pub mod builddb;
 
 mod schema;
-
 
 pub struct CrateDb {
     url: String,
@@ -120,7 +116,7 @@ impl CrateDb {
                     },
                     _ => {
                         error!("crate_db query failed in {context}: {}", util::error::ErrDump(e));
-                    }
+                    },
                 }
             }
             res

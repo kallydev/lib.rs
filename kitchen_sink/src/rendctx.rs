@@ -24,4 +24,3 @@ impl RendCtx {
         self.incomplete.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
-

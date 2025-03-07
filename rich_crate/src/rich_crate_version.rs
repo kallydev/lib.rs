@@ -91,50 +91,60 @@ impl RichCrateVersion {
     }
 
     #[inline]
-    #[must_use] pub fn homepage(&self) -> Option<&str> {
+    #[must_use]
+    pub fn homepage(&self) -> Option<&str> {
         self.package_homepage.as_deref()
     }
 
-    #[must_use] pub fn documentation(&self) -> Option<&str> {
+    #[must_use]
+    pub fn documentation(&self) -> Option<&str> {
         self.package_documentation.as_deref()
     }
 
     /// Finds preferred capitalization for the name
-    #[must_use] pub fn capitalized_name(&self) -> &str {
+    #[must_use]
+    pub fn capitalized_name(&self) -> &str {
         &self.derived.capitalized_name
     }
 
-    #[must_use] pub fn category_slugs(&self) -> &[SmolStr] {
+    #[must_use]
+    pub fn category_slugs(&self) -> &[SmolStr] {
         &self.derived.categories
     }
 
-    #[must_use] pub fn license(&self) -> Option<&str> {
+    #[must_use]
+    pub fn license(&self) -> Option<&str> {
         self.package_license.as_deref()
     }
 
     /// Either original keywords or guessed ones
-    #[must_use] pub fn keywords(&self) -> &[SmolStr] {
+    #[must_use]
+    pub fn keywords(&self) -> &[SmolStr] {
         &self.derived.keywords
     }
 
     /// Globally unique URL-like string identifying source & the crate within that source
     #[inline]
-    #[must_use] pub fn origin(&self) -> &Origin {
+    #[must_use]
+    pub fn origin(&self) -> &Origin {
         &self.origin
     }
 
-    #[must_use] pub fn docs_rs_url(&self) -> Option<String> {
+    #[must_use]
+    pub fn docs_rs_url(&self) -> Option<String> {
         Some(format!("https://docs.rs/{}/{}/{}", self.short_name(), self.version(), self.short_name()))
     }
 
     /// Readable name
     #[inline]
-    #[must_use] pub fn short_name(&self) -> &str {
+    #[must_use]
+    pub fn short_name(&self) -> &str {
         &self.package_name
     }
 
     /// Without trailing '.' to match website's style
-    #[must_use] pub fn description(&self) -> Option<&str> {
+    #[must_use]
+    pub fn description(&self) -> Option<&str> {
         let d = self.package_description.as_deref()
             .filter(|&d| d != "description")? // win crates
             .trim();
@@ -156,12 +166,14 @@ impl RichCrateVersion {
     }
 
     #[inline]
-    #[must_use] pub fn repository(&self) -> Option<&Repo> {
+    #[must_use]
+    pub fn repository(&self) -> Option<&Repo> {
         self.repo.as_ref()
     }
 
     #[inline]
-    #[must_use] pub fn repository_vcs_info(&self) -> (Option<&str>, Option<&[u8; 20]>) {
+    #[must_use]
+    pub fn repository_vcs_info(&self) -> (Option<&str>, Option<&[u8; 20]>) {
         (self.derived.path_in_repo.as_deref(), self.derived.vcs_info_git_sha1.as_ref())
     }
 
@@ -186,11 +198,7 @@ impl RichCrateVersion {
             let exact_url = if !relpath.is_empty() || sha1.is_some() {
                 Some(repo.canonical_http_url_sha1(relpath, sha1)).filter(|u| u != &project_url)
             } else { None };
-            RichCrateRepoInfo {
-                repo,
-                exact_url,
-                project_url,
-            }
+            RichCrateRepoInfo { repo, exact_url, project_url }
         })
     }
 
@@ -203,25 +211,30 @@ impl RichCrateVersion {
     }
 
     /// The path may be from `vcs_info` (not trusted)
-    #[must_use] pub fn has_path_in_repo(&self) -> bool {
+    #[must_use]
+    pub fn has_path_in_repo(&self) -> bool {
         self.derived.path_in_repo.is_some()
     }
 
-    #[must_use] pub fn readme(&self) -> Option<&Readme> {
+    #[must_use]
+    pub fn readme(&self) -> Option<&Readme> {
         self.derived.readme.as_ref()
     }
 
-    #[must_use] pub fn readme_was_missing(&self) -> bool {
+    #[must_use]
+    pub fn readme_was_missing(&self) -> bool {
         self.derived.readme_was_missing
     }
 
     /// Contents of the `src/lib.rs` from the crate, if available
-    #[must_use] pub fn lib_file(&self) -> Option<&str> {
+    #[must_use]
+    pub fn lib_file(&self) -> Option<&str> {
         self.derived.lib_file.as_deref()
     }
 
     /// Contents of the `src/main.rs` from the crate, if available
-    #[must_use] pub fn bin_file(&self) -> Option<&str> {
+    #[must_use]
+    pub fn bin_file(&self) -> Option<&str> {
         self.derived.bin_file.as_deref()
     }
 
@@ -237,20 +250,24 @@ impl RichCrateVersion {
         })
     }
 
-    #[must_use] pub fn has_buildrs(&self) -> bool {
+    #[must_use]
+    pub fn has_buildrs(&self) -> bool {
         self.derived.has_buildrs || matches!(self.package_build, Some(OptionalFile::Path(_) | OptionalFile::Flag(true)))
     }
 
-    #[must_use] pub fn has_code_of_conduct(&self) -> bool {
+    #[must_use]
+    pub fn has_code_of_conduct(&self) -> bool {
         self.derived.has_code_of_conduct
     }
 
-    #[must_use] pub fn maintenance(&self) -> MaintenanceStatus {
+    #[must_use]
+    pub fn maintenance(&self) -> MaintenanceStatus {
         self.maintenance
     }
 
     #[inline]
-    #[must_use] pub fn version(&self) -> &str {
+    #[must_use]
+    pub fn version(&self) -> &str {
         &self.package_version
     }
 
@@ -258,25 +275,30 @@ impl RichCrateVersion {
         semver::Version::parse(self.version())
     }
 
-    #[must_use] pub fn is_yanked(&self) -> bool {
+    #[must_use]
+    pub fn is_yanked(&self) -> bool {
         self.derived.is_yanked
     }
 
-    #[must_use] pub fn is_spam(&self) -> bool {
+    #[must_use]
+    pub fn is_spam(&self) -> bool {
         self.derived.spam
     }
 
-    #[must_use] pub fn is_hidden(&self) -> bool {
+    #[must_use]
+    pub fn is_hidden(&self) -> bool {
         self.derived.hidden
     }
 
     /// With comments
-    #[must_use] pub fn detailed_features(&self) -> Option<&DetailedFeatures> {
+    #[must_use]
+    pub fn detailed_features(&self) -> Option<&DetailedFeatures> {
         self.derived.features_comments.as_ref()
     }
 
     /// Feature to item mapping
-    #[must_use] pub fn features_enable_items(&self) -> &FeaturesEnableItems {
+    #[must_use]
+    pub fn features_enable_items(&self) -> &FeaturesEnableItems {
         &self.derived.features_enable_items
     }
 
@@ -288,32 +310,39 @@ impl RichCrateVersion {
             })
     }
 
-    #[must_use] pub fn has_lib(&self) -> bool {
+    #[must_use]
+    pub fn has_lib(&self) -> bool {
         !self.is_proc_macro && (self.derived.lib_file.is_some() || self.has_lib_section)
     }
 
-    #[must_use] pub fn has_bin(&self) -> bool {
+    #[must_use]
+    pub fn has_bin(&self) -> bool {
         !self.bin_names.is_empty()
     }
 
-    #[must_use] pub fn bin_names(&self) -> &[Option<String>] {
+    #[must_use]
+    pub fn bin_names(&self) -> &[Option<String>] {
         &self.bin_names
     }
 
-    #[must_use] pub fn is_proc_macro(&self) -> bool {
+    #[must_use]
+    pub fn is_proc_macro(&self) -> bool {
         self.is_proc_macro
     }
 
-    #[must_use] pub fn is_app(&self) -> bool {
+    #[must_use]
+    pub fn is_app(&self) -> bool {
         self.has_bin && !self.is_proc_macro && !self.has_lib()
     }
 
     /// Does it use nightly-only features
-    #[must_use] pub fn is_nightly(&self) -> bool {
+    #[must_use]
+    pub fn is_nightly(&self) -> bool {
         self.derived.is_nightly
     }
 
-    #[must_use] pub fn is_no_std(&self) -> bool {
+    #[must_use]
+    pub fn is_no_std(&self) -> bool {
         self.is_no_std_category
     }
 
@@ -321,13 +350,15 @@ impl RichCrateVersion {
         check_is_sys(!self.bin_names.is_empty(), self.is_proc_macro(), self.has_buildrs(), self.package_links.is_some(), &self.package_name, self.external_ffi_bindings)
     }
 
-    #[must_use] pub fn language_stats(&self) -> &udedokei::Stats {
+    #[must_use]
+    pub fn language_stats(&self) -> &udedokei::Stats {
         &self.derived.language_stats
     }
 
     /// compressed (whole tarball) and decompressed (extracted files only)
     #[inline]
-    #[must_use] pub fn crate_size(&self) -> (u64, u64) {
+    #[must_use]
+    pub fn crate_size(&self) -> (u64, u64) {
         (u64::from(self.derived.crate_compressed_size), u64::from(self.derived.crate_decompressed_size))
     }
 }
@@ -628,7 +659,8 @@ impl RichDep {
         self.only_for_features.iter().map(|(k, v)| (&**k, *v))
     }
 
-    #[must_use] pub fn is_optional(&self) -> bool {
+    #[must_use]
+    pub fn is_optional(&self) -> bool {
         !self.only_for_features.is_empty()
     }
 }

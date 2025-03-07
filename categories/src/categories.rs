@@ -238,11 +238,10 @@ pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
     "science::neuroscience")
 }
 
-
-#[must_use] pub fn lib_rs_category_to_crates_io_category(librs_slug: &str) -> &str {
+#[must_use]
+pub fn lib_rs_category_to_crates_io_category(librs_slug: &str) -> &str {
     if librs_slug == "science::math" { "mathematics" } else { librs_slug }
 }
-
 
 #[test]
 fn cat() {

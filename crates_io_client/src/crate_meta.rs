@@ -84,7 +84,8 @@ pub struct CrateMetaUser {
 }
 
 impl CrateMetaUser {
-    #[must_use] pub fn github_id(&self) -> Option<u32> {
+    #[must_use]
+    pub fn github_id(&self) -> Option<u32> {
         crate::github_id_from_avatar_url(self.avatar.as_ref()?)
     }
 }

@@ -40,7 +40,8 @@ impl RustSec {
         Database::load_from_repo(&r)
     }
 
-    #[must_use] pub fn advisories_for_crate(&self, crate_name: &str) -> Vec<&Advisory> {
+    #[must_use]
+    pub fn advisories_for_crate(&self, crate_name: &str) -> Vec<&Advisory> {
         self.db.query(&Query::new()
             .collection(Collection::Crates)
             .package_source(Default::default())

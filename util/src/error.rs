@@ -51,7 +51,7 @@ impl<'a, E: std::error::Error + 'a> fmt::Debug for ErrDump<E> {
 
 impl<'a, E: std::error::Error + 'a> fmt::Display for ErrDump<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
-        let mut err: &(dyn std::error::Error + 'a)  = &self.0;
+        let mut err: &(dyn std::error::Error + 'a) = &self.0;
         fmt::Display::fmt(err, f)?;
         loop {
             let iohack = unsafe {

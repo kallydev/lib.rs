@@ -98,7 +98,8 @@ impl SearchPage<'_> {
         }))
     }
 
-    #[must_use] pub(crate) fn top_keywords(&self) -> &[SmolStr] {
+    #[must_use]
+    pub(crate) fn top_keywords(&self) -> &[SmolStr] {
         self.top_keywords
     }
 
@@ -165,7 +166,8 @@ impl SearchPage<'_> {
     }
 
     /// Used to render descriptions
-    #[must_use] pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
+    #[must_use]
+    pub(crate) fn render_maybe_markdown_str(&self, s: &str) -> templates::Html<String> {
         crate::render_maybe_markdown_str(s, self.markup, None, None)
     }
 }

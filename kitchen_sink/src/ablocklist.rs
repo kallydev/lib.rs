@@ -26,23 +26,27 @@ pub enum ABlockAction<'a> {
 
 impl ABlockAction<'_> {
     #[inline]
-    #[must_use] pub fn is_ban(&self) -> bool {
+    #[must_use]
+    pub fn is_ban(&self) -> bool {
         matches!(self, ABlockAction::Ban { .. })
     }
 
     #[inline]
-    #[must_use] pub fn is_block(&self) -> bool {
+    #[must_use]
+    pub fn is_block(&self) -> bool {
         matches!(self, ABlockAction::Block(..))
     }
 
     #[inline]
-    #[must_use] pub fn is_redirect(&self) -> bool {
+    #[must_use]
+    pub fn is_redirect(&self) -> bool {
         matches!(self, ABlockAction::Redirect)
     }
 
     #[inline]
-    #[must_use] pub fn untrusted(&self) -> bool {
-        matches!(self, ABlockAction::Distrust | ABlockAction::Ban {..})
+    #[must_use]
+    pub fn untrusted(&self) -> bool {
+        matches!(self, ABlockAction::Distrust | ABlockAction::Ban { .. })
     }
 }
 
@@ -94,11 +98,13 @@ impl ABlockList {
             .or_else(|| self.get_by_login(owner.github_login()?))
     }
 
-    #[must_use] pub fn get_by_login(&self, username: &str) -> Option<&ABlockReason> {
+    #[must_use]
+    pub fn get_by_login(&self, username: &str) -> Option<&ABlockReason> {
         self.by_lc_github_login.get(&*username.as_ascii_lowercase())
     }
 
-    #[must_use] pub fn get_by_github_id(&self, gh_id: u32) -> Option<&ABlockReason> {
+    #[must_use]
+    pub fn get_by_github_id(&self, gh_id: u32) -> Option<&ABlockReason> {
         self.by_lc_github_id.get(&gh_id)
     }
 

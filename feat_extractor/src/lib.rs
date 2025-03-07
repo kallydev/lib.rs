@@ -730,8 +730,8 @@ impl KeywordsExtractor<'_> {
                     continue;
                 }
                 let mut kw = aw.1.clone();
-                kw.combine_weight(&bw.1);
-                kw.combine_weight(&cw.1);
+                kw.combine_weight(bw.1);
+                kw.combine_weight(cw.1);
 
                 compound_trie.entry(a)
                     .or_insert_with(HashMap::default)
@@ -750,7 +750,7 @@ impl KeywordsExtractor<'_> {
             bs.into_iter().flat_map(move |(b, cs)| {
                 cs.into_iter().filter(|&(_, (_, cnt))| cnt.0 > 1).map(move |(c, (mut kw, cnt))| {
                     if cnt.0 < 5 {
-                        kw.mul_weight((5. + cnt.0 as f32) / 10.);
+                        kw.mul_weight((5. + f32::from(cnt.0)) / 10.);
                     }
                     if stopwords.contains(b) {
                         kw.mul_weight(0.25);
@@ -1139,7 +1139,8 @@ bitflags! {
 }
 
 impl Sources {
-    #[must_use] pub fn visible_source(self) -> bool {
+    #[must_use]
+    pub fn visible_source(self) -> bool {
         self.intersects(Self::KEYWORDS | Self::DESCRIPTION | Self::README | Self::DOCS | Self::REPO_META)
     }
 }
@@ -1167,10 +1168,12 @@ mod weight {
             }
         }
 
+        #[must_use]
         pub fn is_original_keyword(&self) -> bool {
             self.sources.contains(Sources::KEYWORDS) && !self.sources.contains(Sources::DERIVED)
         }
 
+        #[must_use]
         pub fn weight(&self) -> f32 {
             self.weight
         }
@@ -1632,7 +1635,7 @@ impl KeywordsExtractor<'_> {
 
             let s = if !orig_keyword.is_ascii() {
                 // pokémon -> pokemon
-                let ascii_ver = normalize_keyword(&deunicode::deunicode(&orig_keyword));
+                let ascii_ver = normalize_keyword(&deunicode::deunicode(orig_keyword));
                 self.tag_synonyms.get(&ascii_ver).map(|(word, weight)| (word, weight * 0.5))
                     .or_else(|| {
                         // too-short words can match any random stuff
@@ -1666,7 +1669,7 @@ impl KeywordsExtractor<'_> {
             } else {
                 debug!("Synonym {preferred_word} == {sum:0.2}");
                 kw.set_weight(sum);
-                keywords.add_derived(preferred_word, kw)
+                keywords.add_derived(preferred_word, kw);
             }
         }
     }
@@ -1910,7 +1913,7 @@ impl KeywordsExtractor<'_> {
 }
 
 fn hide_broken_keywords(keywords: &mut KeywordBag) {
-    for (word, kw) in keywords.keywords.iter_mut() {
+    for (word, kw) in &mut keywords.keywords {
         let mut s = word.split('-');
         let prefix = s.next().unwrap_or_default();
         if s.filter(|&rest| rest == prefix).count() >= 2 {

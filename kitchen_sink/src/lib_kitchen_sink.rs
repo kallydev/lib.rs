@@ -320,6 +320,7 @@ impl KitchenSinkErr {
         Self::Context(msg, Arc::new(self))
     }
 
+    #[must_use]
     pub fn dump(&self) -> ErrDump<&dyn std::error::Error> {
         ErrDump(self)
     }
@@ -1486,12 +1487,12 @@ impl KitchenSink {
         let ver = ver.to_owned();
         let dest_dir = dest_dir.to_owned();
         let _q = timeout(&format!("untar0-{name}-{ver}"), 15, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
-        let res = timeout(&format!("untarB-{name}-{ver}-{}", tarball.len()/1000), 40, spawn_blocking(move || {
+
+        timeout(&format!("untarB-{name}-{ver}-{}", tarball.len()/1000), 40, spawn_blocking(move || {
             tarball::decompress_sanitized_archive(&tarball[..], &name, &ver, &dest_dir, &stop)
                 .map_err(|e| KitchenSinkErr::UnarchiverError(format!("dir {name}-{ver}"), Arc::new(e)))
         })
-        .map_err(KitchenSinkErr::from)).await?;
-        res
+        .map_err(KitchenSinkErr::from)).await?
     }
 
     pub async fn download_crate_tarball(&self, name: &str, ver: &str) -> Result<Vec<u8>, KitchenSinkErr> {
@@ -1508,12 +1509,12 @@ impl KitchenSink {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
         let _q = timeout(&format!("untar0-{name}-{ver}"), 10, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
-        let res = timeout(&format!("untar1-{name}-{ver}-{}", tarball.len()/1000), 45, spawn_blocking(move || {
+
+        timeout(&format!("untar1-{name}-{ver}-{}", tarball.len()/1000), 45, spawn_blocking(move || {
                 tarball::read_archive(&tarball[..], &name, &ver, &stop)
                     .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))
         })
-        .map_err(KitchenSinkErr::from)).await?;
-        res
+        .map_err(KitchenSinkErr::from)).await?
     }
 
     #[inline(never)]
@@ -3022,7 +3023,7 @@ impl KitchenSink {
                     *kw.entry(k.into()).or_insert(0) += n;
                 });
             for (word, weight) in specific_keywords {
-                *kw.entry(word).or_insert(0) += weight as u32;
+                *kw.entry(word).or_insert(0) += u32::from(weight);
             }
             Ok(kw)
         }
@@ -5783,7 +5784,8 @@ impl MiniDate {
 
     // We're going to use weirdo 30-day months, with excess going into december
     // which makes data more even and pads the December's holiday drop a bit
-    #[must_use] pub fn fake_month(&self) -> (u16, u16) {
+    #[must_use]
+    pub fn fake_month(&self) -> (u16, u16) {
         (self.y, (self.o / 30).min(11))
     }
 }

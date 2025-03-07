@@ -11,9 +11,9 @@ use kitchen_sink::{
 };
 use log::{debug, info, warn};
 use parking_lot::Mutex;
+use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
-use rand::rngs::SmallRng;
 use ranking::{CrateTemporalInputs, CrateVersionInputs, ExperienceAtReleaseDate, OverallScoreInputs};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;

@@ -31,17 +31,16 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::urler::Urler;
-use util::{FxHashSet as HashSet};
 use anyhow::Context;
-use blocking::{awatch, ablock_in_place};
+use blocking::{ablock_in_place, awatch};
 use categories::Category;
 use chrono::prelude::*;
-use futures::future::join_all;
 use futures::FutureExt;
+use futures::future::join_all;
 use itertools::{FoldWhile, Itertools};
 use kitchen_sink::vet::Review as VetReview;
 use kitchen_sink::{
-    running, ArcRichCrateVersion, CrateAuthor, CrateOwnerRow, CrateOwners, KitchenSink, KitchenSinkErr, RendCtx, Review, RichAuthor, SortOrder
+    ArcRichCrateVersion, CrateAuthor, CrateOwnerRow, CrateOwners, KitchenSink, KitchenSinkErr, RendCtx, Review, RichAuthor, SortOrder, running
 };
 use log::{error, warn};
 use maintainer_dashboard::MaintainerDashboard;
@@ -54,7 +53,7 @@ use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
 use url::Url;
 use urlencoding::Encoded;
-use util::{CowAscii, PushInCapacity, PushString, SmolStr};
+use util::{CowAscii, FxHashSet as HashSet, PushInCapacity, PushString, SmolStr};
 
 #[allow(clippy::all)]
 #[allow(unexpected_cfgs)]
@@ -851,7 +850,6 @@ pub(crate) fn parsed_url_domain(url: &Url) -> Option<&str> {
 pub(crate) fn is_it_arm() -> bool {
     cfg!(target_arch = "aarch64")
 }
-
 
 pub(crate) fn base_urls_fallback<'c, 'tmp: 'c>(ver: &'c RichCrateVersion, temp: &'tmp mut Option<String>) -> Option<(&'c str, &'c str)> {
     ver.readme().and_then(|r| r.base_urls()).or_else(move || {

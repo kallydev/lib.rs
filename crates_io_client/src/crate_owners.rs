@@ -86,7 +86,8 @@ impl CrateOwner {
         }
     }
 
-    #[must_use] pub fn invited_at(&self) -> Option<DateTime<Utc>> {
+    #[must_use]
+    pub fn invited_at(&self) -> Option<DateTime<Utc>> {
         Some(self.invited_at?.with_timezone(&Utc))
     }
 

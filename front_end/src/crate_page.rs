@@ -1,10 +1,8 @@
-use arrayvec::ArrayVec;
-use log::debug;
-use render_readme::Markup;
 use crate::download_graph::DownloadsGraph;
 use crate::urler::Urler;
 use crate::{Page, base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain};
 use anyhow::Context;
+use arrayvec::ArrayVec;
 use cargo_toml::Edition;
 use categories::{CATEGORIES, Category};
 use chrono::Duration;
@@ -14,9 +12,9 @@ use kitchen_sink::{
     ABlockAction, ArcRichCrateVersion, CResult, CrateAuthor, DepInfMap, DepTy, DepsStats, KitchenSink, KitchenSinkErr, Kontext, Origin, RendCtx, RevDependencies, Severity
 };
 use locale::Numeric;
-use log::warn;
+use log::{debug, warn};
 use manifest::IdentifiedBinFile;
-use render_readme::{Links, LinksContext, Renderer};
+use render_readme::{Links, LinksContext, Markup, Renderer};
 use rich_crate::{MaintenanceStatus, Manifest, ManifestExt, Repo, RichCrate, RichCrateVersion, RichDep};
 use semver::Version as SemVer;
 use std::borrow::Cow;
@@ -386,7 +384,6 @@ impl<'a> CratePage<'a> {
         crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
     }
 
-
     /// bool is true if it's lib.rs
     pub(crate) fn rendered_readme_sections(&self) -> Option<ArrayVec<(bool, templates::Html<String>), 2>> {
         let lib_markdown = self.ver.lib_file_markdown();
@@ -425,7 +422,7 @@ impl<'a> CratePage<'a> {
         let docs_url = k.docs_rs_url();
         let base_url = docs_url.as_deref().map(|u| (u, u)).or_else(|| base_urls_fallback(k, &mut tmp));
         let own_crate_name = Some(k.short_name());
-        let (html, warnings) = self.markup.page(&markup, &LinksContext {
+        let (html, warnings) = self.markup.page(markup, &LinksContext {
             base_url,
             nofollow: self.nofollow_markup(),
             own_crate_name,

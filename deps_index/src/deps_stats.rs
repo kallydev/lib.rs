@@ -102,7 +102,8 @@ pub struct RevDepCount {
 }
 
 impl RevDepCount {
-    #[must_use] pub fn all(&self) -> u32 {
+    #[must_use]
+    pub fn all(&self) -> u32 {
         self.def + self.opt
     }
 }
@@ -115,7 +116,8 @@ pub struct DirectDepCount {
 }
 
 impl DirectDepCount {
-    #[must_use] pub fn all(&self) -> u32 {
+    #[must_use]
+    pub fn all(&self) -> u32 {
         u32::from(self.runtime) + u32::from(self.build) + u32::from(self.dev)
     }
 }

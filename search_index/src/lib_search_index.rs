@@ -74,11 +74,11 @@ pub struct CrateFound {
 }
 
 impl CrateFound {
-    pub fn keywords_normalized(&self) -> impl Iterator<Item=&str> {
+    pub fn keywords_normalized(&self) -> impl Iterator<Item = &str> {
         self.keywords_normalized_s.split(' ')
     }
 
-    pub fn keywords(&self) -> impl Iterator<Item=&str> {
+    pub fn keywords(&self) -> impl Iterator<Item = &str> {
         self.keywords_s.split(' ')
     }
 }

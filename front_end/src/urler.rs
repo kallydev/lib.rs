@@ -14,7 +14,8 @@ pub struct Urler {
 }
 
 impl Urler {
-    #[must_use] pub fn new(own_crate: Option<Origin>) -> Self {
+    #[must_use]
+    pub fn new(own_crate: Option<Origin>) -> Self {
         Self { own_crate }
     }
 
@@ -148,7 +149,8 @@ impl Urler {
         format!("https://crates.io/crates/{}", Encoded(crate_name))
     }
 
-    #[must_use] pub fn docs_rs_source(&self, crate_name: &str, version: &str) -> String {
+    #[must_use]
+    pub fn docs_rs_source(&self, crate_name: &str, version: &str) -> String {
         format!("https://docs.rs/crate/{crate_name}/{version}/source/")
     }
 
@@ -170,7 +172,8 @@ impl Urler {
     }
 
     /// Link to crate individual page
-    #[must_use] pub fn krate(&self, krate: &RichCrateVersion) -> String {
+    #[must_use]
+    pub fn krate(&self, krate: &RichCrateVersion) -> String {
         self.crate_by_origin(krate.origin())
     }
 
@@ -199,7 +202,8 @@ impl Urler {
     }
 
     /// FIXME: it doesn't normalize keywords as well as the db inserter
-    #[must_use] pub fn keyword(&self, name: &str) -> String {
+    #[must_use]
+    pub fn keyword(&self, name: &str) -> String {
         format!("/keywords/{}", Encoded(&name.to_kebab_case()))
     }
 
@@ -247,27 +251,33 @@ impl Urler {
         }
     }
 
-    #[must_use] pub fn crate_owner_by_github_login(&self, login: &str) -> String {
+    #[must_use]
+    pub fn crate_owner_by_github_login(&self, login: &str) -> String {
         format!("/~{}", Encoded(login))
     }
 
-    #[must_use] pub fn crate_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
+    #[must_use]
+    pub fn crate_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
         format!("/~{}/dash", Encoded(login))
     }
 
-    #[must_use] pub fn crate_maintainer_dashboard_github_login_atom_feed(&self, login: &str) -> String {
+    #[must_use]
+    pub fn crate_maintainer_dashboard_github_login_atom_feed(&self, login: &str) -> String {
         format!("/~{}/dash.xml", Encoded(login))
     }
 
-    #[must_use] pub fn search_crates_io(&self, query: &str) -> String {
+    #[must_use]
+    pub fn search_crates_io(&self, query: &str) -> String {
         format!("https://crates.io/search?q={}", Encoded(query))
     }
 
-    #[must_use] pub fn search_lib_rs(&self, query: &str) -> String {
+    #[must_use]
+    pub fn search_lib_rs(&self, query: &str) -> String {
         format!("/search?q={}", Encoded(query))
     }
 
-    #[must_use] pub fn search_ddg(&self, query: &str) -> String {
+    #[must_use]
+    pub fn search_ddg(&self, query: &str) -> String {
         format!("https://duckduckgo.com/?q=site%3Alib.rs+{}", Encoded(query))
     }
 }

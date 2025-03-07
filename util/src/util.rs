@@ -1,15 +1,12 @@
 use rand::RngCore;
 pub use smartstring::alias::String as SmolStr;
 
-use std::hash::BuildHasher;
-use std::hash::BuildHasherDefault;
+use std::hash::{BuildHasher, BuildHasherDefault};
 pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
-pub use rustc_hash::FxSeededState;
-pub use rustc_hash::FxHasher;
+pub use rustc_hash::{FxHasher, FxSeededState};
 pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxBuildHasher>;
 pub type FxHashMapSeed<K, V> = std::collections::HashMap<K, V, FxSeedHasher>;
 pub type FxHashSet<V> = std::collections::HashSet<V, FxBuildHasher>;
-
 
 #[derive(Clone)]
 pub struct FxSeedHasher(FxSeededState);
@@ -28,7 +25,6 @@ impl BuildHasher for FxSeedHasher {
         self.0.build_hasher()
     }
 }
-
 
 pub mod error;
 

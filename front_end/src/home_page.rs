@@ -68,9 +68,7 @@ pub(crate) type Recents<'a> = &'a [(RichCrate, ArcRichCrateVersion, Vec<CrateAut
 
 impl<'a> HomePage<'a> {
     pub(crate) async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
-        Ok(Self {
-            crates,
-        })
+        Ok(Self { crates })
     }
 
     pub(crate) async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {

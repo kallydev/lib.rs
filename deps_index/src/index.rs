@@ -186,27 +186,32 @@ impl CratesIoIndexLookup {
     }
 
     #[inline]
-    #[must_use] pub fn len(&self) -> usize {
+    #[must_use]
+    pub fn len(&self) -> usize {
         self.crates_by_lc.len()
     }
 
     #[inline]
-    #[must_use] pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> {
+    #[must_use]
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = &str> {
         self.crates_by_lc.keys().map(|k| k.as_str())
     }
 
     #[inline]
-    #[must_use] pub fn values(&self) -> impl ExactSizeIterator<Item = &Crate> {
+    #[must_use]
+    pub fn values(&self) -> impl ExactSizeIterator<Item = &Crate> {
         self.crates_by_lc.values()
     }
 
     #[inline]
-    #[must_use] pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Crate)> {
+    #[must_use]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Crate)> {
         self.crates_by_lc.iter().map(|(k, c)| (k.as_str(), c))
     }
 
     #[inline]
-    #[must_use] pub fn exists(&self, crate_name: &str) -> bool {
+    #[must_use]
+    pub fn exists(&self, crate_name: &str) -> bool {
         self.crates_by_lc.contains_key(&*crate_name.as_ascii_lowercase())
     }
 
