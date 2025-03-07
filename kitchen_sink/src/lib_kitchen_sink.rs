@@ -484,6 +484,7 @@ pub struct KitchenSink {
     rustsec: Arc<RwLock<Option<creviews::security::RustSec>>>,
     crate_rustc_compat_cache: RwLock<HashMap<Origin, CompatByCrateVersion>>,
     crate_rustc_compat_db: OnceCell<Arc<BuildDb>>,
+    all_explicit_keywords_cache: Arc<OnceCell<HashMap<SmolStr, u32>>>,
     crate_clippy_db: OnceCell<Arc<ClippyDb>>,
     data_path: PathBuf,
     /// login -> reason
@@ -602,6 +603,7 @@ impl KitchenSink {
             crate_rustc_compat_cache: RwLock::default(),
             crate_rustc_compat_db: OnceCell::new(),
             crate_clippy_db: OnceCell::new(),
+            all_explicit_keywords_cache: Arc::new(OnceCell::new()),
             event_log: EventLog::new(data_path.join("event_log.db")).kontext("events")?,
             data_path: data_path.into(),
         })).await
@@ -753,6 +755,11 @@ impl KitchenSink {
         watch("tr-dupe", self.knock_duplicates(&mut top, rend.deadline.into(), rend)).await;
         top.truncate(top_n);
         Ok(top)
+    }
+
+    async fn crate_db<R: Send + 'static, E: Send + 'static>(&self, cb: impl FnOnce(&CrateDb) -> Result<R, E> + Send + 'static) -> KResult<R> where KitchenSinkErr: From<E> {
+        let db = self.crate_db.clone();
+        Ok(spawn_blocking(move || cb(&db)).await??)
     }
 
     /// When opening lib.rs/foo is foo a useful crate `true`, or squatted garbage `false`?
@@ -1010,8 +1017,10 @@ impl KitchenSink {
     #[inline(never)]
     #[allow(clippy::await_holding_lock)]
     pub async fn crates_to_reindex(&self, limit: u32) -> KResult<HashSet<Origin>> {
-        let min_timestamp = self.crate_db.latest_crate_update_timestamp()?.unwrap_or(0);
         yield_now().await;
+        let min_timestamp = self.crate_db(move |db| db.latest_crate_update_timestamp()).await?.unwrap_or(0);
+        let rest = self.crate_db(move |db| db.crates_to_reindex(limit));
+
         let index = self.index()?;
         let mut crates = {
             let crates_io_crates = index.crates_io_crates()?;
@@ -1043,7 +1052,7 @@ impl KitchenSink {
                 .collect::<HashSet<_>>()
                 .await
         };
-        let rest = self.crate_db.crates_to_reindex(limit)?;
+        let rest = rest.await?;
         crates.try_reserve(rest.len())?;
         crates.extend(rest);
         Ok(crates)
@@ -1122,8 +1131,8 @@ impl KitchenSink {
             Origin::CratesIo(_) => unreachable!(),
         };
 
-        let versions: Vec<_> = self.crate_db.crate_versions(origin)
-            .map_err(KitchenSinkErr::from)?.into_iter().map(|(num, timestamp)| {
+        let origin1 = origin.clone();
+        let versions: Vec<_> = self.crate_db(move |db| KResult::Ok(db.crate_versions(&origin1)?.into_iter().map(|(num, timestamp)| {
             let date = Utc.timestamp_opt(i64::from(timestamp), 0).unwrap();
             CrateVersion {
                 num,
@@ -1131,7 +1140,7 @@ impl KitchenSink {
                 updated_at: date,
                 created_at: date,
             }
-        }).collect();
+        }).collect())).await?;
         if !versions.is_empty() {
             return Ok(versions);
         }
@@ -1561,8 +1570,9 @@ impl KitchenSink {
         if package.repository().is_none() {
             let owners = self.crate_owners(&origin, CrateOwners::Strict).await?;
             for login in owners.iter().filter_map(|o| o.github_login()) {
-                let res = self.crate_db.github_repos_with_crate(login, name)
-                    .map_err(Arc::new)?;
+                let login = SmolStr::from(login);
+                let name1 = SmolStr::from(name);
+                let res = self.crate_db(move |db| db.github_repos_with_crate(&login, &name1).map_err(Arc::new)).await?;
                 if let Some(repo) = res.first() {
                     let url = repo.canonical_git_url();
                     info!("found repo {url} for crate {name}");
@@ -1602,8 +1612,9 @@ impl KitchenSink {
             }
         }
         if files.path_in_repo.is_none() {
-            if let Some(r) = maybe_repo.as_ref() {
-                files.path_in_repo = self.crate_db.path_in_repo(r, name).map_err(Arc::new)?;
+            if let Some(r) = maybe_repo {
+                let name = SmolStr::from(name);
+                files.path_in_repo = self.crate_db(move |db| db.path_in_repo(&r, &name).map_err(Arc::new)).await?;
             }
         }
 
@@ -1906,11 +1917,12 @@ impl KitchenSink {
         let ver = self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version).await?;
         let sha = report.as_ref().and_then(|r| r.repos_used.get(0)).map(|r| r.sha1).or(ver.vcs_info_git_sha1);
         if let Some(sha) = sha {
-            let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+            let mut package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
             if let Some(Ok(repo)) = package.repository().map(Repo::new) {
-                let path_in_repo = match ver.path_in_repo {
-                    Some(p) => p,
-                    None => self.crate_db.path_in_repo(&repo, &package.name)?.unwrap_or_default(),
+                let path_in_repo = if let Some(p) = ver.path_in_repo { p } else {
+                    let repo = repo.clone();
+                    let name = std::mem::take(&mut package.name);
+                    self.crate_db(move |db| db.path_in_repo(&repo, &name)).await?.unwrap_or_default()
                 };
                 let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
                 self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
@@ -2292,7 +2304,7 @@ impl KitchenSink {
     }
 
     pub async fn prewarm_reindexing(&self) {
-        let _ = self.crate_db.all_explicit_keywords();
+        let _ = self.all_explicit_keywords().await;
     }
 
     #[inline]
@@ -2482,25 +2494,32 @@ impl KitchenSink {
         Ok(Some(VersionPopularity { pop, matches_latest, lost_popularity, deprecated }))
     }
 
-    pub fn crate_all_owners(&self) -> KResult<Vec<CrateOwnerStat>> {
-        block_in_place("allown", || self.crate_db.crate_all_current_owners())
+    pub async fn crate_all_owners(&self) -> KResult<Vec<CrateOwnerStat>> {
+        self.crate_db(|db| db.crate_all_current_owners()).await
             .kontext("Failed querying db for cached crate owners")
     }
 
     /// "See also"
     #[inline]
     pub async fn related_categories(&self, slug: &str) -> KResult<Vec<String>> {
-        self.crate_db.related_categories(slug).kontext("Failed querying db for related categories")
+        let slug = SmolStr::from(slug);
+        self.crate_db(move |db| db.related_categories(&slug)).await.kontext("Failed querying db for related categories")
     }
 
     /// Recommendations for similar and related crates
     #[inline(never)]
     pub async fn related_crates(&self, krate: &RichCrateVersion, min_recent_downloads: u32, other_related: Vec<(Origin, f32)>) -> KResult<(Vec<Origin>, Vec<ArcRichCrateVersion>)> {
         let deadline_at = Instant::now() + Duration::from_secs(4);
-        let (mut same_namespace, replacements, keyword_related, has_verified_repo) = futures::try_join!(
+        let short_name = SmolStr::from(krate.short_name());
+        let origin = krate.origin().clone();
+
+        let (mut same_namespace, (replacements, keyword_related), has_verified_repo) = futures::try_join!(
             self.related_namespace_crates(krate, deadline_at),
-            async { self.crate_db.replacement_crates(krate.short_name()).map_err(From::from) },
-            async { self.crate_db.related_crates(krate.origin(), min_recent_downloads).map_err(From::from) },
+            self.crate_db(move |db| {
+                let rep = db.replacement_crates(&short_name)?;
+                let rel = db.related_crates(&origin, min_recent_downloads)?;
+                KResult::Ok((rep, rel))
+            }),
             self.has_verified_repository_link(krate).map_err(From::from),
         ).kontext("Can't get data for related crate list")?;
 
@@ -2953,6 +2972,45 @@ impl KitchenSink {
         self.is_deprecated_crate.get(origin.to_str().as_str()).ok().flatten()
     }
 
+    pub async fn all_explicit_keywords(&self) -> KResult<&HashMap<SmolStr, u32>> {
+        if let Some(hit) = self.all_explicit_keywords_cache.get() {
+            return Ok(hit);
+        }
+        let a = self.all_explicit_keywords_cache.clone();
+        let onmiss = self.all_explicit_keywords_blocking_cache_miss();
+        spawn_blocking(move || {
+            a.get_or_try_init(onmiss).map(drop)
+        }).await??;
+        Ok(self.all_explicit_keywords_cache.get().unwrap())
+    }
+
+    pub fn all_explicit_keywords_blocking(&self) -> KResult<&HashMap<SmolStr, u32>> {
+        self.all_explicit_keywords_cache.get_or_try_init(|| {
+            self.all_explicit_keywords_blocking_cache_miss()()
+        })
+    }
+
+    fn all_explicit_keywords_blocking_cache_miss(&self) -> impl FnOnce() -> KResult<HashMap<SmolStr, u32>> + 'static {
+        let kw_path = self.main_data_dir().join("extra_keywords.csv");
+        let crate_db = self.crate_db.clone();
+
+        move || {
+            let (kw, extra) = rayon::join(
+                || crate_db.db_explicit_keywords(),
+                || std::fs::read_to_string(kw_path).unwrap_or_default(),
+            );
+            let mut kw = kw?;
+
+            extra.lines()
+                .filter_map(|l| l.split_once(','))
+                .for_each(|(k, n)| {
+                    let Ok(n) = n.parse::<u32>() else { return };
+                    *kw.entry(k.into()).or_insert(0) += n;
+                });
+            Ok(kw)
+        }
+    }
+
     #[inline(never)]
     pub async fn index_crate_highest_version(&self, origin: &Origin, maintenance_only_reindexing: bool) -> KResult<()> {
         running()?;
@@ -2969,7 +3027,7 @@ impl KitchenSink {
             return Err(KitchenSinkErr::CrateNotFound(origin.clone()));
         }
         // This will be slow when called for the first time
-        let all_keywords = self.crate_db.all_explicit_keywords()?;
+        let all_keywords = self.all_explicit_keywords().await?;
 
         let gh_throttling = self.gh.wait_time();
         info!("Indexing {:?} (GH ratelimit: {}ms)", origin, gh_throttling.as_millis() as u32);
@@ -4739,7 +4797,7 @@ impl KitchenSink {
         let mut out = Vec::with_capacity(limit * 2);
         let mut min_users = 30;
         let mut min_users_adjusted = 20.;
-        self.depender_changes.for_each(|k, v| {
+        block_in_place("std-dep", || self.depender_changes.for_each(|k, v| {
             if let Some(last) = v.iter().max_by_key(|v| v.at) {
                 let users = last.users_abs;
                 if users > min_users {
@@ -4766,15 +4824,17 @@ impl KitchenSink {
                     }
                 }
             }
-        })?;
+        }))?;
 
         // people expect sorting by downloads, even though it's meh, so compromise on half-users half-downloads
-        let now = Utc::now().date_naive();
-        for (origin, _, popularity) in &mut out {
-            *popularity *= self.downloads_per_month_from_history(origin, now, true).unwrap_or_default().unwrap_or(0) as f64;
-        }
-        pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.total_cmp(&a.2));
-        Ok(out.into_iter().map(|(o, _, p)| (o, p)).collect())
+        block_in_place("std-top", || {
+            let now = Utc::now().date_naive();
+            for (origin, _, popularity) in &mut out {
+                *popularity *= self.downloads_per_month_from_history(origin, now, true).unwrap_or_default().unwrap_or(0) as f64;
+            }
+            pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.total_cmp(&a.2));
+            Ok(out.into_iter().map(|(o, _, p)| (o, p)).collect())
+        })
     }
 
     /// Direct reverse dependencies, but with release dates (when first seen or last used)
@@ -5017,11 +5077,12 @@ impl KitchenSink {
                 };
 
                 let mut crates = if slug == "uncategorized" {
-                    self.crate_db.top_crates_uncategorized(wanted_num + 50)?
+                    self.crate_db(move |db| db.top_crates_uncategorized(wanted_num + 50)).await?
                 } else if slug == "std" {
                     self.most_popular_crates(250).kontext("Error selecting most popular crates")?
                 } else {
-                    self.crate_db.top_crates_in_category_partially_ranked(slug, wanted_num + 50, sort_order)
+                    let slug = SmolStr::from(slug);
+                    self.crate_db(move |db| db.top_crates_in_category_partially_ranked(&slug, wanted_num + 50, sort_order)).await
                         .kontext("Can't get pre-ranking sample of crates from the category")?
                 };
                 if sort_order == SortOrder::Quality {
@@ -5156,7 +5217,8 @@ impl KitchenSink {
 
     #[inline(never)]
     pub async fn top_keywords_in_category(&self, cat: &Category) -> KResult<Vec<SmolStr>> {
-        let mut keywords = self.crate_db.top_keywords_in_category(&cat.slug).kontext("Problem fetching category keyword stats")?;
+        let slug = SmolStr::from(&cat.slug);
+        let mut keywords = self.crate_db(move |db| db.top_keywords_in_category(&slug)).await.kontext("Problem fetching category keyword stats")?;
         keywords.retain(|k| !cat.obvious_keywords.iter().any(|o| o == k));
         keywords.truncate(10);
         Ok(keywords)
@@ -5165,7 +5227,8 @@ impl KitchenSink {
     /// true if it's useful as a keyword page
     #[inline]
     pub async fn is_it_a_keyword(&self, k: &str) -> bool {
-        self.crate_db.crates_with_keyword(k).map(|n| n >= 6).unwrap_or(false)
+        let k = SmolStr::from(k);
+        self.crate_db(move |db| db.crates_with_keyword(&k).map(|n| n >= 6)).await.unwrap_or(false)
     }
 
     /// True if there are multiple crates with that keyword. Populated first.
@@ -5183,8 +5246,9 @@ impl KitchenSink {
             .take(20)
             // displaying keywords that are same as categories is redundant
             .map(|k| async move {
-                let populated = self.crate_db.crates_with_keyword(k)
-                    .map_err(|e| error!("kw {e}")).map_or(true, |n| n >= 3);
+                let k_owned = SmolStr::from(k);
+                let populated = self.crate_db(move |db| db.crates_with_keyword(&k_owned).map(|n| n >= 3)).await
+                    .map_err(|e| error!("kw {e}")).unwrap_or(true);
                 (k, populated)
             })).await;
         keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort
@@ -5193,7 +5257,8 @@ impl KitchenSink {
 
     #[inline]
     pub async fn recently_updated_crates_in_category(&self, slug: &str, deadline: Instant, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
-        let mut crates = self.crate_db.recently_updated_crates_in_category(slug).kontext("recently_updated_crates_in_category")?;
+        let slug = SmolStr::from(slug);
+        let mut crates = self.crate_db(move |db| db.recently_updated_crates_in_category(&slug)).await.kontext("recently_updated_crates_in_category")?;
         self.make_recently_udpated_notable(&mut crates, deadline, rend).await;
         Ok(crates)
     }
@@ -5238,7 +5303,7 @@ impl KitchenSink {
 
     #[inline]
     pub async fn notable_recently_updated_crates(&self, limit: u32, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
-        let mut crates = self.crate_db.recently_updated_crates(limit).kontext("notable_recently_updated_crates")?;
+        let mut crates = self.crate_db(move |db| db.recently_updated_crates(limit)).await.kontext("notable_recently_updated_crates")?;
 
         if limit < 750 {
             let deadline = Instant::now() + Duration::from_millis(2500 + crates.len() as u64 * 16);

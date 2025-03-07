@@ -2,7 +2,6 @@ use util::FxHashMap as HashMap;
 use chrono::prelude::*;
 use feat_extractor::stopwords::{COND_STOPWORDS, KEYWORD_STOPWORDS as STOPWORDS};
 use log::{debug, error, info, warn};
-use once_cell::sync::OnceCell;
 use rich_crate::{CrateOwner, CrateVersionSourceData, Manifest, ManifestExt, Markup, Origin, Readme, Repo, RichCrate};
 use rusqlite::*;
 use std::borrow::Cow;
@@ -52,7 +51,6 @@ mod schema;
 pub struct CrateDb {
     url: String,
     conn: Mutex<Option<Connection>>,
-    all_explicit_keywords_cache: OnceCell<HashMap<SmolStr, u32>>,
 }
 
 pub struct CrateVersionData<'a> {
@@ -87,7 +85,6 @@ impl CrateDb {
         Ok(Self {
             url: format!("file:{}?cache=shared", path.display()),
             conn: Mutex::new(None),
-            all_explicit_keywords_cache: OnceCell::new(),
         })
     }
 
@@ -111,7 +108,7 @@ impl CrateDb {
             let now = std::time::Instant::now();
             let res = cb(conn);
             let elapsed = now.elapsed();
-            if elapsed > Duration::from_secs(1) {
+            if elapsed > Duration::from_millis(500) {
                 warn!("{context} read callback took {}ms", elapsed.as_millis() as u32);
             }
             if let Err(e) = &res {
@@ -495,14 +492,14 @@ impl CrateDb {
     }
 
     pub fn path_in_repo(&self, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
-        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, repo_url, crate_name))
+        let canonical_git_url = repo_url.canonical_git_url();
+        self.with_read("path_in_repo", |conn| Self::path_in_repo_tx(conn, canonical_git_url, crate_name))
     }
 
-    pub fn path_in_repo_tx(conn: &Connection, repo_url: &Repo, crate_name: &str) -> FResult<Option<String>> {
-        let repo = repo_url.canonical_git_url();
+    fn path_in_repo_tx(conn: &Connection, canonical_git_url: String, crate_name: &str) -> FResult<Option<String>> {
         let mut get_path = conn.prepare_cached("SELECT path FROM repo_crates WHERE repo = ?1 AND crate_name = ?2")
             .map_err(|e| Error::Db(e, "pir"))?;
-        none_rows(get_path.query_row((repo, crate_name), |row| row.get(0))).map_err(|e| Error::Db(e, "path_in_repo"))
+        none_rows(get_path.query_row((canonical_git_url, crate_name), |row| row.get(0))).map_err(|e| Error::Db(e, "path_in_repo"))
     }
 
     /// Update download counts of the crate
@@ -752,13 +749,8 @@ impl CrateDb {
     }
 
     /// Sorted by most popular first
-    pub fn all_explicit_keywords(&self) -> FResult<&HashMap<SmolStr, u32>> {
-        if let Some(res) = self.all_explicit_keywords_cache.get() {
-            return Ok(res)
-        }
-
+    pub fn db_explicit_keywords(&self) -> FResult<HashMap<SmolStr, u32>> {
         self.with_read("allkw", |conn| {
-            self.all_explicit_keywords_cache.get_or_try_init(move || {
                 let mut query = conn.prepare_cached("SELECT
                         k.keyword,
                         count(*) as cnt,
@@ -787,7 +779,6 @@ impl CrateDb {
                     Ok((k, cnt))
                 })?;
                 Ok(res.collect::<Result<_,_>>()?)
-            })
         })
     }
 

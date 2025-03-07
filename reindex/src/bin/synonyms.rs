@@ -14,7 +14,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let crates = KitchenSink::new_default().await?;
     let synon = Synonyms::new(crates.main_data_dir())?;
 
-    let all_kw = crates.crate_db.all_explicit_keywords()?;
+    let all_kw = &crates.crate_db.db_explicit_keywords()?;
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
 
     if false {

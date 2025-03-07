@@ -114,14 +114,15 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let start = NaiveDate::from_ymd_opt(2015, 5, 15).unwrap(); // Rust 1.0
     let end = Utc::now().date_naive() - chrono::Duration::try_days(2).unwrap();
 
-    let (recent_crates, all_compat) = futures::try_join!(
+    let (recent_crates, all_compat, all_owners) = futures::try_join!(
         kitchen_sink.notable_recently_updated_crates(4100, rend),
         kitchen_sink.all_crate_compat(),
+        kitchen_sink.crate_all_owners(),
     )?;
 
     let ((ostats, rev_deps), (rustc_stats, dl)) = rayon::join(
         || rayon::join(
-            || block_in_place("owner_stats", || owner_stats(kitchen_sink, &kitchen_sink.crate_all_owners()?, start)),
+            || block_in_place("owner_stats", || owner_stats(kitchen_sink, &all_owners, start)),
             || block_in_place("rev_deps", || kitchen_sink.crates_io_all_rev_deps_counts())),
         || rayon::join(
             || block_in_place("rustc_stats", move || recent_rustc_stats(start, end, recent_crates, all_compat)),
