@@ -15,8 +15,6 @@ tantivy = { version = "0.22", default-features = false, features = ["mmap", "sto
 rich_crate = { path = "../rich_crate" }
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
-rayon = "1.10.0"
-rand.workspace = true
 itertools.workspace = true
 categories = { path = "../categories" }
 rustc-hash = "2.0"

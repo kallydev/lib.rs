@@ -16,15 +16,8 @@ crev-data = "0.26"
 crev-lib = "0.26"
 crev-wot = "0.26"
 log = "0.4.22"
-reqwest.workspace = true
 toml = "0.8.19"
-serde = { workspace = true }
-quick-error = "2.0.1"
-ahash = { version = "0.8.3", features = ["serde"] }
-futures = "0.3.28"
 semver = { version = "1.0.18", features = ["serde"] }
-env_logger.workspace = true
-base64 = "0.22.1"
 parking_lot = "0.12.3"
 unicase = "2.8.0"
 
