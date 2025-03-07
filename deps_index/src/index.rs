@@ -528,7 +528,9 @@ impl Index {
         }
         drop(feature_keys_to_enable);
 
-        if !wants.dev {
+        if wants.dev {
+            drop(cache_lock_on_the_dep);
+        } else {
             // break infinite recursion. Must be inserted first, since depth-first search
             // may end up requesting it.
             let mut by_feature_set = match cache_lock_on_the_dep {
@@ -540,8 +542,6 @@ impl Index {
                 set: Arc::default(),
             });
             drop(by_feature_set); // unlock before recursing
-        } else {
-            drop(cache_lock_on_the_dep);
         }
 
         let set: Result<_,_> = all_enabled_dependencies.into_values().filter_map(|(mut default_features, crate_name, requirement, mut all_features)| {
@@ -571,10 +571,10 @@ impl Index {
                 }
                 if default_features {
                     if let Some(crates_default_features) = matched_version.features().get("default") {
-                        crates_default_features.iter().for_each(|f| {
+                        for f in crates_default_features {
                             let k = f.split('/').next().unwrap_or_default();
                             all_features.remove(k);
-                        });
+                        }
                     }
                 }
             }
@@ -661,7 +661,7 @@ fn is_ok_default_target<S: AsRef<str>>(target: &parse_cfg::Target<S>) -> bool {
 }
 
 fn is_ok_default_target_inner<S: AsRef<str>>(cfg: &parse_cfg::Cfg<S>) -> bool {
-    use parse_cfg::*;
+    use parse_cfg::Cfg;
     match cfg {
         Cfg::Is(x) => x.as_ref() == "unix", // cfg(unix) gets a pass, rest no
         Cfg::All(_) => false, // it's specific, so assume hard to meet
@@ -708,7 +708,7 @@ impl TryFrom<&str> for MiniVer {
             minor: s.minor as u16,
             patch: s.patch as u16,
             pre: s.pre.into_boxed_slice(),
-            build: if let Some(old_semver::Identifier::Numeric(m)) = s.build.get(0) { *m as u16 } else { 0 },
+            build: if let Some(old_semver::Identifier::Numeric(m)) = s.build.first() { *m as u16 } else { 0 },
         })
     }
 }

@@ -352,10 +352,10 @@ impl<'a> CratePageRevDeps<'a> {
 
         let mut count_of_patch = HashMap::default();
         let mut count_of_minor = HashMap::default();
-        ver.iter().for_each(|r| {
+        for r in ver.iter() {
             *count_of_patch.entry((r.ver.major as u32, r.ver.minor as u32)).or_insert(0) += 1u16;
             *count_of_minor.entry(r.ver.major as u32 / 10).or_insert(0) += 1u16;
-        });
+        }
 
         let version_group = move |ver: &SemVer| {
             let major = ver.major as u32;

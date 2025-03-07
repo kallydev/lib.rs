@@ -277,7 +277,7 @@ impl<'a> CratePage<'a> {
         let author = c.authors.iter().chain(c.owners).find(|a| a.owner).map(|a| a.trusted_name().to_string());
         Page {
             title: self.page_title(),
-            keywords: if !keywords.is_empty() { Some(keywords) } else { None },
+            keywords: if keywords.is_empty() { None } else { Some(keywords) },
             created: self.date_created_string(),
             description: self.ver.description().map(|d| format!("{d} | Rust/Cargo package")),
             item_name: Some(self.ver.short_name().to_string()),
@@ -286,7 +286,7 @@ impl<'a> CratePage<'a> {
             canonical: Some(format!("https://lib.rs{}", url.crate_abs_path_by_origin(self.ver.origin()))),
             noindex: self.ver.is_yanked() || self.ver.is_hidden() || self.ver.is_spam() || self.blocklist_must_remove_data,
             search_meta: false,
-            og_section: self.ver.category_slugs().get(0).map(|c| c.to_string()),
+            og_section: self.ver.category_slugs().first().map(|c| c.to_string()),
             og_image: (self.ver.origin().is_crates_io() && self.ver.description().is_some_and(|d| d.is_ascii())).then(|| (self.ver.short_name().to_string(), "c")),
             author,
             fediverse_creators: self.fediverse_creators.clone(),
@@ -315,7 +315,7 @@ impl<'a> CratePage<'a> {
             "system library interface for Rust"
         } else if is_build && self.ver.has_lib() {
             "Cargo library"
-        } else if let Some(cat) = slugs.get(0).and_then(|slug| CATEGORIES.from_slug(slug).0.last().copied()) {
+        } else if let Some(cat) = slugs.first().and_then(|slug| CATEGORIES.from_slug(slug).0.last().copied()) {
             &cat.title
         } else if self.ver.has_lib() {
             "Rust library"
@@ -545,7 +545,7 @@ impl<'a> CratePage<'a> {
             .map(SmolStr::from)
             .collect();
 
-        if !features.is_empty() { Some(features) } else { None }
+        if features.is_empty() { None } else { Some(features) }
     }
 
     pub(crate) fn direct_dependencies(&self) -> Option<(&[RichDep], &[RichDep], &[RichDep])> {
@@ -1187,7 +1187,7 @@ impl ReleaseCounts {
         } else if n * 3 >= self.total * 2 {
             (format!("{} release{}", self.total, plural(self.total)), Some(format!("({label})")))
         } else {
-            (format!("{} release{}", self.total, plural(self.total)), if !label.is_empty() { Some(format!("({n} {label})")) } else { None })
+            (format!("{} release{}", self.total, plural(self.total)), if label.is_empty() { None } else { Some(format!("({n} {label})")) })
         }
     }
 }

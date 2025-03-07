@@ -347,21 +347,19 @@ impl<'a> FeaturesPageCollector<'a> {
         let hidden_features = ft.hidden_features.into_iter()
             .map(|(k, v)| (SmolStr::from(k), v.into_iter().map(SmolStr::from).collect())).collect::<HashMap<_, _>>();
 
-        Some((if !is_latest { Some(req) } else { None }, all_default_features, hidden_features))
+        Some((if is_latest { None } else { Some(req) }, all_default_features, hidden_features))
     }
 
     fn add_sort_order_and_comments(preface: &mut String, deps_preface: &mut String, details: &'a DetailedFeatures, all_features: &mut HashMap<&'a str, FeatExtra<'a>>, all_deps: &mut HashMap<&'a str, DepMetaKindExtra<'a>>) {
         // Apply manual order and comments to [features] section
         for (i, det) in details.features.iter().enumerate() {
-            if !det.key.is_empty() {
-                if let Some(f) = all_features.get_mut(&*det.key) {
-                    // comments must be displayed in order, because they contain phrases like "features below are…"
-                    f.order = Order::Manual(i as _);
-                    f.set_comment(&det.comment);
-                }
-            } else {
+            if det.key.is_empty() {
                 // empty key is a hack to mean preface
                 preface.clone_from(&det.comment);
+            } else if let Some(f) = all_features.get_mut(&*det.key) {
+                // comments must be displayed in order, because they contain phrases like "features below are…"
+                f.order = Order::Manual(i as _);
+                f.set_comment(&det.comment);
             }
         }
 
@@ -779,7 +777,7 @@ impl<'a> FeaturesPage<'a> {
             });
         }
 
-        out.iter_mut().for_each(|dc| {
+        for dc in &mut out {
             if dc.default_features {
                 dc.default_dep_features_sample = dc.deps.iter()
                     .map(|ac| ac.dep.target_crate_default_features.as_slice())
@@ -788,7 +786,7 @@ impl<'a> FeaturesPage<'a> {
                     })
                     .filter(|d| !d.is_empty() && d.len() < 3); // don't want long list
             }
-        });
+        }
 
         let mut intro_text = "Enables";
 
@@ -810,7 +808,7 @@ impl<'a> FeaturesPage<'a> {
                 only.hide_deps = true;
             }
         } else {
-            out.iter_mut().for_each(|dc| {
+            for dc in &mut out {
                 // stable sort. already sorted by key. put optional and build last
                 dc.deps.sort_by(|a, b| {
                     // comment at the end
@@ -818,7 +816,7 @@ impl<'a> FeaturesPage<'a> {
                         .cmp(&b.is_conditional)
                         .then_with(move || (a.dep.normal_dep_kind != Kind::Normal).cmp(&(b.dep.normal_dep_kind != Kind::Normal)))
                 });
-            });
+            }
             out.sort_by(|a, b| {
                 // with comments last to avoid breaking the flow
                 a.show_comment.cmp(&b.show_comment)

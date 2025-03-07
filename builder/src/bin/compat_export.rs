@@ -56,10 +56,10 @@ async fn crate_compat(crates: &KitchenSink, origin: &Origin) -> kitchen_sink::CR
     for (version, ranges) in compat {
         writeln!(&mut out, "{},{version},{},{},{},{},{}", all.name(),
             date_by_ver.get(&version).map(|d| d.date_naive().to_string()).unwrap_or_default(),
-            ranges.oldest_ok().map(i32::from).unwrap_or(-1),
-            ranges.newest_bad().map(i32::from).unwrap_or(-1),
-            ranges.oldest_ok_certain().map(i32::from).unwrap_or(-1),
-            ranges.newest_bad_likely().map(i32::from).unwrap_or(-1),
+            ranges.oldest_ok().map_or(-1, i32::from),
+            ranges.newest_bad().map_or(-1, i32::from),
+            ranges.oldest_ok_certain().map_or(-1, i32::from),
+            ranges.newest_bad_likely().map_or(-1, i32::from),
         )?;
     }
 

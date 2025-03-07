@@ -105,7 +105,7 @@ async fn main() {
     async fn run() -> Result<(), BoxErr> {
         let path = std::env::args_os().nth(1);
         let mut date_of_file = std::env::args().nth(2)
-            .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg"), Utc))
+            .map(|d| date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg").and_utc())
             .unwrap_or_else(Utc::now);
         let handle = tokio::runtime::Handle::current();
         let ksink = Arc::new(KitchenSink::new_default().await?);

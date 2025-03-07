@@ -348,7 +348,7 @@ pub struct ReportMessage<'a> {
 
 impl Report {
     pub fn push(&mut self, issue: Issue) {
-        debug!("{}: {issue:?}", self.repos_used.get(0).map(|r| r.url.as_str()).unwrap_or("?"));
+        debug!("{}: {issue:?}", self.repos_used.first().map_or("?", |r| r.url.as_str()));
         self.issues.push(issue);
     }
 
@@ -519,8 +519,8 @@ impl Report {
                 Issue::PackageNotFoundAtKnownPath |
                 Issue::TooManyErrors |
                 Issue::PathInRepoNotDiscovered => (wrong_manifest || repo_may_be_bad).then_some("Make sure the `repository` URL in `Cargo.toml` is correct".into()),
-                Issue::NoMatchingTag => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !wrong_manifest && !fuzzy_fallbacks && !repo_may_be_bad).zip(self.crate_version.as_deref()).map(|(r, ver)| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(r.sha1)).into()),
-                Issue::NoMatchingTagForVer(verstr) => self.repos_used.get(0).filter(|_| needs_valid_repo_tag && !fuzzy_fallbacks && !wrong_manifest && !repo_may_be_bad).map(|r| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(verstr), hex::encode(r.sha1)).into()),
+                Issue::NoMatchingTag => self.repos_used.first().filter(|_| needs_valid_repo_tag && !wrong_manifest && !fuzzy_fallbacks && !repo_may_be_bad).zip(self.crate_version.as_deref()).map(|(r, ver)| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(r.sha1)).into()),
+                Issue::NoMatchingTagForVer(verstr) => self.repos_used.first().filter(|_| needs_valid_repo_tag && !fuzzy_fallbacks && !wrong_manifest && !repo_may_be_bad).map(|r| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(verstr), hex::encode(r.sha1)).into()),
                 Issue::NoMatchingTagForSha { sha1 } => self.crate_version.as_deref().filter(|_| needs_valid_repo_tag && !wrong_manifest && !repo_may_be_bad).map(|ver| format!("`git tag v{} {}; git push origin --tags`", safe_markdown_code(ver), hex::encode(sha1)).into()),
                 Issue::PackageVersionNotFoundInRepo => (!check_technical_error).then_some("Make sure to commit and tag after bumping the version number.".into()),
                 Issue::SearchedRepoForReleases => None,
@@ -610,7 +610,7 @@ impl Report {
         let cargo_lock_skipped = self.issues.iter().any(|i| matches!(i, Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock"));
 
         let unclear_vcs_info = self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo| Issue::PackageNotFoundAtKnownPath | Issue::NoPathInPackage));
-        let has_a_good_tag = self.repos_used.get(0).is_some_and(|r| r.tag.is_some()) && !unclear_vcs_info && !self.issues.iter().any(|i| matches!(i, Issue::NoMatchingTagForVer(_) | Issue::NoMatchingTagForSha{..} | Issue::TooManyErrors));
+        let has_a_good_tag = self.repos_used.first().is_some_and(|r| r.tag.is_some()) && !unclear_vcs_info && !self.issues.iter().any(|i| matches!(i, Issue::NoMatchingTagForVer(_) | Issue::NoMatchingTagForSha{..} | Issue::TooManyErrors));
 
         let all_files_verified = !fatal_errors && self.verified_files > 0 && if self.version < 15 {
             self.skipped_files <= 3 && (self.tried_files == self.verified_files || (cargo_lock_skipped && self.tried_files == self.verified_files + 1))
@@ -675,7 +675,7 @@ impl<'a> Comparator<'a> {
 
         // Search tags in the repo
         let refs = remote.ls()?;
-        let ver_no_suffix = self.ver.split_once('+').map(|(v, _)| v).unwrap_or(self.ver);
+        let ver_no_suffix = self.ver.split_once('+').map_or(self.ver, |(v, _)| v);
         let ver_no_zero = ver_no_suffix.strip_suffix(".0");
         let mut tags_match_sha1 = false;
         let mut tags_match_sha1_without_peel = false;
@@ -703,10 +703,10 @@ impl<'a> Comparator<'a> {
                 }
                 orig_tag_name
             });
-            let name = name.strip_prefix('v').map(|n| {
+            let name = name.strip_prefix('v').map_or(name, |n| {
                 // there's a crate using 'refs/tags/v/1.2.3'
                 fitness += 2; n.trim_start_matches(|c:char| c.is_ascii_punctuation())
-            }).unwrap_or(name);
+            });
             let tag_matches = if self.ver == name || ver_no_suffix == name { fitness += 1; true } else { name.ends_with(self.ver) || name.starts_with(ver_no_suffix) };
             version_tag_found |= tag_matches;
             if !peeled && sha_matches {
@@ -1230,7 +1230,7 @@ impl<'a> Comparator<'a> {
     fn result_to_report(&mut self, res: Result<(), ComprError>) -> Result<(), ComprError> {
         use crate_git_checkout::Error as E2;
         match res {
-            ok @ Ok(_) => ok,
+            ok @ Ok(()) => ok,
             Err(ComprError::Checkout(E2::Git(e))) if e.class() == git2::ErrorClass::Http && e.code() == git2::ErrorCode::Auth => {
                 // remember this and don't retry
                 self.repository_is_gone = true;
@@ -1617,8 +1617,8 @@ impl<'a> Comparator<'a> {
             .chain(mpub.target.iter().flat_map(|(t, deps)| {
                 let orig_deps = morig.target.get(t);
                 [
-                    (&deps.dependencies, orig_deps.map(|o| &o.dependencies).unwrap_or(&missing)),
-                    (&deps.build_dependencies, orig_deps.map(|o| &o.build_dependencies).unwrap_or(&missing)),
+                    (&deps.dependencies, orig_deps.map_or(&missing, |o| &o.dependencies)),
+                    (&deps.build_dependencies, orig_deps.map_or(&missing, |o| &o.build_dependencies)),
                 ]
             }));
 
@@ -1671,21 +1671,20 @@ impl<'a> Comparator<'a> {
             return Err(Issue::MismatchedPackage("package.links".into()));
         }
 
-        let build_ppub = ppub.build.as_ref().map(|b| b.is_some()).unwrap_or(false);
-        let build_porig = porig.build.as_ref().map(|b| b.is_some()).unwrap_or(false);
+        let build_ppub = ppub.build.as_ref().is_some_and(|b| b.is_some());
+        let build_porig = porig.build.as_ref().is_some_and(|b| b.is_some());
 
         if build_ppub != build_porig {
             warn!("Build mismatch in {}: {:?} vs {:?}", self.crate_name, ppub.build, porig.build);
-            if !build_ppub {
-                // A missing build.rs can't cause more damage than a present one
-                self.report.push(Issue::MismatchedAbsentBuildRs);
-            } else {
+            if build_ppub {
                 return Err(Issue::MismatchedPackage(format!(
                     "package.build: crates.io={}, orig={}",
-                    ppub.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
-                    porig.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
+                    ppub.build.as_ref().map_or("<unset>", |r| r.display()),
+                    porig.build.as_ref().map_or("<unset>", |r| r.display()),
                 )));
             }
+            // A missing build.rs can't cause more damage than a present one
+            self.report.push(Issue::MismatchedAbsentBuildRs);
         }
 
         Ok(())
@@ -1837,7 +1836,7 @@ impl<'a> Comparator<'a> {
                             let commit_hash = entry.id().as_bytes().try_into().unwrap();
                             debug!("Found submodule {name} at {}/ == {} @ {}", new.key().display(), url, hex::encode(commit_hash));
                             if url.starts_with(['.','/']) { // submodule url can be a relative path! relative to parent repo URL!
-                                if let Some(root_repo) = self.report.repos_used.get(0) {
+                                if let Some(root_repo) = self.report.repos_used.first() {
                                     url = if let Some(url) = crate_git_checkout::join_path(root_repo.url.as_str().trim_end_matches(".git"), Path::new(&url)) { url.to_string_lossy().into_owned() } else {
                                         self.report.push(Issue::InvalidGitPath("bad submodule path".into(), url.into()));
                                         continue;

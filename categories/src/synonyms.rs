@@ -77,7 +77,7 @@ impl Synonyms {
 
     #[must_use]
     pub fn max_normalize<'a>(&'a self, keyword: &'a str) -> Cow<'a, str> {
-        self.max_normalize_inner(&keyword, 2)
+        self.max_normalize_inner(keyword, 2)
     }
 
     fn max_normalize_inner<'a>(&'a self, keyword: &'a str, mut depth: u8) -> Cow<'a, str> {
@@ -129,6 +129,7 @@ impl Synonyms {
     }
 
     #[inline]
+    #[must_use]
     pub fn map(&self, word: SmolStr) -> SmolStr {
         if let Some(w) = self.get_matching(&word, 2) {
             w.into()

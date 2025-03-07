@@ -125,7 +125,7 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                             error!("Refresh failed: {e}");
                             std::process::exit(1);
                         },
-                    };
+                    }
                 } else if last_quick_update.elapsed() > Duration::from_secs(15 * 60) {
                     info!("Periodic index update");
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);

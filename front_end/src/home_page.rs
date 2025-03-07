@@ -160,8 +160,8 @@ impl<'a> HomePage<'a> {
 
                 c.push(HomeCategory {
                     // make container as popular as its best child (already sorted), because homepage sorts by top-level only
-                    pop: sub.get(0).map_or(0, |c| c.pop).max(own_pop),
-                    dl: sub.get(0).map_or(0, |c| c.dl),
+                    pop: sub.first().map_or(0, |c| c.pop).max(own_pop),
+                    dl: sub.first().map_or(0, |c| c.dl),
                     top: Vec::with_capacity(8),
                     sub,
                     cat,

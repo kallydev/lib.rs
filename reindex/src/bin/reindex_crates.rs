@@ -13,6 +13,7 @@ use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
+use rand::rngs::SmallRng;
 use ranking::{CrateTemporalInputs, CrateVersionInputs, ExperienceAtReleaseDate, OverallScoreInputs};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
@@ -145,12 +146,12 @@ fn run() -> anyhow::Result<()> {
         }
     };
 
+    let mut rng = SmallRng::from_os_rng();
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter().filter(filter))
     } else if everything || search_only {
         let mut urgent = if use_filter { vec![] } else { rt.block_on(r.crates.crates_to_reindex(2000))?
             .into_iter().filter(&filter).collect::<Vec<_>>() };
-        let mut rng = rand::rngs::StdRng::from_rng(&mut rand::rng());
         urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
         all.retain(filter);

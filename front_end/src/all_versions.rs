@@ -158,7 +158,7 @@ impl<'a> AllVersions<'a> {
         let mut prev_required_deps = None::<HashMap<Ascii<&str>, HashMap<_, _>>>;
         let mut prev_features = None::<(HashSet<_>, _)>;
         let mut prev_semver = None::<SemVer>;
-        let mut prev_links = combined_meta.get(0).and_then(|(_, meta, ..)| meta.links());
+        let mut prev_links = combined_meta.first().and_then(|(_, meta, ..)| meta.links());
         let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
             let advisory = advisories.iter()
                 .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&version))

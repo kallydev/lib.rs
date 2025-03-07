@@ -873,10 +873,10 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
 
             let failed_builds: Vec<_> = list.iter().filter_map(|c| {
                 let key = (c.krate.origin().clone(), c.version.clone());
-                if !results_by_crate.contains_key(&key) {
-                    Some((key, c))
-                } else {
+                if results_by_crate.contains_key(&key) {
                     None
+                } else {
+                    Some((key, c))
                 }
             }).collect();
             for (key, c) in &failed_builds {

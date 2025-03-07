@@ -394,10 +394,10 @@ impl BuildDb {
             }
 
             // skip over prerelease versions, because breakage during beta may not be indicative of stable versions
-            if !ver.pre.is_empty() {
-                has_any_build = false;
-            } else {
+            if ver.pre.is_empty() {
                 prev_newest_bad = c.newest_bad_compat();
+            } else {
+                has_any_build = false;
             }
 
             // fix data after all the changes

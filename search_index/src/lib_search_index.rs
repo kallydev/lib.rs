@@ -791,11 +791,11 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     // search picked a few more results to cut out chaff using crate_score
     if let Some(min_score) = docs.first().map(|f| f.score) {
         // keep score monotonic
-        top_crates.iter_mut().for_each(|f| {
+        for f in &mut top_crates {
             if f.score < min_score {
                 f.score = min_score;
             }
-        });
+        }
     }
     docs.splice(..0, top_crates);
     docs

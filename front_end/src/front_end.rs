@@ -31,9 +31,7 @@ pub use crate::global_stats::*;
 pub use crate::not_found_page::*;
 pub use crate::search_page::*;
 pub use crate::urler::Urler;
-use parking_lot::{Mutex, MutexGuard};
-use rand::Rng;
-use util::{pick_top_n_unstable_by, FxHashMap, FxHashSet as HashSet};
+use util::{FxHashSet as HashSet};
 use anyhow::Context;
 use blocking::{awatch, ablock_in_place};
 use categories::Category;
@@ -790,7 +788,7 @@ pub(crate) fn render_maybe_markdown_paragraph(s: &str, markup: &Renderer, links_
             let _ = line.to_html(&mut buf);
             // people wrap for terminal and that looks bad, so keep empty lines and short lines, unless it looks more like markup/data/code than regular text
             if line.len() < 50 ||
-                line.trim_start().as_bytes().get(0).copied().is_some_and(|b| !b.is_ascii_alphabetic()) ||
+                line.trim_start().as_bytes().first().copied().is_some_and(|b| !b.is_ascii_alphabetic()) ||
                 line.trim_end().bytes().last().is_some_and(|b| !b.is_ascii_alphabetic()) {
                 buf.extend(b"<br>");
             } else {

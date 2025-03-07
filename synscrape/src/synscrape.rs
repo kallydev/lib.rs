@@ -270,7 +270,7 @@ pub fn extract_idents_enabled_by_features(modules: &[ModuleScrape]) -> FeaturesE
             }
         });
     });
-    features_enable_by_feature.into_iter().map(|(k, (public, private))| (k, if !public.is_empty() { public } else { private })).collect()
+    features_enable_by_feature.into_iter().map(|(k, (public, private))| (k, if public.is_empty() { private } else { public })).collect()
 }
 
 #[test]

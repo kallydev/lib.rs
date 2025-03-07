@@ -1,10 +1,10 @@
-use crate::MiniVer;
+pub use simple_cache::Error;
 use chrono::{Datelike, Utc};
+use crate::MiniVer;
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
-pub use simple_cache::Error;
 use simple_cache::TempCache;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::{RefUnwindSafe, UnwindSafe};
@@ -13,7 +13,8 @@ use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::Duration;
-use util::{FxHashMap as HashMap, PushInCapacity, SmolStr};
+use util::FxHashMap as HashMap;
+use util::{PushInCapacity, SmolStr};
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]
@@ -129,7 +130,7 @@ impl AllDownloads {
         let cap = self.crate_year_cache.capacity();
         if shrink && self.crate_year_cache.capacity() > 50_000 {
             let mut n = cap / 7;
-            self.crate_year_cache.retain(|_,_| {
+            self.crate_year_cache.retain(|_, _| {
                 n += 1;
                 n % 8 == 0
             });

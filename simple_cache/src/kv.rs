@@ -323,7 +323,7 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             rmp_serde::encode::write(&mut file, data)?;
             // checked after encode to minimize race condition time window
             let expected_size = d.expected_size.load(SeqCst);
-            let on_disk_size = std::fs::metadata(&self.path).ok().map(|m| m.st_size()).unwrap_or(0);
+            let on_disk_size = std::fs::metadata(&self.path).ok().map_or(0, |m| m.st_size());
             if on_disk_size != expected_size {
                 error!("Data write race; discarding {} (expected {expected_size}; got {on_disk_size})", self.path.display());
                 return Ok(false);

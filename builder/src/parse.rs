@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-pub const DIVIDER: &str = "---XBdt28898ziaQZZMWcSsHXz2---";
+pub(crate) const DIVIDER: &str = "---XBdt28898ziaQZZMWcSsHXz2---";
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CompilerMessageInner {

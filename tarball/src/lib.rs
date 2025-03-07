@@ -192,12 +192,12 @@ impl ArchiveChecker {
         let dedupe_key = safe_charset
             .trim_end_matches([' ', '.']) // Windows normalizes
             .nfkd() // macOS may normalize-ish
-            .flat_map(|c| c.to_lowercase()) // case-insensitive
+            .flat_map(char::to_lowercase) // case-insensitive
             .filter_map(deunicode_char) // homoglyphs
             .collect();
         if let Some(clash) = self.dupe_paths_check.insert(dedupe_key, unprefixed_path.to_owned()) {
             warn!("Duplicate path {path:?} with {clash:?} among {:?}", self.dupe_paths_check);
-            let file_name = safe_charset.rsplit_once('/').map(|(_, x)| x).unwrap_or(safe_charset);
+            let file_name = safe_charset.rsplit_once('/').map_or(safe_charset, |(_, x)| x);
             if !file_name.eq_ignore_ascii_case("readme.md") {
                 return Err(format!("Duplicate path conflicts with '{}'", clash.display()).into());
             }

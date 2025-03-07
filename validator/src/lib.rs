@@ -158,7 +158,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     let newest_bad = compat.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0); // serde is an odd one with too-old-to-fail msrv
     let oldest_ok = compat.values().rev().find_map(|c| c.oldest_ok_certain()).unwrap_or(999);
     let verified_breaking = newest_bad.min(oldest_ok.saturating_sub(1));
-    let estimated_real_msrv = compat.values().rev().find_map(|c| c.newest_bad()).map(|bad| bad+1).unwrap_or(0)
+    let estimated_real_msrv = compat.values().rev().find_map(|c| c.newest_bad()).map_or(0, |bad| bad+1)
         .max(explicit_msrv.unwrap_or(0));
 
     // if it's not compatible with the old compiler, there's no point using an old-compiler edition

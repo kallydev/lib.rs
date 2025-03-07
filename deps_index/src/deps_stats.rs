@@ -388,7 +388,7 @@ impl CompactStringSet {
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &str> {
-        if !self.0.is_empty() { Some(self.0.as_str()) } else { None }
+        if self.0.is_empty() { None } else { Some(self.0.as_str()) }
             .into_iter().flat_map(|s| s.split('\0'))
     }
 }

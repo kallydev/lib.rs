@@ -585,7 +585,7 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
 fn is_bot(req: &HttpRequest) -> bool {
     req.headers().get(header::USER_AGENT)
         .and_then(|ua| ua.to_str().ok())
-        .map_or(true, is_bot_ua)
+        .is_none_or(is_bot_ua)
 }
 
 fn is_bot_ua(ua: &str) -> bool {

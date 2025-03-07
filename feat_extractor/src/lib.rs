@@ -335,7 +335,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 .map(|(word, mut kw)| {
                     let word = word.trim_matches(|c: char| c.is_ascii_punctuation() || c == '®' || c.is_control() || c.is_whitespace())
                         .trim_end_matches("'s").trim_end_matches("'d").trim_end_matches("'ll");
-                    if !word.starts_with(|c: char| c.is_ascii_alphabetic()) { kw.weight *= 0.8 };
+                    if !word.starts_with(|c: char| c.is_ascii_alphabetic()) { kw.weight *= 0.8 }
                     (word, kw)
                 })
                 .filter(|&(word, _)| {

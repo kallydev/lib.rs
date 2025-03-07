@@ -30,6 +30,7 @@ pub enum Error {
 }
 
 impl Error {
+    #[must_use]
     pub fn sqlite_code(&self) -> Option<ErrorCode> {
         match self {
             Self::CrateDbError(e) | Self::Db(e, _) => {
@@ -228,7 +229,7 @@ impl CrateDb {
             }
 
             for c in &categories {
-                let _ = write!(&mut out, ">{}{}, ", if !prev_c.contains(&c.slug) { "NEW " } else { "" }, c.slug);
+                let _ = write!(&mut out, ">{}{}, ", if prev_c.contains(&c.slug) { "" } else { "NEW " }, c.slug);
             }
 
             if categories.iter().any(|c| c.slug == "cryptography::cryptocurrencies") {

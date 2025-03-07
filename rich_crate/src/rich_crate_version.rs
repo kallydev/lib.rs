@@ -169,7 +169,7 @@ impl RichCrateVersion {
     pub fn file_in_http_repo_url(&self, file_name: &str) -> Option<String> {
         self.repository().map(|repo| {
             let relpath = self.derived.path_in_repo.as_deref().unwrap_or("").trim_end_matches('/');
-            let file_rel_path = format!("{relpath}{}{file_name}", if !relpath.is_empty() { "/" } else { "" });
+            let file_rel_path = format!("{relpath}{}{file_name}", if relpath.is_empty() { "" } else { "/" });
 
             let sha1 = self.derived.vcs_info_git_sha1.filter(|_| !self.derived.canonical_http_url_sha1_broken);
             repo.canonical_http_url_sha1(&file_rel_path, sha1)
@@ -528,7 +528,7 @@ impl ManifestExt for Manifest {
             }
             fn stringy_cfg(t: &Cfg<SmolStr>) -> &str {
                 match t {
-                    Cfg::Any(c) | Cfg::All(c) => c.get(0).map(stringy_cfg).unwrap_or(""),
+                    Cfg::Any(c) | Cfg::All(c) => c.first().map_or("", stringy_cfg),
                     Cfg::Not(c) => stringy_cfg(c),
                     Cfg::Equal(_, c) | Cfg::Is(c) => c,
                 }
@@ -540,7 +540,7 @@ impl ManifestExt for Manifest {
             let mut deps: Vec<_> = deps.into_values().collect();
             let mut group_counts = HashMap::<_, (_, _, _)>::default();
             if deps.len() > 4 {
-                deps.iter().for_each(|dep| {
+                for dep in &deps {
                     let show_first = use_enabled_by_default && dep.enabled_by_default && (dep.only_for_features.len() + dep.only_for_targets.len()) < 5;
                     let w = if dep.only_for_features.len() > 2 { 3_u32 } else { 4 };
                     dep.only_for_features.keys().map(move |f| (w, f.as_str()))
@@ -554,7 +554,7 @@ impl ManifestExt for Manifest {
                                 })
                                 .or_insert_with(|| (w, dep.package.clone(), show_first));
                         });
-                });
+                }
                 group_counts.retain(|_, (c, ..)| {
                     // too-big groups are not that useful, because items within groups don't get secondary grouping
                     let limit = 30.min(2 * deps.len() as u32);

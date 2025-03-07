@@ -1,6 +1,4 @@
 
-use rand::seq::SliceRandom;
-use rand::Rng;
 mod ablocklist;
 mod yearly;
 
@@ -610,10 +608,10 @@ impl KitchenSink {
     }
 
     fn assert_exists(path: PathBuf) -> Result<PathBuf, KitchenSinkErr> {
-        if !path.exists() {
-            Err(KitchenSinkErr::CacheDbMissing(path.display().to_string()))
-        } else {
+        if path.exists() {
             Ok(path)
+        } else {
+            Err(KitchenSinkErr::CacheDbMissing(path.display().to_string()))
         }
     }
 
@@ -657,9 +655,9 @@ impl KitchenSink {
             if categories.is_empty() {
                 continue;
             }
-            categories.iter().for_each(|k| {
+            for k in &categories {
                 debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'");
-            });
+            }
             match out.entry(crate_name.into()) {
                 Occupied(mut e) => {
                     had_dupes = true;
@@ -840,7 +838,7 @@ impl KitchenSink {
         // randomize order at low cost (useful when it times out)
         let variable_chunk = rand::random_range(all_crates.len()/128 .. all_crates.len()/32);
 
-        ratios.try_reserve(all_crates.len()/8)?;
+        ratios.try_reserve(all_crates.len() / 8)?;
         ratios.par_extend(all_crates.par_iter().with_min_len(variable_chunk).filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
@@ -1278,7 +1276,7 @@ impl KitchenSink {
         watch("rcv-1a", self.rich_crate_version_async_opt(origin, false, true)).map(|res| res.map(|(_, w)| w))
     }
 
-    /// Same as rich_crate_version_async, but it won't try to refresh the data. Just fails if there's no cached data.
+    /// Same as `rich_crate_version_async`, but it won't try to refresh the data. Just fails if there's no cached data.
     #[inline(never)]
     pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
         watch("r-stale", self.rich_crate_version_async_opt(origin, true, false)).map(|res| res.map(|(k, _)| k))
@@ -1565,7 +1563,7 @@ impl KitchenSink {
             for login in owners.iter().filter_map(|o| o.github_login()) {
                 let res = self.crate_db.github_repos_with_crate(login, name)
                     .map_err(Arc::new)?;
-                if let Some(repo) = res.get(0) {
+                if let Some(repo) = res.first() {
                     let url = repo.canonical_git_url();
                     info!("found repo {url} for crate {name}");
                     package.set_repository(Some(url));
@@ -1689,7 +1687,7 @@ impl KitchenSink {
                 }
                 github_default_branch = ghrepo.default_branch;
                 github_name = Some(ghrepo.name);
-                github_topics = if !ghrepo.topics.is_empty() { Some(ghrepo.topics) } else { None };
+                github_topics = if ghrepo.topics.is_empty() { None } else { Some(ghrepo.topics) };
             }
         }
 
@@ -2323,6 +2321,7 @@ impl KitchenSink {
     }
 
     /// Not including crates main index
+    #[cold]
     pub fn update_repositories(&self) {
         let crev = Arc::clone(&self.crev);
         let rustsec = Arc::clone(&self.rustsec);
@@ -2841,7 +2840,7 @@ impl KitchenSink {
                 }
                 let dep_weight = crate_importance_weight * base_dep_weight
                     * if dep.is_optional() { 0.5 } else { 1. }
-                    * if !dep.only_for_targets.is_empty() { 0.9 } else { 1. };
+                    * if dep.only_for_targets.is_empty() { 1. } else { 0.9 };
                 *dependency_weights.entry(dep.package).or_insert(0.) += dep_weight;
             }
         }
@@ -4004,7 +4003,7 @@ impl KitchenSink {
         };
 
         // fast path
-        if let Some((a, b)) = first.get(0).and_then(|o| o.github_id).zip(second.get(0).and_then(|o| o.github_id)) {
+        if let Some((a, b)) = first.first().and_then(|o| o.github_id).zip(second.first().and_then(|o| o.github_id)) {
             if a == b {
                 return true;
             }
@@ -4410,7 +4409,7 @@ impl KitchenSink {
 
         pick_top_n_unstable_by(&mut authors_or_owners, 15, |a, b| {
             fn score(a: &CrateAuthor) -> f64 {
-                let o = if a.owner { if !a.not_a_person { 200. } else { 10. } } else { 1. };
+                let o = if a.owner { if a.not_a_person { 10. } else { 200. } } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
             score(b).total_cmp(&score(a))
@@ -5113,7 +5112,7 @@ impl KitchenSink {
                 weight_sum += 2;
                 *n += 2;
             }
-            let primary_owner_id = owners.get(0).and_then(|o| o.github_id).unwrap_or(0);
+            let primary_owner_id = owners.first().and_then(|o| o.github_id).unwrap_or(0);
             for keyword in keywords.iter().take(5) {
                 // obvious keywords are too repetitive and affect innocent crates
                 if !top_keywords.contains(keyword.as_str()) {

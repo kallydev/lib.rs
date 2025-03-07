@@ -65,7 +65,7 @@ struct LegendAccumulator<'a> {
 impl<'a> LegendAccumulator<'a> {
     fn add(&mut self, criterion_name: &'a str, src: &'a AuditSource, fold: bool) {
         let real_criterion = src.audits.criteria.get(criterion_name);
-        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.get(0));
+        let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.first());
 
         // different sources may use same key name, need separate descriptions
         if self.added_to_legend.insert((src.url.as_str(), criterion_name)) && aggregated_from.is_none_or(|a| self.added_to_legend.insert((a, criterion_name))) {
@@ -162,14 +162,14 @@ impl<'a> AuditsPage<'a> {
         });
 
         let mut non_latest_shown = false; // remind about latest ver before first outdated reivew
-        crev_reviews.iter_mut().for_each(|(_, non_latest, r)| {
+        for (_, non_latest, r) in &mut crev_reviews {
             *non_latest = if !non_latest_shown && r.version < version {
                 non_latest_shown = true;
                 true
             } else {
                 false
             };
-        });
+        }
 
         let owners_s = k.crate_owners(ver.origin(), kitchen_sink::CrateOwners::All).await.unwrap_or_default();
         let owners: HashSet<_> = owners_s.iter().filter_map(|o| o.github_login()).map(Ascii::new).collect();
@@ -241,7 +241,7 @@ impl<'a> AuditsPage<'a> {
         advisories.sort_unstable_by_key(|a| Reverse(a.severity()));
 
         let max_vet_ver = vet_reviews.iter().find_map(|r| r.semver.as_ref());
-        let max_crev_ver = crev_reviews.get(0).map(|r| &r.2.version);
+        let max_crev_ver = crev_reviews.first().map(|r| &r.2.version);
 
         let reviews_order = if max_vet_ver > max_crev_ver {
             [ReviewSet::Vet, ReviewSet::Crev]
