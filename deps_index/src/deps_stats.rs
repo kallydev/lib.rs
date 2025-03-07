@@ -254,19 +254,21 @@ impl Index {
     #[inline(never)]
     pub(crate) fn get_deps_stats(&self) -> DepsStats {
         let inter = &*self.inter.load();
-        let crates = &*self.crates_io_crates().unwrap();
+        let registry_crates = &*self.crates_io_crates().unwrap();
         let start = Instant::now();
-        let crates: Vec<(&str, FxHashMap<_,_>)> = crates.crates_by_lc
+        let mut crates = Vec::new();
+        crates.try_reserve(registry_crates.len()).unwrap();
+        crates.par_extend(registry_crates.crates_by_lc
             .par_iter()
             .filter_map(move |(name_lowercase, c)| {
-                self.all_dependencies_flattened_internal(crates, c, inter)
+                self.all_dependencies_flattened_internal(registry_crates, c, inter)
                 .ok()
                 .filter(|collected| !collected.is_empty())
                 .map(move |deps| {
                     debug_assert!(Origin::is_valid_crate_name(name_lowercase));
                     (name_lowercase.as_str(), deps)
                 })
-            }).collect();
+            }));
 
         let cache_entries = self.deps_set_cache.len();
         let total = crates.len();
