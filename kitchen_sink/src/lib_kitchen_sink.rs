@@ -1,4 +1,6 @@
 
+use rand::seq::SliceRandom;
+use rand::Rng;
 mod ablocklist;
 mod yearly;
 
@@ -715,19 +717,20 @@ impl KitchenSink {
     // Get top n crates-io crates with most sharply increasing downloads
     #[inline(never)]
     pub async fn trending_crates(self: std::sync::Arc<Self>, top_n: usize, rend: &RendCtx) -> KResult<Vec<(Origin, f64)>> {
+        let (_g, stop) = Stop::new();
         let crates = self.clone();
         let prewarmed = self.prewarm_complete.load(Relaxed);
         let deadline_time = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
         static CPU_HEAVY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let locked: KResult<_> = deadline("trb-prelock", deadline_time, CPU_HEAVY.lock().map(Ok)).await;
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
-            if locked.is_err() || Instant::now() >= deadline_time {
+            if locked.is_err() || Instant::now() >= deadline_time || stop.load(Relaxed) != 0 {
                 return Err(KitchenSinkErr::TimedOut("trending".into(), 70));
             }
             running()?;
             let index = crates.index()?;
             let stats = index.deps_stats()?;
-            crates.trending_crates_raw(top_n, index, stats, deadline_time).kontext("Can't get trending crates")
+            crates.trending_crates_raw(top_n, index, stats, deadline_time, &stop).kontext("Can't get trending crates")
         })).await?.inspect_err(|_| rend.set_incomplete())?;
 
         let stats = self.index()?.deps_stats()?;
@@ -787,7 +790,7 @@ impl KitchenSink {
     }
 
     // actually gives 2*top_n…
-    fn trending_crates_raw(&self, top_n: usize, index: &Index, stats: &DepsStats, deadline: Instant) -> KResult<Vec<(Origin, f64)>> {
+    fn trending_crates_raw(&self, top_n: usize, index: &Index, stats: &DepsStats, deadline: Instant, stop: &AtomicU32) -> KResult<Vec<(Origin, f64)>> {
         let mut now = Utc::now().date_naive();
         let mut day_of_year = now.ordinal0() as usize;
         if day_of_year < 7 {
@@ -825,14 +828,18 @@ impl KitchenSink {
 
         let all_crates = block_in_place("all_c", || index.all_crates())?;
 
-        let _ = self.summed_year_downloads("libc", curr_year, false); // prefetch outside of par_iter reduce locking there
+        // prefetch outside of par_iter reduce locking there
+        let _ = block_in_place("summed_year_downloads prefetch", || self.summed_year_downloads("libc", curr_year, false));
 
         let mut ratios = Vec::new();
+        // randomize order at low cost (useful when it times out)
+        let variable_chunk = rand::random_range(all_crates.len()/128 .. all_crates.len()/32);
+
         ratios.try_reserve(all_crates.len()/8)?;
-        ratios.par_extend(all_crates.par_iter().filter_map(|origin| {
+        ratios.par_extend(all_crates.par_iter().with_min_len(variable_chunk).filter_map(|origin| {
             match &origin {
                 Origin::CratesIo(crate_name) => {
-                    if Instant::now() > deadline {
+                    if Instant::now() > deadline || stop.load(Relaxed) != 0 {
                         return None;
                     }
                     let d = self.summed_year_downloads(crate_name, curr_year, false).ok()?;
@@ -873,7 +880,7 @@ impl KitchenSink {
             warn!("trending cut short due to deadline");
         }
 
-        if ratios.is_empty() {
+        if ratios.is_empty() || stop.load(Relaxed) != 0 {
             warn!("no trending crates");
             return Ok(Vec::new());
         }
