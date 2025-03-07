@@ -478,6 +478,7 @@ pub struct KitchenSink {
     depender_changes: TempCache<Vec<DependerChanges>>,
     stats_histograms: TempCache<StatsHistogram>,
     throttle: tokio::sync::Semaphore,
+    untar_throttle: tokio::sync::Semaphore,
     auto_indexing_throttle: tokio::sync::Semaphore,
     crev: Arc<Creviews>,
     vet: DoubleCheckedCell<vet::AuditSources>,
@@ -597,6 +598,7 @@ impl KitchenSink {
             stats_histograms: TempCache::new(data_path.join("stats-histograms.tmp"), Duration::from_secs(3600*24*31*3)).kontext("tmp3")?,
             is_deprecated_crate: TempCache::new(data_path.join("deprecated2.tmp"), Duration::ZERO).kontext("tmpdp")?,
             throttle: tokio::sync::Semaphore::new(40),
+            untar_throttle: tokio::sync::Semaphore::new(7),
             auto_indexing_throttle: tokio::sync::Semaphore::new(6),
             crate_rustc_compat_cache: RwLock::default(),
             crate_rustc_compat_db: OnceCell::new(),
@@ -1460,7 +1462,8 @@ impl KitchenSink {
         let name = name.to_owned();
         let ver = ver.to_owned();
         let dest_dir = dest_dir.to_owned();
-        timeout(&format!("untarB-{name}-{ver}"), 70, spawn_blocking(move || {
+        let _q = timeout(&format!("untar0-{name}-{ver}"), 15, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
+        timeout(&format!("untarB-{name}-{ver}-{}", tarball.len()/1000), 40, spawn_blocking(move || {
             tarball::decompress_sanitized_archive(&tarball[..], &name, &ver, &dest_dir, &stop)
                 .map_err(|e| KitchenSinkErr::UnarchiverError(format!("dir {name}-{ver}"), Arc::new(e)))
         })
@@ -1477,7 +1480,11 @@ impl KitchenSink {
 
         let name = name.to_owned();
         let ver = ver.to_owned();
-        timeout(&format!("untar1-{name}-{ver}"), 70, spawn_blocking(move || {
+        if tarball.len() > 5_000_000 {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        let _q = timeout(&format!("untar0-{name}-{ver}"), 10, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
+        timeout(&format!("untar1-{name}-{ver}-{}", tarball.len()/1000), 45, spawn_blocking(move || {
                 tarball::read_archive(&tarball[..], &name, &ver, &stop)
                     .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))
         })
@@ -1871,19 +1878,10 @@ impl KitchenSink {
         let mut sha = None;
 
         if !has_unverified_files {
-            let ver = Box::pin(self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version)).await?;
-            sha = report.as_ref().and_then(|r| r.repos_used.get(0)).map(|r| r.sha1).or(ver.vcs_info_git_sha1);
-            if let Some(sha) = sha {
-                let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
-                if let Some(Ok(repo)) = package.repository().map(Repo::new) {
-                    let path_in_repo = match ver.path_in_repo {
-                        Some(p) => p,
-                        None => self.crate_db.path_in_repo(&repo, &package.name)?.unwrap_or_default(),
-                    };
-                    let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
-                    self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
-                    return Ok(url);
-                }
+            match Box::pin(timeout("reposha", 4, self.canonical_http_of_crate_at_version_tarball_check(origin, crate_version, report))).await {
+                Ok((Some(url), _)) => return Ok(url),
+                Ok((_, new_sha)) => { sha = new_sha; },
+                Err(e) => log::warn!("repo lookup failed for {origin:?}: {e}"),
             }
         }
         let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.package_name_icase()), version = urlencoding::Encoded(crate_version));
@@ -1893,6 +1891,24 @@ impl KitchenSink {
         }
         self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
         Ok(url)
+    }
+
+    async fn canonical_http_of_crate_at_version_tarball_check(&self, origin: &Origin, crate_version: &str, report: Option<comparator::Report>) -> Result<(Option<String>, Option<[u8; 20]>), KitchenSinkErr> {
+        let ver = self.crate_files_summary_from_crates_io_tarball(origin.package_name_icase(), crate_version).await?;
+        let sha = report.as_ref().and_then(|r| r.repos_used.get(0)).map(|r| r.sha1).or(ver.vcs_info_git_sha1);
+        if let Some(sha) = sha {
+            let package = ver.manifest.package.ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
+            if let Some(Ok(repo)) = package.repository().map(Repo::new) {
+                let path_in_repo = match ver.path_in_repo {
+                    Some(p) => p,
+                    None => self.crate_db.path_in_repo(&repo, &package.name)?.unwrap_or_default(),
+                };
+                let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
+                self.canonical_http_of_crate_at_version_cache.set(Self::canonical_http_of_crate_at_version_cache_key(origin, crate_version), &url)?;
+                return Ok((Some(url), Some(sha)));
+            }
+        }
+        Ok((None, sha))
     }
 
     #[allow(deprecated)]

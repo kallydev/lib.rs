@@ -257,7 +257,7 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
     let mut collect = Collector::new(crate_name, archive.len() as _, true);
     let mut n = 0;
     read_archive_files(archive, crate_name, ver, |prefix, mut file, _is_safe| {
-        if start.elapsed() > Duration::from_secs(120) {
+        if start.elapsed() > Duration::from_secs(60) {
             error!("untar of {crate_name}-{ver} is taking too long {}B/{n}", archive.len());
             return Err(UnarchiverError::Timeout);
         }
