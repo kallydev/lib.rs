@@ -60,6 +60,10 @@ rand = { version = "0.8", features = ["small_rng"] }
 env_logger = { version = "0.11.3", default-features = false }
 
 [workspace.lints.rust]
+# unused_results = "warn" # needs @discardableResult to be useful!
+unreachable_pub = "warn"
+unused_crate_dependencies = "warn"
+unused_extern_crates = "warn"
 absolute_paths_not_starting_with_crate = "warn"
 elided_lifetimes_in_paths = "warn"
 macro_use_extern_crate = "warn"
