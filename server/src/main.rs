@@ -584,15 +584,32 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
 fn is_bot(req: &HttpRequest) -> bool {
     req.headers().get(header::USER_AGENT)
         .and_then(|ua| ua.to_str().ok())
-        .map_or(true, |ua| {
-            ua.contains("+http") ||
-            ua.starts_with("python") ||
-            ua.bytes().any(|c| c == b'@') ||
-            ua.contains("https://") ||
-            ua.contains("Headless") ||
-            ua.contains("Bot/") ||
-            ua.contains("feed/")
-        })
+        .map_or(true, is_bot_ua)
+}
+
+fn is_bot_ua(ua: &str) -> bool {
+    ua.split_once("Chrome/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 128) ||
+    ua.split_once("Firefox/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 100) ||
+    ua.split_once("Safari/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 521) ||
+    ua.contains("+http") ||
+    ua.starts_with("python") ||
+    ua.starts_with("Python") ||
+    ua.bytes().any(|c| c == b'@') ||
+    ua.contains("https://") ||
+    ua.contains("Headless") ||
+    ua.contains("Bot/") ||
+    ua.contains("feed/")
+}
+
+#[test]
+fn screw_those_bots() {
+    assert!(is_bot_ua("AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"));
+    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"));
+    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0"));
+    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
+    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
+    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14.0.0.0 Safari/537.36"));
+    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/167.0.0.0 Safari/537.36"));
 }
 
 async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bool) -> Result<HttpResponse, ServerError> {
@@ -1120,7 +1137,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
     let at_ver = qs.get("at").unwrap_or_default();
-    let new_check = qs.get("nofollow").unwrap_or_default();
+    let new_check = qs.get("botsaway").unwrap_or_default();
 
     // Bots force me to fetch too many crate tarballs
     if new_check.is_empty() || is_bot(&req) {
@@ -1515,7 +1532,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
 async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    rt_run_timeout(&s.rt, "allver", 60, async move {
+    let res = rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
@@ -1528,12 +1545,13 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, refresh: false, cdn_cache: false, enc: None, last_modified})
-    }).await
+    }).await;
+    res
 }
 
 async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    rt_run_timeout(&s.rt, "deps", 60, async move {
+    let res = rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
@@ -1547,7 +1565,8 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         minify_html(&mut page);
         mark_server_still_alive(&state);
         Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 3*24*3600, cdn_cache: false, enc: None, refresh: false, last_modified})
-    }).await
+    }).await;
+    res
 }
 
 async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
@@ -1779,7 +1798,8 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         async move {
             let mut w = io::BufWriter::with_capacity(16000, w);
             let crates = state.crates.load();
-            if let Err(e) = front_end::render_sitemap(&mut w, &crates).await {
+            let res = front_end::render_sitemap(&mut w, &crates).await;
+            if let Err(e) = res {
                 if let Ok(mut w) = w.into_inner() {
                     w.fail(e.into()).await;
                 }

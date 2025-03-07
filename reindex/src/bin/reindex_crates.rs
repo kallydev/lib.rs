@@ -113,6 +113,7 @@ fn run() -> anyhow::Result<()> {
                     Ok::<_, anyhow::Error>(())
                 })?;
             }
+            drop(rx);
             blocking::block_in_place("indx-cmmit", || indexer.commit())?;
             let _ = indexer.bye()?;
             Ok::<_, anyhow::Error>(())

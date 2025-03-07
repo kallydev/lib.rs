@@ -1455,11 +1455,12 @@ impl KitchenSink {
         let ver = ver.to_owned();
         let dest_dir = dest_dir.to_owned();
         let _q = timeout(&format!("untar0-{name}-{ver}"), 15, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
-        timeout(&format!("untarB-{name}-{ver}-{}", tarball.len()/1000), 40, spawn_blocking(move || {
+        let res = timeout(&format!("untarB-{name}-{ver}-{}", tarball.len()/1000), 40, spawn_blocking(move || {
             tarball::decompress_sanitized_archive(&tarball[..], &name, &ver, &dest_dir, &stop)
                 .map_err(|e| KitchenSinkErr::UnarchiverError(format!("dir {name}-{ver}"), Arc::new(e)))
         })
-        .map_err(KitchenSinkErr::from)).await?
+        .map_err(KitchenSinkErr::from)).await?;
+        res
     }
 
     pub async fn download_crate_tarball(&self, name: &str, ver: &str) -> Result<Vec<u8>, KitchenSinkErr> {
@@ -1476,11 +1477,12 @@ impl KitchenSink {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
         let _q = timeout(&format!("untar0-{name}-{ver}"), 10, self.untar_throttle.acquire().map_err(|_| KitchenSinkErr::DataTimedOut)).await?;
-        timeout(&format!("untar1-{name}-{ver}-{}", tarball.len()/1000), 45, spawn_blocking(move || {
+        let res = timeout(&format!("untar1-{name}-{ver}-{}", tarball.len()/1000), 45, spawn_blocking(move || {
                 tarball::read_archive(&tarball[..], &name, &ver, &stop)
                     .map_err(|e| KitchenSinkErr::UnarchiverError(format!("{name}-{ver}"), Arc::new(e)))
         })
-        .map_err(KitchenSinkErr::from)).await?
+        .map_err(KitchenSinkErr::from)).await?;
+        res
     }
 
     #[inline(never)]

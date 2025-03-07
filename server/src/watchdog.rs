@@ -85,7 +85,8 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                 if should_do_full_reload {
                     // reload will take some time, this pauses watchdog for a bit
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 60, Ordering::SeqCst);
-                    match blocking::awatch("loading newksink", KitchenSink::new(&data_dir, &github_token)).await {
+                    let load_res = blocking::awatch("loading newksink", KitchenSink::new(&data_dir, &github_token)).await;
+                    match load_res {
                         Ok(k) => {
                             #[cfg(feature = "cap-alloc")]
                             let mem_before = ALLOCATOR.allocated() as isize;
@@ -126,7 +127,7 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                             error!("Refresh failed: {e}");
                             std::process::exit(1);
                         },
-                    }
+                    };
                 } else if last_quick_update.elapsed() > Duration::from_secs(15 * 60) {
                     info!("Periodic index update");
                     timestamp.store(state.start_time.elapsed().as_secs() as u32 + 15, Ordering::SeqCst);
