@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::cmp::{Ordering, Reverse};
 use util::{pick_top_n_unstable_by, sort_top_n_unstable_by, SmolStr};
 
-pub struct OwnedCrate {
+pub(crate) struct OwnedCrate {
     pub(crate) krate: ArcRichCrateVersion,
     pub(crate) dl: u32,
     pub(crate) ownership: CrateOwnerRow,
@@ -23,7 +23,7 @@ pub struct OwnedCrate {
 }
 
 /// Data sources used in `author.rs.html`
-pub struct AuthorPage<'a> {
+pub(crate) struct AuthorPage<'a> {
     pub(crate) aut: &'a RichAuthor,
     pub(crate) founder_crates: Vec<OwnedCrate>,
     pub(crate) member_crates: Vec<OwnedCrate>,

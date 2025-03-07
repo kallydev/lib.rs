@@ -60,7 +60,7 @@ pub(crate) struct CompilerMessage {
 }
 
 impl CompilerMessageInner {
-    pub fn span_text(&self) -> Option<&str> {
+    pub(crate) fn span_text(&self) -> Option<&str> {
         self.spans.iter()
             .flat_map(|s| &s.text)
             .filter(|t| t.highlight_start > 0 && t.highlight_end > 0)
@@ -69,12 +69,12 @@ impl CompilerMessageInner {
 }
 
 impl CompilerMessage {
-    pub fn is_build_script(&self) -> bool {
+    pub(crate) fn is_build_script(&self) -> bool {
         self.target.as_ref().is_some_and(|t| t.kind.iter().any(|b| b == "custom-build")) ||
         self.reason.as_ref().is_some_and(|r| r == "build-script-executed")
     }
 
-    pub fn package_id(&self) -> Option<(&str, &str)> {
+    pub(crate) fn package_id(&self) -> Option<(&str, &str)> {
         let id = self.package_id.as_deref()?;
         if let Some((src, id)) = id.rsplit_once('#') {
             if src.starts_with("registry+https://github.com/rust-lang") || src.starts_with("path+file:///") {
@@ -95,13 +95,13 @@ impl CompilerMessage {
 }
 
 #[derive(Default, Debug)]
-pub struct Findings {
+pub(crate) struct Findings {
     pub crates: HashSet<(Option<RustcMinorVersion>, String, SemVer, Compat, String)>,
     pub rustc_version: Option<RustcMinorVersion>,
     pub check_time: Option<f32>,
 }
 
-pub fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Iterator<Item = Findings> {
+pub(crate) fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> impl Iterator<Item = Findings> {
     let mut stdout = String::new();
     let mut stderr = String::new();
 
@@ -870,7 +870,7 @@ impl ErrLogParser {
                 }
             }
         }
-        self.findings.crates.insert((rustc_override, name, version, compat, reason.into()));
+        self.findings.crates.insert((rustc_override, name, version, compat, reason));
     }
 
 fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, String> {
@@ -1239,7 +1239,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                         match (self.findings.rustc_version, *rustc_ver) {
                             (Some(build), Some(other)) if other < build => return None,
                             _ => {},
-                        };
+                        }
                         Some(format!("{name}@{ver}: {reason}"))
                     }).collect::<Vec<_>>().join("\n"))
                 };
@@ -1343,7 +1343,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
             match (self.findings.rustc_version, *rustc_ver) {
                 (Some(build), Some(other)) if other < build => return None,
                 _ => {},
-            };
+            }
             Some(format!("{name}@{ver}: {reason}?? ({top_level_crate_name} c={some_deps_certainly_broken})"))
         }).collect::<Vec<_>>().join("\n");
         self.using_minimal_versions = false; // keep the final failure anyway, because the fallback to minimal-versions happens on error

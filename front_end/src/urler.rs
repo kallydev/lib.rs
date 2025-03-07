@@ -160,12 +160,12 @@ impl Urler {
         // I'll make these temporary eventually.
         use std::hash::Hasher;
         let mut h = util::FxHasher::default();
-        origin.hash(&mut h);
         version.hash(&mut h);
+        origin.hash(&mut h);
         let decoy = h.finish();
 
         use std::fmt::Write;
-        let _ = write!(&mut url, "/source?at={}&nofollow={decoy:x}", Encoded(version));
+        let _ = write!(&mut url, "/source?at={}&botsaway={decoy:x}", Encoded(version));
         url
     }
 

@@ -367,7 +367,7 @@ impl BuildDb {
         // assume that once support for old Rust is dropped, it's not restored
         let mut prev_newest_bad = None;
         for (ver, c) in compat.iter_mut() {
-            has_any_build = has_any_build | c.has_ever_built();
+            has_any_build |= c.has_ever_built();
 
             // if it never built, it may be garbage data
             if !has_any_build {
@@ -504,15 +504,15 @@ impl BuildDb {
             }
             let rustc_versions = rustc_versions.into_iter().map(|rv| {
                 let crate_oldest_bad = compat.iter()
-                    .filter(|(crate_ver, _)| old_crates_broken_up_to.map_or(true, |b| *crate_ver > b))
-                    .filter(|(_, rustc)| rustc.newest_bad().map_or(true, |v| rv <= v))
+                    .filter(|(crate_ver, _)| old_crates_broken_up_to.is_none_or(|b| *crate_ver > b))
+                    .filter(|(_, rustc)| rustc.newest_bad().is_none_or(|v| rv <= v))
                     .map(|(crate_ver, _)| crate_ver).min();
                 let crate_newest_bad = compat.iter()
-                    .filter(|(_, rustc)| rustc.newest_bad().map_or(true, |v| rv <= v))
+                    .filter(|(_, rustc)| rustc.newest_bad().is_none_or(|v| rv <= v))
                     .map(|(crate_ver, _)| crate_ver).max();
                 let crate_newest_ok = compat.iter()
-                    .filter(|(crate_ver, _)| old_crates_broken_up_to.map_or(true, |b| *crate_ver > b))
-                    .filter(|(_, rustc)| rustc.oldest_ok().map_or(true, |v| rv >= v))
+                    .filter(|(crate_ver, _)| old_crates_broken_up_to.is_none_or(|b| *crate_ver > b))
+                    .filter(|(_, rustc)| rustc.oldest_ok().is_none_or(|v| rv >= v))
                     .map(|(crate_ver, _)| crate_ver).max();
                 (rv, RustcCompatRange {
                     crate_newest_bad: crate_newest_bad.cloned(),

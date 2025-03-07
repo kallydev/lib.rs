@@ -16,7 +16,7 @@ pub(crate) struct Docker {
     envs: Vec<String>,
 }
 
-pub const DOCKERFILE_COMMON: &str = "FROM ubuntu:jammy
+pub(crate) const DOCKERFILE_COMMON: &str = "FROM ubuntu:jammy
 RUN apt-get update # 2
 RUN DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-suggests --no-install-recommends gdk-pixbuf-2.0 libpango1.0-dev libatk1.0 libavfilter7 libcurl4 libgit2-dev gdk-3.0 gstreamer1.0 zstd ca-certificates fontconfig libcairo2-dev libelf-dev protobuf-compiler qemu-user curl git automake llvm-dev ca-certificates build-essential openssl zstd libzstd-dev libssl-dev libbz2-dev clang libfreetype6-dev pkg-config libicu-dev libjpeg-dev liblzma-dev libncurses5 libopenal-dev libopencv-dev libopengl0 libpcre3-dev libpq-dev libsdl2-dev libsqlite3-dev sqlite3 libtool libvpx-dev libwebp-dev libx11-dev libxml2-dev linux-headers-generic llvm musl-tools meson cmake nasm zlib1g-dev && rm -rf /var/lib/apt/lists/* /var/cache/apt
 RUN useradd -u 4321 --create-home --user-group -s /bin/bash rustyuser
@@ -27,12 +27,12 @@ WORKDIR /home/rustyuser
 ";
 
 #[derive(Clone, Copy)]
-pub enum Mount {
+pub(crate) enum Mount {
     Ro, Delegated, Rw,
 }
 
 impl Docker {
-    pub fn new(tag_name: &'static str, cwd: PathBuf) -> Self {
+    pub(crate) fn new(tag_name: &'static str, cwd: PathBuf) -> Self {
         Self {
             concurrency: 4,
             tag_name,
@@ -41,11 +41,11 @@ impl Docker {
         }
     }
 
-    pub fn set_env(&mut self, var: &str, val: &str) {
+    pub(crate) fn set_env(&mut self, var: &str, val: &str) {
         self.envs.push(format!("{var}={val}"));
     }
 
-    pub fn build(&self, script: &str) -> io::Result<()> {
+    pub(crate) fn build(&self, script: &str) -> io::Result<()> {
         let mut child = Command::new("docker")
             .current_dir(&self.cwd)
             .arg("build")
@@ -62,12 +62,12 @@ impl Docker {
 
         let res = child.wait()?;
         if !res.success() {
-            return Err(io::Error::new(io::ErrorKind::Other, "Failed Docker build"));
+            return Err(io::Error::other("Failed Docker build"));
         }
         Ok(())
     }
 
-    pub fn set_concurrency(&mut self, concurrency: u8) {
+    pub(crate) fn set_concurrency(&mut self, concurrency: u8) {
         self.concurrency = concurrency;
     }
 

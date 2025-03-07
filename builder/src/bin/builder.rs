@@ -488,7 +488,7 @@ fn run_and_analyze_versions(&self, db: &BuildDb, versions: &[CrateToRun]) -> Res
                         // don't lock to 0.x.0 versions, the can be buggy or too old due to minimal-versions
                         if new_compat == Compat::VerifiedWorks && (crate_version.major != 0 || crate_version.patch != 0) {
                             self.built_crates.lock()
-                                .entry(rustc_version).or_insert_with(Default::default)
+                                .entry(rustc_version).or_default()
                                 // always overwrite with the most recent, because it's best if it matches cache
                                 .insert(crate_name, crate_version.clone());
                         }

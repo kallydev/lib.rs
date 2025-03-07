@@ -12,9 +12,7 @@ doctest = false
 util = { path = "../util" }
 synscrape = { path = "../synscrape" }
 tokei = "13.0.0-alpha.7"
-ignore = "0.4.23"
 serde = { workspace = true }
-rustc-hash = "2.0"
 log = "0.4.17"
 
 [badges]

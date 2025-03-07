@@ -32,12 +32,10 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                     state.crates.load().prewarm();
                 })
             }).await.expect("prewarm");
-            info!("prewarmed initial data, starting async watchdog\nPost-prewarm mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
 
             let mut latency_failures = 0;
             loop {
                 if !enabled.load(Ordering::SeqCst) {
-                    info!("watchdog task end");
                     return;
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
@@ -105,7 +103,6 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                                 blocking::closure("prewarm2", move || {
                                     catch_unwind(move || {
                                         k.prewarm();
-                                        info!("prewarmed; peak mem was {}MB", ALLOCATOR.max_allocated()/1_000_000);
                                     })
                                     .map_err(KitchenSinkErr::from_panic)
                                 })

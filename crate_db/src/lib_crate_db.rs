@@ -1217,7 +1217,7 @@ fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo_url: &R
     by_hier_score.get((idx+1)..).unwrap_or_default()
         .iter()
         // -derive crate is never a parent
-        .find(|(.., name)| !name.rsplit_once(['-','_']).is_some_and(|(_, s)| s == "derive"))
+        .find(|(.., name)| name.rsplit_once(['-','_']).is_none_or(|(_, s)| s != "derive"))
         .and_then(|(.., name)| Origin::try_from_crates_io_name(name))
 }
 

@@ -78,7 +78,7 @@ impl DepsStats {
     }
 
     #[inline]
-    pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
+    #[must_use] pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
         match origin {
             Origin::CratesIo(crate_name) => {
                 self.counts.get(&**crate_name).map(|c| c.counters)
@@ -88,7 +88,7 @@ impl DepsStats {
     }
 
     #[inline]
-    pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
+    #[must_use] pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
         match origin {
             Origin::CratesIo(crate_name) => {
                 self.counts.get(&**crate_name)

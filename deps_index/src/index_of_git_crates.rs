@@ -3,12 +3,12 @@ use util::FxHashSet as HashSet;
 use std::fs;
 use std::path::Path;
 
-pub struct LocalGitCratesIndex {
+pub(crate) struct LocalGitCratesIndex {
     index: HashSet<Origin>,
 }
 
 impl LocalGitCratesIndex {
-    pub fn new(dir: &Path) -> Result<Self, DepsErr> {
+    pub(crate) fn new(dir: &Path) -> Result<Self, DepsErr> {
         let path = dir.join("git_crates.txt");
         let index = if path.exists() {
             match fs::read_to_string(&path) {
@@ -21,15 +21,15 @@ impl LocalGitCratesIndex {
         Ok(Self { index })
     }
 
-    pub fn has(&self, origin: &Origin) -> bool {
+    pub(crate) fn has(&self, origin: &Origin) -> bool {
         self.index.contains(origin)
     }
 
-    pub fn crates(&self) -> impl Iterator<Item = &Origin> {
+    pub(crate) fn crates(&self) -> impl Iterator<Item = &Origin> {
         self.index.iter()
     }
 
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.index.len()
     }
 }

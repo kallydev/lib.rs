@@ -346,7 +346,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
             }
         },
         other => warn!("Unknown reason {other}: {msg:#?} {crate_origin:?}"),
-    };
+    }
     Ok(())
 }
 
@@ -713,7 +713,7 @@ impl Batch<'_> {
         can.then_some(new_deps)
     }
 
-    pub fn take(&mut self) -> Vec<CrateToRun> {
+    pub(crate) fn take(&mut self) -> Vec<CrateToRun> {
         self.already_tried_ver.clear();
         self.links.clear();
         self.batch.drain().map(|(_, v)| v).collect()
@@ -765,7 +765,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     let mut ignored_early = 0;
 
     loop {
-        while let Some(c) = all_crates.next() {
+        for c in &mut *all_crates {
             let Some(v) = c.highest_normal_version() else {
                 continue;
             };
@@ -808,7 +808,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
             if !batch.add(v).await.inspect_err(|e| error!("Error adding to batch {}: {e}", v.name())).unwrap_or(false) {
                 log::trace!("ignored https://lib.rs/compat/{}", v.name());
                 continue;
-            };
+            }
             to_retry.push(v);
 
             if batch.batch.len() < ideal_batch_size {
@@ -1116,7 +1116,7 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alrea
             .and_then(|l| toml::from_str::<Lockfile>(&l).inspect_err(|e| warn!("lock {e}")).ok());
         if let Some(lock) = lock {
             let lockfile_packages = lock.package.into_iter()
-                .filter(|p| p.source.as_deref().map_or(true, |s| s == "registry+https://github.com/rust-lang/crates.io-index"))
+                .filter(|p| p.source.as_deref().is_none_or(|s| s == "registry+https://github.com/rust-lang/crates.io-index"))
                 .filter(|p| !all_ws_crate_names.contains(p.name.as_str()))
                 .take(500);
             for mut p in lockfile_packages {

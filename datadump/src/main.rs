@@ -159,7 +159,7 @@ async fn main() {
                     ParsedFile::Dependencies(f) => {
                         dependencies = Some(f);
                     },
-                };
+                }
 
                 if !indexed_users {
                     if let (Some(crates), Some(crate_owners), Some(teams), Some(users), Some(date_of_file)) = (&crates, &crate_owners, &teams, &users, date_of_file) {
@@ -363,7 +363,7 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
                     let after = dl.iter().filter(|(day, _, _)| (*day <= max_date && *day > end) )
                         .map(|&(_, dl, _)| dl).max().unwrap_or(before * 5 / 4);
                     let max_dl = headroom + before.max(after);
-                    let expected = (before + after)/2;
+                    let expected = u32::midpoint(before, after);
 
                     dl.iter_mut()
                         .filter(move |(day, dl, _)| {

@@ -45,9 +45,9 @@ quick_error! {
             display("missing {}", f)
             from()
         }
-        Parse(err: toml::de::Error) {
+        Parse(err: Box<toml::de::Error>) {
             display("Categories parse error: {}", err)
-            from()
+            from(e: toml::de::Error) -> (Box::new(e))
             source(err)
         }
     }
@@ -127,7 +127,7 @@ impl Categories {
             while let Some(cur) = chars.next() {
                 // look for a:b instead of a::b
                 if cur == ':' && chars.peek().is_some_and(|&c| c == ':') {
-                    chars.next(); // OK, skip second ':'
+                    let _ = chars.next(); // OK, skip second ':'
                     continue;
                 }
                 if cur == '-' || cur.is_ascii_lowercase() || cur.is_ascii_digit() {

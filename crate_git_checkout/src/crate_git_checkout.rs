@@ -417,7 +417,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
 pub fn iter_blobs<E, F>(repo: &Repository, try_start_path: Option<&str>, cb: F) -> Result<(), E>
     where F: FnMut(&str, &Tree<'_>, &str, Blob<'_>) -> Result<(), E>, E: From<Error>
 {
-    let head = repo_head(repo).map_err(Error::from)?;
+    let head = repo_head(repo)?;
     let tree = head.peel_to_tree().map_err(Error::from)?;
     iter_blobs_in_tree(repo, &tree, try_start_path, cb)
 }
@@ -546,9 +546,8 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
         };
         if repo_looks_okay {
             return Ok((repo, false))
-        } else {
-            warn!("Repo at {} is not okay", repo_path.display());
         }
+        warn!("Repo at {} is not okay", repo_path.display());
     }
 
     let mut init_opts = RepositoryInitOptions::new();
@@ -803,7 +802,7 @@ fn repo_head_commit(repo: &Repository) -> Result<Commit<'_>, Error> {
 
 fn repo_head(repo: &Repository) -> Result<Reference<'_>, Error> {
     match repo.head() {
-        Ok(head) => return Ok(head),
+        Ok(head) => Ok(head),
         Err(e) => {
             warn!("repo without head? {e} in {}", repo.path().display());
             for r in ["refs/remotes/origin/HEAD", "HEAD", "FETCH_HEAD", "refs/remotes/origin/main", "refs/heads/main", "refs/heads/master"] {
