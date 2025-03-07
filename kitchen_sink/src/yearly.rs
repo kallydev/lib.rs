@@ -9,6 +9,8 @@ use simple_cache::TempCache;
 use std::collections::hash_map::Entry::{Occupied, Vacant};
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU32;
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 use std::time::Duration;
 use util::{FxHashMap as HashMap, PushInCapacity, SmolStr};
@@ -27,6 +29,9 @@ pub struct AllDownloads {
     by_year: Mutex<ByYearCache>,
     base_path: PathBuf,
     sum_cache: TempCache<AnnualDownloads, u16>,
+    /// stores one year
+    crate_year_cache: DashMap<SmolStr, (u16, [u32; 366]), rustc_hash::FxBuildHasher>,
+    crate_year_cache_size: AtomicU32,
 }
 
 impl RefUnwindSafe for AllDownloads {}
@@ -40,6 +45,8 @@ impl AllDownloads {
             sum_cache: TempCache::new(base_path.join("yearly_downloads"), Duration::ZERO).unwrap(),
             by_year: Mutex::new(HashMap::default()),
             base_path,
+            crate_year_cache_size: AtomicU32::new(0),
+            crate_year_cache: DashMap::with_capacity_and_hasher(0, rustc_hash::FxBuildHasher),
         }
     }
 
@@ -92,6 +99,7 @@ impl AllDownloads {
         if let Ok(year) = self.get_full_year(year) {
             year.par_for_each(|_, mut crate_year| {
                 remove_bot_traffic_noise(&mut crate_year);
+                // TODO: use thread-locals?
                 let summed_days = &mut *summed_days.lock();
                 for (_, days) in crate_year {
                     for (sd, vd) in summed_days.iter_mut().zip(days.0.iter().copied()) {
@@ -106,6 +114,8 @@ impl AllDownloads {
     }
 
     pub fn save(&self) -> Result<(), Error> {
+        self.crate_year_cache_size.store(0, Relaxed);
+        self.crate_year_cache.clear();
         self.sum_cache.save()?;
         let t = self.by_year.try_lock_for(Duration::from_secs(10)).ok_or(Error::Timeout)?;
         for y in t.values() {
@@ -114,13 +124,51 @@ impl AllDownloads {
         Ok(())
     }
 
-    pub fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, remove_sudden_peaks: bool) -> Result<[u32; 366], Error> {
-        let curr_year_data = self.get_crate_year_no_bots(crate_name, curr_year)?.unwrap_or_default();
-        let mut summed_days = [0; 366];
+    #[cold]
+    pub fn cache_size_check(&self, shrink: bool) -> usize {
+        let cap = self.crate_year_cache.capacity();
+        if shrink && self.crate_year_cache.capacity() > 50_000 {
+            let mut n = cap / 7;
+            self.crate_year_cache.retain(|_,_| {
+                n += 1;
+                n % 8 == 0
+            });
+            self.crate_year_cache_size.store((cap / 8) as _, Relaxed);
+            self.crate_year_cache.shrink_to_fit();
+        }
+        cap
+    }
 
-        for (_v, days) in curr_year_data {
-            for (summed, vd) in summed_days.iter_mut().zip(days.0.iter().copied()) {
-                *summed += vd;
+    pub fn summed_year_downloads(&self, crate_name: &str, curr_year: u16, remove_sudden_peaks: bool) -> Result<[u32; 366], Error> {
+        let mut has_cached = false;
+        let mut summed_days;
+        if let dashmap::try_result::TryResult::Present(cached) = self.crate_year_cache.try_get(crate_name) {
+            let (cached_year, cached_days) = &*cached;
+            if *cached_year == curr_year {
+                if !remove_sudden_peaks {
+                    return Ok(*cached_days);
+                }
+                summed_days = *cached_days;
+                has_cached = true;
+            } else {
+                summed_days = [0; 366];
+            }
+        } else {
+            summed_days = [0; 366];
+        }
+
+        if !has_cached {
+            let curr_year_data = self.get_crate_year_no_bots(crate_name, curr_year)?.unwrap_or_default();
+
+            for (_v, days) in curr_year_data {
+                for (summed, vd) in summed_days.iter_mut().zip(days.0.iter().copied()) {
+                    *summed += vd;
+                }
+            }
+
+            let sz = self.crate_year_cache_size.fetch_add(1, Relaxed);
+            if sz < 150_000 {
+                self.crate_year_cache.insert(crate_name.into(), (curr_year, summed_days));
             }
         }
 

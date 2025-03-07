@@ -882,13 +882,16 @@ impl KitchenSink {
         }));
 
         if Instant::now() > deadline {
-            warn!("trending cut short due to deadline");
+            warn!("trending cut short due to deadline; done {}; {} in cache", ratios.len(), self.yearly.cache_size_check(false));
         }
 
         if ratios.is_empty() || stop.load(Relaxed) != 0 {
-            warn!("no trending crates");
+            warn!("no trending crates; done {}; {} in cache", ratios.len(), self.yearly.cache_size_check(false));
             return Ok(Vec::new());
         }
+
+        self.yearly.cache_size_check(true);
+
         sort_top_n_unstable_by(&mut ratios, top_n, |a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
         let split_pos = top_n.min(ratios.len());
         let (top_ratios, rest_ratios) = ratios.split_at_mut(split_pos);
@@ -5375,9 +5378,9 @@ impl KitchenSink {
                 let _ = self.depender_changes.save();
             });
             s.spawn(move |_| {
+                let _ = self.yearly.save();
                 let _ = self.stats_histograms.save();
                 let _ = self.url_check_cache.save();
-                let _ = self.yearly.save();
             });
             s.spawn(move |_| {
                 let _ = self.readme_check_cache.save();
