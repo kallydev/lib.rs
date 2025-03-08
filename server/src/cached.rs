@@ -7,9 +7,7 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::{fs, io};
 
-
 const CACHE_MAGIC_TAG: &[u8; 4] = b"  <c";
-
 
 #[derive(Debug, Clone)]
 pub(crate) enum Page {
@@ -123,8 +121,6 @@ pub(crate) fn cache_file_name_for_origin(origin: &Origin) -> String {
         },
     }
 }
-
-
 
 #[derive(Debug)]
 pub(crate) enum Purge {

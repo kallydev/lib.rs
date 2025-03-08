@@ -1,6 +1,5 @@
 use crate::index::{ArcDepSetInterned, Dep, DepNameVersionSym, DepQuery, DepSetInterned, ICrate, Index, MiniVer};
 use crate::{CratesIoIndexLookup, DepsErr, IVersion, Origin};
-use util::FxHashMap as HashMap;
 use crates_index::{Crate, Version};
 use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};
 use log::info;
@@ -8,7 +7,7 @@ use rayon::prelude::*;
 use semver::VersionReq;
 use std::time::Instant;
 use triomphe::Arc;
-use util::{CowAscii, FxHashMap, FxHashSet, PushString, SmolStr};
+use util::{CowAscii, FxHashMap as HashMap, FxHashMap, FxHashSet, PushString, SmolStr};
 
 pub type DepInfMap = HashMap<SmolStr, (AddDepsAs, MiniVer)>;
 
@@ -78,21 +77,19 @@ impl DepsStats {
     }
 
     #[inline]
-    #[must_use] pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
+    #[must_use]
+    pub fn crates_io_dependents_stats_of(&self, origin: &Origin) -> Option<RevDependenciesCounters> {
         match origin {
-            Origin::CratesIo(crate_name) => {
-                self.counts.get(&**crate_name).map(|c| c.counters)
-            },
+            Origin::CratesIo(crate_name) => self.counts.get(&**crate_name).map(|c| c.counters),
             _ => None,
         }
     }
 
     #[inline]
-    #[must_use] pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
+    #[must_use]
+    pub fn crates_io_full_dependents_stats_of(&self, origin: &Origin) -> Option<&RevDependencies> {
         match origin {
-            Origin::CratesIo(crate_name) => {
-                self.counts.get(&**crate_name)
-            },
+            Origin::CratesIo(crate_name) => self.counts.get(&**crate_name),
             _ => None,
         }
     }
@@ -281,7 +278,7 @@ impl Index {
         let start = Instant::now();
 
         let mut deps_count = 0;
-        let mut counts = HashMap::with_capacity_and_hasher(total/2, Default::default());
+        let mut counts = HashMap::with_capacity_and_hasher(total / 2, Default::default());
         for (parent_name, deps) in crates {
             for (sym, (depinf, semver)) in deps {
                 deps_count += 1;
@@ -393,7 +390,6 @@ impl CompactStringSet {
             .into_iter().flat_map(|s| s.split('\0'))
     }
 }
-
 
 #[test]
 fn compact_str() {

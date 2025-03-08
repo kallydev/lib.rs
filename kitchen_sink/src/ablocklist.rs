@@ -1,9 +1,8 @@
-use log::warn;
 use crate::CrateOwner;
-use util::FxHashMap as HashMap;
+use log::warn;
 use std::io;
 use std::path::Path;
-use util::{CowAscii, SmolStr};
+use util::{CowAscii, FxHashMap as HashMap, SmolStr};
 
 #[derive(Debug, Clone)]
 pub enum ABlockReason {
@@ -57,10 +56,7 @@ impl ABlockList {
         let list = std::fs::read_to_string(path)?;
         let (by_lc_github_login, by_lc_github_id) = Self::parse_list(&list)?;
 
-        Ok(Self {
-            by_lc_github_login,
-            by_lc_github_id,
-        })
+        Ok(Self { by_lc_github_login, by_lc_github_id })
     }
 
     #[must_use]

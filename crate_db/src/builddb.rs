@@ -1,16 +1,15 @@
-use util::SmolStr;
-use util::FxHashMap as HashMap;
 use log::{error, info};
-use std::sync::LazyLock as Lazy;
 use parking_lot::Mutex;
 use parse_cfg::Target;
+use rayon::prelude::*;
 use rich_crate::Origin;
 use rusqlite::*;
 use semver::Version as SemVer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::Path;
-use rayon::prelude::*;
+use std::sync::LazyLock as Lazy;
+use util::{FxHashMap as HashMap, SmolStr};
 
 // Templates for some common platform's cfgs to include deps that are likely to be relevant
 static LINUX_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
@@ -59,8 +58,8 @@ static MACOS_PROPS: Lazy<HashMap<&str, &[&str]>> = Lazy::new(|| [
     ("unix", &[""]),
 ].into_iter().collect());
 
-
-#[must_use] pub fn is_compat_relevant_target(t: &str) -> bool {
+#[must_use]
+pub fn is_compat_relevant_target(t: &str) -> bool {
     let Ok(t) = Target::parse_ref(t) else { return false };
     [&LINUX_PROPS, &WINDOWS_PROPS, &MACOS_PROPS].into_iter().any(move |props| {
         t.eval(move |k, v| {
@@ -125,18 +124,19 @@ impl CompatRanges {
             &mut self.bad
         }
         .entry(rustc_minor_ver)
-            .and_modify(|existing_compat| {
-                if new_compat.is_better(&existing_compat.0) {
-                    *existing_compat = (new_compat, reason.take());
-                } else {
-                    modified = false;
-                }
-            })
-            .or_insert((new_compat, reason));
+        .and_modify(|existing_compat| {
+            if new_compat.is_better(&existing_compat.0) {
+                *existing_compat = (new_compat, reason.take());
+            } else {
+                modified = false;
+            }
+        })
+        .or_insert((new_compat, reason));
         modified
     }
 
-    #[must_use] pub fn compat_data_for_rustc(&self, rustc_version: RustcMinorVersion) -> Option<(Compat, Option<&str>)> {
+    #[must_use]
+    pub fn compat_data_for_rustc(&self, rustc_version: RustcMinorVersion) -> Option<(Compat, Option<&str>)> {
         match (self.ok.get(&rustc_version), self.bad.get(&rustc_version)) {
             (Some((ok, ok_reason)), Some((bad, bad_reason))) => {
                 Some(if ok.is_better(bad) {
@@ -224,7 +224,7 @@ impl CompatRanges {
         self.ok.keys().copied().chain(self.bad.keys().copied())
     }
 
-    pub fn all_ok_likely_rustc_versions(&self) -> impl Iterator<Item=RustcMinorVersion> + '_ {
+    pub fn all_ok_likely_rustc_versions(&self) -> impl Iterator<Item = RustcMinorVersion> + '_ {
         self.ok.iter().filter(|(_, c)| c.0 != Compat::MaybeWorks).map(|(&v, _)| v)
     }
 }
@@ -283,7 +283,8 @@ impl Compat {
         matches!(self, Self::VerifiedWorks | Self::ProbablyWorks | Self::MaybeWorks)
     }
 
-    #[must_use] pub fn certainity(&self) -> u8 {
+    #[must_use]
+    pub fn certainity(&self) -> u8 {
         match self {
             Self::VerifiedWorks => 9,
             Self::DefinitelyIncompatible => 8,
@@ -299,7 +300,7 @@ impl Compat {
     #[must_use]
     pub fn is_better(&self, other: &Self) -> bool {
         (self.successful() && !other.successful() && self.certainity() > 0) ||
-        (self.successful() == other.successful() && self.certainity() > other.certainity())
+            (self.successful() == other.successful() && self.certainity() > other.certainity())
     }
 
     #[must_use]
@@ -528,7 +529,6 @@ impl BuildDb {
         }).collect())
     }
 
-
     pub fn set_compat_multi(&self, rows: &[SetCompatMulti<'_>]) -> Result<()> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -652,7 +652,7 @@ impl ClippyDb {
         let mut get = conn.prepare_cached(r"SELECT cr.count, cr.code, cr.msg FROM clippy_results cr JOIN crates c USING (id) WHERE c.origin = ?")?;
         let rows = get.query_map((origin_str,), |row| {
             Ok(ClippyResult {
-                count:  row.get(0)?,
+                count: row.get(0)?,
                 code: row.get_ref(1)?.as_str()?.into(),
                 msg: row.get(2)?,
             })

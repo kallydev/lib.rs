@@ -1,9 +1,9 @@
-use crate::{base_urls_fallback, make_link_fixer, render_maybe_markdown_paragraph, templates, Page, Renderer, SmolStr, Urler};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
-use cargo_toml::features::{Feature, Features, Kind, Resolver};
+use crate::{Page, Renderer, SmolStr, Urler, base_urls_fallback, make_link_fixer, render_maybe_markdown_paragraph, templates};
 use cargo_toml::Manifest;
+use cargo_toml::features::{Feature, Features, Kind, Resolver};
 use rich_crate::Repo;
 use std::borrow::Cow;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use kitchen_sink::{Cfg, CratesIndexVersion, Index, KitchenSink, KitchenSinkErr, Target};
 use log::error;
@@ -301,7 +301,7 @@ impl<'a> FeaturesPageCollector<'a> {
             preface,
             deps_preface,
             has_items_enabled_by_features,
-            all_deps
+            all_deps,
         })
     }
 
@@ -428,9 +428,8 @@ impl<'a> FeaturesPageCollector<'a> {
                         break;
                     }
                     let Some(krate) = more_crates.get(&s.origin) else { continue };
-                    let extra_comment = krate.detailed_features()
-                        .and_then(|f| {
-                            f.features.iter() // comments from other crate's deps are too disconnected
+                    let extra_comment = krate.detailed_features().and_then(|f| {
+                        f.features.iter() // comments from other crate's deps are too disconnected
                                 .filter(|f| !f.comment.is_empty() && f.comment != feature.f.key && f.key != "default")
                                 .filter(|&f| {
                                     // comment for a feature when setting multiple features makes it weird
@@ -440,7 +439,7 @@ impl<'a> FeaturesPageCollector<'a> {
                                 })
                                 .map(|f| f.comment.as_str())
                                 .find(|&c| unique_comments.insert(c))
-                        });
+                    });
                     if let Some(extra_comment) = extra_comment {
                         feature.comment_for_dep = Some((s.crate_name, extra_comment));
                         break;
@@ -560,10 +559,10 @@ impl<'a> FeaturesPage<'a> {
 
         // find de-facto "all" feature
         let mut changed = false;
-        let num_features = features.len()/2;
+        let num_features = features.len() / 2;
         // rev because last max wins
         if let Some(biggest) = features.iter_mut().rev().max_by_key(|f| f.f.enables_features.len()) {
-            if biggest.order >= Order::OtherExplicit && biggest.f.enables_features.len() > 5.max(num_features/2) {
+            if biggest.order >= Order::OtherExplicit && biggest.f.enables_features.len() > 5.max(num_features / 2) {
                 biggest.order = Order::Full;
                 changed = true;
             }
@@ -686,7 +685,7 @@ impl<'a> ActionsCombined<'a> {
             self.deps.iter()
                 .filter(|&ac| !ac.comment.is_empty())
                 .min_by_key(|&ac| ac.comment_from_crate)
-                .map(|ac| (ac.comment, if ac.comment_from_crate || self.deps.len() > 1 {Some(ac.dep.crate_name)} else {None}))
+                .map(|ac| (ac.comment, if ac.comment_from_crate || self.deps.len() > 1 { Some(ac.dep.crate_name) } else { None }))
         } else {
             None
         }
@@ -745,7 +744,7 @@ impl<'a> FeaturesPage<'a> {
 
             let can_enable_default = s.has_no_default_features &&
                 ((action.dep_features.contains("default") && !s.unconditional_features.contains("default")) ||
-                 (!action.is_conditional && s.conditional_features.contains("default")));
+                    (!action.is_conditional && s.conditional_features.contains("default")));
             let default_features = can_enable_default && !s.target_crate_default_features.is_empty();
 
             let acdep = ACDep {
@@ -813,13 +812,14 @@ impl<'a> FeaturesPage<'a> {
         } else {
             out.iter_mut().for_each(|dc| {
                 // stable sort. already sorted by key. put optional and build last
-                dc.deps.sort_by(|a,b| {
+                dc.deps.sort_by(|a, b| {
                     // comment at the end
-                    a.is_conditional.cmp(&b.is_conditional)
-                    .then_with(move || (a.dep.normal_dep_kind != Kind::Normal).cmp(&(b.dep.normal_dep_kind != Kind::Normal)))
+                    a.is_conditional
+                        .cmp(&b.is_conditional)
+                        .then_with(move || (a.dep.normal_dep_kind != Kind::Normal).cmp(&(b.dep.normal_dep_kind != Kind::Normal)))
                 });
             });
-            out.sort_by(|a,b| {
+            out.sort_by(|a, b| {
                 // with comments last to avoid breaking the flow
                 a.show_comment.cmp(&b.show_comment)
                     // if features are first, it's unclear how they apply to no-features crates

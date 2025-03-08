@@ -1,4 +1,3 @@
-use util::FxHashMap as HashMap;
 use heck::AsKebabCase;
 use itertools::Itertools;
 use log::error;
@@ -6,7 +5,7 @@ use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::{fs, io};
-use util::{smol_fmt, SmolStr};
+use util::{FxHashMap as HashMap, SmolStr, smol_fmt};
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -24,12 +23,16 @@ impl Synonyms {
             let replace = SmolStr::from(cols.next().ok_or_else(fail)?);
             let score: u8 = cols.next().and_then(|p| p.parse().ok()).ok_or_else(fail)?;
             match mapping.entry(find) {
-                Entry::Occupied(mut e) => if e.get().1 < score {
-                    error!("duplicate synonym {l} and {}", e.get().0);
-                    needs_fixing = true;
+                Entry::Occupied(mut e) => {
+                    if e.get().1 < score {
+                        error!("duplicate synonym {l} and {}", e.get().0);
+                        needs_fixing = true;
+                        e.insert((replace, score));
+                    }
+                },
+                Entry::Vacant(e) => {
                     e.insert((replace, score));
                 },
-                Entry::Vacant(e) => { e.insert((replace, score)); }
             }
         }
         if cfg!(debug_assertions) {

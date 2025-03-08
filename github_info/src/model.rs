@@ -8,7 +8,7 @@ pub enum UserType {
 }
 
 use serde::de::{Deserializer, Visitor};
-use serde::{de, Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer, de};
 use std::fmt;
 
 /// Case-insensitive enum

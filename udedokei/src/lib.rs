@@ -1,6 +1,6 @@
-use util::FxHashMap as HashMap;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
+use util::FxHashMap as HashMap;
 
 pub use synscrape;
 

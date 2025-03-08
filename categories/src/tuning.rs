@@ -2,11 +2,10 @@
 #![allow(clippy::unreadable_literal)]
 
 use crate::CATEGORIES;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use log::{debug, trace};
-use std::collections::hash_map::Entry;
 use std::collections::BTreeMap;
-use util::{sort_top_n_unstable_by, SmolStr};
+use std::collections::hash_map::Entry;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, sort_top_n_unstable_by};
 
 /// If one is present, adjust score of a category
 ///

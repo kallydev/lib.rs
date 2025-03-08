@@ -1,14 +1,14 @@
-use util::FxHashSet as HashSet;
 use cargo_toml::Manifest;
 use chrono::{DateTime, Utc};
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
 use itertools::Itertools;
-use kitchen_sink::{comparator::Report, CResult, CrateVersion, DepsStats, Edition, KitchenSink, MaintenanceStatus, RichCrate, RichCrateVersion, RichDep, VersionReq, Warning};
+use kitchen_sink::comparator::Report;
+use kitchen_sink::{CResult, CrateVersion, DepsStats, Edition, KitchenSink, MaintenanceStatus, RichCrate, RichCrateVersion, RichDep, VersionReq, Warning};
 use log::error;
 use rich_crate::ManifestExt;
 use semver::{Op, Version as SemVer};
 use std::collections::BTreeSet;
-use util::SmolStr;
+use util::{FxHashSet as HashSet, SmolStr};
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<(HashSet<Warning>, Option<Report>)> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {

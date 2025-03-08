@@ -1,9 +1,9 @@
-use util::error::IntoIoError;
 use actix_web::web::Bytes;
 use futures::channel::mpsc;
 use futures::sink::SinkExt;
 use futures::{Future, Stream};
 use std::io;
+use util::error::IntoIoError;
 
 pub struct Writer<T: 'static, E: 'static> {
     sender: mpsc::Sender<Result<T, E>>,

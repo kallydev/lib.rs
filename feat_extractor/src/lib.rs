@@ -27,8 +27,8 @@ use stopwords::COND_STOPWORDS;
 use crate::stopwords::KEYWORD_STOPWORDS;
 use std::fmt;
 
-pub mod stopwords;
 pub mod clippy_codes;
+pub mod stopwords;
 
 pub mod wlita;
 
@@ -326,7 +326,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                         // too long for a keyword
                         Either::Right(
                             // don't include '-', because it breaks e-mail etc.
-                            word.split(['_','/','\\','\'',':','&','#','*','@','<','>'])
+                            word.split(['_', '/', '\\', '\'', ':', '&', '#', '*', '@', '<', '>'])
                                 .map(|w| w.trim_matches('-'))
                                 .filter(|w| !w.is_empty())
                                 .map(move |w| (w, kw)))
@@ -467,7 +467,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                 let s_orig = smol_fmt!("{prev_prev}-{prev}-{w}");
                 let long_words = if let Some((synonym, similarity)) = tag_synonyms.get(&s_orig) {
                     let similarity = similarity.powi(2); // force it to pick one or the other
-                    [Some((synonym.into(), similarity)), Some((s_orig, 1.-similarity))]
+                    [Some((synonym.into(), similarity)), Some((s_orig, 1. - similarity))]
                 } else {
                     [Some((s_orig, 1.)), None]
                 };
@@ -493,7 +493,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                     let s = smol_fmt!("{prev_prev}-{prev}");
                     let pairs = if let Some((synonym, similarity)) = tag_synonyms.get(&s) {
                         let similarity = similarity.powi(2);
-                        [Some((synonym.into(), similarity)), Some((s, 1.-similarity))]
+                        [Some((synonym.into(), similarity)), Some((s, 1. - similarity))]
                     } else {
                         [Some((s, 1.)), None]
                     };
@@ -559,9 +559,9 @@ fn chop3words(s: &str) -> &str {
 
 fn popular_keyword_weight(pop: u32) -> f32 {
     if pop < 20 {
-        (10+pop) as f32 / 30.
+        (10 + pop) as f32 / 30.
     } else if pop > 1000 {
-        2000_f32.sqrt() / ((1000+pop) as f32).sqrt()
+        2000_f32.sqrt() / ((1000 + pop) as f32).sqrt()
     } else {
         1.
     }
@@ -762,9 +762,11 @@ pub fn is_squatspam(k: &RichCrateVersion) -> Option<&'static str> {
     }
     if let Some(readme) = k.readme() {
         match &readme.markup {
-            Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => if is_reserved_boilerplate_text(s) {
-                return Some("reserved-readme");
-            }
+            Markup::Html(s) | Markup::Markdown(s) | Markup::AsciiDoc(s) | Markup::Rst(s) => {
+                if is_reserved_boilerplate_text(s) {
+                    return Some("reserved-readme");
+                }
+            },
         }
     }
 
@@ -919,8 +921,7 @@ impl Weight {
 
         if self.sources.contains(Sources::DERIVED) && !other.sources.contains(Sources::DERIVED) && other.sources.visible() {
             self.sources.remove(Sources::DERIVED);
-        }
-        else if other.sources.contains(Sources::DERIVED) && !self.sources.contains(Sources::DERIVED) && self.sources.visible() {
+        } else if other.sources.contains(Sources::DERIVED) && !self.sources.contains(Sources::DERIVED) && self.sources.visible() {
             other.sources.remove(Sources::DERIVED);
         }
 
@@ -934,8 +935,7 @@ impl Weight {
     pub fn combined_score(&self) -> f32 {
         const MAX_SCORE: i8 = 15;
         let src_num = (self.sources & !Sources::DERIVED).bits().count_ones() as i8;
-        let score =
-            if src_num > 1 { 3 } else { -1 } +
+        let score = if src_num > 1 { 3 } else { -1 } +
             if src_num > 2 { src_num } else { 0 } +
             if self.sources.contains(Sources::KEYWORDS) { 14 } else { -1 } +
             if self.sources.contains(Sources::DESCRIPTION) { 7 } else { 0 } +
@@ -973,7 +973,6 @@ impl KeywordBag {
             k.combine(kw);
         }).or_insert(kw);
     }
-
 }
 
 impl fmt::Debug for KeywordBag {
@@ -1024,7 +1023,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
         all_phrases.push((k, Weight::new(0.8, false, Sources::DESCRIPTION)));
     }
 
-    let name_spaces = package.name.chars().map(|c| if !c.is_ascii_whitespace() {c} else {' '}).collect::<String>();
+    let name_spaces = package.name.chars().map(|c| if !c.is_ascii_whitespace() { c } else { ' ' }).collect::<String>();
     all_phrases.push((name_spaces.as_str(), Weight::new(1.0f32, false, Sources::DESCRIPTION)));
 
     if let Some(s) = package.description() {
@@ -1281,7 +1280,7 @@ pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywor
     let norm = all.get(0).map_or(1., |(_, kw)| kw.combined_score());
     let others = all.get(1).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.2)
         .min(all.get(2).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.5));
-    let norm = (norm*0.33).max(others).min(norm);
+    let norm = (norm * 0.33).max(others).min(norm);
 
     let mut out_visible = Vec::with_capacity(all.len().min(65));
     let mut out_invisible = Vec::with_capacity(all.len().min(65));

@@ -287,7 +287,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
     if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
         return Ok(());
     }
-    let Some((crate_origin, crate_version)) = msg.package_id().and_then(|(n,v)| Some((Origin::from_crates_io_name(n), SemVer::parse(v).ok()?))) else {
+    let Some((crate_origin, crate_version)) = msg.package_id().and_then(|(n, v)| Some((Origin::from_crates_io_name(n), SemVer::parse(v).ok()?))) else {
         warn!("msg without package_id {msg:?}");
         return Ok(());
     };
@@ -373,8 +373,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
         "trivial_casts" => {
             if message.ends_with("_t`") || message.contains("::os::") {
                 code.push_str(" ffi");
-            }
-            else if message.contains("Box<dyn") {
+            } else if message.contains("Box<dyn") {
                 code.push_str(" dyn");
             }
         },
@@ -391,7 +390,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             if message.contains("is assigned to, but never used") {
                 code.push_str(" assign");
             }
-        }
+        },
         "unused_must_use" => {
             if message.contains("Result`") {
                 code.push_str(" res");
@@ -400,7 +399,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             } else if message.contains("::from_raw") {
                 code.push_str(" raw");
             }
-        }
+        },
         "unsafe_code" => {
             if let Some(ty) = message.strip_prefix("implementation of an `unsafe` ") {
                 code.push(' ');
@@ -471,7 +470,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
                 message.push_str("clippy^msrv");
                 if let Some(s) = span {
                     message.push(' ');
-                    message.push_str(s.split_once(['(', '[', '{', '.']).map(|(s,_)| s).unwrap_or(s));
+                    message.push_str(s.split_once(['(', '[', '{', '.']).map(|(s, _)| s).unwrap_or(s));
                 }
             }
         },
@@ -495,8 +494,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             // &mut String arg is reasonable, even where &mut str would do
             if message.contains("`&mut ") && !message.contains("`&mut Box") {
                 code.push_str(if message.contains("&mut Vec") { " mutvec" } else { " mut" });
-            }
-            else if message.contains("`&Vec") {
+            } else if message.contains("`&Vec") {
                 code.push_str(" vec");
             }
         },
@@ -660,7 +658,7 @@ impl Batch<'_> {
                         .take(try_size)
                         .collect();
                     candidates.sort_by_key(|c| c.0);
-                    candidates.truncate(try_size/2);
+                    candidates.truncate(try_size / 2);
 
                     for (_, parent) in candidates {
                         let res = self_mut.borrow_mut().add_one(parent).await;
@@ -740,7 +738,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
     docker.set_env("CFLAGS", "-O0");
     docker.set_env("CXXFLAGS", "-O0");
 
-// note which crates failed to build, and avoid adding them to batches in the future
+    // note which crates failed to build, and avoid adding them to batches in the future
 
     docker.build(&format!("{DOCKERFILE_COMMON}\n{DOCKERFILE}"))?;
     let mut batch = Batch {
@@ -794,7 +792,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         }
 
         // maybe it'll group related crates together?
-        todo.sort_by(|a,b| a.name().cmp(b.name()));
+        todo.sort_by(|a, b| a.name().cmp(b.name()));
 
         if crate::out_of_disk_space() {
             error!("Stopping early due to disk space");
@@ -821,7 +819,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
                 to_retry.clear();
             } else {
                 to_retry.shuffle(&mut batch.rng);
-                to_retry.truncate(to_retry.len()/2);
+                to_retry.truncate(to_retry.len() / 2);
                 for v in &to_retry {
                     debug!("will retry {}@{}", v.name(), v.version());
                 }
@@ -930,7 +928,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
 fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clippy_db: &ClippyDb, build_db: &BuildDb, built_versions: &mut HashMap<SmolStr, SemVer>) -> Result<(), anyhow::Error> {
     if by_crate.is_empty() {
         error!("All crates in the batch have failed, there are no results");
-        return Ok(())
+        return Ok(());
     }
     let mut compat = Vec::new();
     for ((origin, ver), res) in by_crate {
@@ -941,7 +939,7 @@ fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clipp
                     ver,
                     rustc_version,
                     compat: Compat::VerifiedWorks,
-                    reason: "clippy"
+                    reason: "clippy",
                 });
                 built_versions.insert(origin.package_name_icase().into(), ver.clone());
             } else {
@@ -1036,7 +1034,6 @@ fn rewrite_dep_cargo_toml(crates: &KitchenSink, in_dir: &Path) -> Result<bool, a
         t.dev_dependencies = Default::default();
     }
 
-
     if let Some(package) = &mut manifest.package {
         package.resolver = None;
         package.default_run = None;
@@ -1086,7 +1083,7 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alrea
         Ok::<_, anyhow::Error>((c, host_dir, subdir))
     })).await.context("Can't get crate tarballs for a ws")?;
 
-    let all_ws_crate_names = crates.iter().map(|(c, _, _)| c.krate.name()).collect::<HashSet<_>>();
+    let all_ws_crate_names = crates.iter().map(|(c, ..)| c.krate.name()).collect::<HashSet<_>>();
 
     let mut members = String::new();
     let mut patches = String::new();
@@ -1139,7 +1136,6 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alrea
                     },
                 }
             }
-
         }
     }
 

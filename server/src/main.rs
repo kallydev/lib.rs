@@ -3,22 +3,20 @@ use crate::writer::writer;
 use actix_web::dev::Url;
 use actix_web::guard::fn_guard;
 use actix_web::http::header::HeaderValue;
-use actix_web::http::{header, StatusCode};
-use actix_web::{middleware, web, App, HttpRequest, HttpResponse, HttpServer};
-use util::FxHashMap as HashMap;
-use anyhow::{anyhow, Context};
+use actix_web::http::{StatusCode, header};
+use actix_web::{App, HttpRequest, HttpResponse, HttpServer, middleware, web};
+use anyhow::{Context, anyhow};
 use arc_swap::ArcSwap;
 use blocking::block_in_place;
 #[cfg(feature = "cap-alloc")]
 use cap::Cap;
-use categories::{Category, CATEGORIES};
+use categories::{CATEGORIES, Category};
 use chrono::prelude::*;
-use futures::future::{try_join_all, Future, FutureExt};
+use futures::future::{Future, FutureExt, try_join_all};
 use kitchen_sink::filter::ImageOptimAPIFilter;
-use kitchen_sink::{running, stop, stopped, ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop};
+use kitchen_sink::{ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop, running, stop, stopped};
 use locale::Numeric;
 use log::{debug, error, info, warn};
-use std::sync::LazyLock as Lazy;
 use render_readme::{Highlighter, Markup, Renderer};
 use repo_url::SimpleRepo;
 use search_index::{CrateSearchIndex, QueryType};
@@ -27,18 +25,18 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock as Lazy};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, io};
 use svg_render::SvgRenderer;
 use tokio::runtime::Handle;
 use tokio::time::timeout;
-use urlencoding::{decode, Encoded};
-use util::CowAscii;
+use urlencoding::{Encoded, decode};
+use util::{CowAscii, FxHashMap as HashMap};
 
+mod cached;
 mod cdn;
 mod writer;
-mod cached;
 use cached::*;
 mod renderlock;
 use renderlock::*;
@@ -232,7 +230,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let server = HttpServer::new({
         let state = state.clone(); // not arc!
         move || {
-        App::new()
+            App::new()
             .app_data(state.clone())
             .app_data(web::FormConfig::default().limit(10_000_000))
             .wrap(middleware::Compress::default())
@@ -284,7 +282,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
             .route("/crates/{crate}/info/refs", web::get().to(handle_git_clone))
             .service(actix_files::Files::new("/", &public_document_root).disable_content_disposition())
             .default_service(web::route().to(default_handler))
-    }})
+        }
+    })
     .bind("127.0.0.1:32531")
     .expect("Can not bind to 127.0.0.1:32531")
     .shutdown_timeout(1);
@@ -359,11 +358,13 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     minify_html(&mut page);
 
     mark_server_still_alive(state);
-    Ok(Some(HttpResponse::Ok()
-        .content_type("text/html;charset=UTF-8")
-        .insert_header((header::CACHE_CONTROL, "public, max-age=7200, stale-while-revalidate=604800, stale-if-error=86400"))
-        .no_chunking(page.len() as u64)
-        .body(page)))
+    Ok(Some(
+        HttpResponse::Ok()
+            .content_type("text/html;charset=UTF-8")
+            .insert_header((header::CACHE_CONTROL, "public, max-age=7200, stale-while-revalidate=604800, stale-if-error=86400"))
+            .no_chunking(page.len() as u64)
+            .body(page),
+    ))
 }
 
 async fn handle_libs_redir(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -529,7 +530,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             })).await.unwrap()
         };
         return Ok(if show_crate {
-            let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() {"/"} else {""}, subpage_suffix.unwrap_or_default());
+            let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() { "/" } else { "" }, subpage_suffix.unwrap_or_default());
             HttpResponse::PermanentRedirect().insert_header((header::LOCATION, url)).finish()
         } else {
             HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}&f=1", Encoded(fallback_query)))).finish()
@@ -607,7 +608,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
         SortOrder::Popularity => "_pop",
         SortOrder::Recency => "_new",
     };
-    let kind = if !atom_feed {"html"} else {"xml"};
+    let kind = if !atom_feed { "html" } else { "xml" };
 
     let stale = is_bot(&req);
     let mut cache_time = if atom_feed { 3600 } else { 1800 };
@@ -835,7 +836,8 @@ async fn make_og_svg(req: HttpRequest) -> Result<((String, String), Vec<u8>), Se
         let mut svg = Vec::with_capacity(2048);
         front_end::render_svg_preview(&mut svg, &k, &owners)?;
         Ok(svg)
-    }).await?;
+    })
+    .await?;
 
     let link_header1 = format!("<https://lib.rs/crates/{}>; rel=\"alternate\"", Encoded(crate_name));
     let link_header2 = format!("<https://lib.rs/og/c/{}.svg>; rel=\"canonical\"", Encoded(crate_name));
@@ -852,7 +854,8 @@ async fn handle_compat(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_compat_page(&mut page, all, &crates).await?;
         Ok(page)
-    }).await?;
+    })
+    .await?;
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "no-cache"))
@@ -868,7 +871,8 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_debug_page(&mut page, &crates, &origin).await?;
         Ok(page)
-    }).await?;
+    })
+    .await?;
     Ok(HttpResponse::Ok()
         .content_type("text/html;charset=UTF-8")
         .insert_header((header::CACHE_CONTROL, "no-cache"))
@@ -879,7 +883,7 @@ async fn handle_debug(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 async fn handle_status(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     #[cfg(feature = "cap-alloc")]
-    let allocated = ALLOCATOR.allocated()/1_000_000;
+    let allocated = ALLOCATOR.allocated() / 1_000_000;
     #[cfg(not(feature = "cap-alloc"))]
     let allocated = 0;
 
@@ -933,11 +937,13 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         Err(e) => {
             debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
-        }
+        },
     };
     debug!("author page for {login:?}");
     if !aut.github.login.eq_ignore_ascii_case(login) {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect()
+            .insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login))))
+            .finish());
     }
 
     let crates = state.crates.load();
@@ -1015,7 +1021,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         },
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::PermanentRedirect()
+            .insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login))))
+            .finish());
     }
 
     let crates = state.crates.load();
@@ -1031,7 +1039,9 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         if let Some(gh) = author_by_crate_name(login, state).await {
             return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
         }
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect()
+            .insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login))))
+            .finish());
     }
 
     let cache_file_name = format!("@{login}.dash{}.html", if atom_feed { "xml" } else { "" });
@@ -1151,7 +1161,8 @@ async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::D
     let dl = rt_run_timeout(&state.clone().rt, "api dl", 30, async move {
         let kitchen_sink = state.crates.load();
         kitchen_sink.recent_downloads_by_version(&origin).await.map_err(anyhow::Error::from)
-    }).await?;
+    })
+    .await?;
     let dl = dl.into_iter().map(|(k, v)| (k.to_semver().to_string(), v)).collect();
     Ok(web::Json(dl))
 }
@@ -1179,7 +1190,8 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
         return render_404_page(state, crate_name, "crate").await
     };
     let state = state.clone();
-    Ok(serve_page(Some(&req),
+    Ok(serve_page(
+        Some(&req),
         rt_run_timeout(&state.clone().rt, "revpage", 30, async move {
             let crates = state.crates.load();
             let ver = crates.rich_crate_version_async(&origin).await?;
@@ -1204,7 +1216,7 @@ async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerErr
     Ok(serve_page(Some(&req), with_file_cache(state, "_new_.html", 600, false, render_new_trending(state.clone(), 600), Purge::Trending).await?))
 }
 
-fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn Future<Output=Result<Rendered, anyhow::Error>> + Send + 'static>> {
+fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
     let deadline = Instant::now() + Duration::from_secs(59);
     run_timeout("trendpage", 60, async move {
         let crates = state.crates.load();
@@ -1295,7 +1307,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         }
     });
 
-    let rendered = match timeout(Duration::from_secs(if allow_stale {13} else {8}), generate_spawned).await {
+    let rendered = match timeout(Duration::from_secs(if allow_stale { 13 } else { 8 }), generate_spawned).await {
         Ok(res) => match res.map_err(KitchenSinkErr::from)? {
             Ok(rendered) => rendered,
             Err(err) => {
@@ -1307,7 +1319,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         },
         Err(elapsed) => {
             warn!("{cache_file_name} is slow to generate {elapsed:?}");
-            return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into())
+            return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into());
         },
     };
 
@@ -1368,7 +1380,7 @@ impl ServerState {
                 if let Some(p) = url.reviews(o) { urls.push(format!("https://lib.rs{p}")); }
                 if let Some(p) = url.all_versions(o) { urls.push(format!("https://lib.rs{p}")); }
                 urls
-            }
+            },
         };
         let _ = cdn.purge(&files).await.map_err(|e| log::error!("{e}"));
     }
@@ -1414,8 +1426,9 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                             last_modified: p.last_modified,
                             cache_time: Some(p.cache_time),
                             content_encoding: p.enc,
-                        }.write_serialized_cache(&cache_file)?;
-                    }
+                        }
+                        .write_serialized_cache(&cache_file)?;
+                    },
                     Ok(Rendered { .. }) => {
                         warn!("Refresh of {} bailed out after {}ms  <{purge:?}>", cache_file.display(), start.elapsed().as_millis() as u32);
                         should_purge_now = false;
@@ -1449,10 +1462,13 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
 
 #[inline(never)]
 async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool, RichCrate, ArcRichCrateVersion), KitchenSinkErr> {
-    let ((bans, all), ver) = futures::try_join!(async move {
-        let all = crates.rich_crate_async(origin).await?;
-        Ok((crates.crate_blocklist_actions(all.origin()).await, all))
-    }, crates.rich_crate_version_async(origin))?;
+    let ((bans, all), ver) = futures::try_join!(
+        async move {
+            let all = crates.rich_crate_async(origin).await?;
+            Ok((crates.crate_blocklist_actions(all.origin()).await, all))
+        },
+        crates.rich_crate_version_async(origin)
+    )?;
 
     let (matches, actions) = bans;
     let redir = matches && actions.iter().all(|a| a.is_redirect());
@@ -1525,7 +1541,8 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
             return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), cdn_cache: false, enc: None, cache_time: 0, refresh: false, last_modified: None });
         }
 
-        let last_modified = Some(all.most_recent_release()); drop(all);
+        let last_modified = Some(all.most_recent_release());
+        drop(all);
         let mut page: Vec<u8> = Vec::with_capacity(60000);
         front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
         minify_html(&mut page);
@@ -1585,7 +1602,8 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         } else {
             Ok((query, None))
         }
-    })).await??;
+    }))
+    .await??;
 
     Ok(if let Some(page) = page {
         HttpResponse::Ok()
@@ -1619,7 +1637,7 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
 
     let last_modified_secs = last_modified.map_or(0, |l| Utc::now().signed_duration_since(l).num_seconds().max(0) as u32);
     // if no updates for a year, don't expect more, and keep old page cached for longer
-    let extra_time = if last_modified_secs < 3600*24*365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
+    let extra_time = if last_modified_secs < 3600 * 24 * 365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
     let cache_time = cache_time.max(extra_time);
 
     let etag = status.is_success().then(|| {
@@ -1712,7 +1730,8 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     // https://www.youtube.com/watch?v=IKICKcMU3MU
     if q.starts_with("twitter") {
         return Ok(HttpResponse::PermanentRedirect()
-            .insert_header((header::LOCATION, "https://www.wired.com/story/neo-nazis-love-elon-musk-nazi-like-salutes-trumps-inauguration")).finish());
+            .insert_header((header::LOCATION, "https://www.wired.com/story/neo-nazis-love-elon-musk-nazi-like-salutes-trumps-inauguration"))
+            .finish());
     }
 
     let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();

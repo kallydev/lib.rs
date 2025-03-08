@@ -1,10 +1,7 @@
-use kitchen_sink::SemVer;
-use util::FxHashMap as HashMap;
 use futures::StreamExt;
-use kitchen_sink::stopped;
-use kitchen_sink::KitchenSink;
-use kitchen_sink::Origin;
+use kitchen_sink::{KitchenSink, Origin, SemVer, stopped};
 use std::io::Write;
+use util::FxHashMap as HashMap;
 
 #[tokio::main]
 async fn main() {

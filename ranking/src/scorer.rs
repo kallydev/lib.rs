@@ -45,7 +45,9 @@ impl Score {
         assert!(max_score > 0.);
         self.total += max_score;
         self.scores.push((n.max(0.), max_score, for_what));
-        ScoreAdj { score: &mut self.scores.last_mut().unwrap().0 }
+        ScoreAdj {
+            score: &mut self.scores.last_mut().unwrap().0,
+        }
     }
 
     /// Start a new group of scores, and `max_score` is the max total score of the group

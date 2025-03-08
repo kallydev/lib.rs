@@ -1,20 +1,22 @@
 use crate::stemmer::CustomNormalizer;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use log::{debug, error, info, warn};
 use rich_crate::Origin;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::borrow::Cow;
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 use tantivy::collector::TopDocs;
 use tantivy::query::{FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, QueryParserError, TermQuery};
-use tantivy::schema::{TantivyDocument as Document, OwnedValue as Value, FAST, Field, IndexRecordOption, STORED, STRING, SchemaBuilder, Term, TextFieldIndexing, TextOptions};
+use tantivy::schema::{
+    FAST, Field, IndexRecordOption, OwnedValue as Value, STORED, STRING, SchemaBuilder, TantivyDocument as Document, Term, TextFieldIndexing, TextOptions
+};
 use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
-use util::{crate_name_fuzzy_eq, sort_top_n_unstable_by, pick_top_n_unstable_by, smol_fmt, CowAscii, SmolStr};
+use util::{CowAscii, SmolStr, crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, sort_top_n_unstable_by};
 
 mod stemmer;
 
@@ -243,12 +245,12 @@ impl CrateSearchIndex {
         let searcher = reader.searcher();
         let crate_name = origin.package_name_icase();
         let pkey = Term::from_field_text(self.crate_name_field, crate_name);
-        let query = TermQuery::new(
-            pkey,
-            IndexRecordOption::Basic,
-        );
+        let query = TermQuery::new(pkey, IndexRecordOption::Basic);
         let mut the_doc = searcher.search(&query, &TopDocs::with_limit(1))?;
-        let Some((_, the_doc_addr)) = the_doc.pop() else { error!("not found {crate_name}"); return Ok(vec![]) };
+        let Some((_, the_doc_addr)) = the_doc.pop() else {
+            error!("not found {crate_name}");
+            return Ok(vec![]);
+        };
         let the_doc: Document = searcher.doc(the_doc_addr)?;
 
         let query = MoreLikeThisQuery::builder()
@@ -285,9 +287,13 @@ impl CrateSearchIndex {
         let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2)).join(" ");
         let results = self.search(&query_text, limit, QueryType::Relevance)?;
 
-        let fudged = if query_text.contains(' ') { query_text.replace(' ', " OR ") }
-            else if query_text.contains('-') { query_text.replace('-', " OR ") }
-            else { return Ok(results); };
+        let fudged = if query_text.contains(' ') {
+            query_text.replace(' ', " OR ")
+        } else if query_text.contains('-') {
+            query_text.replace('-', " OR ")
+        } else {
+            return Ok(results);
+        };
 
         if results.crates.len() >= limit && results.crates[0].crate_base_score > 0.4 {
             return Ok(results);
@@ -341,7 +347,7 @@ impl CrateSearchIndex {
             info!("Mixing query {query_text}, because keyword {too_common} is too common");
             // TODO: use ast
             if let Ok(query2) = self.parse_query(&format!("{query_text} -\"{too_common}\"")) {
-                let mut more_docs = self.fetch_docs(&searcher, &query2, query_text, limit/2)?;
+                let mut more_docs = self.fetch_docs(&searcher, &query2, query_text, limit / 2)?;
                 assign_doc_score(&mut more_docs, query_type, query_text);
 
                 // -"keyword" makes scoring different? needs rescale
@@ -491,7 +497,7 @@ impl CrateSearchIndex {
         }
 
         let mut words = HashMap::default();
-        for doc in &docs[docs.len() - added ..] {
+        for doc in &docs[docs.len() - added..] {
             for word in doc.keywords().chain([doc.crate_name.as_str()]) {
                 *words.entry(unicase::Ascii::new(word)).or_insert(0.) += doc.relevance_score * doc.crate_base_score;
             }
@@ -625,7 +631,9 @@ impl CrateSearchIndex {
             }
             dividing_keywords.push(next_keyword);
             for (k_set, w) in &mut keyword_sets {
-                if k_set.remove(&next_keyword) && *w > 0 { *w = -*w/2; }
+                if k_set.remove(&next_keyword) && *w > 0 {
+                    *w = -*w / 2;
+                }
             }
             if keyword_sets.iter().filter(|&(_, w)| *w > 0).count() < 25 {
                 break;
@@ -670,7 +678,9 @@ impl CrateSearchIndex {
             }
         }
         for stopword in ["api", "cli", "rust"] {
-            counts.entry(stopword).and_modify(|e| { e.1 = e.1 * 3/4; });
+            counts.entry(stopword).and_modify(|e| {
+                e.1 = e.1 * 3 / 4;
+            });
         }
 
         let good_pop = (keyword_sets.len() / 3) as u32;
@@ -781,14 +791,18 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     // search picked a few more results to cut out chaff using crate_score
     if let Some(min_score) = docs.first().map(|f| f.score) {
         // keep score monotonic
-        top_crates.iter_mut().for_each(|f| if f.score < min_score { f.score = min_score; });
+        top_crates.iter_mut().for_each(|f| {
+            if f.score < min_score {
+                f.score = min_score;
+            }
+        });
     }
     docs.splice(..0, top_crates);
     docs
 }
 
 fn contains_query(a: &str, b: &str) -> bool {
-    let a = a.trim_start_matches("cargo").trim_start_matches("rust").trim_end_matches("rs").trim_matches(['-','_']);
+    let a = a.trim_start_matches("cargo").trim_start_matches("rust").trim_end_matches("rs").trim_matches(['-', '_']);
     if a.is_empty() {
         return false;
     }
@@ -829,10 +843,10 @@ fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: 
             } else if boosted_matches < 5 && contains_query(&doc.crate_name, query_text) {
                 boosted_matches += 1;
                 let boosted_score = doc.relevance_score * match_multiplier;
-                let minimal_boost = doc.relevance_score * (1. + (match_multiplier-1.) * 0.1);
+                let minimal_boost = doc.relevance_score * (1. + (match_multiplier - 1.) * 0.1);
                 // boosting based just on the name is okay to bring crates into top 10, but top 3 needs better signal than keyword spam
                 let capped = if boosted_score > top_4_relevance_score {
-                    ((top_4_relevance_score * 3. + boosted_score) * (1./4.)).max(minimal_boost)
+                    ((top_4_relevance_score * 3. + boosted_score) * (1. / 4.)).max(minimal_boost)
                 } else {
                     boosted_score
                 };

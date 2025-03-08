@@ -1,7 +1,6 @@
-use util::FxHashMap as HashMap;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use util::SmolStr;
+use util::{FxHashMap as HashMap, SmolStr};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateMetaFile {

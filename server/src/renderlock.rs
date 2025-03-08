@@ -1,12 +1,11 @@
 use crate::ServerError;
-use util::FxHashMap as HashMap;
 use anyhow::anyhow;
 use log::debug;
-use std::sync::LazyLock as Lazy;
-use std::sync::Arc;
+use std::fmt;
+use std::sync::{Arc, LazyLock as Lazy};
 use std::time::Duration;
 use tokio::time::timeout;
-use std::fmt;
+use util::FxHashMap as HashMap;
 
 /// Makes sure that the same page isn't rendered multiple times in parallel
 static PAGES_RENDER: Lazy<std::sync::Mutex<HashMap<Box<str>, Arc<tokio::sync::Mutex<()>>>>> = Lazy::new(|| std::sync::Mutex::new(HashMap::default()));
@@ -43,22 +42,15 @@ impl<'k> RenderLock<'k> {
                     anyhow!("Timed out waiting for cache lock of {}", self.key)
                 })?
         };
-        Ok(RenderLockGuard {
-            key: self.key,
-            _guard: guard,
-        })
+        Ok(RenderLockGuard { key: self.key, _guard: guard })
     }
 }
-
 
 /// jobs in queue
 #[derive(Debug)]
 pub(crate) struct WorkInProgressError(pub usize);
 
-
-impl std::error::Error for WorkInProgressError {
-}
-
+impl std::error::Error for WorkInProgressError {}
 
 impl fmt::Display for WorkInProgressError {
     #[cold]

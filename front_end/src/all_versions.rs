@@ -1,7 +1,5 @@
-use crate::limit_text_len;
 use crate::reverse_dependencies::DownloadsBar;
-use crate::{Page, Urler};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
+use crate::{Page, Urler, limit_text_len};
 use chrono::{DateTime, Utc};
 use kitchen_sink::{CrateOwners, CratesIndexVersion, KitchenSink, KitchenSinkErr, Origin, Severity};
 use log::debug;
@@ -9,7 +7,7 @@ use rich_crate::{CrateOwner, RichCrate, RichCrateVersion};
 use semver::Version as SemVer;
 use std::mem;
 use unicase::Ascii;
-use util::{CowAscii, SmolStr};
+use util::{CowAscii, FxHashMap as HashMap, FxHashSet as HashSet, SmolStr};
 
 pub struct AllVersions<'a> {
     pub(crate) origin: Origin,

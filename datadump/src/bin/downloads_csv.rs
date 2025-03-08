@@ -1,9 +1,8 @@
 use std::fs::File;
-use std::io::BufWriter;
-use std::io::Write;
+use std::io::{BufWriter, Write};
 
-use chrono::prelude::*;
 use chrono::Days;
+use chrono::prelude::*;
 
 fn main() {
     env_logger::init();

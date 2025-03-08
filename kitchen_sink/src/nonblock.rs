@@ -18,6 +18,7 @@ impl<S: AsRef<str>, F: Future> NonBlock<S, F> {
 
 impl<S: AsRef<str>, F: Future> Future for NonBlock<S, F> {
     type Output = F::Output;
+
     #[track_caller]
     fn poll(mut self: Pin<&mut Self>, ctx: &mut std::task::Context<'_>) -> Poll<Self::Output> {
         let start = std::time::Instant::now();

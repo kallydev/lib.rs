@@ -1,5 +1,5 @@
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 pub use simple_cache::Error;
 use std::borrow::Cow;
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ use fetcher::Fetcher;
 use simple_cache::{SimpleFetchCache, TempCacheJson};
 
 use std::path::Path;
-use urlencoding::{encode, Encoded};
+use urlencoding::{Encoded, encode};
 mod crate_deps;
 mod crate_meta;
 mod crate_owners;

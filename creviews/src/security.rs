@@ -48,7 +48,6 @@ impl RustSec {
     }
 }
 
-
 #[test]
 fn rustsec_test() {
     let path = Path::new("../data");

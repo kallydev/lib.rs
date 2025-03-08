@@ -1,10 +1,10 @@
-use actix_web::body::BoxBody;
-use actix_web::http::{header, StatusCode};
+use crate::renderlock::WorkInProgressError;
 use actix_web::HttpResponse;
+use actix_web::body::BoxBody;
+use actix_web::http::{StatusCode, header};
 use kitchen_sink::stop;
 use log::error;
 use std::time::Duration;
-use crate::renderlock::WorkInProgressError;
 
 pub(crate) struct ServerError {
     pub err: anyhow::Error,
@@ -58,9 +58,7 @@ impl fmt::Debug for ServerError {
         self.err.fmt(f)
     }
 }
-impl std::error::Error for ServerError {
-}
-
+impl std::error::Error for ServerError {}
 
 impl actix_web::ResponseError for ServerError {
     fn status_code(&self) -> StatusCode {

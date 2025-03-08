@@ -1,7 +1,7 @@
 use futures::Future;
 use std::pin::Pin;
-use std::sync::atomic::Ordering::SeqCst;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::SeqCst;
 use std::task::{Context, Poll};
 
 #[derive(Debug, Copy, Clone)]
@@ -14,9 +14,9 @@ impl fmt::Display for NotRunningError {
 }
 impl std::error::Error for NotRunningError {}
 
-use std::{fmt, process};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Once;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::{fmt, process};
 
 pub static STOPPED: AtomicU32 = AtomicU32::new(0);
 static INIT: Once = Once::new();
@@ -56,7 +56,8 @@ pub fn running() -> Result<(), NotRunningError> {
 pub struct Stop(Arc<AtomicU32>);
 
 impl Stop {
-    #[must_use] pub fn new() -> (Self, Arc<AtomicU32>) {
+    #[must_use]
+    pub fn new() -> (Self, Arc<AtomicU32>) {
         let a = Arc::new(AtomicU32::new(0));
         (Self(a.clone()), a)
     }

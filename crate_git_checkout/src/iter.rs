@@ -1,7 +1,7 @@
-use util::FxHashSet as HashSet;
 use git2::{Commit, Oid};
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
+use util::FxHashSet as HashSet;
 
 pub struct HistoryIter<'repo> {
     seen: HashSet<Oid>,
@@ -20,7 +20,8 @@ struct Generation<'repo> {
 }
 
 impl<'repo> HistoryIter<'repo> {
-    #[must_use] pub fn new(start: Commit<'repo>) -> Self {
+    #[must_use]
+    pub fn new(start: Commit<'repo>) -> Self {
         let mut to_visit = BinaryHeap::with_capacity(16);
         to_visit.push(Generation{
             commit:start,
@@ -50,9 +51,7 @@ impl<'repo> Iterator for HistoryIter<'repo> {
                     if nth > 0 {is_merge = true;}
                     Generation {num: num+1, nth: nth as u32, commit}
                 }));
-            Some(HistoryItem {
-                commit, is_merge,
-            })
+            Some(HistoryItem { commit, is_merge })
         } else {
             None
         }

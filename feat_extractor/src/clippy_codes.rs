@@ -22,7 +22,8 @@ pub static CLIPPY_SCORES: Lazy<HashMap<&'static str, f32>> = Lazy::new(|| {
 });
 
 #[inline(never)]
-#[must_use] pub fn score_for_clippy_code(code: &str, occurrences: u32) -> Option<f32> {
+#[must_use]
+pub fn score_for_clippy_code(code: &str, occurrences: u32) -> Option<f32> {
     let s = &*CLIPPY_SCORES;
     let code = code.strip_prefix("clippy::").unwrap_or(code);
     let base = s.get(code).or_else(move || s.get(code.split_once(' ')?.0))?;
@@ -115,7 +116,6 @@ const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
         "invalid_value",
         "iter_count",
     ],
-
     // Could be bad
     &[
         "where_clauses_object_safety",

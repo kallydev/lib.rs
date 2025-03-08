@@ -12,6 +12,7 @@ where It: Iterator
         let e = self.next();
         LastIter { iter: self, buffer: e }
     }
+
     fn comma_list(self, oxford: bool) -> CommaIter<Self> {
         CommaIter { nth: 0, oxford, iter: self.identify_last() }
     }

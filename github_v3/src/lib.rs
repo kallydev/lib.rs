@@ -1,13 +1,13 @@
 use futures::Stream;
 pub use futures::StreamExt;
-pub use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::header::{ACCEPT, AUTHORIZATION};
+pub use reqwest::header::{HeaderMap, HeaderValue};
 pub use reqwest::{StatusCode, Url};
 use serde::de::DeserializeOwned;
 use std::panic::{RefUnwindSafe, UnwindSafe};
+use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::atomic::Ordering::SeqCst;
-use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 /// Response from the API

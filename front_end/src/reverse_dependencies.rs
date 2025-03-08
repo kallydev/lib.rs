@@ -1,5 +1,4 @@
 use crate::{Page, SmolStr};
-use util::FxHashMap as HashMap;
 use kitchen_sink::{CResult, DependencyKind, DependerChangesMonthly, Index, KitchenSink, Origin, RevDependencies, SemVer};
 use locale::Numeric;
 use render_readme::Renderer;
@@ -8,8 +7,8 @@ use semver::VersionReq;
 use std::cmp::Reverse;
 use std::fmt::Display;
 use std::time::Duration;
-use tokio::time::{timeout_at, Instant};
-use util::{pick_top_n_unstable_by, smol_fmt, CowAscii};
+use tokio::time::{Instant, timeout_at};
+use util::{CowAscii, FxHashMap as HashMap, pick_top_n_unstable_by, smol_fmt};
 
 pub struct CratePageRevDeps<'a> {
     pub ver: &'a RichCrateVersion,
@@ -143,7 +142,8 @@ impl<'a> CratePageRevDeps<'a> {
                         rev_dep_count: 0,
                         features,
                     }
-                })).await
+                }))
+                .await
             },
             None => Vec::new(),
         };
@@ -190,8 +190,10 @@ impl<'a> CratePageRevDeps<'a> {
             Some(s) => s,
         };
 
-        let mut ver: Vec<_> = stats.versions.iter().map(|(k, v)| {
-            DlRow {
+        let mut ver: Vec<_> = stats
+            .versions
+            .iter()
+            .map(|(k, v)| DlRow {
                 ver: k.to_semver(),
                 patch_merged: None,
                 num: *v,
@@ -199,8 +201,8 @@ impl<'a> CratePageRevDeps<'a> {
                 num_width: 0.,
                 num_str: String::new(),
                 dl: DownloadsBar::default(),
-            }
-        }).collect();
+            })
+            .collect();
 
         // Ensure the (latest) version is always included
         let own_ver_semver: SemVer = self.ver.version_semver().expect("semver2");

@@ -399,23 +399,17 @@ impl From<tokio::task::JoinError> for KitchenSinkErr {
 
 impl From<TryReserveError> for KitchenSinkErr {
     #[cold]
-    fn from(_: TryReserveError) -> Self {
-        Self::OOM
-    }
+    fn from(_: TryReserveError) -> Self { Self::OOM }
 }
 
 impl From<NotRunningError> for KitchenSinkErr {
     #[cold]
-    fn from(_: NotRunningError) -> Self {
-        Self::Stopped
-    }
+    fn from(_: NotRunningError) -> Self { Self::Stopped }
 }
 
 impl From<crate_db::Error> for KitchenSinkErr {
     #[cold]
-    fn from(err: crate_db::Error) -> Self {
-        Self::Db(err.into())
-    }
+    fn from(err: crate_db::Error) -> Self { Self::Db(err.into()) }
 }
 
 impl From<DepsErr> for KitchenSinkErr {
@@ -656,7 +650,9 @@ impl KitchenSink {
             if categories.is_empty() {
                 continue;
             }
-            categories.iter().for_each(|k| debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'"));
+            categories.iter().for_each(|k| {
+                debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'")
+            });
             match out.entry(crate_name.into()) {
                 Occupied(mut e) => {
                     had_dupes = true;
@@ -1180,11 +1176,7 @@ impl KitchenSink {
                     let day_of_year = this_date.ordinal0() as usize;
                     total += summed_days[day_of_year] as usize;
                 }
-                if total > 0 {
-                    Some(total)
-                } else {
-                    None
-                }
+                if total > 0 { Some(total) } else { None }
             },
             _ => None,
         })
@@ -1604,9 +1596,10 @@ impl KitchenSink {
 
     ///// Fixing and faking the data
     #[inline(never)]
-    async fn rich_crate_version_data_common(&self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_data_common(
+        &self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings,
+    ) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         running()?;
-
 
         let package = files.manifest.package.as_mut().ok_or_else(|| KitchenSinkErr::NotAPackage(origin.clone()))?;
         let maybe_repo = package.repository().and_then(|r| Repo::new(r).ok());
@@ -2327,9 +2320,9 @@ impl KitchenSink {
     #[cold]
     fn clear_loaded_rich_crate_version_cache(&self) {
         blocking::watch("clearcache1", move || {
-        let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
-        locked.clear();
-        locked.shrink_to(0);
+            let mut locked = self.loaded_rich_crate_version_cache.try_write_for(Duration::from_secs(5)).unwrap();
+            locked.clear();
+            locked.shrink_to(0);
         });
     }
 
@@ -2508,7 +2501,7 @@ impl KitchenSink {
                 for (i, o) in in_repo.iter().enumerate() {
                     let rank = self.crate_db.crate_rank(o).unwrap_or(0.) as f32;
                     if rank > 0.2 {
-                        *scored.entry(o).or_insert(0.) += rank.mul_add(3. / (3+i) as f32, 1.);
+                        *scored.entry(o).or_insert(0.) += rank.mul_add(3. / (3 + i) as f32, 1.);
                     } else if rank != 0. {
                         scored.remove(o);
                     }
@@ -2551,7 +2544,9 @@ impl KitchenSink {
         for r in see_also_related {
             if let Some(pos) = see_also.iter().position(|(o, _)| o == r.origin()) {
                 see_also.remove(pos);
-                if same_namespace.len() < 20 { same_namespace.insert(0, r); }
+                if same_namespace.len() < 20 {
+                    same_namespace.insert(0, r);
+                }
             }
         }
 
@@ -2618,7 +2613,7 @@ impl KitchenSink {
                 .take(30));
         }
         // Kill crates like serde_macros that is dead
-        let best_ranking = candidates.iter().map(|&(_,_,ranking)| ranking).max_by(|a,b| a.total_cmp(b)).unwrap_or(0.);
+        let best_ranking = candidates.iter().map(|&(_, _, ranking)| ranking).max_by(|a, b| a.total_cmp(b)).unwrap_or(0.);
         let cut_off = (0.2f32).min(best_ranking / 3.);
         candidates.retain(|&(_, _, ranking)| ranking >= cut_off);
 
@@ -3127,7 +3122,8 @@ impl KitchenSink {
         let origin_str = &*origin.to_str();
         self.derived_storage.set_serialize((origin_str, ""), &cached).kontext("Crate cache is busted")?;
         if !source_data.suspicious_binary_files.is_empty() {
-            self.extra_derived_storage.set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
+            self.extra_derived_storage
+                .set_serialize((&format!("{origin_str}!bins"), &crate_version), &source_data.suspicious_binary_files)?;
         }
 
         if !invisible_auto_keywords.is_empty() {
@@ -3386,7 +3382,10 @@ impl KitchenSink {
 
     #[inline]
     pub fn login_by_github_id(&self, id: u64) -> KResult<SmolStr> {
-        self.user_db.login_by_github_id(id).map_err(|e| KitchenSinkErr::UserDb(e.to_string())).kontext("Can't find user by GitHub ID")
+        self.user_db
+            .login_by_github_id(id)
+            .map_err(|e| KitchenSinkErr::UserDb(e.to_string()))
+            .kontext("Can't find user by GitHub ID")
     }
 
     #[inline]
@@ -3401,10 +3400,13 @@ impl KitchenSink {
         }
         yield_now().await;
         match block_in_place(wanted_github_login, || self.user_db.user_by_github_login(wanted_github_login)) {
-            Ok(Some(gh)) => if gh.created_at.is_some() { // unfortunately name is optional and can be None
-                return Ok(Some(gh));
-            } else {
-                debug!("db gh user missing created_at {wanted_github_login}");
+            Ok(Some(gh)) => {
+                if gh.created_at.is_some() {
+                    // unfortunately name is optional and can be None
+                    return Ok(Some(gh));
+                } else {
+                    debug!("db gh user missing created_at {wanted_github_login}");
+                }
             },
             Ok(None) => debug!("gh user cache miss {wanted_github_login}"),
             Err(e) => error!("db user {wanted_github_login}: {e}"),
@@ -3450,7 +3452,7 @@ impl KitchenSink {
         let mut max_newest_bad = 0;
         // scan from oldest
         for (i, ver) in all.versions().iter().filter(|v| !v.yanked).enumerate() {
-            let latest_version = i == all.versions().len()-1;
+            let latest_version = i == all.versions().len() - 1;
             let semver: SemVer = match ver.num.parse() {
                 Ok(v) => v,
                 Err(e) => {
@@ -3474,7 +3476,11 @@ impl KitchenSink {
                         c.add_compat(speculatively_back_compat, Compat::MaybeWorks, Some(format!("Release date assumes …{speculatively_back_compat}").into()));
                     }
                 }
-                c.add_compat(newest_rust_at_release_date, Compat::ProbablyWorks, Some(format!("Release date assumes {newest_rust_at_release_date}").into()));
+                c.add_compat(
+                    newest_rust_at_release_date,
+                    Compat::ProbablyWorks,
+                    Some(format!("Release date assumes {newest_rust_at_release_date}").into()),
+                );
             }
         }
     }
@@ -3839,7 +3845,7 @@ impl KitchenSink {
                 continue;
             }
             if Box::pin(self.are_namespace_related(&parent, child)).await.ok()?.is_some() {
-                return Some(parent)
+                return Some(parent);
             }
         }
         None
@@ -3892,7 +3898,7 @@ impl KitchenSink {
         let (common, max_owners) = self.common_real_owners(a.origin(), b.origin()).await.kontext("Can't fetch owners of crates to compare them")?;
         if common > 0 {
             debug!("{} and {} are related {common}/{max_owners} owners", a.short_name(), b.short_name());
-            return Ok(Some((common+1) as f32 / (max_owners+1) as f32 * commonalities_frac));
+            return Ok(Some((common + 1) as f32 / (max_owners + 1) as f32 * commonalities_frac));
         }
         // they're related if have same repo owner, but make sure the repo url isn't fake
         if have_same_repo_owner && self.has_verified_repository_link(a).await.unwrap_or(false) && self.has_verified_repository_link(b).await.unwrap_or(false) {
@@ -4102,7 +4108,7 @@ impl KitchenSink {
         if !k.origin().is_crates_io() {
             return Ok(true); // if it's not from crates.io, then it's from a repo, so surely it exists there
         }
-        let Some(repo) = k.repository() else {return Ok(false) };
+        let Some(repo) = k.repository() else { return Ok(false) };
 
         if self.repo_comparison_report_for_crate(k.short_name(), k.version()).is_some_and(|r| r.result().all_files_verified) {
             return Ok(true);
@@ -4160,7 +4166,9 @@ impl KitchenSink {
         let mut authors = HashMap::default();
         let mut team_authors = Vec::new();
         for (i, author) in krate.authors().enumerate() {
-            if distrusted_owners { break; }
+            if distrusted_owners {
+                break;
+            }
 
             let mut ca = CrateAuthor {
                 nth_author: Some(i),
@@ -4506,7 +4514,7 @@ impl KitchenSink {
         let owners = timeout("owners-fallback", 5, self.crates_io.crate_owners(crate_name, &cachebust).map(|r| r.map_err(KitchenSinkErr::from))).await?.unwrap_or_default();
         debug!("fetched crates io owners for {crate_name}: {owners:?}");
         for o in &owners {
-            let (Some(id), Some(login)) = (o.github_id, o.github_login())  else { continue };
+            let (Some(id), Some(login)) = (o.github_id, o.github_login()) else { continue };
             block_in_place(format_args!("owners{crate_name}"), || {
                 let known_github_id = self.user_db.user_by_github_login_opt(login, true)
                     .map_err(|e| error!("find user {login}: {e}")).ok().flatten().map(|u| u.id);
@@ -4583,23 +4591,21 @@ impl KitchenSink {
                     res
                 }
             },
-            Origin::GitLab {..} => vec![],
-            Origin::GitHub(r) => vec![
-                CrateOwner {
-                    avatar: None,
-                    url: Some(format!("https://github.com/{}", r.repo.owner).into()),
-                    crates_io_login: r.repo.owner.clone(),
-                    kind: OwnerKind::User, // FIXME: crates-io uses teams, and we'd need to find the right team? is "owners" a guaranteed thing?
-                    name: None,
-                    invited_at: None,
-                    github_id: None, // Fixed below
-                    invited_by_github_id: None,
-                    last_seen_at: None,
-                    contributor_only: false,
-                    not_a_person: false,
-                    crates_io_id: None,
-                }
-            ],
+            Origin::GitLab { .. } => vec![],
+            Origin::GitHub(r) => vec![CrateOwner {
+                avatar: None,
+                url: Some(format!("https://github.com/{}", r.repo.owner).into()),
+                crates_io_login: r.repo.owner.clone(),
+                kind: OwnerKind::User, // FIXME: crates-io uses teams, and we'd need to find the right team? is "owners" a guaranteed thing?
+                name: None,
+                invited_at: None,
+                github_id: None, // Fixed below
+                invited_by_github_id: None,
+                last_seen_at: None,
+                contributor_only: false,
+                not_a_person: false,
+                crates_io_id: None,
+            }],
         };
         let _ = join_all(owners.iter_mut().filter(|o| o.github_id.is_none()).map(move |owner| async move {
             let crates_io_lookup = owner.crates_io_id
@@ -4856,7 +4862,7 @@ impl KitchenSink {
         let peak_active_users = depender_changes.windows(2)
             .map(|m| m[0].users_total + m[1].users_total).max().unwrap_or(0) / 2;
 
-            // TODO: count WHEN was the peak, and discount if it was recently
+        // TODO: count WHEN was the peak, and discount if it was recently
         let current_active_users = current_active.users_total;
         let current_active_crates = current_active.running_total();
         // laplace smooth unpopular crates. if peak num of users was always small, assume it's noisy, and don't penalize (fltk issue).
@@ -5393,7 +5399,7 @@ impl KitchenSink {
 fn not_a_personal_login(login: &str) -> bool {
     // crates-io convention
     let login = login.strip_prefix("github:").and_then(|l| l.split(':').next()).unwrap_or(login);
-    let login = login.trim_end_matches(|c:char| c.is_ascii_digit());
+    let login = login.trim_end_matches(|c: char| c.is_ascii_digit());
 
     if login.eq_ignore_ascii_case("aws-sdk-rust-ci") ||
     login.eq_ignore_ascii_case("rust-bus-owner") ||

@@ -1,5 +1,5 @@
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::sync::LazyLock as Lazy;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
     /// ignore these as keywords
 pub static KEYWORD_STOPWORDS: Lazy<HashSet<&'static str>> = Lazy::new(|| [
@@ -210,7 +210,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("error-type", Some(&["standard-error"])),
         ("ethereum", Some(&["vm", "dex", "json", "codec", "decentralized","tests", "web3","jsonrpc", "database", "rgb", "key-value", "network", "wasm", "nosql", "orm", "driver", "fun", "rpc", "client", "server", "p2p", "networking", "node", "websocket", "trie", "http", "vm", "day", "rgb", "nosql", "eth", "log", "generic", "network", "wasm", "key-value", "orm", "client", "database", "secp256k1", "node", "websocket", "parity"])),
         ("ethernet", Some(&["eth"])),
-        ("evm",  Some(&["vm"])),
+        ("evm", Some(&["vm"])),
         ("exchange", Some(&["twitch", "animation"])),
         ("execution", Some(&["time"])),
         ("exif", Some(&["container-image"])),
@@ -243,7 +243,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("gameboy", Some(&["boy"])),
         ("gamedev", Some(&["game", "games", "cli", "tool"])),
         ("garbage", Some(&["tracing"])),
-        ("genetic-algorithm",  Some(&["ga"])),
+        ("genetic-algorithm", Some(&["ga"])),
         ("geo", Some(&["h3"])),
         ("geometric", Some(&["geo"])),
         ("geometry", Some(&["geo"])),
@@ -251,7 +251,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("golang", Some(&["go"])),
         ("google-cloud", Some(&["google-api"])),
         ("graphics", Some(&["text-processing", "usd"])),
-        ("graphviz",  Some(&["dot-format"])),
+        ("graphviz", Some(&["dot-format"])),
         ("guessing", Some(&["testing"])),
         ("gui", Some(&["web-programming", "web"])),
         ("hd-wallet", Some(&["hd"])),
@@ -278,7 +278,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("iterator", Some(&["window", "windows"])),
         ("javascript", Some(&["embedded", "no-std", "no_std", "feature:no_std", "ecma"])),
         ("javascript-engine", Some(&["engine", "javascript-parser"])),
-        ("json-ld",  Some(&["ld"])),
+        ("json-ld", Some(&["ld"])),
         ("jwt", Some(&["json-web"])),
         ("kubernetes", Some(&["image", "image-format"])),
         ("l10n", Some(&["text", "format", "message", "json", "ffi"])),
@@ -305,7 +305,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("macro", Some(&["no-std", "no_std", "feature:no_std"])), // it's a nice feature, but not defining one
         ("macros", Some(&["no-std", "no_std", "feature:no_std"])),
         ("math", Some(&["embedded", "num", "text-processing", "symbolic", "algorithms", "algorithm", "utils"])), // confuses categorization
-        ("mathematics", Some(&["num", "numeric", "symbolic", "algorithms", "algorithm", "utils"])), // confuses categorization
+        ("mathematics", Some(&["num", "numeric", "symbolic", "algorithms", "algorithm", "utils"])),              // confuses categorization
         ("matrix-bot", Some(&["matrix"])),
         ("matrix-chat", Some(&["matrix"])),
         ("matrix-org", Some(&["matrix"])),
@@ -358,12 +358,12 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("prime", Some(&["testing"])),
         ("programming-language", Some(&["language", "embeddable-scripting", "text-processing"])),
         ("progress-bar", Some(&["pb"])),
-        ("projection",  Some(&["proj", "project"])),
+        ("projection", Some(&["proj", "project"])),
         ("protocol", Some(&["game", "games", "container"])),
         ("publish", Some(&["testing"])),
         ("puzzle-solver", Some(&["solver"])), // not SAT
-        ("pxr", Some(&["usd"])), // not dollar
-        ("python-bindings",  Some(&["python"])),
+        ("pxr", Some(&["usd"])),              // not dollar
+        ("python-bindings", Some(&["python"])),
         ("query-string", Some(&["query-parameters", "parameters"])), //db
         ("raspberry", Some(&["osx", "windows"])),
         ("raspberry-pi", Some(&["raspberry", "pi"])),
@@ -374,20 +374,20 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("real-time-clock", Some(&["time-clock"])),
         ("realtime", Some(&["time"])),
         ("regex", Some(&["text", "linear", "time", "search"])),
-        ("remote-procedure-call",  Some(&["remote-procedure", "call"])),
+        ("remote-procedure-call", Some(&["remote-procedure", "call"])),
         ("rest", Some(&["api", "http-client"])),
-        ("rest-api", Some(&["http-api", "web-api","xml", "json"])),
+        ("rest-api", Some(&["http-api", "web-api", "xml", "json"])),
         ("rest-client", Some(&["http-client"])),
         ("result", Some(&["options"])),
         ("rgb", Some(&["matrix"])), // confuses categorization
         ("robotics", Some(&["localization"])),
         ("role-playing-game", Some(&["role-playing"])),
-        ("rpc",  Some(&["remote-procedure", "call"])),
+        ("rpc", Some(&["remote-procedure", "call"])),
         ("rpg", Some(&["role-playing"])),
         ("rtc", Some(&["time-clock"])),
         ("ruma", Some(&["matrix"])),
         ("rust-analyzer", Some(&["analyzer"])),
-        ("rustc",  Some(&["rust-c"])),
+        ("rustc", Some(&["rust-c"])),
         ("safe", Some(&["network"])),
         ("schema-definition", Some(&["definition"])),
         ("scripting-language", Some(&["language"])),
@@ -417,10 +417,10 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("state-machine", Some(&["state-transition"])),
         ("static-analysis", Some(&["static"])),
         ("static-site-generator", Some(&["site-generator", "generator"])),
-        ("statically-typed",  Some(&["statically", "static", "typed", "typing"])),
+        ("statically-typed", Some(&["statically", "static", "typed", "typing"])),
         ("stderr", Some(&["standard-error"])),
         ("streaming-parser", Some(&["streaming"])),
-        ("strong-typing",  Some(&["strongly", "typed", "typing"])),
+        ("strong-typing", Some(&["strongly", "typed", "typing"])),
         ("subcommand", Some(&["plugin", "cli"])),
         ("substrate", None),
         ("sway", Some(&["language", "compiler"])),
@@ -438,7 +438,7 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("terminal-emulator", Some(&["math", "emulator"])),
         ("testing", Some(&["text-processing", "test"])),
         ("testnet", Some(&["testing", "test", "tests"])),
-        ("tetcoin",  None),
+        ("tetcoin", None),
         ("tex", Some(&["font"])),
         ("text-editor", Some(&["text-processing", "parser", "text-file"])),
         ("text-search", Some(&["text-processing"])),
@@ -455,13 +455,13 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("tui", Some(&["text-processing", "style", "terminal-size", "terminal-interface"])),
         ("twitch", Some(&["kraken"])),
         ("oodle", Some(&["kraken"])),
-        ("type-inference",  Some(&["inference", "typed", "typing"])),
+        ("type-inference", Some(&["inference", "typed", "typing"])),
         ("unicode", Some(&["text"])),
-        ("usb", Some(&["usd"])), // typo?
+        ("usb", Some(&["usd"])),  // typo?
         ("usdt", Some(&["usd"])), // not dollar
         ("usdz", Some(&["usd"])), // not dollar
         ("user-agent", Some(&["ua"])),
-        ("user-interface",  Some(&["interface"])),
+        ("user-interface", Some(&["interface"])),
         ("validation", Some(&["data-validation"])),
         ("variable-length", Some(&["variable"])),
         ("varint", Some(&["variable"])),
@@ -493,11 +493,9 @@ pub static COND_STOPWORDS: Lazy<HashMap<&'static str, Option<&'static [&'static 
         ("yaml", Some(&["text-processing"])),
         ("zero-copy", Some(&["copy"])),
         ("zkp", Some(&["cairo"])),
-
         // spam
         ("starknet", Some(&["cairo"])),
         ("zenoh", None),
-
         ("fluence", None),
         ("deprecated", None),
         ("abandoned", None),

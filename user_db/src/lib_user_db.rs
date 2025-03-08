@@ -1,4 +1,3 @@
-use util::FxHashMap as HashMap;
 use github_info::{User, UserType};
 use log::info;
 use parking_lot::Mutex;
@@ -7,7 +6,7 @@ use rusqlite::types::ToSql;
 use rusqlite::{Connection, Error, OptionalExtension, Row, Transaction};
 use std::path::Path;
 use std::time::SystemTime;
-use util::{CowAscii, SmolStr};
+use util::{CowAscii, FxHashMap as HashMap, SmolStr};
 
 type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -52,7 +51,7 @@ impl UserDb {
             ORDER BY u.fetched_timestamp DESC, u.created_at DESC
             LIMIT 1", &login.as_ascii_lowercase());
         Ok(if let Some((fetched_at, user)) = res? {
-            if allow_stale || fetched_at + 3600*24*12 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
+            if allow_stale || fetched_at + 3600 * 24 * 12 > SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs() {
                 Some(user)
             } else {
                 info!("ignoring stale gh user data for {}", user.login);
@@ -242,8 +241,10 @@ impl UserDb {
         {
             Self::insert_users_inner(&tx, std::slice::from_ref(user), fetched_at, low_quality_data)?;
             if let Some(e) = email {
-                let mut insert_email = tx.prepare_cached("INSERT OR REPLACE INTO github_emails (
-                    github_id, email, name) VALUES (?1, ?2, ?3)")?;
+                let mut insert_email = tx.prepare_cached(
+                    "INSERT OR REPLACE INTO github_emails (
+                    github_id, email, name) VALUES (?1, ?2, ?3)",
+                )?;
                 let name = name.map(str::trim).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&user.login));
                 let email = e.as_ascii_lowercase();
                 let email = &*email;
@@ -368,30 +369,40 @@ fn unplussed(email: &str) -> Option<String> {
 fn gh_userdb() {
     let _ = std::fs::remove_file("/tmp/userdbtest6.db");
     let u = UserDb::new("/tmp/userdbtest6.db").unwrap();
-    u.index_users(&[User {
-        id: 1,
-        login: "HELLO".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla".into(),
-        blog: None,
-        two_factor_authentication: Some(false),
-        user_type: UserType::Org,
-        created_at: None,
-    }], SystemTime::now() - std::time::Duration::from_secs(3600), true).unwrap();
-    u.index_users(&[User {
-        id: 2345,
-        login: "second_user".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla".into(),
-        blog: None,
-        two_factor_authentication: Some(false),
-        user_type: UserType::Org,
-        created_at: None,
-    }], SystemTime::now(), true).unwrap();
+    u.index_users(
+        &[User {
+            id: 1,
+            login: "HELLO".into(),
+            name: None,
+            avatar_url: None,
+            gravatar_id: None,
+            html_url: "bla".into(),
+            blog: None,
+            two_factor_authentication: Some(false),
+            user_type: UserType::Org,
+            created_at: None,
+        }],
+        SystemTime::now() - std::time::Duration::from_secs(3600),
+        true,
+    )
+    .unwrap();
+    u.index_users(
+        &[User {
+            id: 2345,
+            login: "second_user".into(),
+            name: None,
+            avatar_url: None,
+            gravatar_id: None,
+            html_url: "bla".into(),
+            blog: None,
+            two_factor_authentication: Some(false),
+            user_type: UserType::Org,
+            created_at: None,
+        }],
+        SystemTime::now(),
+        true,
+    )
+    .unwrap();
 
     assert_eq!("HELLO", u.login_by_github_id(1).unwrap());
     let res = u.user_by_github_login("HellO").unwrap().unwrap();
@@ -403,18 +414,23 @@ fn gh_userdb() {
     assert_eq!(UserType::Org, res.user_type);
     assert_eq!(Some(false), res.two_factor_authentication);
 
-    u.index_users(&[User {
-        id: 1,
-        login: "HELlO".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla2".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2020-02-20".into()),
-    }], SystemTime::now() - std::time::Duration::from_secs(60), false).unwrap();
+    u.index_users(
+        &[User {
+            id: 1,
+            login: "HELlO".into(),
+            name: None,
+            avatar_url: None,
+            gravatar_id: None,
+            html_url: "bla2".into(),
+            blog: None,
+            two_factor_authentication: None,
+            user_type: UserType::User,
+            created_at: Some("2020-02-20".into()),
+        }],
+        SystemTime::now() - std::time::Duration::from_secs(60),
+        false,
+    )
+    .unwrap();
     let res = u.user_by_github_login("HellO").unwrap().unwrap();
 
     assert_eq!(1, res.id);
@@ -425,32 +441,42 @@ fn gh_userdb() {
 
     assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
 
-    u.index_users(&[User {
-        id: 1,
-        login: "ruined login".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "wrong".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2030-02-20".into()),
-    }], SystemTime::now() - std::time::Duration::from_secs(3600 * 2), false).unwrap();
+    u.index_users(
+        &[User {
+            id: 1,
+            login: "ruined login".into(),
+            name: None,
+            avatar_url: None,
+            gravatar_id: None,
+            html_url: "wrong".into(),
+            blog: None,
+            two_factor_authentication: None,
+            user_type: UserType::User,
+            created_at: Some("2030-02-20".into()),
+        }],
+        SystemTime::now() - std::time::Duration::from_secs(3600 * 2),
+        false,
+    )
+    .unwrap();
     assert_eq!("HELlO", u.login_by_github_id(1).unwrap());
 
-    u.index_users(&[User {
-        id: 1,
-        login: "changed_login".into(),
-        name: None,
-        avatar_url: None,
-        gravatar_id: None,
-        html_url: "bla2".into(),
-        blog: None,
-        two_factor_authentication: None,
-        user_type: UserType::User,
-        created_at: Some("2020-02-20".into()),
-    }], SystemTime::now(), false).unwrap();
+    u.index_users(
+        &[User {
+            id: 1,
+            login: "changed_login".into(),
+            name: None,
+            avatar_url: None,
+            gravatar_id: None,
+            html_url: "bla2".into(),
+            blog: None,
+            two_factor_authentication: None,
+            user_type: UserType::User,
+            created_at: Some("2020-02-20".into()),
+        }],
+        SystemTime::now(),
+        false,
+    )
+    .unwrap();
     assert_eq!("changed_login", u.login_by_github_id(1).unwrap());
 
     assert_eq!("second_user", u.login_by_github_id(2345).unwrap());

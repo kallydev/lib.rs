@@ -1,11 +1,10 @@
-use util::FxHashSet as HashSet;
-use std::sync::LazyLock as Lazy;
 use quick_error::quick_error;
 use serde::Deserialize;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::sync::LazyLock as Lazy;
 use toml::value::{Table, Value};
-use util::{CowAscii, PushString, SmolStr};
+use util::{CowAscii, FxHashSet as HashSet, PushString, SmolStr};
 
 mod tuning;
 pub use crate::tuning::*;
@@ -176,10 +175,10 @@ impl Category {
     }
 }
 
-
 // deps that are closely related to crates in some category
 #[inline(never)]
-#[must_use] pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
+#[must_use]
+pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
     match name {
         "futures" | "async-trait" | "tokio" | "actix-web" | "warp" | "rocket_codegen" | "iron" | "rusoto_core" | "rocket" | "router" | "async-std" |
         "constant_time_eq" | "digest" | "subtle" |

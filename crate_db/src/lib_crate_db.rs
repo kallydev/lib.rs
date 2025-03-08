@@ -226,13 +226,13 @@ impl CrateDb {
                 insert_category.execute((crate_id, &**slug, rank_weight, category_relevance))
                     .map_err(|e| Error::Db(e, "insert cat"))?;
                 if explicit {
-                    insert_keyword.add_raw((&**slug).into(), category_relevance/3., false);
+                    insert_keyword.add_raw((&**slug).into(), category_relevance / 3., false);
                 }
             }
 
             // yanked crates may contain garbage, or needlessly come up in similar crates
             // so knock all keywords' importance if it's yanked
-            insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden {0.1} else {1.})?;
+            insert_keyword.save(tx, crate_id, if c.source_data.is_yanked || c.is_spam_or_hidden { 0.1 } else { 1. })?;
 
             let extra_days = if ranking > 0. { ((0.6 - ranking).max(0.) * 90.) as i64 } else { 0 };
             let days = extra_days + if c.is_spam_or_hidden || c.source_data.is_yanked || (ranking > 0. && ranking < 0.2) { 360 } else if is_important_ish { 16 } else { 32 };
@@ -243,9 +243,7 @@ impl CrateDb {
             Ok(categories.into_iter().map(|cc| cc.slug).collect::<Vec<_>>())
         })?;
 
-        Ok(DbDerived {
-            categories,
-        })
+        Ok(DbDerived { categories })
     }
 
     fn gather_crate_keywords(&self, c: &CrateVersionData<'_>) -> Result<KeywordInsert, Error> {
@@ -355,7 +353,12 @@ impl CrateDb {
                 let rank_weight = category_relevance / max_weight
                     * if category_relevance >= max_weight * 0.98 { 1. } else { 0.4 } // a crate is only in 1 category
                     * if category_relevance > 0.2 { 1. } else { 0.8 }; // keep bad category guesses out of sight
-                CategoryCandidate {rank_weight, category_relevance, slug, explicit: had_explicit_categories}
+                CategoryCandidate {
+                    rank_weight,
+                    category_relevance,
+                    slug,
+                    explicit: had_explicit_categories,
+                }
             })
             .collect();
 
@@ -515,7 +518,7 @@ impl CrateDb {
                 let y = s[0..4].parse().map_err(|e| error!("{} = {}", s, e)).ok();
                 let m = s[5..7].parse().map_err(|e| error!("{} = {}", s, e)).ok();
                 let d = s[8..10].parse().map_err(|e| error!("{} = {}", s, e)).ok();
-                Ok((row.get(0)?, (y,m,d), row.get(2)?))
+                Ok((row.get(0)?, (y, m, d), row.get(2)?))
             })?;
             let res: Vec<_> = q.filter_map(|row| row.map_err(|e| error!("owner: {}", e)).ok()).filter_map(|row| {
                 Some(CrateOwnerStat {
@@ -547,7 +550,8 @@ impl CrateDb {
                 let crate_id: u32 = match get_crate_id.query_row([&origin.to_str()], |row| row.get(0)) {
                     Ok(id) => id,
                     Err(rusqlite::Error::QueryReturnedNoRows) => {
-                        warn!("got {} owners for unknown crate {origin:?} [{}/{}]", owners.len(), i, all_owners.len()); continue
+                        warn!("got {} owners for unknown crate {origin:?} [{}/{}]", owners.len(), i, all_owners.len());
+                        continue;
                     },
                     Err(e) => return Err(e.into()),
                 };
@@ -561,7 +565,7 @@ impl CrateDb {
                 for o in owners {
                     let Some(github_id) = o.github_id() else {
                         debug!("discarded owner {o:?} of {origin:?}");
-                        continue
+                        continue;
                     };
                     let invited_by_github_id = o.invited_by_github_id.filter(|&id| id != github_id);
                     match current_owners.remove(&github_id) {
@@ -676,7 +680,7 @@ impl CrateDb {
         order by 2 desc
         limit 10"#).map_err(|e| Error::Db(e, "findcat"))?;
         let candidates = query.query_map([&origin.to_str()], |row| Ok((SmolStr::from(row.get_ref(0)?.as_str()?), row.get(1)?)))?;
-        let candidates = candidates.collect::<std::result::Result<HashMap<_,_>, _>>()?;
+        let candidates = candidates.collect::<std::result::Result<HashMap<_, _>, _>>()?;
         candidates.keys().for_each(|k| debug_assert!(categories::CATEGORIES.from_slug(k).1, "'{k}' must exist"));
 
         Ok(candidates)
@@ -776,7 +780,7 @@ impl CrateDb {
                 limit 6
             "#)?;
             let res = query.query_map([&slug], |row| row.get(1))?;
-            Ok(res.collect::<std::result::Result<_,_>>()?)
+            Ok(res.collect::<std::result::Result<_, _>>()?)
         })
     }
 
@@ -796,7 +800,7 @@ impl CrateDb {
                 let s = row.get_ref_unwrap(1).as_str()?;
                 crates_io_name(s)
             })?;
-            Ok(res.collect::<std::result::Result<_,_>>()?)
+            Ok(res.collect::<std::result::Result<_, _>>()?)
         })
     }
 
@@ -857,8 +861,8 @@ impl CrateDb {
             };
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
-            let mut query = conn.prepare_cached(
-            &format!("SELECT k.origin, ({sort_expr}) as w
+            let mut query = conn.prepare_cached(&format!(
+                "SELECT k.origin, ({sort_expr}) as w
                 FROM categories c
                 JOIN crates k on c.crate_id = k.id
                 WHERE c.slug = ?1
@@ -879,7 +883,7 @@ impl CrateDb {
             // sort by relevance to the category, downrank for being crappy (later also downranked for being removed from crates)
             // low number of downloads is mostly by rank, rather than downloads
             let mut query = conn.prepare_cached(
-            "SELECT k.origin, k.ranking as w
+                "SELECT k.origin, k.ranking as w
                 FROM crates k
                 LEFT JOIN categories c on c.crate_id = k.id
                 WHERE c.slug IS NULL AND w > 0.2
@@ -1111,7 +1115,8 @@ impl CrateDb {
                     });
                 }
                 Ok(())
-            })?.collect::<Result<()>>()?;
+            })?
+            .collect::<Result<()>>()?;
 
             Ok((crates, keywords))
         })
@@ -1136,19 +1141,19 @@ pub struct KeywordId {
 }
 
 fn unprefixed(mut s: &str) -> &str {
-    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys" | "common")) = s.rsplit_once(['-','_']) {
+    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys" | "common")) = s.rsplit_once(['-', '_']) {
         if rest.is_empty() {
             return s;
         }
         s = rest;
     }
-    if let Some(("rust" | "cargo", rest)) = s.split_once(['-','_']) {
+    if let Some(("rust" | "cargo", rest)) = s.split_once(['-', '_']) {
         if rest.is_empty() {
             return s;
         }
         s = rest;
     }
-    if let Some((rest, "rs" | "cli" | "rust")) = s.rsplit_once(['-','_']) {
+    if let Some((rest, "rs" | "cli" | "rust")) = s.rsplit_once(['-', '_']) {
         if rest.is_empty() {
             return s;
         }
@@ -1207,9 +1212,10 @@ fn find_parent_in_repo(mut paths: HashMap<SmolStr, (SmolStr, f32)>, repo_url: &R
             u8::from(base_name == repo_base_name) +
             u8::from(base_name == url_owner_name);
 
-        // higher is better
-        (matches, !segments, base_name, rank, name)
-    }).collect();
+            // higher is better
+            (matches, !segments, base_name, rank, name)
+        })
+        .collect();
     by_hier_score.sort_unstable();
 
     // find next after child

@@ -1,12 +1,11 @@
 use crate::download_graph::DownloadsGraph;
 use crate::urler::Urler;
-use crate::{base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain, Page};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
+use crate::{Page, base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain};
 use anyhow::Context;
 use cargo_toml::Edition;
-use categories::{Category, CATEGORIES};
-use chrono::prelude::*;
+use categories::{CATEGORIES, Category};
 use chrono::Duration;
+use chrono::prelude::*;
 use futures::stream::StreamExt;
 use kitchen_sink::{
     ABlockAction, ArcRichCrateVersion, CResult, CrateAuthor, DepInfMap, DepTy, DepsStats, KitchenSink, KitchenSinkErr, Kontext, Origin, RendCtx, RevDependencies, Severity
@@ -25,7 +24,7 @@ use std::hash::Hash;
 use std::path::Path;
 use std::time::Instant;
 use udedokei::{Language, LanguageExt, Lines, Stats};
-use util::SmolStr;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr};
 
 pub(crate) struct CrateLicense {
     pub origin: Origin,
@@ -148,7 +147,7 @@ impl<'a> CratePage<'a> {
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link, manifest) = futures::try_join!(
             blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
-            blocking::awatch("%C", async { if top_category.is_some() { Ok(None) } else { kitchen_sink.top_keyword(all).await }}),
+            blocking::awatch("%C", async { if top_category.is_some() { Ok(None) } else { kitchen_sink.top_keyword(all).await } }),
             blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
             blocking::awatch("%7", kitchen_sink.downloads_per_month(origin, false)),
             blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
@@ -445,11 +444,7 @@ impl<'a> CratePage<'a> {
 
     pub(crate) fn nofollow_markup(&self) -> Links {
         // TODO: take multiple factors into account, like # of contributors, author reputation, dependents
-        if self.nofollow {
-            Links::Ugc
-        } else {
-            Links::FollowUgc
-        }
+        if self.nofollow { Links::Ugc } else { Links::FollowUgc }
     }
 
     pub(crate) fn all_contributors(&self) -> Contributors<'_> {
@@ -550,11 +545,7 @@ impl<'a> CratePage<'a> {
             .map(SmolStr::from)
             .collect();
 
-        if !features.is_empty() {
-            Some(features)
-        } else {
-            None
-        }
+        if !features.is_empty() { Some(features) } else { None }
     }
 
     pub(crate) fn direct_dependencies(&self) -> Option<(&[RichDep], &[RichDep], &[RichDep])> {
@@ -937,12 +928,14 @@ impl<'a> CratePage<'a> {
     }
 
     pub(crate) fn all_versions(&self) -> impl Iterator<Item = Version<'a>> {
-        self.all.versions().iter().filter_map(|v| Some(Version {
-            yanked: v.yanked,
-            num: &v.num,
-            semver: SemVer::parse(&v.num).map_err(|e| warn!("semver parse {} {:?}", e, v.num)).ok()?,
-            created_at: v.created_at,
-        }))
+        self.all.versions().iter().filter_map(|v| {
+            Some(Version {
+                yanked: v.yanked,
+                num: &v.num,
+                semver: SemVer::parse(&v.num).map_err(|e| warn!("semver parse {} {:?}", e, v.num)).ok()?,
+                created_at: v.created_at,
+            })
+        })
     }
 
     /// Data for weekly breakdown of recent downloads
@@ -1115,12 +1108,16 @@ impl<'a> CratePage<'a> {
                 async {}
             })).await;
 
-        Ok((CrateSizes {
-            tarball: main_crate_size.0,
-            uncompressed: main_crate_size.1,
-            minimal: deps_size_minimal,
-            typical: deps_size_typical,
-        }, main_lang_stats, viral_license))
+        Ok((
+            CrateSizes {
+                tarball: main_crate_size.0,
+                uncompressed: main_crate_size.1,
+                minimal: deps_size_minimal,
+                typical: deps_size_typical,
+            },
+            main_lang_stats,
+            viral_license,
+        ))
     }
 
     async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> Result<ArcRichCrateVersion, KitchenSinkErr> {

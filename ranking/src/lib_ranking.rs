@@ -1,7 +1,7 @@
 #![allow(clippy::manual_range_contains)]
 
-use log::debug;
 use cargo_toml::Edition;
+use log::debug;
 use util::CowAscii;
 mod scorer;
 pub use self::scorer::*;
@@ -326,8 +326,8 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut score_sum = 0.;
     let mut weight_sum = 0.;
     for exp in &cr.release_contributors {
-        const RUST_EXP_AGE_MAX: u32 = 6*365;
-        const GH_EXP_AGE_MAX: u32 = 12*365;
+        const RUST_EXP_AGE_MAX: u32 = 6 * 365;
+        const GH_EXP_AGE_MAX: u32 = 12 * 365;
 
         let rust_age = exp.rust_age.min(RUST_EXP_AGE_MAX);
         let gh_age = exp.gh_age.min(GH_EXP_AGE_MAX);
@@ -335,8 +335,8 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
         let rust_exp = rust_age.saturating_sub(365) * rust_age / RUST_EXP_AGE_MAX;
         const RUST_EXP_MAX: u32 = RUST_EXP_AGE_MAX - 365;
 
-        let gh_exp = gh_age.saturating_sub(3*365) / 10;
-        const GH_EXP_MAX: u32 = GH_EXP_AGE_MAX.saturating_sub(3*365) / 10;
+        let gh_exp = gh_age.saturating_sub(3 * 365) / 10;
+        const GH_EXP_MAX: u32 = GH_EXP_AGE_MAX.saturating_sub(3 * 365) / 10;
 
         // trust level is computed from things that imply skills and experience
         let exp_from_trust = (exp.trust / 200.).min(0.25);
@@ -460,7 +460,7 @@ pub fn crate_score_temporal(cr: &CrateTemporalInputs<'_>) -> Score {
     // no recent releases and no recent users smells like abandoned crate
     if days_past_expiration_date > 0 && active_users < 0.1 {
         let age_years = now.years_since(newest.created_at).unwrap_or(0);
-        let peanalty = (age_years*5).saturating_sub(5);
+        let peanalty = (age_years * 5).saturating_sub(5);
 
         // if we didn't see usage, then active_users==0 is not that indicative
         let actually_lost_users = cr.traction_stats.is_some_and(|c| c.active_users < c.peak_active_users);

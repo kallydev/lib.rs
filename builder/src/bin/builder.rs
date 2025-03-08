@@ -278,13 +278,12 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
             }
 
             if candidates.len() > 3000 {
-                candidates.drain(..candidates.len()/2);
+                candidates.drain(..candidates.len() / 2);
             }
         }
         let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join("registry/src"));
         eprintln!("builder end");
     });
-
 
     for all in all_crates {
         if stopped() {

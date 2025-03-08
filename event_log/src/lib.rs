@@ -1,7 +1,7 @@
 use log::{debug, error};
 use rusqlite::Connection;
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use std::marker::PhantomData;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -113,7 +113,10 @@ impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
             blocking::block_in_place("ack", || {
                 let conn = self.db.db()?;
                 self.sub.mark_ack(ack, &conn)
-            }).map_err(|e| { error!("drop-ack: {}", e); e })
+            })
+            .inspect_err(|e| {
+                error!("drop-ack: {}", e);
+            })
         } else {
             Ok(())
         }
@@ -182,7 +185,9 @@ impl<T: DeserializeOwned + Serialize + Clone> Subscription<T> {
                 return Ok(batch);
             }
             tokio::time::sleep(Duration::from_secs(wait)).await;
-            if wait < 10 { wait += 1; }
+            if wait < 10 {
+                wait += 1;
+            }
         }
     }
 }

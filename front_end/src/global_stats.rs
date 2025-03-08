@@ -1,16 +1,17 @@
-use crate::{templates, Page, Urler};
-use util::FxHashMap as HashMap;
+use crate::{Page, Urler, templates};
 use blocking::{ablock_in_place, block_in_place};
-use categories::{Category, CategoryMap, CATEGORIES};
+use categories::{CATEGORIES, Category, CategoryMap};
 use chrono::prelude::*;
-use rayon::prelude::*;
 use kitchen_sink::{CompatByCrateVersion, CrateOwnerStat, DepsStats, KitchenSink, Origin, RendCtx};
 use locale::Numeric;
 use peeking_take_while::PeekableExt;
-use rand::{rngs::SmallRng, seq::SliceRandom, SeedableRng};
+use rand::SeedableRng;
+use rand::rngs::SmallRng;
+use rand::seq::SliceRandom;
+use rayon::prelude::*;
 use render_readme::Renderer;
 use std::cmp::Reverse;
-use util::{smol_fmt, SmolStr};
+use util::{FxHashMap as HashMap, SmolStr, smol_fmt};
 
 #[derive(Debug)]
 pub struct GlobalStats {
@@ -152,9 +153,12 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
     let max_downloads_per_week = dl.iter().map(|(a, b)| a + b).max().unwrap_or(0);
     let max_total_owners = total_owners_at_month.iter().copied().max().unwrap_or(0);
     let dl_grid_line_every = (max_downloads_per_week / 6_000_000) * 1_000_000;
-    let mut hs_deps1 = Histogram::new(kitchen_sink.get_stats_histogram("deps")?.expect("hs_deps"), true,
-        &[0,1,2,3,4,5,6,7,8,9,10,11,12,14,16,18,20,25,30,40,60,80,100,120,150],
-        |n| if n > 11 {format!("≥{n}")} else {n.to_string()});
+    let mut hs_deps1 = Histogram::new(
+        kitchen_sink.get_stats_histogram("deps")?.expect("hs_deps"),
+        true,
+        &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 25, 30, 40, 60, 80, 100, 120, 150],
+        |n| if n > 11 { format!("≥{n}") } else { n.to_string() },
+    );
     let hs_deps2 = Histogram {
         max: hs_deps1.max,
         buckets: hs_deps1.buckets.split_off(10),
@@ -206,7 +210,7 @@ pub async fn render_global_stats(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, 
         t.insert(0, '≥'); t
     });
 
-    hs_bandwidth_sizes.buckets.iter_mut().enumerate().for_each(|(i, c)| c.examples.truncate(i+3)); // small = boring
+    hs_bandwidth_sizes.buckets.iter_mut().enumerate().for_each(|(i, c)| c.examples.truncate(i + 3)); // small = boring
 
     let categories = category_stats(kitchen_sink)?;
 
@@ -322,7 +326,7 @@ fn make_rustc_usage_chart(mut data: Vec<(u16, bool, u64)>) -> Vec<(u16, f32, f32
     // remove nightly columns that already maxed out
     let nightly_max = version_list.last().map(|&(_, _, n)| n.round()).unwrap_or_default();
     if let Some(pos) = version_list.iter().position(|&(_, _, n)| n.round() >= nightly_max) {
-        for (_,_,n) in version_list.iter_mut().skip(pos+1) {
+        for (_, _, n) in version_list.iter_mut().skip(pos + 1) {
             *n = -1.;
         }
     }
@@ -340,13 +344,8 @@ fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> 
     let values = pairs.iter().map(|&(_, v)| (v as f32 * 100. / sum as f32, v)).collect::<Vec<_>>();
 
     let labels = pairs.iter().map(|&(l, _)| l).collect::<Vec<_>>();
-    Some(Vs {
-        label,
-        labels,
-        values,
-    })
+    Some(Vs { label, labels, values })
 }
-
 
 impl Vs {
     #[must_use] pub fn fg(n: usize) -> &'static str {
@@ -354,12 +353,12 @@ impl Vs {
     }
     #[must_use] pub fn bg(n: usize) -> &'static str {
         const PAL: &[&str] = &[
-           "#e4f1f0",      //$azure-web:
-           "#197278",      //$caribbean-current:
-           "#ffefd6",      //$papaya-whip:
-           "#151e3f",      //$space-cadet:
-           "#f3edfc",      //$lilac-haze:
-           "#950952",      //$murrey:
+            "#e4f1f0", //$azure-web:
+            "#197278", //$caribbean-current:
+            "#ffefd6", //$papaya-whip:
+            "#151e3f", //$space-cadet:
+            "#f3edfc", //$lilac-haze:
+            "#950952", //$murrey:
         ];
         PAL[n % PAL.len()]
     }
@@ -422,18 +421,15 @@ fn categories_by_time(cat_ts: HashMap<SmolStr, Vec<u64>>) -> CatByTime {
     }).collect::<Vec<_>>();
 
     for y in (0..max_years).rev() {
-        by_year.sort_unstable_by_key(|(_, _, v)| {
-            Reverse(v[y].num)
-        });
+        by_year.sort_unstable_by_key(|(_, _, v)| Reverse(v[y].num));
         by_year.iter_mut().enumerate().for_each(|(i, (_, _, v))| {
-            v[y].pos = (1+i) as u32;
+            v[y].pos = (1 + i) as u32;
         });
     }
 
-
     CatByTime {
         columns: (0..max_years).map(|y| if y == 0 { "last 365d".into() } else { smol_fmt!("{}", current_year - y as i32) }).collect(),
-        rows: by_year
+        rows: by_year,
     }
 }
 
@@ -623,6 +619,7 @@ impl TreeBox {
 impl treemap::Mappable for TreeBox {
     fn size(&self) -> f64 { self.owners as _ }
     fn bounds(&self) -> &treemap::Rect { &self.bounds }
+
     fn set_bounds(&mut self, b: treemap::Rect) { self.bounds = b; }
 }
 
@@ -727,7 +724,7 @@ fn category_stats(kitchen_sink: &KitchenSink) -> Result<Vec<TreeBox>, anyhow::Er
     for top in &mut roots {
         let (count, owners) = if top.label.is_empty() { (0, None) } else { kitchen_sink.category_crate_count(&top.cat.slug)? };
         top.count = count;
-        top.owners = owners.unwrap_or(count/2);
+        top.owners = owners.unwrap_or(count / 2);
 
         let mut top_copy = top.clone();
         top_copy.sub = Vec::new();
@@ -874,7 +871,9 @@ fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start:
         sum += *n;
         *n = sum;
     }
-    let mut hs_owner_crates = Histogram::new(owner_crates, true, &[1,2,3,6,25,50,75,100,150,200,1000,2000], |n| if n > 3 {format!("≥{n}")} else {n.to_string()});
+    let mut hs_owner_crates = Histogram::new(owner_crates, true, &[1, 2, 3, 6, 25, 50, 75, 100, 150, 200, 1000, 2000], |n| {
+        if n > 3 { format!("≥{n}") } else { n.to_string() }
+    });
     hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(5)); // normal amount of crates is boring
     Ok((total_owners_at_month, hs_owner_crates))
 }

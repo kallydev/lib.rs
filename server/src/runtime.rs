@@ -1,7 +1,7 @@
-use std::fmt;
 use anyhow::Context;
 use futures::future::{Future, FutureExt};
 use kitchen_sink::SpawnAbortOnDrop;
+use std::fmt;
 use std::pin::Pin;
 use std::time::Duration;
 use tokio::runtime::Handle;

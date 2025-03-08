@@ -1,11 +1,11 @@
-use std::collections::VecDeque;
 use crate::dockerize::Line;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate_db::builddb::{Compat, RustcMinorVersion};
 use kitchen_sink::SemVer;
 use log::{debug, error, info, warn};
 use regex::Regex;
 use serde::Deserialize;
+use std::collections::VecDeque;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub const DIVIDER: &str = "---XBdt28898ziaQZZMWcSsHXz2---";
 
@@ -138,7 +138,7 @@ pub(crate) fn parse_analyses_chan(lines: crossbeam_channel::Receiver<Line>) -> i
                 Ok(f) => return Some(f),
                 Err(e) => {
                     warn!("{e}");
-                }
+                },
             }
         }
         None

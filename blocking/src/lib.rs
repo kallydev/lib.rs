@@ -1,20 +1,20 @@
-use rustc_hash::FxHashMap as HashMap;
 use log::{error, info, log, warn};
-use tokio::time::error::Elapsed;
+use rustc_hash::FxHashMap as HashMap;
 use std::cmp::Reverse;
 use std::collections::VecDeque;
 use std::fmt::Display;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
+use tokio::time::error::Elapsed;
 
 pub mod ctrlcbreak;
 
 type LockMap = HashMap<String, VecDeque<Weak<Instant>>>;
 static ACTIVE_WORK: Mutex<Option<LockMap>> = Mutex::new(None);
 
-
-pub fn ablock_in_place<F, R>(label: impl Display, cb: F) -> impl Future<Output=R> where F: Send + FnOnce() -> R {
+pub fn ablock_in_place<F, R>(label: impl Display, cb: F) -> impl Future<Output = R>
+where F: Send + FnOnce() -> R {
     let l = label.to_string();
     async move {
         tokio::task::yield_now().await;

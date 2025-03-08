@@ -1,15 +1,14 @@
-use crate::{templates, Page};
-use util::FxHashSet as HashSet;
+use crate::{Page, templates};
 use anyhow::Error;
-use categories::{Category, CATEGORIES};
+use categories::{CATEGORIES, Category};
 use futures::stream::StreamExt;
 use kitchen_sink::{ArcRichCrateVersion, KitchenSink, MaintenanceStatus, RendCtx, SortOrder};
 use log::error;
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
-use tokio::time::{timeout_at, Instant};
-use util::SmolStr;
+use tokio::time::{Instant, timeout_at};
+use util::{FxHashSet as HashSet, SmolStr};
 
 /// Data for category page template
 pub struct CatPage<'a> {

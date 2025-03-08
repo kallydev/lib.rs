@@ -1,7 +1,6 @@
-use log::debug;
 use fetcher::Fetcher;
 use futures::executor::block_on;
-use log::warn;
+use log::{debug, warn};
 use render_readme::{FilteredImage, ImageFilter};
 use repo_url::github_blob_url_to_raw_url;
 use serde::{Deserialize, Serialize};

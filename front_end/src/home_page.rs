@@ -1,11 +1,10 @@
 #![allow(unused_imports)]
 use crate::{Page, Utc};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use cargo_toml::MaintenanceStatus;
-use categories::{Category, CategoryMap, CATEGORIES};
+use categories::{CATEGORIES, Category, CategoryMap};
 use chrono::DateTime;
 use futures::prelude::*;
-use kitchen_sink::{stopped, ArcRichCrateVersion, CrateAuthor, KitchenSink, RendCtx};
+use kitchen_sink::{ArcRichCrateVersion, CrateAuthor, KitchenSink, RendCtx, stopped};
 use locale::Numeric;
 use log::error;
 use rich_crate::{Origin, RichCrate, RichCrateVersion};
@@ -13,7 +12,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::time::{timeout, timeout_at, Instant};
+use tokio::time::{Instant, timeout, timeout_at};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 /// Editorialize the category list a little
 const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
@@ -86,8 +86,9 @@ impl<'a> HomePage<'a> {
                 Some((c, v, authors))
             })
             .buffer_unordered(8)
-            .filter_map(|x| async move {x})
-            .collect::<Vec<_>>().await)
+            .filter_map(|x| async move { x })
+            .collect::<Vec<_>>()
+            .await)
     }
 
     pub(crate) fn total_crates(&self) -> String {
@@ -184,7 +185,7 @@ impl<'a> HomePage<'a> {
                     .cloned().collect();
 
                 let dl = stream::iter(top.clone())
-                    .map(|c| async move {self.crates.downloads_per_month_or_equivalent(&c).await})
+                    .map(|c| async move { self.crates.downloads_per_month_or_equivalent(&c).await })
                     .buffer_unordered(8)
                     .fold(0, |sum, dl| async move {
                         sum + dl.ok().flatten().unwrap_or(0)

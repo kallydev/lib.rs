@@ -5,16 +5,16 @@ use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
-use util::FxHashSet as HashSet;
 use std::collections::HashSet as StdHashSet;
-use std::io::Read;
 use std::io;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
 use unicode_normalization::UnicodeNormalization;
+use util::FxHashSet as HashSet;
 
 pub mod comparator;
 mod option_hex;
@@ -49,7 +49,7 @@ pub enum UnarchiverError {
     #[error("Invalid symlink path {}", _0.display())]
     InvalidSymlink(PathBuf),
     #[error("Invalid path '{}': {}", _1.display(), _0)]
-    InvalidPath(&'static str, PathBuf)
+    InvalidPath(&'static str, PathBuf),
 }
 
 impl From<comparator::ComprError> for UnarchiverError {
@@ -154,7 +154,7 @@ impl ArchiveChecker {
             other => {
                 warn!("unsupported entry type {other:?} // {header:?}");
                 return Err(UnarchiverError::InvalidPath("non-file", header.path()?.into_owned()));
-            }
+            },
         }
         let path = entry.path()?; // header.path() does not support long file names
         let size = entry.size();
@@ -214,7 +214,7 @@ impl ArchiveChecker {
         // these aren't exploits per se, but can cause surprises when building code locally
         for always_skip in [".cargo-ok", "clippy.toml", "rust-toolchain", "rust-toolchain.toml"] {
             if file_name.eq_ignore_ascii_case(always_skip) {
-                return Ok(false)
+                return Ok(false);
             }
         }
 
@@ -225,12 +225,12 @@ impl ArchiveChecker {
 
                     // dangerous
                     if name.eq_ignore_ascii_case(".cargo") {
-                        return Ok(false)
+                        return Ok(false);
                     }
                 },
                 _ => {
                     return Err("not relative");
-                }
+                },
             }
         }
         Ok(true)
@@ -431,9 +431,7 @@ impl Collector {
         }
 
         let str_data = match String::from_utf8(data) {
-            Ok(s) => {
-                s
-            },
+            Ok(s) => s,
             Err(e) => {
                 let bytes = &*e.into_bytes();
                 debug!("{} ({size}B {path_match:?}) is not UTF-8 encoded", last_file_path.display());
@@ -500,7 +498,7 @@ impl Collector {
             ReadAs::GetStatsOfFile(lang) => {
                 self.stats.add_to_stats(lang, module_file_stem, &str_data);
             },
-            ReadAs::Irrelevant | ReadAs::OtherFile => {}
+            ReadAs::Irrelevant | ReadAs::OtherFile => {},
         }
         Ok(())
     }
@@ -667,7 +665,7 @@ fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
             if p.readme.is_set() { // broken inheritance
                 if let Some(r) = p.readme().as_path().and_then(|r| r.to_str()) {
                     // packages put ./README which doesn't match README
-                    return r.trim_start_matches('.').trim_start_matches('/') == pathstr
+                    return r.trim_start_matches('.').trim_start_matches('/') == pathstr;
                 }
             }
         }
@@ -712,10 +710,10 @@ fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
 fn check_for_binaries_inner(data: &[u8], path: &Path) -> Option<&'static str> {
     if let Some(file_name) = path.file_name() {
         if file_name == "configure" && data.starts_with(b"#! /bin/sh") {
-            return Some("autotools obfuscated code")
+            return Some("autotools obfuscated code");
         }
         if file_name == "configure.ac" {
-            return Some("obscure autoconf code")
+            return Some("obscure autoconf code");
         }
     }
 

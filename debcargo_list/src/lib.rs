@@ -1,6 +1,6 @@
-use rustc_hash::FxHashSet as HashSet;
 use index_debcargo::Index;
 use quick_error::quick_error;
+use rustc_hash::FxHashSet as HashSet;
 use smartstring::alias::String as SmolStr;
 use std::path::Path;
 use std::sync::RwLock;
@@ -49,7 +49,7 @@ impl DebcargoList {
         };
 
         Ok(Self {
-            inner: RwLock::new(DebcargoListInner { index, list: HashSet::default() })
+            inner: RwLock::new(DebcargoListInner { index, list: HashSet::default() }),
         })
     }
 

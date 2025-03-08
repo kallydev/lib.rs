@@ -1,13 +1,10 @@
-use std::path::Path;
 use anyhow::Context;
-use log::debug;
-use std::process::ExitStatus;
-use std::io;
-use std::process::Command;
-use std::process::Stdio;
 use kitchen_sink::running;
-use std::path::PathBuf;
+use log::debug;
+use std::io;
 use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 
 pub(crate) struct Docker {
     concurrency: u8,
@@ -116,7 +113,6 @@ impl Docker {
     }
 }
 
-
 pub(crate) enum Line {
     StdOut(String),
     StdErr(String),
@@ -135,7 +131,6 @@ fn streamfetch(inp: impl BufRead + Send + 'static, is_stderr: bool, out_chan: cr
         }
     });
 }
-
 
 pub(crate) fn chownperm(path: &Path, externally_writeable: bool) -> Result<(), anyhow::Error> {
     use std::os::unix::fs::PermissionsExt;

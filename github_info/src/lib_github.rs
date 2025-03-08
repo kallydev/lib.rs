@@ -95,7 +95,10 @@ impl GitHub {
     }
 
     pub fn cleanup(&self) {
-        let _ = self.wip.lock().map(|mut l| { l.clear(); l.shrink_to(0); });
+        let _ = self.wip.lock().map(|mut l| {
+            l.clear();
+            l.shrink_to(0);
+        });
         let _ = self.user_orgs.save();
         let _ = self.user_following.save();
         let _ = self.orgs.save();
@@ -325,9 +328,7 @@ impl GitHub {
     }
 }
 
-fn id<T>(v: T) -> T {
-    v
-}
+fn id<T>(v: T) -> T { v }
 
 #[cfg(test)]
 #[tokio::test(flavor = "multi_thread")]
@@ -366,4 +367,3 @@ async fn test_user_by_email() {
     let user = gh.user_by_email("github@pornel.net").await.unwrap().unwrap();
     assert_eq!("kornelski", user[0].login);
 }
-

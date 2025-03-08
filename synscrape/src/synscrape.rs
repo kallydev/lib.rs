@@ -1,12 +1,12 @@
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use log::{debug, warn};
 use parse_cfg::Cfg;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use serde::{Deserialize, Serialize};
 use syn::visit::Visit;
 use syn::{
     Attribute, Expr, Field, File, Ident, ItemConst, ItemEnum, ItemFn, ItemForeignMod, ItemMacro, ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemType, MacroDelimiter, Meta, TraitItemFn, Visibility
 };
-use util::{smol_fmt, PushString, SmolStr};
+use util::{PushString, SmolStr, smol_fmt};
 
 #[derive(Debug, Clone)]
 pub enum ItemKind {
@@ -214,8 +214,15 @@ pub struct TextFromSourceCode {
 impl ModuleScrape {
     pub fn from_file(file_stem: &str, source: &str) -> Result<Self, syn::Error> {
         let syntax_tree: File = syn::parse_str(source)?;
-        let mut f = Self { file_stem: file_stem.into(), items: vec![] };
-        let mut tmp = ModuleScraper { inner: &mut f, in_parent_vis: vec![], in_parent_name: vec![] };
+        let mut f = Self {
+            file_stem: file_stem.into(),
+            items: vec![],
+        };
+        let mut tmp = ModuleScraper {
+            inner: &mut f,
+            in_parent_vis: vec![],
+            in_parent_name: vec![],
+        };
         tmp.visit_file(&syntax_tree);
         for i in tmp.inner.items.iter().filter(|i| !i.features.is_empty()) {
             debug!("scraped features {} {i:#?}", tmp.inner.file_stem);

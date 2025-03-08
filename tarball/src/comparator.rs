@@ -1,16 +1,12 @@
-use util::error::IntoIoError;
-use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
+use crate::{MAX_FILE_SIZE, UnarchiverError, option_hex, read_archive_files};
 use cargo_toml::{AbstractFilesystem, Manifest, Product};
 use chrono::{DateTime, Utc};
-use similar::ChangeTag;
-use crate::{option_hex, UnarchiverError};
-use crate::{read_archive_files, MAX_FILE_SIZE};
-use crate_git_checkout::git2;
-use crate_git_checkout::{GitError, CloneOptions, ObjectType, Oid, Repository};
-use crate_git_checkout::{ConnectedRemote, GitFS, Tree};
+use crate_git_checkout::{CloneOptions, ConnectedRemote, GitError, GitFS, ObjectType, Oid, Repository, Tree, git2};
 use log::{debug, error, info, warn};
 use repo_url::Repo;
+use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use serde::{Deserialize, Serialize};
+use similar::ChangeTag;
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashSet as StdHashSet};
@@ -21,13 +17,13 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::Ordering::Acquire;
 use std::time::{Duration, Instant};
-use util::{pick_top_n_unstable_by, SmolStr};
+use util::error::IntoIoError;
+use util::{SmolStr, pick_top_n_unstable_by};
 
 /// Some have super long `authors = []` list
 const MAX_CARGO_TOML_SIZE: u64 = 65_000;
 const MAX_CARGO_LOCK_SIZE: u64 = 160_000;
 const MAX_DIFF_LEN: usize = 5_000_000;
-
 
 #[derive(Debug, thiserror::Error)]
 pub enum ComprError {
@@ -133,7 +129,8 @@ pub enum Issue {
 }
 
 impl Issue {
-    #[must_use] pub fn is_fatal(&self) -> bool {
+    #[must_use]
+    pub fn is_fatal(&self) -> bool {
         match self {
             Self::NoSha1InPackage => false,
             Self::NoPathInPackage => false,
@@ -190,7 +187,8 @@ impl Issue {
         }
     }
 
-    #[must_use] pub fn message(&self) -> Cow<'_, str> {
+    #[must_use]
+    pub fn message(&self) -> Cow<'_, str> {
         match self {
             Self::FatalError(msg) => msg.into(),
             Self::FetchError(msg) => format!("Repository fetch error: {msg}.").into(),
@@ -606,7 +604,8 @@ impl Report {
         (messages, by_path)
     }
 
-    #[must_use] pub fn result(&self) -> ReportResult {
+    #[must_use]
+    pub fn result(&self) -> ReportResult {
         let fatal_errors = self.issues.iter().any(|i| i.is_fatal());
         let cargo_lock_skipped = self.issues.iter().any(|i| matches!(i, Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock"));
 
@@ -649,7 +648,7 @@ impl<'a> Comparator<'a> {
                 skipped_files: 0,
                 created_at: Some(Utc::now()),
                 diffs: HashMap::default(),
-            }
+            },
         }
     }
 
@@ -676,7 +675,7 @@ impl<'a> Comparator<'a> {
 
         // Search tags in the repo
         let refs = remote.ls()?;
-        let ver_no_suffix = self.ver.split_once('+').map(|(v,_)| v).unwrap_or(self.ver);
+        let ver_no_suffix = self.ver.split_once('+').map(|(v, _)| v).unwrap_or(self.ver);
         let ver_no_zero = ver_no_suffix.strip_suffix(".0");
         let mut tags_match_sha1 = false;
         let mut tags_match_sha1_without_peel = false;
@@ -724,7 +723,7 @@ impl<'a> Comparator<'a> {
         }).take(400).collect();
 
         // if there are many tags, pick just few most fitting
-        pick_top_n_unstable_by(&mut refs, 7, |a,b| b.0.cmp(&a.0));
+        pick_top_n_unstable_by(&mut refs, 7, |a, b| b.0.cmp(&a.0));
 
         if version_tag_found {
             if let Some(sha1) = &self.sha1 {
@@ -979,7 +978,7 @@ impl<'a> Comparator<'a> {
                 let mut any_packages = false;
                 let mut matched_package = false;
                 let mut total_failures = 0;
-                let bits_in_hashes = hashes.values().copied().fold(0, |a, b| a|b);
+                let bits_in_hashes = hashes.values().copied().fold(0, |a, b| a | b);
                 let mut dead_ends = HashSet::default();
                 let deadline = Instant::now() + Duration::from_secs(15);
                 let commits_from_history = commit_history.into_iter().filter(|c| !c.is_merge).map(|c| c.commit)
@@ -1016,7 +1015,7 @@ impl<'a> Comparator<'a> {
                                     break;
                                 }
                                 continue;
-                            }
+                            },
                         };
                         let found_ver = packages_found.into_iter().filter(|f| f.manifest.package.as_ref().is_some_and(|p| {
                             any_packages = true;
@@ -1232,7 +1231,7 @@ impl<'a> Comparator<'a> {
         use crate_git_checkout::Error as E2;
         match res {
             ok @ Ok(_) => ok,
-            Err(ComprError::Checkout(E2::Git(e))) if e.class() == git2::ErrorClass::Http && e.code() == git2::ErrorCode::Auth  => {
+            Err(ComprError::Checkout(E2::Git(e))) if e.class() == git2::ErrorClass::Http && e.code() == git2::ErrorCode::Auth => {
                 // remember this and don't retry
                 self.repository_is_gone = true;
                 self.report.push(Issue::RepositoryGone(format!("Can't checkout the repository. It's either gone or private: {e}")));
@@ -1544,7 +1543,7 @@ impl<'a> Comparator<'a> {
             let fs = PathsFs { tar_file_paths };
             // Required by autobins, etc.
             if let Err(e) = manif.complete_from_abstract_filesystem::<cargo_toml::Value, _>(&fs, None) {
-                 self.report.push(Issue::ManifestParsingError(e.to_string()));
+                self.report.push(Issue::ManifestParsingError(e.to_string()));
             }
         }
 
@@ -1565,7 +1564,6 @@ impl<'a> Comparator<'a> {
             debug!("manifests compared ok");
         }
     }
-
 
     fn compare_manifests(&mut self) -> Result<(), Issue> {
         let mpub = self.manifest_published.as_ref().ok_or(Issue::ManifestCargoMissing)?;
@@ -1682,7 +1680,8 @@ impl<'a> Comparator<'a> {
                 // A missing build.rs can't cause more damage than a present one
                 self.report.push(Issue::MismatchedAbsentBuildRs);
             } else {
-                return Err(Issue::MismatchedPackage(format!("package.build: crates.io={}, orig={}",
+                return Err(Issue::MismatchedPackage(format!(
+                    "package.build: crates.io={}, orig={}",
                     ppub.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
                     porig.build.as_ref().map(|r| r.display()).unwrap_or("<unset>"),
                 )));
@@ -1793,7 +1792,7 @@ impl<'a> Comparator<'a> {
             }
             if let Some(l) = prev_equal.take() {
                 if has_skipped {
-                   patchfile.push_str("@\n");
+                    patchfile.push_str("@\n");
                 }
                 writeln!(&mut patchfile, "{}{}", l.tag(), l.as_str().unwrap_or_default().trim_end()).ok()?;
             }
@@ -1862,7 +1861,7 @@ impl<'a> Comparator<'a> {
                         },
                         _ => {
                             self.report.push(Issue::BrokenSubmodulePath(path.to_owned()));
-                        }
+                        },
                     }
                 },
             }
@@ -1941,7 +1940,8 @@ impl NestedRepos<'_> {
             };
             match entry.kind() {
                 Some(ObjectType::Tree) => {
-                    let obj = entry.to_object(repo)?; drop(entry);
+                    let obj = entry.to_object(repo)?;
+                    drop(entry);
                     current_tree = obj.into_tree().map_err(|_| ComprError::BrokenRepo("bad tree"))?;
                 },
                 // symlink?
@@ -2045,7 +2045,6 @@ fn is_fatal_git_err(e: &GitError) -> bool {
             debug!("{e:?} {e} may be recoverable?");
             false
         },
-
     }
 }
 
@@ -2120,7 +2119,7 @@ impl AbstractFilesystem for PathsFs<'_> {
 }
 
 fn blob_hash(data: &[u8]) -> [u8; 20] {
-    use sha1::{Sha1, Digest};
+    use sha1::{Digest, Sha1};
     let mut hasher = Sha1::new();
 
     hasher.update(format!("blob {}\0", data.len()).as_bytes());

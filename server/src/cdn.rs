@@ -1,5 +1,5 @@
-use fetcher::header::{HeaderValue, AUTHORIZATION};
 use fetcher::Fetcher;
+use fetcher::header::{AUTHORIZATION, HeaderValue};
 
 pub(crate) struct Cdn {
     fetcher: Fetcher,

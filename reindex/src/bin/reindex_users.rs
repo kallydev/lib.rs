@@ -1,13 +1,12 @@
 use anyhow::bail;
-use kitchen_sink::{running, stopped, CrateOwner, KitchenSink, OwnerKind};
+use kitchen_sink::{CrateOwner, KitchenSink, OwnerKind, running, stopped};
+use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
-use rand::SeedableRng;
-use util::FxHashSet as HashSet;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use tokio::task::JoinSet;
-use util::SmolStr;
+use util::{FxHashSet as HashSet, SmolStr};
 
 #[tokio::main]
 async fn main() -> ExitCode {

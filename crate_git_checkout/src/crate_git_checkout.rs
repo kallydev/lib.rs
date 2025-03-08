@@ -223,9 +223,7 @@ impl ConnectedRemote<'static> {
         // Connect to the remote and download the list of references
         connection.connect(git2::Direction::Fetch)?;
 
-        Ok(Self {
-            connection
-        })
+        Ok(Self { connection })
     }
 }
 
@@ -233,9 +231,7 @@ impl<'r> ConnectedRemote<'r> {
     pub fn new(repository: &'r Repository, origin_name: &str) -> Result<Self, Error> {
         let mut connection = repository.find_remote(origin_name)?;
         connection.connect(git2::Direction::Fetch)?;
-        Ok(Self {
-            connection,
-        })
+        Ok(Self { connection })
     }
 
     pub fn ls(&self) -> Result<Vec<(SmolStr, [u8; 20])>, Error> {
@@ -261,7 +257,6 @@ impl<'r> ConnectedRemote<'r> {
         self.connection.url().ok_or(Error::BrokenRepo("no URL on git connection"))
     }
 }
-
 
 /// True if cloned, false if reused
 pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, stop: &AtomicU32) -> Result<Repository, Error> {
@@ -449,7 +444,7 @@ fn iter_blobs_recurse<E, F>(repo: &Repository, tree: &Tree<'_>, path: &mut Strin
             Some(ObjectType::Tree) => {
                 let sub = i.to_object(repo).and_then(|o| o.peel_to_tree()).map_err(Error::from)?;
                 let pre_len = path.len();
-                path.reserve(name.len()+1);
+                path.reserve(name.len() + 1);
                 if !path.is_empty() {
                     path.push_ascii_in_cap(b'/');
                 }
@@ -480,7 +475,8 @@ pub struct CloneOptions {
 }
 
 impl CloneOptions {
-    #[must_use] pub fn shallow(shallow: bool) -> Self {
+    #[must_use]
+    pub fn shallow(shallow: bool) -> Self {
         Self {
             shallow_depth: shallow.then_some(64),
             avoid_heavy_repos: true,
@@ -518,7 +514,7 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
         let free_mib = size / (1024 * 1024);
         if free_mib < 3000 {
             error!("Refusing to git clone due to lack of free disk space {free_mib}MB on {}", base_path.display());
-            return Err(Error::NoDiskSpace)
+            return Err(Error::NoDiskSpace);
         }
     }
 
@@ -545,7 +541,7 @@ pub fn open_repository(repo_url: &Repo, base_path: &Path) -> Result<(Repository,
             check_origin_url(&repo, url) && repo_head_commit(&repo).is_ok_and(|h| h.tree().is_ok())
         };
         if repo_looks_okay {
-            return Ok((repo, false))
+            return Ok((repo, false));
         }
         warn!("Repo at {} is not okay", repo_path.display());
     }

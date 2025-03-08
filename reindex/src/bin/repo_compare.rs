@@ -126,7 +126,12 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
     }
 
     let (path_in_repo, sha1) = k.repository_vcs_info();
-    log::info!("Comparing {} with {}@{}", repo_url.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()), k.short_name(), k.version());
+    log::info!(
+        "Comparing {} with {}@{}",
+        repo_url.canonical_http_url(path_in_repo.unwrap_or_default(), sha1.map(hex::encode).as_deref()),
+        k.short_name(),
+        k.version()
+    );
 
     let tarball = kitchen_sink.download_crate_tarball(k.short_name(), k.version()).await?;
 
@@ -149,16 +154,6 @@ async fn do_crate(kitchen_sink: Arc<KitchenSink>, db: Arc<CompareDb>, origin: &O
             }
         }
         Ok(())
-    }).await?
+    })
+    .await?
 }
-
-
-
-
-
-
-
-
-
-
-

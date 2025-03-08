@@ -64,9 +64,17 @@ impl DownloadsGraph {
         let grad = (((value as f32).log10() - 1.0) / max_expected).clamp(0., 1.);
 
         if grad > 0.5 {
-            Lab { l: grad.mul_add(10.0, 60.0), a: mid.a.mul_add(grad.mul_add(-2., 2.), hi.a * grad.mul_add(2., -1.)), b: mid.b.mul_add(grad.mul_add(-2., 2.), hi.b * grad.mul_add(2., -1.)) }
+            Lab {
+                l: grad.mul_add(10.0, 60.0),
+                a: mid.a.mul_add(grad.mul_add(-2., 2.), hi.a * grad.mul_add(2., -1.)),
+                b: mid.b.mul_add(grad.mul_add(-2., 2.), hi.b * grad.mul_add(2., -1.)),
+            }
         } else {
-            Lab { l: grad.mul_add(10.0, 60.0), a: low.a.mul_add(grad.mul_add(-2., 1.), mid.a * grad * 2.), b: low.b.mul_add(grad.mul_add(-2., 1.), mid.b * grad * 2.) }
+            Lab {
+                l: grad.mul_add(10.0, 60.0),
+                a: low.a.mul_add(grad.mul_add(-2., 1.), mid.a * grad * 2.),
+                b: low.b.mul_add(grad.mul_add(-2., 1.), mid.b * grad * 2.),
+            }
         }
     }
 
@@ -99,7 +107,11 @@ impl DownloadsGraph {
             .map(|(i, d)| {
                 let blend = self.color_for_downloads((avg_value + d.total) / 2);
                 let age = i as f32 / time_window.len() as f32;
-                let blend = Lab { l: (1. - age).mul_add(8., blend.l), a: blend.a * (0.5 + age / 2.), b: blend.b * (0.5 + age / 2.) };
+                let blend = Lab {
+                    l: (1. - age).mul_add(8., blend.l),
+                    a: blend.a * (0.5 + age / 2.),
+                    b: blend.b * (0.5 + age / 2.),
+                };
                 let color = blend.to_rgb();
                 let color = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2],);
                 let label = format!("{}/week @ {}", d.total, d.date.format("%Y-%m-%d"));

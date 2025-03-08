@@ -1,12 +1,12 @@
 #![allow(dead_code)]
 
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use categories::Synonyms;
 use itertools::Itertools;
 use kitchen_sink::KitchenSink;
 use search_index::{CrateSearchIndex, QueryType};
-use std::{cmp::Reverse, path::Path};
-use util::{smol_fmt, SmolStr};
+use std::cmp::Reverse;
+use std::path::Path;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, smol_fmt};
 
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {

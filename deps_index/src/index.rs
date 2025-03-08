@@ -7,10 +7,9 @@ use rayon::prelude::*;
 use rich_crate::Manifest;
 use util::CowAscii;
 
+use crate::DepsErr;
 use crate::deps_stats::DepsStats;
 use crate::index_of_git_crates::LocalGitCratesIndex;
-use crate::DepsErr;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 pub use crates_index::Crate;
 use crates_index::Dependency;
 use lasso::{Spur as Sym, ThreadedRodeo as StringInterner};
@@ -23,7 +22,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use triomphe::Arc;
-use util::{PushInCapacity, SmolStr};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, PushInCapacity, SmolStr};
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default, PartialOrd)]
 pub struct MiniVer {
@@ -151,6 +150,7 @@ impl IVersion for Manifest {
 
 impl ICrate for Manifest {
     type Ver = Self;
+
     fn latest_version_with_all_features_for_optional_crates_io_deps(&self) -> (&Self::Ver, Option<Box<[SmolStr]>>) {
         let enable_deps = self.dependencies.iter()
             .chain(&self.build_dependencies)
@@ -211,7 +211,8 @@ impl CratesIoIndexLookup {
     }
 
     #[inline]
-    #[must_use] pub fn get(&self, lowercase_name: &str) -> Option<&Crate> {
+    #[must_use]
+    pub fn get(&self, lowercase_name: &str) -> Option<&Crate> {
         debug_assert_eq!(lowercase_name, lowercase_name.as_ascii_lowercase());
         self.crates_by_lc.get(lowercase_name)
     }
@@ -223,7 +224,8 @@ impl CratesIoIndexLookup {
     }
 
     /// Does not need fallback to unstable
-    #[must_use] pub fn highest_version_by_lowercase_name(&self, lc_name: &str, prefer_stable: bool) -> Option<&Version> {
+    #[must_use]
+    pub fn highest_version_by_lowercase_name(&self, lc_name: &str, prefer_stable: bool) -> Option<&Version> {
         let krate = self.get(lc_name)?;
 
         Some(Self::find_highest_crates_io_version(krate, prefer_stable))
@@ -258,7 +260,7 @@ impl CratesIoIndexLookup {
     }
 
     #[inline]
-    fn iter_crates_versions_matching_requirement<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl DoubleEndedIterator<Item=SemVer> + 'a, DepsErr> {
+    fn iter_crates_versions_matching_requirement<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl DoubleEndedIterator<Item = SemVer> + 'a, DepsErr> {
         let req = VersionReq::parse(req).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
         Ok(krate
             .versions()
@@ -436,7 +438,6 @@ impl Index {
                 return Ok(res.clone());
             }
         }
-
 
         let ver_features = ver.features(); // available features
         let wants_feature_keys = wants.non_default_feature_keys.as_deref().unwrap_or_default();
@@ -698,6 +699,7 @@ impl From<SemVer> for MiniVer {
 
 impl TryFrom<&str> for MiniVer {
     type Error = SemVerError;
+
     #[inline]
     fn try_from(s: &str) -> Result<Self, Self::Error> {
         let s: old_semver::Version = s.parse()?;

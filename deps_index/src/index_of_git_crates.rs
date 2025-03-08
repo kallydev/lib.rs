@@ -1,7 +1,7 @@
 use crate::{DepsErr, Origin};
-use util::FxHashSet as HashSet;
 use std::fs;
 use std::path::Path;
+use util::FxHashSet as HashSet;
 
 pub(crate) struct LocalGitCratesIndex {
     index: HashSet<Origin>,

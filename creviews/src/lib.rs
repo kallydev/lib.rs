@@ -1,7 +1,7 @@
-use crev_data::proof::content::CommonOps;
+use crev_data::Id;
 use crev_data::proof::ContentExt;
 pub use crev_data::proof::Date;
-use crev_data::Id;
+use crev_data::proof::content::CommonOps;
 pub use crev_data::{Level, Rating, Version};
 pub use crev_lib::Error;
 use crev_lib::{Local, ProofStore};
@@ -21,10 +21,14 @@ pub struct Creviews {
 
 impl Creviews {
     pub fn new() -> Result<Self, Error> {
-        let local = Local::auto_create_or_open()
-            .map_err(|e| { error!("crev fail {e}"); e})?;
+        let local = Local::auto_create_or_open().inspect_err(|e| {
+            error!("crev fail {e}");
+        })?;
         debug!("crev opened at u={} p={}", local.user_dir_path().display(), local.user_proofs_path().display());
-        Ok(Self { crev_local: local, proof_db: Default::default() })
+        Ok(Self {
+            crev_local: local,
+            proof_db: Default::default(),
+        })
     }
 
     pub fn setup(&self) -> Result<(), Error> {

@@ -1,16 +1,14 @@
-use crate::{url_domain, Page};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
+use crate::{Page, url_domain};
 use chrono::prelude::*;
 use futures::stream::StreamExt;
 use kitchen_sink::{
-    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners,
-    KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, UserType,
+    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners, KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, UserType
 };
 use log::error;
 use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use std::cmp::{Ordering, Reverse};
-use util::{pick_top_n_unstable_by, sort_top_n_unstable_by, SmolStr};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, pick_top_n_unstable_by, sort_top_n_unstable_by};
 
 pub(crate) struct OwnedCrate {
     pub(crate) krate: ArcRichCrateVersion,
@@ -193,7 +191,7 @@ impl<'a> AuthorPage<'a> {
                 all_owners.retain(|o| !o.not_a_person && o.kind == OwnerKind::User);
                 let updated_days = now.signed_duration_since(ownership.latest_release).num_days();
                 Some(OwnedCrate {
-                    updated_long_time_ago: updated_days > 3*365,
+                    updated_long_time_ago: updated_days > 3 * 365,
                     updated_recently: updated_days < 32,
                     krate, dl, ownership, all_human_owners: all_owners, total_owners_count,
                 })

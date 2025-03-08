@@ -118,7 +118,9 @@ fn as_ascii_normalized<F>(s: &str, normalize: F) -> Cow<'_, str> where F: Fn(u8)
         out.write(if b > 127 { b } else { normalize(b) & 0x7F });
     });
     debug_assert_eq!(out.len() + rest.len(), bytes.len());
-    unsafe { out.set_len(bytes.len()); };
+    unsafe {
+        out.set_len(bytes.len());
+    };
     debug_assert!(std::str::from_utf8(&out).is_ok());
     unsafe { String::from_utf8_unchecked(out) }.into()
 }

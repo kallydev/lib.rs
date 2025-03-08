@@ -1,11 +1,10 @@
 use crate::urler::Urler;
-use crate::{templates, Page};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
-use futures::stream::StreamExt;
+use crate::{Page, templates};
 use futures::Stream;
+use futures::stream::StreamExt;
 use itertools::Itertools;
 use kitchen_sink::{
-    comparator, ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning
+    ArcRichCrateVersion, CError, CResult, CrateOwnerRow, Edition, KitchenSink, Kontext, MaintenanceStatus, Origin, RendCtx, RichAuthor, RichCrate, SemVer, UserType, VersionReq, Warning, comparator
 };
 use log::{debug, warn};
 use render_readme::{Links, LinksContext, Renderer};
@@ -15,7 +14,7 @@ use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
-use util::pick_top_n_unstable_by;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, pick_top_n_unstable_by};
 
 /// For `maintainer_dashboard.rs.html`
 pub struct MaintainerDashboard<'a> {
@@ -519,7 +518,13 @@ status = \"deprecated\"
                 }
             };
             debug_assert!(!title.contains('\\') && !title.contains('`'), "title is not markdown {title} {origin:?}");
-            warnings.push(StructuredWarning { title, desc, extended_desc, url, severity });
+            warnings.push(StructuredWarning {
+                title,
+                desc,
+                extended_desc,
+                url,
+                severity,
+            });
         }
         if let Some(repo_report) = &repo_report {
             let mut fixes_dedupe = HashSet::default();

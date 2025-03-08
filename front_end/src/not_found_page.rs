@@ -1,4 +1,4 @@
-use crate::{templates, Page, Urler};
+use crate::{Page, Urler, templates};
 use render_readme::Renderer;
 
 pub struct NotFoundPage<'a> {

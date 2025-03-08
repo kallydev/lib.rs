@@ -1,12 +1,10 @@
-use util::FxHashMap as HashMap;
 use categories::Synonyms;
-use std::sync::LazyLock as Lazy;
 use rust_stemmers::Algorithm;
 use std::borrow::Cow;
 use std::mem;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock as Lazy};
 use tantivy::tokenizer::{Token, TokenFilter, TokenStream, Tokenizer};
-use util::CowAscii;
+use util::{CowAscii, FxHashMap as HashMap};
 
 static CUSTOM_STEM: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| HashMap::from_iter([
     ("string", "str"),

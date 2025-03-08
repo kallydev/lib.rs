@@ -2,9 +2,9 @@ use std::path::PathBuf;
 
 use itertools::Itertools;
 use log::debug;
-use std::sync::LazyLock as Lazy;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock as Lazy;
 use toml_edit::{DocumentMut, Item, Table};
 use util::{PushString, SmolStr};
 
@@ -185,7 +185,6 @@ pub struct IdentifiedBinFile {
     pub kind: Box<str>,
     pub size: u64,
 }
-
 
 #[test]
 fn toml_regexes() {

@@ -1,10 +1,9 @@
 use crate::{Author, Markup, Origin, Readme, SmolStr};
-use util::FxHashMap as HashMap;
 pub use cargo_toml::{Dependency, DepsSet, FeatureSet, MaintenanceStatus, Resolver, TargetDepsSet};
 use cargo_toml::{Manifest, OptionalFile};
 use either::Either;
-use manifest::{is_no_std_feature, is_no_std_keyword, IdentifiedBinFile};
 pub use manifest::{Detail, DetailedFeatures};
+use manifest::{IdentifiedBinFile, is_no_std_feature, is_no_std_keyword};
 pub use parse_cfg::{Cfg, Target};
 use repo_url::Repo;
 use serde::{Deserialize, Serialize};
@@ -13,7 +12,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::FusedIterator;
 use udedokei::synscrape::{FeaturesEnableItems, TextFromSourceCode};
-use util::{CowAscii, PushString};
+use util::{CowAscii, FxHashMap as HashMap, PushString};
 
 #[derive(Debug, Clone)]
 pub struct RichCrateVersion {
@@ -524,7 +523,7 @@ impl ManifestExt for Manifest {
                     Target::Cfg(Cfg::All(t) | Cfg::Any(t)) => t.as_slice(),
                     Target::Cfg(Cfg::Not(t)) => std::slice::from_ref(&**t),
                     Target::Cfg(t) => std::slice::from_ref(t),
-                    Target::Triple{ .. } => &[],
+                    Target::Triple { .. } => &[],
                 }
             }
             fn stringy_cfg(t: &Cfg<SmolStr>) -> &str {

@@ -391,7 +391,7 @@ pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &
         if desc_lines.len() <= 3 {
             break;
         }
-        line_width = line_width + line_width/2;
+        line_width = line_width + line_width / 2;
     }
     let mut main_font_size = 148;
     if name.len() > 11 {
@@ -493,7 +493,9 @@ pub async fn render_compat_page(out: &mut Vec<u8>, all: RichCrate, kitchen_sink:
     let clippys = kitchen_sink.clippy_issues_of_crate(all.origin())?;
 
     for c in by_crate_ver.values() {
-        for v in c.all_rustc_versions() { rustc_versions.insert(v); }
+        for v in c.all_rustc_versions() {
+            rustc_versions.insert(v);
+        }
     }
 
     let mut rustc_versions = rustc_versions.into_iter().collect::<Vec<u16>>();
@@ -507,7 +509,8 @@ pub fn render_error(out: &mut Vec<u8>, title: String, headline: &str, err: &anyh
         title,
         noindex: true,
         ..Default::default()
-    }).expect("error rendering error page");
+    })
+    .expect("error rendering error page");
 }
 
 /// See `crate_page.rs.html`
@@ -615,7 +618,7 @@ pub(crate) fn limit_text_len_mid(text: &str, len_max: u32) -> Cow<'_, str> {
         let start_text = text.get(..start_pos).unwrap_or_default().trim_end_matches(|c: char| c.is_ascii_punctuation());
 
         let mut end_pos = text.len() - (from_end as usize).min(text.len() - start_text.len());
-        while !text.is_char_boundary(end_pos) && end_pos < text.len()-1 {
+        while !text.is_char_boundary(end_pos) && end_pos < text.len() - 1 {
             end_pos += 1;
         }
         let end_text = text.get(end_pos..).unwrap_or_default().trim_start_matches(|c: char| c.is_ascii_punctuation());
@@ -704,7 +707,7 @@ fn sniff_markdown(s: &str, autolink: bool) -> Option<Cow<'_, str>> {
 
     let has_links = s.contains("https://");
 
-     // markdown autolinks
+    // markdown autolinks
     if !looks_like_markdown && !looks_like_html && (!autolink || !has_links) {
         None
     } else if looks_like_html && (!autolink || !has_links) {
@@ -816,7 +819,6 @@ pub(crate) fn format_downloads_verbose(num: u32) -> (String, &'static str) {
     }
 }
 
-
 pub(crate) fn format_kbytes(bytes: u64) -> String {
     let (num, unit) = match bytes {
         0..=100_000 => ((bytes + 999) / 1000, "KB"),
@@ -831,7 +833,6 @@ pub(crate) fn url_domain(url: &str) -> Option<SmolStr> {
     let url = Url::parse(url).ok()?;
     parsed_url_domain(&url).map(SmolStr::from)
 }
-
 
 pub(crate) fn parsed_url_domain(url: &Url) -> Option<&str> {
     let host = url.host_str()?;
@@ -923,7 +924,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
                 }
             }
             let ext = link_trimmed.rsplit_once('.').and_then(|(_, l)| l.split('?').next());
-            if ext.is_some_and(|ext| ["png","svg","gif","jpg","jpeg","webp","avif","jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
+            if ext.is_some_and(|ext| ["png", "svg", "gif", "jpg", "jpeg", "webp", "avif", "jxl"].into_iter().any(|e| e.eq_ignore_ascii_case(ext))) {
                 base = image_base;
             }
             if ext.is_none() && !link_trimmed.contains('/') {
@@ -939,4 +940,4 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
 }
 
 #[inline(always)]
-fn is_send<T: Send>(t: T) -> T {t}
+fn is_send<T: Send>(t: T) -> T { t }

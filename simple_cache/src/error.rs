@@ -1,6 +1,6 @@
+use quick_error::quick_error;
 use std::io;
 use std::sync::Arc;
-use quick_error::quick_error;
 
 quick_error! {
     #[derive(Debug)]

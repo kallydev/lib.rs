@@ -1,4 +1,4 @@
-use crate::{make_link_fixer, templates, Page};
+use crate::{Page, make_link_fixer, templates};
 use kitchen_sink::KitchenSink;
 use log::warn;
 use render_readme::{Links, LinksContext, Renderer};

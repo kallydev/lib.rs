@@ -1,9 +1,9 @@
-use std::hash::Hash;
-use crate::{templates, Page, Urler};
+use crate::{Page, Urler, templates};
 use render_readme::Renderer;
 use search_index::SearchResults;
 use std::fmt::Write;
-use util::{smol_fmt, PushString, SmolStr};
+use std::hash::Hash;
+use util::{PushString, SmolStr, smol_fmt};
 
 #[derive(Hash)]
 pub enum SearchKind<'a> {
