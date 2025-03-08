@@ -1,3 +1,5 @@
+#![allow(unused_crate_dependencies)]
+
 use github_v3::*;
 use serde::*;
 

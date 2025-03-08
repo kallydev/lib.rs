@@ -651,7 +651,7 @@ impl KitchenSink {
                 continue;
             }
             categories.iter().for_each(|k| {
-                debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'")
+                debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'");
             });
             match out.entry(crate_name.into()) {
                 Occupied(mut e) => {
@@ -719,7 +719,7 @@ impl KitchenSink {
         let prewarmed = self.prewarm_complete.load(Relaxed);
         let deadline_time = (Instant::now() + Duration::from_secs(if prewarmed { 70 } else { 10 })).min(rend.deadline.into());
         static CPU_HEAVY: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        let locked: KResult<_> = deadline("trb-prelock", deadline_time.into(), CPU_HEAVY.lock().map(Ok)).await;
+        let locked: KResult<_> = deadline("trb-prelock", deadline_time, CPU_HEAVY.lock().map(Ok)).await;
         let mut top = blocking::awatch("trb", spawn_blocking(move || {
             if locked.is_err() || Instant::now() >= deadline_time {
                 return Err(KitchenSinkErr::TimedOut("trending".into(), 70));
@@ -1009,7 +1009,7 @@ impl KitchenSink {
                     match self.rich_crate_async(&origin).await {
                         Ok(k) => {
                             let latest = k.versions().iter().map(|v| &v.created_at).max();
-                            if latest.map_or(true, |created| created.timestamp() >= i64::from(min_timestamp)) {
+                            if latest.is_none_or(|created| created.timestamp() >= i64::from(min_timestamp)) {
                                 self.clear_local_cache_for_crate(&origin);
                                 let _ = log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| log::error!("{origin:?} event {e}"));
                                 Some(origin)
@@ -3067,7 +3067,7 @@ impl KitchenSink {
             tag_synonyms: &self.synonyms,
         });
 
-        let db_index = async { self.crate_db.index_latest(CrateVersionData {
+        let db_index = async { self.crate_db.index_latest(&CrateVersionData {
             cache_key,
             category_slugs: &category_slugs,
             authors: &authors,
@@ -3404,13 +3404,12 @@ impl KitchenSink {
                 if gh.created_at.is_some() {
                     // unfortunately name is optional and can be None
                     return Ok(Some(gh));
-                } else {
-                    debug!("db gh user missing created_at {wanted_github_login}");
                 }
+                debug!("db gh user missing created_at {wanted_github_login}");
             },
             Ok(None) => debug!("gh user cache miss {wanted_github_login}"),
             Err(e) => error!("db user {wanted_github_login}: {e}"),
-        };
+        }
         let u = Box::pin(self.gh.user_by_login(wanted_github_login).map_err(Arc::new)).await
             .map_err(|e| { error!("gh user {wanted_github_login}: {e}"); e })?; // errs on 404
         if let Some(u) = &u {
@@ -3462,8 +3461,7 @@ impl KitchenSink {
             };
             let c = c.entry(semver).or_default();
 
-            let created = ver.created_at;
-            if let Some(newest_rust_at_release_date) = Self::rustc_release_from_date(&created) {
+            if let Some(newest_rust_at_release_date) = Self::rustc_release_from_date(ver.created_at) {
                 max_newest_bad = max_newest_bad.max(c.newest_bad().unwrap_or(0));
                 if max_newest_bad >= newest_rust_at_release_date && c.has_ever_built() {
                     continue;
@@ -3771,8 +3769,8 @@ impl KitchenSink {
         Ok(Some(c))
     }.boxed()}
 
-    fn rustc_release_from_date(date: &DateTime<Utc>) -> Option<u16> {
-        let zero = Utc.with_ymd_and_hms(2015,5,15,0,0,0).latest()?;
+    fn rustc_release_from_date(date: DateTime<Utc>) -> Option<u16> {
+        let zero = Utc.with_ymd_and_hms(2015, 5, 15, 0, 0, 0).latest()?;
         let age = date.signed_duration_since(zero);
         let weeks = age.num_weeks();
         if weeks < 0 { return None; }
@@ -3998,7 +3996,7 @@ impl KitchenSink {
             (first, second) = (second, first);
         }
         let set: HashSet<_> = first.into_iter().filter_map(|o| o.github_id).collect();
-        return second.iter().filter_map(|o| o.github_id).any(move |id| set.contains(&id));
+        second.iter().filter_map(|o| o.github_id).any(move |id| set.contains(&id))
     }
 
     #[inline(never)]
@@ -4149,7 +4147,7 @@ impl KitchenSink {
     /// Merge authors, owners, contributors
     /// Returns users by github ID, array of teams
     #[inline(never)]
-    pub async fn all_contributors<'a>(&self, krate: &RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
+    pub async fn all_contributors(&self, krate: &RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await.kontext("Can't get crate owners/contributors")?;
 
         let owner_trust = self.crate_owners_trust(&owners).inspect_err(|e| warn!("owner trust fail: {e}")).unwrap_or_default();
@@ -4337,7 +4335,7 @@ impl KitchenSink {
     }
 
     // User-facing cleaned up version of all_contributors
-    pub async fn crate_owners_and_contributors<'a>(&self, krate: &RichCrateVersion, deadline: Instant) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
+    pub async fn crate_owners_and_contributors(&self, krate: &RichCrateVersion, deadline: Instant) -> KResult<(Vec<CrateAuthor>, Vec<CrateAuthor>, usize)> {
         let (mut authors, team_authors) = Box::pin(blocking::awatch("alc", self.all_contributors(krate))).await?;
 
         for gh in authors.values_mut().filter_map(|a| a.github.as_mut()) {
@@ -4463,10 +4461,10 @@ impl KitchenSink {
         // audit actions contain logins which are not present in owners, probably because they're GitHub team members
         for (idx, a) in actions.into_iter().enumerate() {
             if let Some(o) = current_owners_by_login.get_mut(&*a.user.login.as_ascii_lowercase()) {
-                if o.invited_at.as_ref().map_or(true, |l| l < &a.time) {
+                if o.invited_at.as_ref().is_none_or(|l| l < &a.time) {
                     o.invited_at = Some(a.time);
                 }
-                if o.last_seen_at.as_ref().map_or(true, |l| l < &a.time) {
+                if o.last_seen_at.as_ref().is_none_or(|l| l < &a.time) {
                     o.last_seen_at = Some(a.time);
                 }
             } else {
@@ -4657,7 +4655,7 @@ impl KitchenSink {
         let wk = (Utc::now() - Duration::from_secs(3600 * 22)).iso_week();
         let path = self.main_data_dir().join(format!("rust_usage_crates_io_stats-{}-{}.csv", wk.year(), wk.week()));
 
-        let max_rust_ver = 3 + Self::rustc_release_from_date(&Utc::now())?;
+        let max_rust_ver = 3 + Self::rustc_release_from_date(Utc::now())?;
 
         let csv = std::fs::read_to_string(path).ok()?;
         Some(csv.lines().filter(|l| !l.is_empty()).filter_map(|l| {
@@ -4958,7 +4956,7 @@ impl KitchenSink {
 
     // Sorted from the top, returns origins
     #[inline(never)]
-    pub async fn top_crates_in_category(&self, slug: &str, mut sort_order: SortOrder, deadline: Instant, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
+    pub async fn top_crates_in_category(&self, slug: &str, sort_order: SortOrder, deadline: Instant, rend: &RendCtx) -> KResult<Arc<Vec<Origin>>> {
         let deadline = deadline.min(rend.deadline.into());
 
         let cell = {
@@ -5845,7 +5843,7 @@ fn rustc_rel_dates() {
     ];
     for (y, m, d, ver) in RUST_RELEASE_DATES.iter().copied() {
         let date = Utc.with_ymd_and_hms(i32::from(y), u32::from(m), u32::from(d), 0, 0, 0).unwrap();
-        assert_eq!(ver, KitchenSink::rustc_release_from_date(&date).unwrap());
+        assert_eq!(ver, KitchenSink::rustc_release_from_date(date).unwrap());
     }
 }
 

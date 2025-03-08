@@ -2,7 +2,7 @@ use std::io;
 use std::path::Path;
 use util::FxHashMap as HashMap;
 
-pub async fn refresh_usage(path: &Path) -> Result<(), anyhow::Error> {
+pub(crate) async fn refresh_usage(path: &Path) -> Result<(), anyhow::Error> {
     // https://p.datadoghq.com/sb/3a172e20-e9e1-11ed-80e3-da7ad0900002-973f4c1011257befa8598303217bfe3a
     let url = "https://p.datadoghq.com/dashboard/shared_widget_update/3a172e20-e9e1-11ed-80e3-da7ad0900002-973f4c1011257befa8598303217bfe3a/3303264091969212?preferred_time_frame=1w";
     let json = reqwest::get(url).await?.error_for_status()?.text().await?;

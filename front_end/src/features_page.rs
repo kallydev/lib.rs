@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use udedokei::synscrape::FeaturesEnableItems;
 
-pub type FeaturesPageBorrow<'a> = &'a FeaturesPage<'a>;
+pub(crate) type FeaturesPageBorrow<'a> = &'a FeaturesPage<'a>;
 
 #[derive(Debug, Ord, PartialOrd, Eq, PartialEq, Copy, Clone)]
 pub(crate) enum Order {
@@ -32,7 +32,7 @@ pub(crate) enum Order {
     OtherJunk, // these are implied features probably not meant to be set
 }
 
-pub struct FeaturesPageCollector<'a> {
+pub(crate) struct FeaturesPageCollector<'a> {
     pub(crate) features: HashMap<&'a str, FeatExtra<'a>>,
     pub(crate) default_feature_is_empty: bool,
     pub(crate) features_enabled_by_default: HashSet<&'a str>,
@@ -44,7 +44,7 @@ pub struct FeaturesPageCollector<'a> {
     all_deps: HashMap<&'a str, DepMetaKindExtra<'a>>,
 }
 
-pub struct FeaturesPage<'a> {
+pub(crate) struct FeaturesPage<'a> {
     pub(crate) collected: FeaturesPageCollector<'a>,
     pub(crate) features: Vec<FeatExtra<'a>>,
     pub(crate) only_dependencies: Vec<FeatExtra<'a>>,
@@ -156,7 +156,7 @@ impl<'a> FeaturesPageCollector<'a> {
                     continue;
                 };
                 set.extend(d.req_features().iter().map(|k| k.as_str()));
-                if d.detail().map_or(true, |det| det.default_features) {
+                if d.detail().is_none_or(|det| det.default_features) {
                     set.insert("default");
                 }
             }
@@ -286,7 +286,7 @@ impl<'a> FeaturesPageCollector<'a> {
 
         let default_feature = features.get("default");
         let features_enabled_by_default = default_feature.into_iter().flat_map(|f| f.f.enables_features.iter().copied()).collect();
-        let default_feature_is_empty = default_feature.map_or(true, |f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.is_referenced());
+        let default_feature_is_empty = default_feature.is_none_or(|f| f.f.enables_deps.is_empty() && f.f.enables_features.is_empty() && !f.f.is_referenced());
         let default_feature_has_comment = default_feature.is_some_and(|f| !f.comment.is_empty());
         // just don't bother showing it if it's a dud
         if default_feature_is_empty && !default_feature_has_comment {
@@ -326,7 +326,7 @@ impl<'a> FeaturesPageCollector<'a> {
                 } else {
                     &mut latest_unstable
                 };
-                if latest.as_ref().map_or(true, |l| *l < v) {
+                if latest.as_ref().is_none_or(|l| *l < v) {
                     *latest = Some(v.clone());
                 }
                 if req.matches(&v) { Some((v, ver)) } else { None }
@@ -406,7 +406,7 @@ impl<'a> FeaturesPageCollector<'a> {
         added
     }
 
-    pub fn needs_additional_crates(&self) -> HashSet<&Origin> {
+    pub(crate) fn needs_additional_crates(&self) -> HashSet<&Origin> {
         self.features.values()
             .filter(|f| f.comment.is_empty() && !f.f.enables_deps.is_empty())
             .flat_map(|f| f.f.enables_deps.iter().filter(|&(_, a)| {
@@ -465,13 +465,13 @@ impl<'a> FeaturesPage<'a> {
         let own_crate_name = Some(self.ver.short_name());
         let kitchen_sink = self.kitchen_sink;
         let check = &move |name: &str| Origin::try_from_crates_io_name(name).is_some_and(move |o| kitchen_sink.crate_exists(&o));
-        let res = render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
+
+        render_maybe_markdown_paragraph(s, self.renderer, &LinksContext {
             base_url, own_crate_name,
             nofollow: render_readme::Links::Ugc,
             link_own_crate_to_crates_io: false,
             link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&check))),
-        }, true);
-        res // borrow checker nonsense
+        }, true)
     }
 
     pub(crate) fn new(mut collected: FeaturesPageCollector<'a>, renderer: &'a Renderer, krate: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, _urler: &Urler) -> Result<Self, KitchenSinkErr> {
@@ -680,7 +680,7 @@ pub(crate) struct ActionsCombined<'a> {
 }
 
 impl<'a> ActionsCombined<'a> {
-    pub fn dep_comment(&self) -> Option<(&str, Option<&str>)> {
+    pub(crate) fn dep_comment(&self) -> Option<(&str, Option<&str>)> {
         if self.show_comment {
             self.deps.iter()
                 .filter(|&ac| !ac.comment.is_empty())
@@ -691,7 +691,7 @@ impl<'a> ActionsCombined<'a> {
         }
     }
 
-    pub fn an_example_feature(&self) -> Option<&'a str> {
+    pub(crate) fn an_example_feature(&self) -> Option<&'a str> {
         if self.default_features { Some("default") }
         else {
             self.dep_features.first().map(|s| &**s)
@@ -699,7 +699,7 @@ impl<'a> ActionsCombined<'a> {
     }
 
     // features, second feature if related, + package
-    pub fn all_features(&self) -> impl Iterator<Item = ((&str, Option<&[SmolStr]>), &Origin)> {
+    pub(crate) fn all_features(&self) -> impl Iterator<Item = ((&str, Option<&[SmolStr]>), &Origin)> {
         let feature_names = self.dep_features.iter().map(|s| &**s)
             .filter(|&f| f != "default")
             .map(|f| (f, None))
@@ -841,7 +841,7 @@ pub(crate) struct ManifestDepParser<'manifest> {
 }
 
 impl<'manifest> ManifestDepParser<'manifest> {
-    pub fn new(version_meta: &'manifest CratesIndexVersion) -> Self {
+    pub(crate) fn new(version_meta: &'manifest CratesIndexVersion) -> Self {
         Self {
             version_meta,
             // Must store in a Vec for lifetime of &dep
@@ -861,7 +861,7 @@ impl<'manifest> ManifestDepParser<'manifest> {
         }
     }
 
-    pub fn parse(&self) -> Features<'manifest, '_> {
+    pub(crate) fn parse(&self) -> Features<'manifest, '_> {
         let deps_to_parse = self.version_meta.dependencies().iter().zip(&self.deps_for_features).map(|(d, dep)| {
             cargo_toml::features::ParseDependency {
                 key: d.name(),

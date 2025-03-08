@@ -41,7 +41,9 @@ impl Response {
                     yield item;
                 }
                 match next_link {
-                    Some(url) => res = client.raw_get(&url, &config).await?,
+                    Some(url) => {
+                        res = client.raw_get(&url, &config).await?;
+                    },
                     None => break,
                 }
             }
@@ -274,14 +276,14 @@ impl ClientInner {
     }
 
     /// GitHub's `x-ratelimit-remaining` header
-    pub fn rate_limit_remaining(headers: &HeaderMap) -> Option<u32> {
+    pub(crate) fn rate_limit_remaining(headers: &HeaderMap) -> Option<u32> {
         headers.get("x-ratelimit-remaining")
             .and_then(|s| s.to_str().ok())
             .and_then(|s| s.parse().ok())
     }
 
     /// GitHub's `x-ratelimit-reset` header
-    pub fn rate_limit_reset(headers: &HeaderMap) -> Option<SystemTime> {
+    pub(crate) fn rate_limit_reset(headers: &HeaderMap) -> Option<SystemTime> {
         headers
             .get("x-ratelimit-reset")
             .and_then(|s| s.to_str().ok())

@@ -28,12 +28,12 @@ static CUSTOM_STEM: Lazy<HashMap<&'static str, &'static str>> = Lazy::new(|| Has
 ]));
 
 #[derive(Clone)]
-pub struct CustomNormalizer {
+pub(crate) struct CustomNormalizer {
     synonyms: Arc<Synonyms>,
 }
 
 impl CustomNormalizer {
-    pub fn new(synonyms: Arc<Synonyms>) -> Self {
+    pub(crate) fn new(synonyms: Arc<Synonyms>) -> Self {
         Self { synonyms }
     }
 }
@@ -50,7 +50,7 @@ impl TokenFilter for CustomNormalizer {
 }
 
 #[derive(Clone)]
-pub struct CustomNormalizerFilter<T> {
+pub(crate) struct CustomNormalizerFilter<T> {
     inner: T,
     synonyms: Arc<Synonyms>,
 }
@@ -69,7 +69,7 @@ impl<T: Tokenizer> Tokenizer for CustomNormalizerFilter<T> {
     }
 }
 
-pub struct CustomTokenStream<T> {
+pub(crate) struct CustomTokenStream<T> {
     tail: T,
     stemmer: rust_stemmers::Stemmer,
     synonyms: Arc<Synonyms>,

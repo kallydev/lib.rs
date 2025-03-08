@@ -957,17 +957,19 @@ struct KeywordBag {
 }
 
 impl KeywordBag {
-    #[must_use] pub fn new() -> Self {
+    #[must_use]
+    pub(crate) fn new() -> Self {
         Self {
             keywords: HashMap::default(),
         }
     }
 
-    #[must_use] pub fn get(&self, keyword: &str) -> Option<Weight> {
+    #[must_use]
+    pub(crate) fn get(&self, keyword: &str) -> Option<Weight> {
         self.keywords.get(keyword).copied()
     }
 
-    pub fn insert(&mut self, name: impl Into<SmolStr>, kw: Weight) {
+    pub(crate) fn insert(&mut self, name: impl Into<SmolStr>, kw: Weight) {
         let name = name.into();
         self.keywords.entry(name).and_modify(|k| {
             k.combine(kw);

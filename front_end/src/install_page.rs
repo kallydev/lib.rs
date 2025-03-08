@@ -5,7 +5,7 @@ use render_readme::{Links, LinksContext, Renderer};
 use rich_crate::{Origin, Readme, RichCrateVersion};
 use std::time::{Duration, Instant};
 
-pub struct InstallPage<'a> {
+pub(crate) struct InstallPage<'a> {
     pub is_dev: bool,
     pub is_build: bool,
     pub ver: &'a RichCrateVersion,
@@ -16,7 +16,7 @@ pub struct InstallPage<'a> {
 }
 
 impl<'a> InstallPage<'a> {
-    pub async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> InstallPage<'a> {
+    pub(crate) async fn new(ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, markup: &'a Renderer) -> InstallPage<'a> {
         let (is_build, is_dev) = blocking::ablock_in_place("idev", || kitchen_sink.is_build_or_dev(ver.origin())).await.expect("deps");
         let api_reference_url = if kitchen_sink.has_docs_rs(ver.origin(), ver.short_name(), ver.version()).await {
             Some(format!("https://docs.rs/{}", ver.short_name()))

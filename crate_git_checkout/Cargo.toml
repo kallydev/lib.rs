@@ -20,7 +20,7 @@ util = { path = "../util" }
 urlencoding = "2.1.3"
 thiserror = "2.0.3"
 log = "0.4.22"
-fs4 = "0.12"
+fs4 = "0.13"
 hex = "0.4.3"
 
 [dev-dependencies]

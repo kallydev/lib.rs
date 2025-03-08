@@ -200,7 +200,7 @@ impl CrateSearchIndex {
             let crate_score_reader = segment_reader.fast_fields().f64("crate_score").unwrap();
                 move |doc, score| {
                     let mut crate_score = crate_score_reader.values.get_val(doc);
-                    if crate_score > 0.4 { crate_score += 1. }; // if it's decent, relevancy starts to matter more than crate rank
+                    if crate_score > 0.4 { crate_score += 1. } // if it's decent, relevancy starts to matter more than crate rank
                     (f64::from(score) * crate_score) as f32
                 }
         }))?;
@@ -268,7 +268,7 @@ impl CrateSearchIndex {
             let crate_score_reader = segment_reader.fast_fields().f64("crate_score").unwrap();
                 move |doc, match_score| {
                     let mut crate_score = crate_score_reader.values.get_val(doc);
-                    if crate_score > 0.5 { crate_score += 2. };
+                    if crate_score > 0.5 { crate_score += 2. }
                     (f64::from(match_score) * crate_score) as f32
                 }
         }))?;
@@ -398,7 +398,7 @@ impl CrateSearchIndex {
                     if n != w { normalize_changed = true; }
                     n
                 }).join(" ");
-            if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) };
+            if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) }
         }
 
         let top_keywords = self.find_top_keywords(&docs, query_text);
@@ -626,7 +626,7 @@ impl CrateSearchIndex {
         let mut dividing_keywords = Vec::<&'a str>::with_capacity(10);
         let mut next_keyword = second_most_common;
         for _ in 0..10 {
-            if dividing_keywords.iter().any(|&k| k == next_keyword) {
+            if dividing_keywords.contains(&next_keyword) {
                 break; // looped, so nothing interesting left?
             }
             dividing_keywords.push(next_keyword);
@@ -696,7 +696,7 @@ impl CrateSearchIndex {
                 }
                 pop > 2 && pop <= too_common_pop
             })
-            .filter(|&(k, _)| !ignore_keywords.iter().any(|&ignore| ignore == k))
+            .filter(|&(k, _)| !ignore_keywords.contains(&k))
             .max_by_key(|&(_, (pop, weight))| if pop >= 10 && pop <= good_pop { weight * 2 } else { weight })
             .map(|(k, _)| k);
 

@@ -75,7 +75,7 @@ impl ModuleScraper<'_, '_> {
                             warn!("invalid cfg({cfg_expr}) in {}: {e}", self.inner.file_stem);
                             continue;
                         },
-                    };
+                    }
                 },
                 Meta::Path(v) => if v.get_ident().is_some_and(|id| id == "test" || id == "bench") || v.segments.iter().map(|s| &s.ident).eq(["tokio", "test"]) {
                     is_test = true;

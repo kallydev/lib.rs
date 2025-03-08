@@ -1,3 +1,5 @@
+#![allow(unused_crate_dependencies)]
+
 use anyhow::bail;
 use kitchen_sink::{CrateOwner, KitchenSink, OwnerKind, running, stopped};
 use rand::SeedableRng;
@@ -30,7 +32,7 @@ fn dump_error(e: &anyhow::Error) {
 
 async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
     let mut all_crates = crates.index()?.all_crates()?;
-    all_crates.shuffle(&mut SmallRng::from_entropy());
+    all_crates.shuffle(&mut SmallRng::from_os_rng());
 
     let mut waiting = JoinSet::new();
     let concurrency = Arc::new(tokio::sync::Semaphore::new(16));

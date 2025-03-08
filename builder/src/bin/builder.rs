@@ -120,7 +120,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let all_crates: &mut dyn Iterator<Item = _> = if !do_all {
         let rend = RendCtx::new(Instant::now() + Duration::from_secs(300));
         let mut recent = Box::pin(crates.notable_recently_updated_crates(8000, &rend)).await?;
-        recent.shuffle(&mut SmallRng::from_entropy());
+        recent.shuffle(&mut SmallRng::from_os_rng());
         recent_iter = recent.into_iter().filter_map(|(o, _)| {
             crates_io_crates.get(o.package_name_icase())
         }).filter(do_filter);
@@ -160,7 +160,7 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
     let builds = std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(500)); // wait for more data
         let mut candidates: Vec<ToCheck> = Vec::new();
-        let mut rng = SmallRng::from_entropy();
+        let mut rng = SmallRng::from_rng(&mut rand::rng());
         let mut one_crate_version = HashSet::default();
 
         while let Ok(mut next_batch) = r.recv() {
@@ -310,10 +310,10 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
 async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) -> Result<Vec<ToCheck>, anyhow::Error> {
     let crate_name: Arc<str> = all.name().into();
     let origin = &Origin::from_crates_io_name(&crate_name);
-    let mut rng = SmallRng::from_entropy();
+    let mut rng = SmallRng::from_rng(&mut rand::rng());
 
     let popularity_factor = crates.crate_ranking_for_builder(origin).unwrap_or(0.3);
-    if popularity_factor < rng.gen_range(0.1..0.33) {
+    if popularity_factor < rng.random_range(0.1..0.33) {
         return Ok(vec![]);
     }
 
@@ -353,7 +353,7 @@ async fn find_versions_to_build(all: &CratesIndexCrate, crates: &KitchenSink) ->
             let gap = u32::from(oldest_ok.saturating_sub(newest_bad)); // unknown version gap
             let gap_certain = u32::from(oldest_ok_certain.saturating_sub(newest_bad_certain)); // unknown version gap
             let overall_gap = u32::from(oldest_ok_rustc_version.unwrap_or(oldest_ok).saturating_sub(newest_bad_rustc_version)); // for any ver
-            let score = rng.gen_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
+            let score = rng.random_range(0..if has_anything_built_ok_yet { 3 } else { 10 }) // spice it up a bit
                 + gap_certain.min(20)
                 + overall_gap.min(20)
                 + if gap > 4 { gap * 2 } else { gap }

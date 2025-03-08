@@ -424,7 +424,7 @@ impl Report {
 
                 Issue::CargoMovedFile(_) => {},
                 Issue::ManifestNotCompared => {}, // unused
-            };
+            }
         }
 
         let has_fatal_errors = self.issues.iter().any(|i| i.is_fatal());
@@ -826,11 +826,11 @@ impl<'a> Comparator<'a> {
                         debug!("There is a {path}/Cargo.toml");
                         match item.to_object(&git_repo).and_then(|o| o.peel_to_blob()) {
                             Ok(blob) => match Manifest::from_slice(blob.content()) {
-                                Ok(manif) => if manif.package.as_ref().map(|p| p.name()).is_some_and(|n| n == self.crate_name) {
-                                    true
-                                } else {
-                                    self.report.push(Issue::PackageNotFoundAtKnownPath);
-                                    self.path_in_repo = None;
+                                Ok(manif) => {
+                                    if manif.package.as_ref().map(|p| p.name()).is_none_or(|n| n != self.crate_name) {
+                                        self.report.push(Issue::PackageNotFoundAtKnownPath);
+                                        self.path_in_repo = None;
+                                    }
                                     true
                                 },
                                 Err(err) => {
@@ -901,7 +901,7 @@ impl<'a> Comparator<'a> {
                     false
                 }))
                 .min_by_key(|f| (
-                    !self.path_in_repo.as_deref().is_some_and(|p| p == f.inner_path), // prefer match
+                    self.path_in_repo.as_deref().is_none_or(|p| p != f.inner_path), // prefer match
                     f.inner_path.len() as u16 // prefer rootmost package to avoid tests
                 ));
 
@@ -1032,7 +1032,7 @@ impl<'a> Comparator<'a> {
                             false
                         }))
                         .min_by_key(|f| (
-                            !self.path_in_repo.as_deref().is_some_and(|p| p == f.inner_path), // prefer match
+                            self.path_in_repo.as_deref().is_none_or(|p| p != f.inner_path), // prefer match
                             f.inner_path.len() as u16 // prefer rootmost package to avoid tests
                         ));
 
@@ -1149,12 +1149,12 @@ impl<'a> Comparator<'a> {
                 tree = subtree;
             }
         }
-        score += self.check_commit_tree_fitness(git_repo, stop, tree, dead_ends, hashes, bits_remaining)?;
+        score += Self::check_commit_tree_fitness(git_repo, stop, tree, dead_ends, hashes, bits_remaining)?;
         score += (start_bits ^ *bits_remaining).count_ones();
         Ok(score)
     }
 
-    fn check_commit_tree_fitness(&self, git_repo: &Repository, stop: &AtomicU32, tree: Tree<'_>, dead_ends: &mut HashSet<[u8; 20]>, hashes: &HashMap<[u8; 20], u128>, bits_remaining: &mut u128) -> Result<u32, crate_git_checkout::Error> {
+    fn check_commit_tree_fitness(git_repo: &Repository, stop: &AtomicU32, tree: Tree<'_>, dead_ends: &mut HashSet<[u8; 20]>, hashes: &HashMap<[u8; 20], u128>, bits_remaining: &mut u128) -> Result<u32, crate_git_checkout::Error> {
         let mut score = 0;
         if dead_ends.contains(tree.id().as_bytes()) {
             return Ok(0);
@@ -1169,7 +1169,7 @@ impl<'a> Comparator<'a> {
             match e.kind() {
                 Some(ObjectType::Tree) => {
                     if let Ok(tree) = e.to_object(git_repo).and_then(|o| o.peel_to_tree()) {
-                        score += self.check_commit_tree_fitness(git_repo, stop, tree, dead_ends, hashes, bits_remaining)?;
+                        score += Self::check_commit_tree_fitness(git_repo, stop, tree, dead_ends, hashes, bits_remaining)?;
                     }
                 },
                 Some(ObjectType::Blob) => {
@@ -1476,7 +1476,7 @@ impl<'a> Comparator<'a> {
                 } else {
                     self.repos.submodules.get(entry_submodule_path.as_path())
                         .and_then(|s| s.cloned_repo.as_ref())
-                        .ok_or_else(|| ComprError::InternalError("bad submodule path"))?
+                        .ok_or(ComprError::InternalError("bad submodule path"))?
                 };
 
                 if let Some(oid) = matching_oid {

@@ -23,7 +23,7 @@ util = { path = "../util" }
 crates-index.workspace = true
 tokio = { workspace = true }
 crossbeam-channel = "0.5.13"
-fs4 = "0.12"
+fs4 = "0.13"
 log = "0.4.14"
 futures = "0.3.14"
 env_logger.workspace = true

@@ -47,7 +47,7 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, enabled: &Arc<AtomicB
                 let latency = ls_start.elapsed();
                 if latency > Duration::from_millis(500) {
                     #[cfg(feature = "cap-alloc")]
-                    let allocated = ALLOCATOR.allocated()/1_000_000;
+                    let allocated = ALLOCATOR.allocated() / 1_000_000;
                     #[cfg(not(feature = "cap-alloc"))]
                     let allocated = 0;
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::time::{Instant, timeout_at};
 use util::{CowAscii, FxHashMap as HashMap, pick_top_n_unstable_by, smol_fmt};
 
-pub struct CratePageRevDeps<'a> {
+pub(crate) struct CratePageRevDeps<'a> {
     pub ver: &'a RichCrateVersion,
     pub deps: Vec<RevDepInf>,
     pub stats: Option<&'a RevDependencies>,
@@ -27,7 +27,7 @@ pub(crate) struct DownloadsBar {
     pub num_width: f32,
 }
 
-pub struct RevDepInf {
+pub(crate) struct RevDepInf {
     pub origin: Origin,
     pub downloads: u32,
     pub depender_name: SmolStr,
@@ -71,7 +71,7 @@ pub(crate) struct DlRow {
     pub dl: DownloadsBar,
 }
 
-pub struct ChangesEntry {
+pub(crate) struct ChangesEntry {
     pub running_total: u32,
     pub users_total: u16,
     pub added: u32,

@@ -20,7 +20,7 @@ pub trait CowAscii {
     fn as_ascii_normalized<F>(&self, normalize: F) -> Cow<'_, str> where F: Fn(u8) -> u8;
 }
 
-impl<'a> CowAscii for Cow<'a, str> {
+impl CowAscii for Cow<'_, str> {
     #[inline]
     fn as_ascii_lowercase(&self) -> Self {
         match (**self).as_ascii_lowercase() {
@@ -70,7 +70,7 @@ impl CowAscii for str {
 /// Truncates
 #[inline(always)]
 pub fn pick_top_n_unstable_hash<T>(hash: impl IntoIterator<Item = (T, f32)>, top_n_count: usize) -> Vec<(f32, T)> {
-    let mut min = std::f32::INFINITY;
+    let mut min = f32::INFINITY;
     let mut out = Vec::with_capacity(top_n_count * 2);
     for (k, v) in hash {
         if out.len() < top_n_count || v < min {
@@ -138,7 +138,7 @@ pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
     itertools::Itertools::zip_longest(
         a.as_bytes().iter().copied().filter(not_sep),
         b.as_bytes().iter().copied().filter(not_sep),
-    ).all(|x| x.both().is_some_and(|(a, b)| a.to_ascii_lowercase() == b.to_ascii_lowercase()))
+    ).all(|x| x.both().is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b)))
 }
 
 #[inline(always)]

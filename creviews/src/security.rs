@@ -28,7 +28,8 @@ impl RustSec {
 
     fn db_at_path(path: &Path) -> Result<Database, Error> {
         // this is a dangerous lock that will get left behind and cause pages to time out
-        let r = if let Ok(r) = Repository::fetch(DEFAULT_URL, path, true, Duration::from_secs(45)) { r } else {
+        let res = Repository::fetch(DEFAULT_URL, path, true, Duration::from_secs(45));
+        let r = if let Ok(r) = res { r } else {
             let _ = std::fs::remove_file(path.join("rustsec.rustsec.lock"));
             let _ = std::fs::remove_file(path.parent().unwrap().join("rustsec.rustsec.lock"));
             let _ = std::fs::remove_file(path.parent().unwrap().join("rustsec..lock"));

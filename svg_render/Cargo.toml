@@ -9,7 +9,7 @@ doctest = false
 
 [dependencies]
 anyhow = "1.0.80"
-resvg = { version = "0.44.0", default-features = false, features = ["system-fonts", "text"] }
+resvg = { version = "0.45.0", default-features = false, features = ["system-fonts", "text"] }
 
 [lints]
 workspace = true

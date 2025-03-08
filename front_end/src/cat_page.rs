@@ -11,7 +11,7 @@ use tokio::time::{Instant, timeout_at};
 use util::{FxHashSet as HashSet, SmolStr};
 
 /// Data for category page template
-pub struct CatPage<'a> {
+pub(crate) struct CatPage<'a> {
     pub cat: &'a Category,
     pub keywords: Vec<SmolStr>,
     pub crates: Vec<(ArcRichCrateVersion, u32)>,

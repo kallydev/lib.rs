@@ -12,7 +12,7 @@ pub(crate) struct ServerError {
 
 impl ServerError {
     #[cold]
-    pub fn new(err: anyhow::Error) -> Self {
+    pub(crate) fn new(err: anyhow::Error) -> Self {
         for cause in err.chain() {
             let mut s = cause.to_string();
             error!("• {}", s);

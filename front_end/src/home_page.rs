@@ -51,7 +51,7 @@ const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
 /// The list on the homepage looks flat, but it's actually a tree.
 ///
 /// Each category contains list of top/most relevant crates in it.
-pub struct HomeCategory {
+pub(crate) struct HomeCategory {
     pub pop: usize,
     pub cat: &'static Category,
     pub sub: Vec<HomeCategory>,
@@ -60,20 +60,20 @@ pub struct HomeCategory {
 }
 
 /// Computes data used on the home page on <https://lib.rs/>
-pub struct HomePage<'a> {
+pub(crate) struct HomePage<'a> {
     crates: &'a KitchenSink,
 }
 
-pub type Recents<'a> = &'a [(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)];
+pub(crate) type Recents<'a> = &'a [(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)];
 
 impl<'a> HomePage<'a> {
-    pub async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
+    pub(crate) async fn new(crates: &'a KitchenSink) -> Result<HomePage<'a>, anyhow::Error> {
         Ok(Self {
             crates,
         })
     }
 
-    pub async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
+    pub(crate) async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
         let recents = Box::pin(self.crates.notable_recently_updated_crates(60, rend)).await?;
         Ok(stream::iter(recents)
             .map(move |(o, _)| async move {
@@ -96,7 +96,7 @@ impl<'a> HomePage<'a> {
     }
 
     /// List of all categories, sorted, with their most popular and newest crates.
-    pub async fn all_categories(&self, rend: &RendCtx) -> Vec<HomeCategory> {
+    pub(crate) async fn all_categories(&self, rend: &RendCtx) -> Vec<HomeCategory> {
         let seen = &mut HashSet::with_capacity_and_hasher(5000, Default::default());
         let mut all = self.make_all_categories(&CATEGORIES.root, seen, rend.deadline.into(), rend).await;
         blocking::awatch("add_upd", self.add_updated_to_all_categories(&mut all, seen, rend)).await;

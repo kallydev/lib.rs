@@ -1,5 +1,5 @@
 /// Trait to help insert commas, etc. in printed lists of iterated things
-pub trait IdentifyLast: Iterator + Sized {
+pub(crate) trait IdentifyLast: Iterator + Sized {
     fn identify_last(self) -> LastIter<Self>;
     /// Returns PREFIX
     fn comma_list(self, oxford: bool) -> CommaIter<Self>;
@@ -18,20 +18,20 @@ where It: Iterator
     }
 }
 
-pub struct CommaIter<It> where It: Iterator {
+pub(crate) struct CommaIter<It> where It: Iterator {
     iter: LastIter<It>,
     nth: usize,
     oxford: bool,
 }
 
-pub struct PrevIter<It>
+pub(crate) struct PrevIter<It>
 where It: Iterator
 {
     iter: It,
     prev: Option<It::Item>,
 }
 
-pub struct LastIter<It>
+pub(crate) struct LastIter<It>
 where It: Iterator
 {
     iter: It,

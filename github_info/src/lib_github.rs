@@ -119,7 +119,7 @@ impl GitHub {
     pub async fn user_by_email(&self, email: &str) -> CResult<Option<Vec<User>>> {
         let std_suffix = "@users.noreply.github.com";
         if let Some(rest) = email.strip_suffix(std_suffix) {
-            let login = rest.split('+').last().unwrap();
+            let login = rest.split('+').next_back().unwrap();
             if let Some(user) = self.user_by_login(login).await? {
                 return Ok(Some(vec![user]));
             }

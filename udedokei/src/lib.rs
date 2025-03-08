@@ -263,6 +263,6 @@ impl Collect {
         match synscrape::ModuleScrape::from_file(file_stem, file_content) {
             Ok(m) => self.items.push(m),
             Err(e) => log::warn!("syn parse error: {file_stem} {e}"),
-        };
+        }
     }
 }

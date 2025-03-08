@@ -62,7 +62,7 @@ impl PushString for String {
     #[inline(always)]
     #[cfg_attr(debug_assertions, track_caller)]
     fn push_str_in_cap(&mut self, s: &str) {
-        let needs_to_grow = s.as_bytes().len() > self.capacity().wrapping_sub(self.len());
+        let needs_to_grow = s.len() > self.capacity().wrapping_sub(self.len());
         debug_assert!(!needs_to_grow);
         if !needs_to_grow {
             self.push_str(s);

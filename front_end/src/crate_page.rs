@@ -46,7 +46,7 @@ pub(crate) struct Link<'a> {
 }
 
 /// Data sources used in `crate_page.rs.html`
-pub struct CratePage<'a> {
+pub(crate) struct CratePage<'a> {
     pub(crate) all: &'a RichCrate,
     pub(crate) ver: &'a RichCrateVersion,
     pub(crate) kitchen_sink: &'a KitchenSink,
@@ -91,13 +91,13 @@ pub struct CratePage<'a> {
 
 /// Helper used to find most "interesting" versions
 #[derive(Debug)]
-pub struct VersionGroup<'a> {
+pub(crate) struct VersionGroup<'a> {
     pub ver: Version<'a>,
     pub count: usize,
 }
 
 #[derive(Debug)]
-pub struct Version<'a> {
+pub(crate) struct Version<'a> {
     pub num: &'a str,
     pub semver: SemVer,
     pub yanked: bool,
@@ -126,7 +126,7 @@ pub(crate) struct Contributors<'a> {
 }
 
 impl<'a> CratePage<'a> {
-    pub async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
+    pub(crate) async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
         let origin = all.origin();
         let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs, changelog_url) = futures::join!(
             blocking::awatch("%1", kitchen_sink.is_crate_obsolete(all)),
@@ -669,7 +669,7 @@ impl<'a> CratePage<'a> {
                 Vacant(e) => {
                     e.insert(v);
                 },
-            };
+            }
         }
         let mut grouped: Vec<_> = grouped.into_values().collect();
         grouped.sort_unstable_by(|a, b| b.ver.semver.cmp(&a.ver.semver));
@@ -863,7 +863,7 @@ impl<'a> CratePage<'a> {
                 ("Repository link", None)
             };
 
-            debug_assert!(owner_label.map_or(true, |o| !o.is_empty()));
+            debug_assert!(owner_label.is_none_or(|o| !o.is_empty()));
 
             let repo_link = if let Some(exact_url) = r.exact_url {
                 (Link {
@@ -1137,7 +1137,7 @@ impl<'a> CratePage<'a> {
     }
 }
 
-pub struct DepsStatsResult<'a> {
+pub(crate) struct DepsStatsResult<'a> {
     pub deps: u32,
     pub direct: u32,
     pub name: Option<&'a str>,
@@ -1145,7 +1145,7 @@ pub struct DepsStatsResult<'a> {
 }
 
 #[derive(Debug, Copy, Clone, Default)]
-pub struct DepsSize {
+pub(crate) struct DepsSize {
     pub tarball: u64,
     pub uncompressed: u64,
     pub lines: usize,

@@ -28,12 +28,12 @@ impl Drop for RenderLockGuard<'_, '_> {
 }
 
 impl<'k> RenderLock<'k> {
-    pub fn new(key: &'k str) -> Self {
+    pub(crate) fn new(key: &'k str) -> Self {
         let lock = PAGES_RENDER.lock().unwrap().entry(key.into()).or_default().clone();
         Self { key, lock }
     }
 
-    pub async fn lock(&self) -> Result<RenderLockGuard<'k, '_>, ServerError> {
+    pub(crate) async fn lock(&self) -> Result<RenderLockGuard<'k, '_>, ServerError> {
         let guard = if let Ok(g) = self.lock.try_lock() {g} else {
             debug!("throttling rendering of {}, because one is already running", self.key);
             timeout(Duration::from_secs(125), self.lock.lock()).await

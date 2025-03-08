@@ -1,22 +1,23 @@
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 use chrono::prelude::*;
 use kitchen_sink::{CrateOwner, DependerChanges, KitchenSink, MiniDate, Origin, OwnerKind, StatsHistogram};
 use libflate::gzip::Decoder;
 use rayon::prelude::*;
 use reqwest::header;
 use serde::{Deserialize, Deserializer};
-use tokio::try_join;
 use std::io::{BufReader, Read};
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::{mpsc, Arc};
+use std::sync::{Arc, mpsc};
 use tar::Archive;
-use util::SmolStr;
+use tokio::try_join;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr};
 
 mod dashboard_scrape;
 
 struct Incident<Date, Set> {
-    start: Date, end: Date,
-    headroom: u32, lookaround: u8,
+    start: Date,
+    end: Date,
+    headroom: u32,
+    lookaround: u8,
     names: Set,
 }
 
@@ -104,7 +105,7 @@ async fn main() {
     async fn run() -> Result<(), BoxErr> {
         let path = std::env::args_os().nth(1);
         let mut date_of_file = std::env::args().nth(2)
-            .map(|d| DateTime::<Utc>::from_utc(date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg"), Utc))
+            .map(|d| date_from_str(&d).expect("yyyy-mm-dd").and_hms_opt(0,0,0).expect("datearg").and_utc())
             .unwrap_or_else(Utc::now);
         let handle = tokio::runtime::Handle::current();
         let ksink = Arc::new(KitchenSink::new_default().await?);
@@ -346,9 +347,11 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
             names: names.iter().copied().collect::<HashSet<_>>(),
         })
     }).collect();
+
     if incidents.is_empty() {
         return;
     }
+
     eprintln!("Despamming {} incidents", incidents.len());
     for (crate_id, name) in crates {
         let crate_vers = versions_by_crate.get(crate_id).expect(name);
@@ -481,7 +484,6 @@ fn versions_histogram(crates: &CratesMap, versions: &VersionsMap, deps: &CrateDe
     ksink.index_stats_histogram("age", age)?;
     ksink.index_stats_histogram("maintenance", maintenance)?;
     ksink.index_stats_histogram("languish", languish)?;
-
 
     Ok(())
 }
@@ -734,8 +736,8 @@ fn date_fudge<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
 {
     let date_str = <&str>::deserialize(deserializer)?;
 
-    let date_part = date_str.split('.').next().unwrap(); // trim millis
-    match Utc.datetime_from_str(date_part, "%Y-%m-%d %H:%M:%S") {
+    let date_part = date_str.split('.').next().unwrap().split('+').next().unwrap(); // trim millis; and TZ
+    match NaiveDateTime::parse_from_str(date_part, "%Y-%m-%d %H:%M:%S").map(|d| d.and_utc()) {
         Ok(date) => Ok(date),
         Err(e) => panic!("Bad date: {date_str}: {e}"),
     }

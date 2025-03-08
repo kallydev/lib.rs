@@ -11,7 +11,7 @@ use lab::Lab;
 /// Technically it's an awful chart with unlabelled scale and unlabelled axes.
 /// Hopefully that's fine, because actual number is shown rigth below the
 /// graph, so more numbers on the graph would just be distracting.
-pub struct DownloadsGraph {
+pub(crate) struct DownloadsGraph {
     exp: u32,
     is_bin: bool,
     scale: usize,
@@ -105,7 +105,7 @@ impl DownloadsGraph {
             .enumerate()
             .filter(|(_, d)| d.total > 0)
             .map(|(i, d)| {
-                let blend = self.color_for_downloads((avg_value + d.total) / 2);
+                let blend = self.color_for_downloads(usize::midpoint(avg_value, d.total));
                 let age = i as f32 / time_window.len() as f32;
                 let blend = Lab {
                     l: (1. - age).mul_add(8., blend.l),
@@ -115,7 +115,7 @@ impl DownloadsGraph {
                 let color = blend.to_rgb();
                 let color = format!("#{:02x}{:02x}{:02x}", color[0], color[1], color[2],);
                 let label = format!("{}/week @ {}", d.total, d.date.format("%Y-%m-%d"));
-                let h = (d.total * chart_height + scale - 1) / scale;
+                let h = (d.total * chart_height).div_ceil(scale);
                 let overdraw = 1; // mix with border for style
                 let left_tick = ((i as f32) * item_width).round() as usize;
                 let right_tick = (((i + 1) as f32) * item_width).round() as usize;

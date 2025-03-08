@@ -159,7 +159,8 @@ fn fs_safe(name: &str) -> Cow<'_, str> {
     if name.as_bytes().iter().all(|&c| c >= b' ' && c != b'/' && c != b'\\' && c < 0x7f) {
         name.into()
     } else {
-        name.as_bytes().iter().map(|b| format!("{b:02x}")).collect::<String>().into()
+        use std::fmt::Write;
+        name.as_bytes().iter().fold(String::new(), |mut s, b| { write!(&mut s, "{b:02x}").unwrap(); s }).into()
     }
 }
 

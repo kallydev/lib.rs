@@ -1,3 +1,4 @@
+#![allow(unused_crate_dependencies)]
 #![allow(dead_code)]
 #![allow(unused)]
 
@@ -74,7 +75,7 @@ fn run() -> anyhow::Result<()> {
         explicit_crates
     } else {
         let mut all = kitchen_sink.index()?.all_crates()?;
-        all.shuffle(&mut SmallRng::from_entropy());
+        all.shuffle(&mut SmallRng::from_os_rng());
         all
     };
     running()?;

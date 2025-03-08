@@ -1,3 +1,5 @@
+#![allow(unused_crate_dependencies)]
+
 use kitchen_sink::{KitchenSink, Origin};
 use repo_url::Repo;
 use std::io;

@@ -1,3 +1,5 @@
+#![allow(unused_crate_dependencies)]
+
 use futures::StreamExt;
 use kitchen_sink::{KitchenSink, Origin, SemVer, stopped};
 use std::io::Write;

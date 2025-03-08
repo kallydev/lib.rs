@@ -58,6 +58,9 @@ use util::{CowAscii, PushInCapacity, PushString, SmolStr};
 
 #[allow(clippy::all)]
 #[allow(unexpected_cfgs)]
+#[allow(irrefutable_let_patterns)]
+#[allow(dead_code)]
+#[allow(unreachable_pub)]
 pub(crate) mod ructe_wrap {
     include!(concat!(env!("OUT_DIR"), "/templates.rs"));
 }
@@ -125,7 +128,7 @@ pub async fn render_category(out: &mut Vec<u8>, cat: &Category, crates: &Kitchen
         templates::cat_page_html(out, &page, &urler)?;
     } else {
         templates::cat_page_xml(out, &page, &urler)?;
-    };
+    }
     Ok(())
 }
 
@@ -821,7 +824,7 @@ pub(crate) fn format_downloads_verbose(num: u32) -> (String, &'static str) {
 
 pub(crate) fn format_kbytes(bytes: u64) -> String {
     let (num, unit) = match bytes {
-        0..=100_000 => ((bytes + 999) / 1000, "KB"),
+        0..=100_000 => (bytes.div_ceil(1000), "KB"),
         0..=800_000 => ((bytes + 3999) / 5000 * 5, "KB"),
         0..=9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
         _ => ((bytes + 500_000) / 1_000_000, "MB"),

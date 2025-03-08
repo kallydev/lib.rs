@@ -5,13 +5,13 @@ use futures::{Future, Stream};
 use std::io;
 use util::error::IntoIoError;
 
-pub struct Writer<T: 'static, E: 'static> {
+pub(crate) struct Writer<T: 'static, E: 'static> {
     sender: mpsc::Sender<Result<T, E>>,
     rt: tokio::runtime::Handle,
 }
 
 impl<T, E: std::fmt::Display> Writer<T, E> {
-    pub fn fail(&mut self, error: E) -> impl Future<Output = ()> + '_ {
+    pub(crate) fn fail(&mut self, error: E) -> impl Future<Output = ()> + '_ {
         eprintln!("async write aborted: {error}");
         let sent = self.sender.send(Err(error));
         async move { let _ = sent.await; }
@@ -42,7 +42,7 @@ where E: Send + Sync + 'static
     }
 }
 
-pub async fn writer<T: 'static, E: 'static + std::fmt::Debug>() -> (Writer<T, E>, impl Stream<Item = Result<T, E>>) {
+pub(crate) async fn writer<T: 'static, E: 'static + std::fmt::Debug>() -> (Writer<T, E>, impl Stream<Item = Result<T, E>>) {
     let rt = tokio::runtime::Handle::current();
     let (tx, rx) = mpsc::channel(3);
     let w = Writer { sender: tx, rt };

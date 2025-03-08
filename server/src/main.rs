@@ -215,7 +215,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                         Ok::<_, anyhow::Error>(())
                     })).await;
                     if (batch_res.is_ok() || batch_size == 1) && batch.ack().is_ok() {
-                        batch_size = (10 + batch_size) / 2;
+                        batch_size = usize::midpoint(10, batch_size);
                     } else {
                         batch_size = 1;
                     }
@@ -624,9 +624,8 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
                 if rend.is_incomplete() {
                     if atom_feed {
                         anyhow::bail!("The feed is not ready yet. Please try again in a few minutes.");
-                    } else {
-                        cache_time /= 8;
                     }
+                    cache_time /= 8;
                 }
                 let page = if !atom_feed {
                     minify_html(&mut page);
@@ -1149,11 +1148,11 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
         crates.canonical_http_of_crate_at_version(&origin, &at_ver).await.map_err(anyhow::Error::from)
     })
     .await?;
-    return Ok(HttpResponse::PermanentRedirect()
+    Ok(HttpResponse::PermanentRedirect()
         .insert_header(("X-Robots-Tag", "noindex, nofollow"))
         .insert_header((header::CACHE_CONTROL, "public, immutable"))
         .insert_header((header::LOCATION, git_url))
-        .finish());
+        .finish())
 }
 
 async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::Data<ServerState>) -> Result<web::Json<HashMap<String, u32>>, ServerError> {

@@ -4,7 +4,7 @@
     use std::fmt;
     use std::marker::PhantomData;
 
-    pub fn serialize<S: Serializer, T>(data: &Option<T>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S: Serializer, T>(data: &Option<T>, serializer: S) -> Result<S::Ok, S::Error>
         where for<'a> &'a T: ToHex,
     {
         match data {
@@ -13,7 +13,7 @@
         }
     }
 
-    pub fn deserialize<'de, D, T: FromHex>(deserializer: D) -> Result<Option<T>, D::Error>
+    pub(crate) fn deserialize<'de, D, T: FromHex>(deserializer: D) -> Result<Option<T>, D::Error>
     where
         D: Deserializer<'de>,
         <T as FromHex>::Error: fmt::Display,

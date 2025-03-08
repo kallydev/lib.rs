@@ -151,9 +151,9 @@ impl CrateDb {
 
     /// Add data of the latest version of a crate to the index
     /// Score is a ranking of a crate (0 = bad, 1 = great)
-    pub fn index_latest(&self, c: CrateVersionData<'_>) -> FResult<DbDerived> {
+    pub fn index_latest(&self, c: &CrateVersionData<'_>) -> FResult<DbDerived> {
         let origin = c.origin.to_str();
-        let mut insert_keyword = self.gather_crate_keywords(&c)?;
+        let mut insert_keyword = self.gather_crate_keywords(c)?;
 
         let mut out = String::with_capacity(200);
         let _ = write!(&mut out, "https://lib.rs/crates/{} ", if c.origin.is_crates_io() { c.origin.package_name_icase() } else { &origin });
@@ -190,7 +190,7 @@ impl CrateDb {
 
             // guessing categories if needed
             let categories = {
-                self.extract_crate_categories(tx, &c, &insert_keyword.keywords, is_important_ish || downloads > 5000)?
+                self.extract_crate_categories(tx, c, &insert_keyword.keywords, is_important_ish || downloads > 5000)?
             };
 
             let had_explicit_categories = categories.iter().any(|c| c.explicit);
@@ -1398,7 +1398,7 @@ version="1.2.3"
 keywords = ["test-CRATE", "t2"]
 categories = ["1", "two", "GAMES", "science", "::science::math::"]
 "#).unwrap();
-    let new_derived = db.index_latest(CrateVersionData {
+    let new_derived = db.index_latest(&CrateVersionData {
         source_data: &source_data,
         manifest: &manifest,
         origin: &origin,

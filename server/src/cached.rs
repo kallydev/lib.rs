@@ -37,7 +37,7 @@ pub(crate) struct CachedPage<'a> {
 }
 
 impl Rendered {
-    pub fn compress(&mut self) -> Result<(), anyhow::Error> {
+    pub(crate) fn compress(&mut self) -> Result<(), anyhow::Error> {
         if self.enc.is_some() {
             return Ok(());
         }
@@ -63,7 +63,7 @@ impl Rendered {
 }
 
 impl CachedPage<'_> {
-    pub fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<'static>, anyhow::Error> {
+    pub(crate) fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<'static>, anyhow::Error> {
         let mut page_cached = fs::read(cache_file)?;
 
         if !is_acceptable || page_cached.len() <= 8 {
@@ -96,7 +96,7 @@ impl CachedPage<'_> {
         }
     }
 
-    pub fn write_serialized_cache(&self, cache_file: &Path) -> Result<(), anyhow::Error> {
+    pub(crate) fn write_serialized_cache(&self, cache_file: &Path) -> Result<(), anyhow::Error> {
         let mut file = io::BufWriter::new(fs::File::create(cache_file)?);
         rmp_serde::encode::write(&mut file, &self).map_err(|e| {
             error!("warning: Failed writing to {}: {e}", cache_file.display());

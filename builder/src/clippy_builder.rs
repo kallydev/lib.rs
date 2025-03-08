@@ -1,10 +1,10 @@
 use crate::DOCKERFILE_COMMON;
+use cargo_toml::Inheritable;
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 use util::FxHashMap as HashMap;
 use anyhow::Context;
-use cargo_toml::Lints;
 use crate::dockerize::{Docker, Line};
 use crate::TEMP_JUNK_DIR;
 use crate::parse::CompilerMessage;
@@ -561,7 +561,7 @@ impl Batch<'_> {
 
         let origin = Origin::from_crates_io_name(crate_version.name());
         let rank = self.kitchen_sink.crate_ranking_for_builder(&origin).unwrap_or(0.3);
-        if rank < self.rng.gen_range(0.1..0.4) {
+        if rank < self.rng.random_range(0.1..0.4) {
             return Ok(AddResult::Sucks);
         }
 
@@ -581,7 +581,7 @@ impl Batch<'_> {
             return Ok(AddResult::Dupe);
         }
 
-        if self.rng.gen_bool(0.9) {
+        if self.rng.random_bool(0.9) {
             let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
             if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
                 return Ok(AddResult::Sucks);
@@ -752,7 +752,7 @@ pub(crate) async fn clippy_builds(crates: Arc<KitchenSink>, build_db: BuildDb, c
         lookup: &*crates.index()?.crates_io_crates()?,
         built_versions: HashMap::default(),
         built_versions_nightly: HashMap::default(),
-        rng: SmallRng::from_entropy(),
+        rng: SmallRng::from_os_rng(),
     };
 
     let mut ideal_batch_size = 20;
@@ -1026,10 +1026,7 @@ fn rewrite_dep_cargo_toml(crates: &KitchenSink, in_dir: &Path) -> Result<bool, a
     manifest.bench = Default::default();
     manifest.test = Default::default();
     manifest.example = Default::default();
-    manifest.lints = Some(Lints {
-        workspace: true,
-        groups: Default::default(),
-    });
+    manifest.lints = Inheritable::Inherited;
     for t in manifest.target.values_mut() {
         t.dev_dependencies = Default::default();
     }

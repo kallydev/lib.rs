@@ -94,7 +94,7 @@ fn downloads_over_time(start: NaiveDate, mut day: NaiveDate, kitchen_sink: &Kitc
                 // in the rest of the world.
                 Weekday::Sat | Weekday::Sun => weekend_sum += n,
                 _ => weekday_sum += n,
-            };
+            }
             day -= chrono::Duration::try_days(1).unwrap();
         }
         dl.push((weekday_sum, weekend_sum));
@@ -348,10 +348,12 @@ fn vsm(deps_stats: &DepsStats, label: &'static str, crates: &[&'static str]) -> 
 }
 
 impl Vs {
-    #[must_use] pub fn fg(n: usize) -> &'static str {
+    #[must_use]
+    pub(crate) fn fg(n: usize) -> &'static str {
         if n&1 != 0 { "#fff" } else { "#000" }
     }
-    #[must_use] pub fn bg(n: usize) -> &'static str {
+    #[must_use]
+    pub(crate) fn bg(n: usize) -> &'static str {
         const PAL: &[&str] = &[
             "#e4f1f0", //$azure-web:
             "#197278", //$caribbean-current:
@@ -521,7 +523,7 @@ fn rustc_stats(compat: &HashMap<Origin, CompatByCrateVersion>, max_rust_version:
             .filter(|&oldest_ok_certain| oldest_ok_certain > newest_bad)
             .unwrap_or(999);
 
-        return Some([oldest_ok_certain, oldest_ok, newest_bad, newest_bad_own_fault])
+        Some([oldest_ok_certain, oldest_ok, newest_bad, newest_bad_own_fault])
     }).fold_with(vec![Compat::default(); (max_rust_version + 1) as usize], |mut rustc_versions, [oldest_ok_certain, oldest_ok, newest_bad, newest_bad_own_fault]| {
         for (ver, c) in rustc_versions.iter_mut().enumerate() {
             let ver = ver as u16;
@@ -617,7 +619,8 @@ impl TreeBox {
 }
 
 impl treemap::Mappable for TreeBox {
-    fn size(&self) -> f64 { self.owners as _ }
+    fn size(&self) -> f64 { self.owners.into() }
+
     fn bounds(&self) -> &treemap::Rect { &self.bounds }
 
     fn set_bounds(&mut self, b: treemap::Rect) { self.bounds = b; }
@@ -817,7 +820,7 @@ fn postprocess_treebox_items(items: &mut [TreeBox]) {
 fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start: NaiveDate) -> Result<(Vec<u32>, Histogram), anyhow::Error> {
     assert!(all_owners.len() > 1000);
     let mut owner_crates_with_ids = HashMap::default();
-    let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize + 29) / 30];
+    let mut total_owners_at_month = vec![0u32; (Utc::now().date_naive().signed_duration_since(start).num_days() as usize).div_ceil(30)];
     let mut sum = 0;
     for o in all_owners {
         // account creation history
@@ -930,7 +933,7 @@ impl Histogram {
             b
         }
 
-        let mut rng = SmallRng::from_entropy();
+        let mut rng = SmallRng::from_rng(&mut rand::rng());
 
         #[allow(clippy::unused_peekable)] // used
         let mut buckets: Vec<_> = bucket_thresholds.windows(2)
@@ -993,7 +996,7 @@ impl Histogram {
 
 #[must_use] pub(crate) fn format_bytes(bytes: u64) -> String {
     let (num, unit) = match bytes {
-        0..=        999_999 => ((bytes + 999) / 1000, "KB"),
+        0..=        999_999 => (bytes.div_ceil(1000), "KB"),
         0..=      9_999_999 => return format!("{}MB", ((bytes + 250_000) / 500_000) as f64 * 0.5),
         0..=    999_999_999 => ((bytes + 500_000) / 1_000_000, "MB"),
         0..=999_999_999_999 => return format!("{}GB", ((bytes + 250_000_000) / 500_000_000) as f64 * 0.5),

@@ -9,7 +9,7 @@ use std::mem;
 use unicase::Ascii;
 use util::{CowAscii, FxHashMap as HashMap, FxHashSet as HashSet, SmolStr};
 
-pub struct AllVersions<'a> {
+pub(crate) struct AllVersions<'a> {
     pub(crate) origin: Origin,
     pub(crate) is_yanked: bool,
     pub(crate) version_history: Vec<VerRow<'a>>,
@@ -46,7 +46,7 @@ pub(crate) struct VerRow<'a> {
 }
 
 impl VerRow<'_> {
-    pub fn version_split(&self) -> (String, Option<String>) {
+    pub(crate) fn version_split(&self) -> (String, Option<String>) {
         let mut ver_str = self.version.to_string();
         if let Some((ver, suffix)) = ver_str.split_once('+') {
             let suffix = limit_text_len(suffix, 30, 40).into_owned();
@@ -338,7 +338,7 @@ impl<'a> AllVersions<'a> {
         }
 
         // don't show authors only if there's only one owner, and all publishes/yanks are by them
-        let has_authors = only_owner.as_ref().map_or(true, |only_owner| {
+        let has_authors = only_owner.as_ref().is_none_or(|only_owner| {
             version_history.iter()
             .flat_map(|v| v.published_by.iter().map(|(l, _)| l).chain(v.yanked_by.iter().map(|(l, _)| l)))
             .any(move |login| login != &only_owner.crates_io_login)

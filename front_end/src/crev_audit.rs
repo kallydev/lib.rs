@@ -1,11 +1,9 @@
-use kitchen_sink::comparator;
 use crate::crev_audit::vet::VetVersionRef;
 use crate::urler::Urler;
-use crate::{templates, Page};
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
+use crate::{Page, templates};
+pub(crate) use kitchen_sink::Rating;
 use kitchen_sink::vet::{AuditSource, Review as VetReview};
-pub use kitchen_sink::Rating;
-use kitchen_sink::{vet, Advisory, Author, KitchenSink, Level, Origin, Review, SemVer};
+use kitchen_sink::{Advisory, Author, KitchenSink, Level, Origin, Review, SemVer, comparator, vet};
 use manifest::IdentifiedBinFile;
 use render_readme::{Links, LinksContext, Markup, Renderer};
 use rich_crate::RichCrateVersion;
@@ -13,6 +11,7 @@ use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 use unicase::Ascii;
+use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 pub(crate) struct VetReviewEx<'a> {
     pub authors: Vec<(Option<String>, String)>,
@@ -22,7 +21,7 @@ pub(crate) struct VetReviewEx<'a> {
     pub fold: bool,
 }
 
-pub struct AuditsPage<'a> {
+pub(crate) struct AuditsPage<'a> {
     pub(crate) ver: &'a RichCrateVersion,
     pub(crate) markup: &'a Renderer,
     pub(crate) advisories: Vec<Advisory>,
@@ -42,7 +41,7 @@ pub struct AuditsPage<'a> {
 }
 
 #[derive(Copy, Clone, PartialEq, Debug)]
-pub enum ReviewSet {
+pub(crate) enum ReviewSet {
     Crev,
     Vet,
 }
@@ -69,7 +68,7 @@ impl<'a> LegendAccumulator<'a> {
         let aggregated_from = real_criterion.and_then(|c| c.aggregated_from.get(0));
 
         // different sources may use same key name, need separate descriptions
-        if self.added_to_legend.insert((src.url.as_str(), criterion_name)) && aggregated_from.map_or(true, |a| self.added_to_legend.insert((a, criterion_name))) {
+        if self.added_to_legend.insert((src.url.as_str(), criterion_name)) && aggregated_from.is_none_or(|a| self.added_to_legend.insert((a, criterion_name))) {
             let desc = real_criterion.and_then(|c| {
                 c.description.as_deref().map(|d| {
                     let implies = c.implies.iter().map(|s| s.as_str()).collect();
@@ -207,11 +206,13 @@ impl<'a> AuditsPage<'a> {
         drop(owners_s);
 
         // stable sort
-        vet_reviews.sort_by(|a,b| b.semver.cmp(&a.semver).then_with(|| {
-            let a_weak = a.r.criteria().iter().any(|c| c == "unknown");
-            let b_weak = b.r.criteria().iter().any(|c| c == "unknown");
-            a_weak.cmp(&b_weak)
-        }));
+        vet_reviews.sort_by(|a, b| {
+            b.semver.cmp(&a.semver).then_with(|| {
+                let a_weak = a.r.criteria().iter().any(|c| c == "unknown");
+                let b_weak = b.r.criteria().iter().any(|c| c == "unknown");
+                a_weak.cmp(&b_weak)
+            })
+        });
 
         let mut vet_notes_dupes = HashSet::default();
         let mut author_dupes = HashSet::default();
@@ -225,7 +226,7 @@ impl<'a> AuditsPage<'a> {
                 Some(this_ver) if !non_latest_shown && this_ver < &version => {
                     non_latest_shown = true;
                     true
-                }
+                },
                 _ => false,
             };
             if let Some(note) = r.r.notes() {
@@ -361,7 +362,11 @@ impl<'a> AuditsPage<'a> {
 
     pub(crate) fn page(&self) -> Page {
         Page {
-            title: format!("Code review{} of the {} crate", if self.crev_reviews.len() + self.vet_reviews.len() == 1 { "" } else { "s" }, self.ver.capitalized_name()),
+            title: format!(
+                "Code review{} of the {} crate",
+                if self.crev_reviews.len() + self.vet_reviews.len() == 1 { "" } else { "s" },
+                self.ver.capitalized_name()
+            ),
             item_name: Some(self.ver.short_name().to_string()),
             item_description: self.ver.description().map(|d| d.to_string()),
             noindex: self.crev_reviews.is_empty() && self.vet_reviews.is_empty(),
@@ -388,7 +393,7 @@ impl<'a> AuditsPage<'a> {
         }
     }
 
-    pub fn git_url_for_vet_version<'v>(&self, vet_ver: VetVersionRef<'v>) -> Option<(String, &'v str)> {
+    pub(crate) fn git_url_for_vet_version<'v>(&self, vet_ver: VetVersionRef<'v>) -> Option<(String, &'v str)> {
         let rev_str = vet_ver.git_rev?;
         let rev: [u8; 20] = hex::decode(rev_str).ok()?.as_slice().try_into().ok()?;
         let url = self.ver.repository_http_url_at_sha1(&rev)?;
@@ -401,13 +406,18 @@ impl<'a> AuditsPage<'a> {
     }
 
     pub(crate) fn render_comment(&self, markdown: &str) -> templates::Html<String> {
-        let (html, warnings) = self.markup.page(&Markup::Markdown(markdown.to_string()), &LinksContext {
-            base_url: None,
-            own_crate_name: Some(self.ver.short_name()),
-            link_own_crate_to_crates_io: false,
-            nofollow: Links::Ugc,
-            link_fixer: None,
-        }, false, self.deadline);
+        let (html, warnings) = self.markup.page(
+            &Markup::Markdown(markdown.to_string()),
+            &LinksContext {
+                base_url: None,
+                own_crate_name: Some(self.ver.short_name()),
+                link_own_crate_to_crates_io: false,
+                nofollow: Links::Ugc,
+                link_fixer: None,
+            },
+            false,
+            self.deadline,
+        );
         if !warnings.is_empty() {
             eprintln!("{} creview: {warnings:?}", self.ver.short_name());
         }

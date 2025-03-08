@@ -110,7 +110,7 @@ impl ABlockList {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let ((k, id), v) = Self::parse_line(line).ok_or_else(|| io::Error::new(io::ErrorKind::Other, format!("ablocklist line {n} is borked: {line}")))?;
+            let ((k, id), v) = Self::parse_line(line).ok_or_else(|| io::Error::other(format!("ablocklist line {n} is borked: {line}")))?;
             if let Some(id) = id {
                 out_ids.insert(id, v.clone());
             } else {

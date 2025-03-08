@@ -78,7 +78,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     let latest_stable = find_most_recent_release(&versions, false);
     let latest_unstable = find_most_recent_release(&versions, true)
         // stabilized unstable releases are not relevant
-        .filter(|(_, unstable_date)| latest_stable.as_ref().map_or(true, |(_, stable_date)| unstable_date > stable_date));
+        .filter(|(_, unstable_date)| latest_stable.as_ref().is_none_or(|(_, stable_date)| unstable_date > stable_date));
 
     let manifest = match c.crate_manifest(k.origin()).await {
         Ok(m) => m,

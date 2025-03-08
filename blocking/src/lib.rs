@@ -57,7 +57,8 @@ pub fn awatch<'a, F, R>(label_display: impl Display, cb: F) -> impl Future<Outpu
     let label = format!("{label_display}@");
     async move {
         let _guard = set(label);
-        cb.await
+        let res = cb.await;
+        res
     }
 }
 

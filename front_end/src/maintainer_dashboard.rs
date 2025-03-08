@@ -17,7 +17,7 @@ use tokio::time::timeout_at;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, pick_top_n_unstable_by};
 
 /// For `maintainer_dashboard.rs.html`
-pub struct MaintainerDashboard<'a> {
+pub(crate) struct MaintainerDashboard<'a> {
     pub(crate) aut: &'a RichAuthor,
     pub(crate) markup: &'a Renderer,
     pub(crate) warnings: Vec<(f32, Vec<Origin>, Vec<StructuredWarning>)>,
@@ -27,7 +27,7 @@ pub struct MaintainerDashboard<'a> {
 }
 
 #[derive(Default)]
-pub struct StructuredWarning {
+pub(crate) struct StructuredWarning {
     pub(crate) title: Cow<'static, str>,
     pub(crate) desc: Cow<'static, str>,
     pub(crate) extended_desc: Option<&'static str>,
@@ -188,7 +188,7 @@ impl<'a> MaintainerDashboard<'a> {
                         }
                         old.severity = old.severity.max(w.severity);
                     },
-                };
+                }
                 false
             });
             !warnings.is_empty()
@@ -616,7 +616,7 @@ status = \"deprecated\"
                     desc: desc.into(),
                     extended_desc: Some("This check is experimental."),
                     url: Some(("Forum thread".into(), "https://internals.rust-lang.org/t/verifying-that-crate-files-match-the-git-repository/20587/1".into())),
-                    severity: if repo_report.verified_files <= (repo_report.tried_files + repo_report.skipped_files)/2 { HI }
+                    severity: if repo_report.verified_files <= usize::midpoint(repo_report.tried_files, repo_report.skipped_files) { HI }
                         else if !res.unclear_vcs_info { MED } else { LOW },
                 });
             }

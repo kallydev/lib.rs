@@ -8,8 +8,7 @@ use render_readme::Markup;
 use repo_url::Repo;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::Vacant;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
-use util::FxBuildHasher;
+use util::{FxBuildHasher, FxHashMap as HashMap, FxHashSet as HashSet};
 use std::collections::HashSet as StdHashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
@@ -26,7 +25,7 @@ pub enum Error {
     #[error("Git {:?}/{:?}", _0.class(), _0.code())]
     Git(#[from] #[source] git2::Error),
     #[error("Cargo.toml")]
-    Toml(#[from] #[source] cargo_toml::Error),
+    Toml(#[from] #[source] Box<cargo_toml::Error>),
     #[error("Aborted")]
     Aborted,
     #[error("Forbidden URL")]
@@ -635,9 +634,9 @@ impl cargo_toml::AbstractFilesystem for GitFS<'_, '_> {
         Ok(res)
     }
 
-    fn parse_root_workspace(&self, rel_path_hint: Option<&str>) -> Result<(Manifest<cargo_toml::Value>, PathBuf), cargo_toml::Error> {
+    fn parse_root_workspace(&self, rel_path_hint: Option<&Path>) -> Result<(Manifest<cargo_toml::Value>, PathBuf), cargo_toml::Error> {
         if let Some(rel_path) = rel_path_hint {
-            let mut path = self.abs_path(rel_path).ok_or(cargo_toml::Error::Other("bad path"))?;
+            let mut path = self.abs_path(rel_path.to_str().unwrap_or_default()).ok_or(cargo_toml::Error::Other("bad path"))?;
             path.push("Cargo.toml");
             let blob = self.root_get_path(&path)?.peel_to_blob()
                 .map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;

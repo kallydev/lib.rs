@@ -4,19 +4,18 @@ use chrono::prelude::*;
 use anyhow::anyhow;
 use debcargo_list::DebcargoList;
 use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
+use futures::Future;
 use futures::future::join_all;
 use futures::stream::StreamExt;
-use futures::Future;
 use itertools::Itertools;
 use kitchen_sink::{
-    running, stop, stopped, ArcRichCrateVersion, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity
+    ArcRichCrateVersion, CrateAuthor, CrateOwners, KitchenSink, Origin, RichCrate, RichCrateVersion, SemVer, SpawnAbortOnDrop, VersionPopularity, running, stop, stopped
 };
-use kitchen_sink::CrateAuthor;
 use log::{debug, info, warn};
 use parking_lot::Mutex;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
-use ranking::{CrateTemporalInputs, CrateVersionInputs, OverallScoreInputs, ExperienceAtReleaseDate};
+use ranking::{CrateTemporalInputs, CrateVersionInputs, ExperienceAtReleaseDate, OverallScoreInputs};
 use render_readme::{Links, LinksContext, Renderer};
 use repo_url::Repo;
 use rich_crate::Dependency;
@@ -30,7 +29,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
-use util::{pick_top_n_unstable_by, SmolStr};
+use util::{SmolStr, pick_top_n_unstable_by};
 
 struct Reindexer {
     crates: KitchenSink,
@@ -147,20 +146,20 @@ fn run() -> anyhow::Result<()> {
         }
     };
 
+    let mut rng = SmallRng::from_os_rng();
     let c: Box<dyn Iterator<Item = Origin> + Send> = if !specific.is_empty() {
         Box::new(specific.into_iter().filter(filter))
     } else if everything || search_only {
         let mut urgent = if use_filter { vec![] } else { rt.block_on(r.crates.crates_to_reindex(2000))?
             .into_iter().filter(&filter).collect::<Vec<_>>() };
-        let mut rng = rand::rngs::StdRng::from_entropy();
         urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
         all.retain(filter);
-        all.shuffle(&mut SmallRng::from_entropy());
+        all.shuffle(&mut rng);
         let r = Arc::clone(&r);
         let all = all.into_iter().filter(move |origin| {
             // reindexing of the bulk of sturgeon's law takes too much time
-            if has_no_filters && r.crates.crate_ranking_for_builder(origin).is_ok_and(|r| r < 0.33 && r < rng.gen_range(0.0..0.33)) {
+            if has_no_filters && r.crates.crate_ranking_for_builder(origin).is_ok_and(|r| r < 0.33 && r < rng.random_range(0.0..0.33)) {
                 log::debug!("skipping low-ranking {origin:?}");
                 return false;
             }
@@ -660,7 +659,7 @@ fn clippy_fail_score(kitchen_sink: &KitchenSink, origin: &Origin) -> f32 {
         info!("Clippy sum {sum:0.1} for {origin:?} ({max_items} items, worst {max_score:0.2})");
     }
 
-    sum.min(150.)/150.
+    sum.min(150.) / 150.
 }
 
 fn data_for_contributor_experience(latest_release_date: DateTime<Utc>, contrib_info: &HashMap<u32, CrateAuthor>, crates: &KitchenSink) -> Vec<ExperienceAtReleaseDate> {
@@ -735,4 +734,4 @@ async fn run_timeout<T, E>(label: &str, secs: u64, fut: Pin<Box<dyn Future<Outpu
 }
 
 #[inline(always)]
-fn is_send<T: Send>(t: T) -> T {t}
+fn is_send<T: Send>(t: T) -> T { t }

@@ -82,9 +82,10 @@ impl Fetcher {
             .send()).await
             .map_err(|_| format!("request to {url}"))??
             .error_for_status()?;
-        Ok(timeout(Duration::from_secs(61), res.bytes()).await
+        let res = timeout(Duration::from_secs(61), res.bytes()).await
             .map_err(|_| format!("download of {url}"))??
-            .to_vec())
+            .to_vec();
+        Ok(res)
     }
 
     async fn lock(&self, url: &str) -> Result<SemaphorePermit<'_>, Error> {

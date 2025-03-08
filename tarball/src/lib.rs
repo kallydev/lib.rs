@@ -129,14 +129,14 @@ struct ArchiveChecker {
 }
 
 impl ArchiveChecker {
-    pub fn new(crate_name: &str, ver: &str) -> Self {
+    pub(crate) fn new(crate_name: &str, ver: &str) -> Self {
         Self {
             prefix: PathBuf::from(format!("{crate_name}-{ver}")),
             dupe_paths_check: Default::default(),
         }
     }
 
-    pub fn is_safe_file<R: Read>(&mut self, entry: &Entry<'_, R>) -> Result<bool, UnarchiverError> {
+    pub(crate) fn is_safe_file<R: Read>(&mut self, entry: &Entry<'_, R>) -> Result<bool, UnarchiverError> {
         let header = entry.header();
         match header.entry_type() {
             EntryType::Regular | EntryType::Char => {}, // ok
@@ -333,7 +333,7 @@ struct Collector {
 }
 
 impl Collector {
-    pub fn new(crate_name: &str, compressed_size: u64, expect_cargo_toml_orig: bool) -> Self {
+    pub(crate) fn new(crate_name: &str, compressed_size: u64, expect_cargo_toml_orig: bool) -> Self {
         Self {
             expect_cargo_toml_orig,
             crate_name: crate_name.into(),
@@ -354,7 +354,7 @@ impl Collector {
         }
     }
 
-    pub fn add(&mut self, relpath: PathBuf, size: u64, file_data: &mut dyn Read) -> Result<(), UnarchiverError> {
+    pub(crate) fn add(&mut self, relpath: PathBuf, size: u64, file_data: &mut dyn Read) -> Result<(), UnarchiverError> {
         let path_match = {
             match &relpath {
                 p if p == Path::new("Cargo.toml") || p == Path::new("cargo.toml") => ReadAs::Toml,
@@ -778,7 +778,7 @@ fn unpack_crate() {
     assert_eq!(d.language_stats.langs.get(&udedokei::Language::Rust).unwrap().code, 1);
     assert_eq!(d.language_stats.langs.get(&udedokei::Language::C).unwrap().code, 1);
     assert_eq!(d.language_stats.langs.get(&udedokei::Language::JavaScript).unwrap().code, 0);
-    assert!(d.language_stats.langs.get(&udedokei::Language::Bash).is_none());
+    assert!(!d.language_stats.langs.contains_key(&udedokei::Language::Bash));
     assert_eq!(d.decompressed_size, 161);
 }
 

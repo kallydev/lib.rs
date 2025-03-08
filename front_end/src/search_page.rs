@@ -108,7 +108,7 @@ impl SearchPage<'_> {
         match self.query {
             SearchKind::Query(_) => desc.push_str_in_cap("Found Rust crates: "),
             SearchKind::Keyword(q) => { let _ = write!(&mut desc, "#{q} = "); },
-        };
+        }
         for r in &self.good_results[0..self.good_results.len().min(10)] {
             desc.reserve(r.crate_name.len() + 2);
             desc.push_str_in_cap(&r.crate_name);
