@@ -1,6 +1,7 @@
 use crate::MiniVer;
 use util::FxHashMap as HashMap;
 use chrono::{Datelike, Utc};
+use dashmap::DashMap;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_big_array::BigArray;
@@ -11,7 +12,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
-use util::PushInCapacity;
+use util::{FxHashMap as HashMap, PushInCapacity, SmolStr};
 
 /// Downloads each day of the year
 #[derive(Serialize, Deserialize, Clone)]
