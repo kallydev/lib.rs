@@ -839,6 +839,12 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (85, "num_midpoint"),
 (85, "prelude_2024"),
 (85, "ptr_fn_addr_eq"),
+(86, "float_next_up_down"),
+(86, "get_many_mut"),
+(86, "map_many_mut"),
+(86, "non_zero_count_ones"),
+(86, "once_wait"),
+(86, "vec_pop_if"),
 ];
 
 #[derive(Default)]
@@ -851,10 +857,11 @@ struct ErrLogParser {
 impl ErrLogParser {
     fn insert(&mut self, rustc_override: Option<RustcMinorVersion>, name: impl Into<String>, version: SemVer, mut compat: Compat, reason: impl Into<String>) {
         let name = name.into();
-        let reason = reason.into();
+        let mut reason = reason.into();
         if !compat.successful() {
             if self.results_may_be_invalid {
                 if compat == Compat::DefinitelyIncompatible {
+                    reason.push_str(" (may be invalid)");
                     compat = Compat::BrokenDeps; // must keep something to avoid retrying the same version again
                 } else {
                     debug!("Ignoring potential false negative: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
@@ -864,6 +871,7 @@ impl ErrLogParser {
             if self.using_minimal_versions {
                 if compat == Compat::DefinitelyIncompatible {
                     compat = Compat::SuspectedIncompatible;
+                    reason.push_str(" (minimal-versions)");
                 } else {
                     debug!("Ignoring minimal-versions result: {name}@{version} R.{}: {compat:?} {reason}", rustc_override.unwrap_or(0));
                     return;
@@ -941,6 +949,8 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                         desc.starts_with("could not parse/generate dep") ||
                         desc.starts_with("invalid register `rax`") || // x86 testing on ARM
                         desc.starts_with("invalid register class `reg_byte`") || // x86 testing on ARM
+                        desc.contains("t find `x86_64` in ``") || // testing on aarch
+                        desc.contains("X64_REGISTER") ||
                         desc.contains("No such file or directory") ||
                         desc.contains("__lazy_static_internal") || // min-versions
                         desc.contains("gcc::Config") || // min-versions
@@ -961,6 +971,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                         desc.starts_with("unresolved import `windows::core`") ||
                         desc.starts_with("unresolved import `winapi::`") ||
                         desc.contains(" in `winapi`") || // we can't test windows
+                        desc.contains(" in `windows`") || // we can't test windows
                         desc.contains("error: failed to create directory") || // perms bork
                         desc.contains("could not execute process `/home/") || // mysterious docker fs failure
                         desc.starts_with("no method named `encode_wide` found for struct `std::ffi::") ||
@@ -989,6 +1000,10 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                         } else {
                             warn!("• err: unknown feature !? {}", feat);
                         }
+                    }
+                    else if desc.starts_with("non-exhaustive patterns: ") {
+                        // probably not the fault of the crate, but semver break in a dependency
+                        self.insert(Some(39), &name, ver.clone(), Compat::BrokenDeps, desc);
                     }
                     else if desc.starts_with("associated constants are experimental") {
                         self.insert(Some(19), &name, ver.clone(), Compat::LikelyIncompatible, desc);
@@ -1292,6 +1307,9 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
             } else {
                 log::error!("bad crate name in path? {}", rest);
             }
+        }
+        else if line.contains("lock file version 4 requires") || line.contains("No suitable version of LLVM") {
+            self.results_may_be_invalid = true;
         }
         else if line.starts_with("  feature `profile-overrides` is required") {
             if let Some((name, ver)) = last_broken_manifest_crate.take() {

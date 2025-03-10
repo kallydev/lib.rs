@@ -50,13 +50,11 @@ lossy_provenance_casts = "warn"
 fuzzy_provenance_casts = "warn"
 impl_trait_overcaptures = "warn"
 must_not_suspend = "warn"
-non_exhaustive_omitted_patterns = "warn"
 non_local_definitions = "warn"
 rust_2021_incompatible_closure_captures = "warn"
 rust_2021_incompatible_or_patterns = "warn"
 rust_2021_prefixes_incompatible_syntax = "warn"
 rust_2021_prelude_collisions = "warn"
-rust_2024_incompatible_pat = "warn"
 single_use_lifetimes = "warn"
 unnameable_types = "warn"
 # unsafe_attr_outside_unsafe = "warn"
@@ -354,6 +352,7 @@ fn edition_incompatible_rustc(ed: u16) -> Option<u16> {
     match ed {
         2018 => Some(30),
         2021 => Some(55),
+        2024 => Some(84),
         _ => None,
     }
 }
@@ -462,6 +461,12 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
                 code.push_str(" a");
             }
         },
+        "clippy::multiple_crate_versions" => {
+            if let Some(n) = message.strip_prefix("multiple versions for dependency `").and_then(|n| Some(n.rsplit_once('`')?.0)) {
+                code.push(' ');
+                code.push_str(n);
+            }
+        },
         "clippy::incompatible_msrv" => {
             if let Some((n, _)) = message.split_once("is stable since `1.").and_then(|(_, n)| n.split_once('.')) {
                 code.push(' ');
@@ -480,7 +485,7 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             }
         },
         "clippy::transmute_ptr_to_ptr" => {
-            if let Some(ty) = message.split(' ').next() {
+            if let Some(ty) = message.strip_prefix("transmute from a ").and_then(|m| m.split(' ').next()) {
                 code.push(' ');
                 code.push_str(ty);
             }
@@ -1034,9 +1039,6 @@ fn rewrite_dep_cargo_toml(crates: &KitchenSink, in_dir: &Path) -> Result<bool, a
     if let Some(package) = &mut manifest.package {
         package.resolver = None;
         package.default_run = None;
-
-        let min_msrv = package.edition().min_rust_version_minor().max(20);
-        package.set_rust_version(Some(format!("1.{min_msrv}")));
         package.workspace = None;
         package.autoexamples = false;
         package.autotests = false;
@@ -1138,7 +1140,7 @@ async fn make_workspace(kitchen_sink: &KitchenSink, crates: &[CrateToRun], alrea
 
     std::fs::write(host_dest_dir.join("Cargo.toml"), format!(r#"
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
 {members}
 ]

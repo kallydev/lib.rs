@@ -47,19 +47,19 @@ pub(crate) const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
     31,
-    42,
-    52,
-    57,
-    62,
-    64,
-    67,
-    69,
-    71,
-    73,
-    75,
-    77,
+    40,
+    50,
+    56,
+    60,
+    65,
+    70,
+    74,
+    78,
+    79,
     79,
     81,
+    84,
+    85,
 ];
 
 struct ToCheck {
@@ -589,7 +589,7 @@ fn do_builds(&self, versions: &[CrateToRun], out_chan: crossbeam_channel::Sender
         // Fill the lockfile with versions that have built okay
         // this speeds up subsequent builds (cache) and makes them more reliable (compat)
         if let Some(built_crates) = self.built_crates.lock().get(&c.rustc_ver) {
-            let mut cargo_lock = String::new();
+            let mut cargo_lock = String::from(if c.rustc_ver > 47 { "version = 3\n" } else { "" });
             use std::fmt::Write;
             for (name, version) in built_crates.iter().take(1000) {
                 write!(&mut cargo_lock, "
@@ -637,7 +637,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
             export CARGO_TARGET_DIR=/home/rustyuser/target/$rustver;
             {{
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
-                RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +nightly -Zno-index-update -Zmsrv-policy generate-lockfile || true
+                RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +"$rustver" -Zno-index-update -Zmsrv-policy generate-lockfile || true
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +nightly -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
                 RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 {keep_going_flag} --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
