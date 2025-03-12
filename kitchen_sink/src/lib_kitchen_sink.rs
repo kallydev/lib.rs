@@ -5390,8 +5390,20 @@ impl KitchenSink {
                 };
                 Some((score, i))
             }).collect();
-            issues.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-            issues.truncate(1000);
+            pick_top_n_unstable_by(&mut issues, 1000, |a, b| b.0.total_cmp(&a.0));
+
+            // "clippy::multiple_crate_versions $name" causes too much dupes
+            let mut groupmax = HashMap::<SmolStr, u32>::with_capacity_and_hasher(issues.len(), Default::default());
+            issues.retain(|i| {
+                let base_code = i.1.code.split(' ').next().unwrap();
+                if let Some(n) = groupmax.get_mut(base_code) {
+                    *n += 1;
+                    *n <= 3
+                } else {
+                    groupmax.insert(SmolStr::from(base_code), 1);
+                    true
+                }
+            });
             Ok(issues)
         })
     }
