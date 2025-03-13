@@ -134,6 +134,7 @@ use std::time::SystemTime;
 use triomphe::Arc;
 use util::SmolStr;
 use util::crate_name_fuzzy_eq;
+use util::error::ErrDump;
 
 pub type ArcRichCrateVersion = Arc<RichCrateVersion>;
 
@@ -317,6 +318,10 @@ impl KitchenSinkErr {
         let msg = msg.into();
         debug!("error: {} {msg} {self}", std::panic::Location::caller());
         Self::Context(msg, Arc::new(self))
+    }
+
+    pub fn dump(&self) -> ErrDump<&dyn std::error::Error> {
+        ErrDump(self)
     }
 
     #[must_use]
@@ -693,7 +698,7 @@ impl KitchenSink {
     #[inline(never)]
     pub async fn crate_blocklist_actions<'a>(&'a self, origin: &Origin) -> (bool, Vec<ABlockAction<'a>>) {
         let owners = self.crate_owners(origin, CrateOwners::All).await.inspect_err(|e| {
-            warn!("can't check owners of {origin:?}: {e}");
+            warn!("can't check owners of {origin:?}: {}", e.dump());
         }).unwrap_or_default();
         self.ablocklist.actions_for_owners(&owners)
     }
@@ -1018,14 +1023,15 @@ impl KitchenSink {
                             let latest = k.versions().iter().map(|v| &v.created_at).max();
                             if latest.is_none_or(|created| created.timestamp() >= i64::from(min_timestamp)) {
                                 self.clear_local_cache_for_crate(&origin);
-                                let _ = log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str())).map_err(|e| log::error!("{origin:?} event {e}"));
+                                let _ = log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str()))
+                                    .map_err(|e| log::error!("{origin:?} event {}", ErrDump(e)));
                                 Some(origin)
                             } else {
                                 None
                             }
                         },
                         Err(e) => {
-                            error!("to reindex {name}: {e}");
+                            error!("to reindex {name}: {}", e.dump());
                             None
                         },
                     }
@@ -1095,7 +1101,7 @@ impl KitchenSink {
                     let num_full = r.tag_name?;
                     let num = num_full.trim_start_matches(|c:char| !c.is_numeric());
                     // verify that it semver-parses
-                    let _ = SemVer::parse(num).map_err(|e| warn!("{:?}: ignoring {}, {}", origin, num_full, e)).ok()?;
+                    let _ = SemVer::parse(num).map_err(|e| warn!("{origin:?}: ignoring {num_full}, {e}")).ok()?;
                     let date = r.published_at.or(r.created_at)?;
                     let date = DateTime::parse_from_rfc3339(&date)
                         .map_err(|e| warn!("{:?}: ignoring {}, {}", origin, date, e)).ok()?
@@ -1883,7 +1889,7 @@ impl KitchenSink {
             match Box::pin(timeout("reposha", 4, self.canonical_http_of_crate_at_version_tarball_check(origin, crate_version, report))).await {
                 Ok((Some(url), _)) => return Ok(url),
                 Ok((_, new_sha)) => { sha = new_sha; },
-                Err(e) => log::warn!("repo lookup failed for {origin:?}: {e}"),
+                Err(e) => log::warn!("repo lookup failed for {origin:?}: {}", e.dump()),
             }
         }
         let mut url = format!("https://docs.rs/crate/{crate_name}/{version}/source/", crate_name = urlencoding::Encoded(origin.package_name_icase()), version = urlencoding::Encoded(crate_version));
@@ -2129,11 +2135,11 @@ impl KitchenSink {
                 },
                 Ok(Err(err)) => {
                     warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
-                    error!("Search of readme in {} ({}) failed: {err}", package.name, repo.canonical_git_url());
+                    error!("Search of readme in {} ({}) failed: {}", package.name, repo.canonical_git_url(), ErrDump(&err));
                 },
                 Err(err) => {
                     warnings.insert(Warning::ErrorCloning(repo.canonical_git_url().into()));
-                    error!("Checkout of {} ({}) failed: {err}", package.name, repo.canonical_git_url());
+                    error!("Checkout of {} ({}) failed: {}", package.name, repo.canonical_git_url(), err.dump());
                 },
             }
         }
@@ -2240,7 +2246,7 @@ impl KitchenSink {
             };
             Ok::<_, KitchenSinkErr>(res)
         }).await.unwrap_or(false);
-        let _ = self.url_check_cache.set(url, (res, retries)).map_err(|e| error!("url cache: {}", e));
+        let _ = self.url_check_cache.set(url, (res, retries)).map_err(|e| error!("url cache: {}", ErrDump(e)));
         res
     }
 
@@ -2291,8 +2297,8 @@ impl KitchenSink {
     #[inline]
     pub fn prewarm(&self) {
         self.prewarm_complete.store(false, Relaxed);
-        let _ = self.index().unwrap().deps_stats().map_err(|e| error!("prewarm {e}"));
-        let _ = self.advisories_for_crate(&Origin::from_crates_io_name("libc")).map_err(|e| error!("prewarm {e}"));
+        let _ = self.index().unwrap().deps_stats().map_err(|e| error!("prewarm {}", ErrDump(e)));
+        let _ = self.advisories_for_crate(&Origin::from_crates_io_name("libc")).map_err(|e| error!("prewarm {}", ErrDump(e)));
         self.prewarm_complete.store(true, Relaxed);
     }
 
@@ -2319,10 +2325,10 @@ impl KitchenSink {
         let rustsec = Arc::clone(&self.rustsec);
         rayon::join(move || {
             if let Some(rustsec) = rustsec.try_write_for(Duration::from_secs(10)).unwrap().as_mut() {
-                let _ = rustsec.update().map_err(|e| error!("rustsec update: {e}"));
+                let _ = rustsec.update().map_err(|e| error!("rustsec update: {}", ErrDump(e)));
             }
         }, move || {
-            let _ = crev.update().map_err(|e| error!("crev update: {e}"));
+            let _ = crev.update().map_err(|e| error!("crev update: {}", ErrDump(e)));
         });
     }
 
@@ -2337,7 +2343,7 @@ impl KitchenSink {
 
     pub fn update_crate_index(&self) {
         let index = self.index().unwrap();
-        let _ = index.update_crate_index().map_err(|e| error!("index update: {e}"));
+        let _ = index.update_crate_index().map_err(|e| error!("index update: {}", ErrDump(e)));
         // something new could have been cached while the index has been updating
         // clearing twice is better than holding a lock over network access time
         self.clear_loaded_rich_crate_version_cache();
@@ -2421,7 +2427,7 @@ impl KitchenSink {
                     if w.is_none() {
                         let res = blocking::watch("rustsecdb", || creviews::security::RustSec::new(&self.data_path));
                         *w = Some(res.map_err(|e| {
-                            error!("Rustsec failed to load: {e}");
+                            error!("Rustsec failed to load: {}", ErrDump(&e));
                             Arc::from(e)
                         })?);
                     }
@@ -2723,7 +2729,7 @@ impl KitchenSink {
                     }
                 },
                 Ok(None) => warn!("{email} not found on github"),
-                Err(e) => error!("••• index {email} failure: {e}"),
+                Err(e) => error!("••• index {email} failure: {}", ErrDump(e)),
             }
         }
         Ok(())
@@ -2855,7 +2861,7 @@ impl KitchenSink {
 
         if !crate_weights.is_empty() {
             // interprets following someone on github as web-of-trust
-            if let Ok(Some(following)) = Box::pin(self.gh.user_following(login)).await.map_err(|e| error!("{login} f: {e}")) {
+            if let Ok(Some(following)) = Box::pin(self.gh.user_following(login)).await.map_err(|e| error!("{login} f: {}", ErrDump(e))) {
                 for (i, f) in following.iter().enumerate() {
                     // github sorts follows starting from latest, so assume more recent is a bit better
                     *all_coauthors_weights.entry(f.id).or_insert(0.) += 0.1 * 100. / (100 + i) as f64;
@@ -2881,7 +2887,7 @@ impl KitchenSink {
         Ok(())
     }
     pub fn post_index_crate_downloads(&self) {
-        let _ = self.yearly.recalc_current_year().inspect_err(|e| error!("index: {e}"));
+        let _ = self.yearly.recalc_current_year().inspect_err(|e| error!("index: {}", ErrDump(e)));
     }
 
     #[inline(never)]
@@ -2925,10 +2931,10 @@ impl KitchenSink {
     pub fn update_deprecation_status(&self, origin: &Origin, reason: Option<&str>) {
         if let Some(reason) = reason {
             let _ = self.is_deprecated_crate.set(origin.to_str(), reason.to_string())
-                .map_err(|e| error!("depr: {e}"));
+                .map_err(|e| error!("depr: {}", ErrDump(e)));
         } else {
             let _ = self.is_deprecated_crate.delete(origin.to_str().as_str())
-                .map_err(|e| error!("undepr: {e}"));
+                .map_err(|e| error!("undepr: {}", ErrDump(e)));
         }
     }
 
@@ -2980,7 +2986,7 @@ impl KitchenSink {
             .kontext("The crate hasn't been indexed yet, and couldn't load all necessary information")?;
 
         let _ = block_in_place(format_args!("msrv {origin:?}"), || self.index_msrv_from_manifest(origin, &manifest))
-            .map_err(|e| error!("msrv {}", e));
+            .map_err(|e| error!("msrv {}", ErrDump(e)));
 
         // direct deps are used as extra keywords for similarity matching,
         // but we're taking only niche deps to group similar niche crates together
@@ -3141,7 +3147,7 @@ impl KitchenSink {
 
         if !maintenance_only_reindexing {
             let _ = self.event_log.post(&SharedEvent::CrateIndexed(origin.to_str())).map_err(|e| {
-                error!("can't post event: {e} for {origin:?}");
+                error!("can't post event: {} for {origin:?}", ErrDump(e));
             });
         }
         Ok(())
@@ -3417,17 +3423,17 @@ impl KitchenSink {
                 debug!("db gh user missing created_at {wanted_github_login}");
             },
             Ok(None) => debug!("gh user cache miss {wanted_github_login}"),
-            Err(e) => error!("db user {wanted_github_login}: {e}"),
+            Err(e) => error!("db user {wanted_github_login}: {}", ErrDump(e)),
         }
         let u = Box::pin(self.gh.user_by_login(wanted_github_login).map_err(Arc::new)).await
-            .map_err(|e| { error!("gh user {wanted_github_login}: {e}"); e })?; // errs on 404
+            .inspect_err(|e| error!("gh user {wanted_github_login}: {}", ErrDump(&**e)))?; // errs on 404
         if let Some(u) = &u {
             ablock_in_place(wanted_github_login, || {
                 if !u.login.eq_ignore_ascii_case(wanted_github_login) {
                     let _ = self.user_db.index_outdated_login(wanted_github_login, u.id.into());
                 }
                 let _ = self.user_db.index_user(u, None, None, SystemTime::now() - Duration::from_secs(3600*24*7), false) // cache length of gh.user_by_login
-                    .map_err(|e| error!("index user {wanted_github_login}: {e} {u:?}"));
+                    .map_err(|e| error!("index user {wanted_github_login}: {} {u:?}", ErrDump(e)));
             }).await;
         }
         debug!("{wanted_github_login} fetched user {:?}", u);
@@ -3444,7 +3450,7 @@ impl KitchenSink {
     fn rustc_compatibility_inner_non_recursive(&self, all: &RichCrate, db: &BuildDb) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         block_in_place("r-compat", || {
         let mut c = db.get_compat(all.origin())
-            .map_err(|e| error!("bad compat: {}", e))
+            .map_err(|e| error!("bad compat: {}", ErrDump(e)))
             .unwrap_or_default();
 
         Self::add_compat_from_rustc(all, &mut c, 0);
@@ -4159,7 +4165,7 @@ impl KitchenSink {
     pub async fn all_contributors(&self, krate: &RichCrateVersion) -> KResult<(HashMap<u32, CrateAuthor>, Vec<CrateAuthor>)> {
         let owners = self.crate_owners(krate.origin(), CrateOwners::All).await.kontext("Can't get crate owners/contributors")?;
 
-        let owner_trust = self.crate_owners_trust(&owners).inspect_err(|e| warn!("owner trust fail: {e}")).unwrap_or_default();
+        let owner_trust = self.crate_owners_trust(&owners).inspect_err(|e| warn!("owner trust fail: {}", e.dump())).unwrap_or_default();
         let distrusted_owners = owner_trust.iter().any(|&t| t < 0.0001);
 
         let has_verified_repo = self.has_verified_repository_link(krate).await.kontext("Error checking if crate owner is the repository owner")?;
@@ -4245,7 +4251,7 @@ impl KitchenSink {
                 Err(e) => {
                     // This usually happens when owner has changed their username, and we haven't fetched the new username yet
                     borked_owners_github = true;
-                    warn!("discarded owner no gh {owner:?}: {e}");
+                    warn!("discarded owner no gh {owner:?}: {}", e.dump());
                     team_authors.push(CrateAuthor {
                         owner: false,
                         invited_at: owner.invited_at,
@@ -4524,14 +4530,14 @@ impl KitchenSink {
             let (Some(id), Some(login)) = (o.github_id, o.github_login()) else { continue };
             block_in_place(format_args!("owners{crate_name}"), || {
                 let known_github_id = self.user_db.user_by_github_login_opt(login, true)
-                    .map_err(|e| error!("find user {login}: {e}")).ok().flatten().map(|u| u.id);
+                    .map_err(|e| error!("find user {login}: {}", ErrDump(e))).ok().flatten().map(|u| u.id);
                 if known_github_id == Some(id) {
                     return;
                 }
                 let Some(u) = Self::github_user_from_crate_owner(o) else { return };
                 // cachebuster length, although unsure if crates-io has up-to-date data…
                 let _ = self.user_db.index_user(&u, None, None, SystemTime::now() - Duration::from_secs(3600*12), true)
-                    .map_err(|e| error!("index user {login}: {e} {u:?}"));
+                    .map_err(|e| error!("index user {login}: {} {u:?}", ErrDump(e)));
             });
         }
         self.crates_io_owners_cache.set(crate_name, &owners)?;
@@ -4630,7 +4636,7 @@ impl KitchenSink {
                         return;
                     },
                     Err(e) => {
-                        error!("can't get GH {login} id: {e}");
+                        error!("can't get GH {login} id: {}", ErrDump(e));
                         return;
                     },
                 }
@@ -5010,7 +5016,7 @@ impl KitchenSink {
 
                 if !rend.is_incomplete() {
                     let _ = self.top_crates_cached_long.set((slug.into(), sort_order), &crates)
-                        .inspect_err(|e| error!("category cache: {e}"));
+                        .inspect_err(|e| error!("category cache: {}", ErrDump(e)));
                 }
 
                 Ok::<_, KitchenSinkErr>(CachedCategory {
