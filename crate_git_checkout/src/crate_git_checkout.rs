@@ -264,20 +264,22 @@ pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, 
         return Err(Error::Aborted);
     }
 
-    if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_tree()).inspect_err(|e| warn!("{repo_url:?}: needs cloning again {e}")).is_err() {
+    if is_empty || opts.update || git_repo.head().and_then(|h| h.peel_to_tree()).inspect_err(|e| warn!("{repo_url:?}: has bad head, needs cloning again {e}")).is_err() {
         let repo_path = git_repo.path();
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
         fetch_repository(&mut remote, repo_path, opts, stop)
+            .and_then(|_| repo_head_commit(&git_repo).map(drop))
             .inspect_err(|e| if let Error::BrokenRepo(cause) = e {
                 error!("Deleting repo {cause}");
                 let _ = fs::remove_dir_all(repo_path);
             } else {
-                info!("Not deleting the repo, will try to recover: {e}");
+                info!("Bad fetch. Not deleting the repo, will try to recover: {e}");
             })?;
 
-        if is_empty && git_repo.head().is_err() {
+        if is_empty && git_repo.head().and_then(|h| h.peel_to_tree()).is_err() {
             warn!("Had to reset to branch {}", remote.default_branch().as_deref().unwrap_or("???"));
             git_repo.set_head(&format!("refs/remotes/origin/{}", remote.default_branch()?))?;
+            let _ = repo_head_commit(&git_repo)?;
         }
     }
     Ok(git_repo)
@@ -304,6 +306,13 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
 
     let mut cbs = RemoteCallbacks::default();
     let deadline = opts.deadline;
+    cbs.credentials(move |url, _, _| {
+        warn!("{url} requires auth");
+        let mut e = git2::Error::from_str("auth");
+        e.set_code(git2::ErrorCode::NotFound);
+        e.set_class(git2::ErrorClass::Http);
+        Err(e)
+    });
     cbs.sideband_progress(move |_| {
         let timed_out = stop.load(Acquire) != 0 || Instant::now() > deadline;
         if timed_out {
@@ -799,13 +808,23 @@ fn repo_head(repo: &Repository) -> Result<Reference<'_>, Error> {
         Ok(head) => Ok(head),
         Err(e) => {
             warn!("repo without head? {e} in {}", repo.path().display());
-            for r in ["refs/remotes/origin/HEAD", "HEAD", "FETCH_HEAD", "refs/remotes/origin/main", "refs/heads/main", "refs/heads/master"] {
+            for r in ["refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/heads/main", "HEAD", "refs/heads/master", "FETCH_HEAD"] {
                 if let Ok(found) = repo.find_reference(r) {
+                    if let Err(e) = found.peel_to_commit() {
+                        warn!("ref {r} exists but is borked: {e} (oid: {:?})", found.target());
+                        continue;
+                    }
+
+                    if r.starts_with("refs/") {
+                        if let Err(e) = repo.set_head(r) {
+                            warn!("Can't set HEAD: {e}");
+                        }
+                    }
                     info!("Had to fall back to {r} in {}", repo.path().display());
                     return Ok(found);
                 }
             }
-            Err(e.into())
+            Err(Error::BrokenRepo("no usable HEAD in repo"))
         },
     }
 }
