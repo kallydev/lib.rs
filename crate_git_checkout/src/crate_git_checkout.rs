@@ -348,12 +348,13 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
         refspecs.push(format!("+refs/tags/{tag}:refs/tags/{tag}"));
     }
     for sha in &opts.fetch_shas {
-        refspecs.push(format!("+{}:refs/remotes/origin/hash/{}", hex::encode(sha), hex::encode(&sha[..5])));
+        refspecs.push(format!("+{}:refs/hash/{}", hex::encode(sha), hex::encode(&sha[..5])));
     }
     if refspecs.is_empty() {
         let default_refs = format!("+{def}:{def}", def = remote.default_branch()?);
         debug!("Fetching fallback ref {default_refs}");
         refspecs.push(default_refs);
+        refspecs.push("+HEAD:refs/hacks/last_fetched_head".into());
     }
 
     if stop.load(Acquire) > 0 {
@@ -373,8 +374,8 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
         } else if e.class() == git2::ErrorClass::Odb {
             if let Some((oid, _)) = e.message().strip_prefix("object not found - no match for id (").and_then(|s| s.split_once(')')) {
                 refspecs.clear();
-                refspecs.push(format!("+{oid}:refs/remotes/origin/hash/{oid}"));
-                refspecs.push("HEAD".into());
+                refspecs.push(format!("+{oid}:refs/hash/{oid}"));
+                refspecs.push("+HEAD:refs/hacks/last_fetched_head".into());
                 retry = true;
             }
         }
