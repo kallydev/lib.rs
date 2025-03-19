@@ -2207,7 +2207,6 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         }
     }
     candidates.retain(|_, v| *v > 0.0001);
-    debug!("keywords {} => candidates {candidates:?}", keywords.keys().map(|s| s.as_str()).collect::<Vec<_>>().join(","));
 
     if candidates.is_empty() {
         return Vec::new();
@@ -2413,29 +2412,55 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         *w *= CATEGORIES.from_slug(slug).0.last().map_or(1., |c| f64::from(c.preference));
     }
 
-    let max_score = candidates.values().copied()
+    // avoid having "cat::subcat" and "cat" together
+    let mut already_has = HashSet::<&str>::with_capacity_and_hasher(candidates.len(), Default::default());
+    for k in candidates.keys() {
+        let (slugs, matched) = CATEGORIES.from_slug(k);
+        debug_assert!(matched);
+        if slugs.len() > 1 {
+            already_has.extend(slugs.iter().rev().skip(1).map(|c| c.slug.as_str()));
+        }
+    }
+    candidates.retain(|slug, _| !already_has.contains(slug.as_str()));
+    drop(already_has);
+
+    // there are cross-cutting categories that aren't domain-specific,
+    // so lowering max score will encourage them being paired with another category
+    let max_score = candidates.iter().map(|(slug, &weight)| weight * match slug.as_str() {
+            "command-line-utilities" => 0.7,
+            "web-programming" => 0.8, // lots of web APIs for other things
+            "no-std" => 0.5,
+            "algorithms" | "data-structures" => 0.9,
+            "development-tools::cargo-plugins" => 0.8,
+            "asynchronous" => 0.9,
+            "gui" => 0.95, // unclear if gui toolkit or gui-based app
+            "development-tools::ffi" => 0.9, // unclear if tool for ffi, or ffi for a lib
+            // procedural-macro-helpers is almost useless, but must be careful about spillig -derive crates everywhere
+            "development-tools::procedural-macro-helpers" => 0.9,
+            "network-programming" => 0.95,
+            // either_or_category_r ensures it won't fall back to parser-generators
+            "parser-implementations" => 0.8,
+            "rust-patterns" => 0.95,
+            "simulation" => 0.9,
+            "value-formatting" => 0.9,
+            "wasm" => 0.95, // there's tools for wasm, and wasm-compatible, and stuff in wasm…
+            _ => 1.,
+            // must be <= 1 otherwise threshold breaks
+        })
         .max_by(f64::total_cmp)
         .unwrap_or(0.);
     let normalize = max_score.max(1.);
 
     // if guessing categories, pick more than one only if they're close to a tie
     // if it had multiple categories, basically just sort them
-    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.4 } else { 0.913 });
+    let min_category_match_threshold = min_category_match_threshold.max(max_score * if had_explicit_categories { 0.3 } else { 0.913 });
 
-    let mut already_has = HashSet::<&str>::with_capacity_and_hasher(candidates.len(), Default::default());
     let mut res: Vec<_> = candidates.into_iter()
         .filter(|&(_, v)| v >= min_category_match_threshold)
         .filter(|(k, _)| {
-            // avoid having "cat::subcat" and "cat" together
-            if already_has.contains(&**k) {
-                return false;
-            }
-            let (slugs, matched) = CATEGORIES.from_slug(k);
+            let (_, matched) = CATEGORIES.from_slug(k);
             debug_assert!(matched);
             if !matched { return false; }
-            if slugs.len() > 1 {
-                already_has.extend(slugs[..slugs.len() - 1].iter().map(|c| c.slug.as_str()));
-            }
             true
         })
         .map(|(k, v)| ((v / normalize).min(1.), k))
