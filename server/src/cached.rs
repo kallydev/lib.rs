@@ -16,14 +16,19 @@ pub(crate) enum Page {
     Redirect(String),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Cache {
+    Normal,
+    Refresh,
+    PurgeableCdn,
+    BypassCdn,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Rendered {
     pub page: Page,
-    // s
     pub cache_time: u32,
-    /// for purgeable urls
-    pub cdn_cache: bool,
-    pub refresh: bool,
+    pub cache: Cache,
     pub enc: Option<String>,
     pub last_modified: Option<DateTime<Utc>>,
 }
@@ -45,7 +50,7 @@ impl Rendered {
             Page::Html(_, body) | Page::Feed(_, body) => body,
             Page::Redirect(..) => return Ok(()),
         };
-        let mut out = Vec::with_capacity(body.len() / 6 + 1000);
+        let mut out = Vec::with_capacity(body.len() / 5 + 1000);
         let params = brotli::enc::BrotliEncoderParams {
             quality: 11,
             size_hint: body.len(),
