@@ -5,6 +5,7 @@ use log::{debug, error, warn};
 use manifest::IdentifiedBinFile;
 use render_readme::Markup;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::HashSet as StdHashSet;
 use std::io;
 use std::io::Read;
@@ -49,7 +50,7 @@ pub enum UnarchiverError {
     #[error("Invalid symlink path {}", _0.display())]
     InvalidSymlink(PathBuf),
     #[error("Invalid path '{}': {}", _1.display(), _0)]
-    InvalidPath(&'static str, PathBuf),
+    InvalidPath(Cow<'static, str>, PathBuf),
 }
 
 impl From<comparator::ComprError> for UnarchiverError {
@@ -109,7 +110,7 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: Option<&st
         let path = if let Some(prefix) = path_in_tree.map(Path::new) {
             match Path::new(path).strip_prefix(prefix) {
                 Ok(p) => p,
-                Err(_) => return Err(UnarchiverError::InvalidPath("no prefix", path.into())),
+                Err(_) => return Err(UnarchiverError::InvalidPath("no crate name prefix".into(), path.into())),
             }
         } else {
             Path::new(path)
@@ -124,7 +125,7 @@ pub fn read_repo(repo: &crate_git_checkout::Repository, path_in_tree: Option<&st
 }
 
 struct ArchiveChecker {
-    dupe_paths_check: HashSet<String>,
+    dupe_paths_check: HashMap<String, PathBuf>,
     prefix: PathBuf,
 }
 
@@ -153,14 +154,14 @@ impl ArchiveChecker {
             },
             other => {
                 warn!("unsupported entry type {other:?} // {header:?}");
-                return Err(UnarchiverError::InvalidPath("non-file", header.path()?.into_owned()));
+                return Err(UnarchiverError::InvalidPath("non-file tar entry".into(), header.path()?.into_owned()));
             },
         }
         let path = entry.path()?; // header.path() does not support long file names
         let size = entry.size();
         if size > 100_000_000 || size != header.size()? {
             warn!("File too large {size} or uses non-standard size");
-            return Err(UnarchiverError::InvalidPath("too large", path.into_owned()));
+            return Err(UnarchiverError::InvalidPath("too large".into(), path.into_owned()));
         }
         if !self.is_safe_path(&path).map_err(|why| UnarchiverError::InvalidPath(why, path.into_owned()))? {
             return Ok(false);
@@ -169,45 +170,53 @@ impl ArchiveChecker {
         Ok(true)
     }
 
-    fn is_safe_path(&mut self, path: &Path) -> Result<bool, &'static str> {
+    fn is_safe_path(&mut self, path: &Path) -> Result<bool, Cow<'static, str>> {
         let Ok(unprefixed_path) = path.strip_prefix(&self.prefix) else {
             warn!("broken path {path:?} for {}/", self.prefix.display());
-            return Err("not in crate dir");
+            return Err("not in crate dir".into());
         };
         // TODO: check for rtl codepoints
         let safe_charset = unprefixed_path.to_str().filter(|s| s.chars().all(|c| c >= ' ' && c != '\\' && !c.is_control()));
         let Some(safe_charset) = safe_charset else {
             warn!("Non-UTF-8 or invalid chars in path {path:?}");
-            return Err("non-UTF-8");
+            return Err("non-UTF-8 path. This will be impossible to read or find on some filesystems".into());
         };
         if safe_charset.ends_with('/') {
             warn!("Dir-like file path {safe_charset}");
-            return Err("no file name");
+            return Err("tar has an entry for a file, but it's a path to a directory".into());
         }
 
         // case-insensitive comparison
         // ruin Unicode to reject suspiciously-similar file paths
-        if !self.dupe_paths_check.insert(safe_charset.nfkd()
-            .flat_map(|c| c.to_lowercase())
-            .filter_map(deunicode_char)
-            .collect()) {
-            warn!("Duplicate path {path:?} among {:?}", self.dupe_paths_check);
+
+        let dedupe_key = safe_charset
+            .trim_end_matches([' ', '.']) // Windows normalizes
+            .nfkd() // macOS may normalize-ish
+            .flat_map(|c| c.to_lowercase()) // case-insensitive
+            .filter_map(deunicode_char) // homoglyphs
+            .collect();
+        if let Some(clash) = self.dupe_paths_check.insert(dedupe_key, unprefixed_path.to_owned()) {
+            warn!("Duplicate path {path:?} with {clash:?} among {:?}", self.dupe_paths_check);
             let file_name = safe_charset.rsplit_once('/').map(|(_, x)| x).unwrap_or(safe_charset);
             if !file_name.eq_ignore_ascii_case("readme.md") {
-                return Err("duplicate path");
+                return Err(format!("Duplicate path conflicts with '{}'", clash.display()).into());
             }
         }
 
         let Some(file_name) = unprefixed_path.file_name() else {
-            return Err("no file name");
+            return Err("no file name".into());
+        };
+
+        let Some(unprefixed_path_trimmed) = unprefixed_path.to_str().map(|f| f.trim_end_matches([' ', '.'])) else {
+            return Ok(false);
         };
 
         // Can cause different behavior on case-insensitive file systems,
         // but only at the root. There may be data files with similar names elsewhere.
         for must_match_case in ["Cargo.toml", "Cargo.toml.orig", "Cargo.lock", ".cargo_vcs_info.json", "rust-toolchain", "rust-toolchain.toml"] {
-            if file_name != must_match_case && unprefixed_path.as_os_str().eq_ignore_ascii_case(must_match_case) {
+            if file_name != must_match_case && unprefixed_path_trimmed.eq_ignore_ascii_case(must_match_case) {
                 warn!("Sneaky case of {file_name:?}");
-                return Err("wrong case");
+                return Err("wrong case (will be inconsistent across case-sensitive and case-insensitive filesystems)".into());
             }
         }
 
@@ -223,13 +232,16 @@ impl ArchiveChecker {
                 Component::Normal(name) => {
                     assert_ne!("..", name); // should be ParentDir
 
-                    // dangerous
-                    if name.eq_ignore_ascii_case(".cargo") {
+                    let Some(name) = name.to_str() else {
+                        return Ok(false);
+                    };
+                    // .cargo/config.toml is dangerous, and Windows ignores suffix spaces/dots
+                    if name.trim_end_matches([' ', '.']).eq_ignore_ascii_case(".cargo") {
                         return Ok(false);
                     }
                 },
                 _ => {
-                    return Err("not relative");
+                    return Err("not a relative path".into().into());
                 },
             }
         }
@@ -267,7 +279,7 @@ pub fn read_archive(archive: &[u8], crate_name: &str, ver: &str, stop: &AtomicU3
         let path = file.path()?;
         let Ok(relpath) = path.strip_prefix(prefix) else {
             warn!("unexpected path prefix {path:?} for {crate_name} {ver}");
-            return Err(UnarchiverError::InvalidPath("not in dir", path.into_owned()));
+            return Err(UnarchiverError::InvalidPath("not in crate subdir".into(), path.into_owned()));
         };
         collect.add(relpath.to_path_buf(), size, &mut file)
     }, stop)?;
