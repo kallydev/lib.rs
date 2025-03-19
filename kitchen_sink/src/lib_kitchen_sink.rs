@@ -5219,8 +5219,41 @@ impl KitchenSink {
     pub async fn top_keywords_in_category(&self, cat: &Category) -> KResult<Vec<SmolStr>> {
         let slug = SmolStr::from(&cat.slug);
         let mut keywords = self.crate_db(move |db| db.top_keywords_in_category(&slug)).await.kontext("Problem fetching category keyword stats")?;
-        keywords.retain(|k| !cat.obvious_keywords.iter().any(|o| o == k));
-        keywords.truncate(10);
+        keywords.retain(|k| !cat.obvious_keywords.iter().any(|o| o == k) && k != "api-bindings");
+        keywords.truncate(32);
+
+        // prefill with the next few keywords so that "serde, serde-json, json" still filters
+        let mut whole_keywords = HashSet::with_capacity_and_hasher(32, Default::default());
+        whole_keywords.extend(keywords.iter().map(|k| k.as_str()).filter(|w| !w.contains('-')).take(7));
+
+        let mut from_compound = HashSet::with_capacity_and_hasher(32, Default::default());
+        let to_remove: Vec<_> = keywords.iter().enumerate().filter_map(|(i, k)| {
+            let k = k.as_str();
+            if k.contains('-') {
+                // discard serde-json if had serde and json
+                if k.split('-').all(|w| whole_keywords.contains(w)) {
+                    return Some(i);
+                }
+                for w in k.split('-') {
+                    from_compound.insert(w);
+                }
+            } else {
+                // discard serde and json if had serde-json
+                if from_compound.contains(k) {
+                    return Some(i);
+                }
+            }
+            None
+        }).collect();
+        drop(from_compound);
+        drop(whole_keywords);
+
+        keywords.truncate(20 + to_remove.len());
+        for i in to_remove.into_iter().rev() {
+            if i < keywords.len() {
+                keywords.remove(i);
+            }
+        }
         Ok(keywords)
     }
 

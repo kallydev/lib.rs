@@ -860,7 +860,7 @@ impl CrateDb {
                     group by k.keyword_id
                     having sum(k.weight) > 7 and count(*) >= 4
                     order by 1 desc
-                    limit 20
+                    limit 25
             "#).map_err(|e| Error::Db(e, "tkic"))?;
             let q = query.query_map([&slug], |row| Ok(row.get_ref(1)?.as_str()?.into()))?;
             let q = q.filter_map(|r| r.map_err(|e| error!("kw: {}", e)).ok());
