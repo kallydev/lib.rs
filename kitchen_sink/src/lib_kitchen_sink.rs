@@ -2,6 +2,7 @@
 mod ablocklist;
 mod yearly;
 
+use categories::Specifics;
 use crate_db::builddb::ClippyDb;
 pub use crate_db::builddb::ClippyResult;
 pub use tarball::comparator;
@@ -9,6 +10,7 @@ use crate_git_checkout::CloneOptions;
 use log::{trace, debug, info, warn, error};
 use tokio::task::yield_now;
 use core::sync::atomic::Ordering::Relaxed;
+use std::mem;
 use std::sync::atomic::AtomicBool;
 use feat_extractor::KeywordsInputs;
 use rich_crate::extract_doc_comments;
@@ -492,6 +494,7 @@ pub struct KitchenSink {
     event_log: EventLog<SharedEvent>,
     is_deprecated_crate: TempCache<String>,
     synonyms: Arc<Synonyms>,
+    pub specifics: Specifics,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -539,15 +542,21 @@ impl KitchenSink {
             }
         }
 
-        let ((crates_io, gh), crev) = spawn_blocking({
+        let ((crates_io, gh), ((synonyms, specifics), crev)) = spawn_blocking({
             let data_path = data_path.to_owned();
             let github_token = github_token.to_owned();
             let ghdb = data_path.join("github.db");
             move || {
-                rayon::join(|| rayon::join(
+                rayon::join(|| {
+                    rayon::join(
                          || crates_io_client::CratesIoClient::new(&data_path),
-                    move || github_info::GitHub::new(&ghdb, &github_token)),
-                Creviews::new)
+                    move || github_info::GitHub::new(&ghdb, &github_token))
+                },
+                || {
+                    rayon::join(
+                        || rayon::join(|| Synonyms::new(&data_path), || Specifics::new(&data_path)),
+                        Creviews::new)
+                })
             }
         }).await?;
 
@@ -559,8 +568,6 @@ impl KitchenSink {
             }
         });
 
-        let synonyms = Arc::new(Synonyms::new(data_path)?);
-
         let prev = GLOBAL_INSTANCES.fetch_add(1, AcqRel);
         if prev > 0 {
             warn!("There are already {prev} instances of KitchenSink");
@@ -568,6 +575,8 @@ impl KitchenSink {
 
         ablock_in_place("kinit", move || Ok(Self {
             crev,
+            synonyms: Arc::new(synonyms?),
+            specifics: specifics?,
             vet: DoubleCheckedCell::new(),
             rustsec: Default::default(),
             crates_io: crates_io.kontext("crates_io")?,
@@ -578,7 +587,6 @@ impl KitchenSink {
             canonical_http_of_crate_at_version_cache: TempCache::new(data_path.join("canonical_http_url_at.db"), Duration::from_secs(3600*24*365)).kontext("readmecheck")?,
             docs_rs: docs_rs_client::DocsRsClient::new(data_path.join("docsrs2.db")).kontext("docs")?,
             crate_db: Arc::new(CrateDb::new(&Self::assert_exists(data_path.join("crate_data.db"))?).kontext("db")?),
-            synonyms,
             derived_storage: SimpleCache::new(data_path.join("derived.db"), true).kontext("derived-db")?,
             extra_derived_storage: SimpleCache::new(data_path.join("syn_src_text.db"), true).kontext("syn-db")?,
             user_db: user_db::UserDb::new(Self::assert_exists(data_path.join("users.db"))?).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))?,
@@ -1921,7 +1929,7 @@ impl KitchenSink {
             if let Some(Ok(repo)) = package.repository().map(Repo::new) {
                 let path_in_repo = if let Some(p) = ver.path_in_repo { p } else {
                     let repo = repo.clone();
-                    let name = std::mem::take(&mut package.name);
+                    let name = mem::take(&mut package.name);
                     self.crate_db(move |db| db.path_in_repo(&repo, &name)).await?.unwrap_or_default()
                 };
                 let url = repo.canonical_http_url_sha1(&path_in_repo, Some(sha));
@@ -2994,6 +3002,12 @@ impl KitchenSink {
         let kw_path = self.main_data_dir().join("extra_keywords.csv");
         let crate_db = self.crate_db.clone();
 
+        // ensure that the tweaked keywords are marked as usable before they make it into the db
+        let specific_keywords: Vec<_> = self.specifics.extra_keywords()
+            .map(|k| (SmolStr::from(self.synonyms.max_normalize(&k)), 21))
+            .chain(self.synonyms.dump_values().map(|(k, w)| (k.clone(), *w * *w)))
+            .collect();
+
         move || {
             let (kw, extra) = rayon::join(
                 || crate_db.db_explicit_keywords(),
@@ -3007,6 +3021,9 @@ impl KitchenSink {
                     let Ok(n) = n.parse::<u32>() else { return };
                     *kw.entry(k.into()).or_insert(0) += n;
                 });
+            for (word, weight) in specific_keywords {
+                *kw.entry(word).or_insert(0) += weight as u32;
+            }
             Ok(kw)
         }
     }
@@ -3128,7 +3145,7 @@ impl KitchenSink {
         }).unwrap_or_default();
 
         lib_text.append(&mut readme_by_section);
-        std::mem::swap(&mut readme_by_section, &mut lib_text);
+        mem::swap(&mut readme_by_section, &mut lib_text);
 
         let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::auto_keywords_for_package(&KeywordsInputs {
             manifest: &manifest,

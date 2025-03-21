@@ -19,6 +19,7 @@ assets = [
     ["../data/page/*", "/var/lib/crates-server/page/", "644"],
     ["../data/git_crates.txt", "/var/lib/crates-server/", "644"],
     ["../data/category_overrides.txt", "/var/lib/crates-server/", "644"],
+    ["../data/specific-keywords.txt", "/var/lib/crates-server/", "644"],
     ["../data/tag-synonyms.csv", "/var/lib/crates-server/", "644"],
     ["../data/ablocklist.csv", "/var/lib/crates-server/", "644"],
     ["../style/public/index.css", "/var/www/lib.rs/public/", "644"],
