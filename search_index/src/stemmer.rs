@@ -93,7 +93,7 @@ impl<T: TokenStream> TokenStream for CustomTokenStream<T> {
         let new_token = if let Some(&replace) = CUSTOM_STEM.get(lowercased) {
             Cow::Borrowed(replace)
         } else {
-            self.stemmer.stem(self.synonyms.normalize(lowercased, 2))
+            self.stemmer.stem(self.synonyms.normalize(lowercased, 2).0)
         };
         if new_token != token.text {
             match new_token {

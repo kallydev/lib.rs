@@ -23,6 +23,9 @@ impl Synonyms {
             let find = SmolStr::from(cols.next().ok_or_else(fail)?);
             let replace = SmolStr::from(cols.next().ok_or_else(fail)?);
             let score: u8 = cols.next().and_then(|p| p.parse().ok()).ok_or_else(fail)?;
+            if score > 5 {
+                error!("synonym borked score: {l}");
+            }
             match mapping.entry(find) {
                 Entry::Occupied(mut e) => {
                     if e.get().1 < score {
@@ -68,10 +71,10 @@ impl Synonyms {
         Some((tag, relevance))
     }
 
-    fn get_matching(&self, keyword: &str, min_votes: u8) -> Option<&str> {
+    fn get_matching(&self, keyword: &str, min_votes: u8) -> Option<(&str, f32)> {
         let (tag, votes) = self.mapping.get(keyword)?;
         if *votes >= min_votes {
-            return Some(tag);
+            return Some((tag, f32::from(*votes) / 5.));
         }
         None
     }
@@ -117,22 +120,23 @@ impl Synonyms {
     }
 
     #[must_use]
-    pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> &'a str {
-        if let Some(alt) = self.get_matching(keyword, 2.max(min_votes).min(5)) {
+    pub fn normalize<'a>(&'a self, keyword: &'a str, min_votes: u8) -> (&'a str, f32) {
+        debug_assert!(min_votes > 0 && min_votes <= 5);
+        if let Some((alt, w1)) = self.get_matching(keyword, min_votes.min(5)) {
             debug_assert_ne!(alt, keyword);
-            if let Some(alt2) = self.get_matching(alt, 4.max(min_votes + 1).min(5)) {
+            if let Some((alt2, w2)) = self.get_matching(alt, (min_votes + 1).clamp(4, 5)) {
                 debug_assert_ne!(alt2, keyword);
-                return alt2;
+                return (alt2, w1 * w2);
             }
-            return alt;
+            return (alt, w1);
         }
-        keyword
+        (keyword, 1.)
     }
 
     #[inline]
     #[must_use]
-    pub fn map(&self, word: SmolStr) -> SmolStr {
-        if let Some(w) = self.get_matching(&word, 2) {
+    pub fn map(&self, word: SmolStr, min_votes: u8) -> SmolStr {
+        if let Some((w, _)) = self.get_matching(&word, min_votes) {
             w.into()
         } else {
             word

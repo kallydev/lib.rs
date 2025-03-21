@@ -9,6 +9,12 @@ use std::cmp::Reverse;
 use std::path::Path;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, smol_fmt};
 
+struct SynonymsFinder<'k> {
+    synon: Synonyms,
+    all_kw: &'k HashMap<SmolStr, u32>,
+    index: CrateSearchIndex,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), anyhow::Error> {
     let crates = KitchenSink::new_default().await?;
@@ -17,84 +23,85 @@ async fn main() -> Result<(), anyhow::Error> {
     let all_kw = &crates.crate_db.db_explicit_keywords()?;
     let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
 
-    if false {
-        related_compounds(all_kw, &index)?;
+    let f = SynonymsFinder {
+        synon,
+        all_kw,
+        index,
+    };
+
+    if true {
+        f.related_compounds()?;
     }
 
-    normalize_flip(&synon, all_kw);
-    normalize_dashes(&synon, all_kw.keys().map(|k| k.as_str()));
-    normalize_plural(&synon, all_kw);
-    top_other(all_kw, &synon, &index, &crates.main_data_dir().join("ambiguate.csv"));
-    other_group(all_kw, &synon, &index);
+    f.normalize_flip();
+    f.normalize_dashes();
+    f.normalize_plural();
+    f.top_other(&crates.main_data_dir().join("ambiguate.csv"));
+    f.other_group();
     Ok(())
 }
 
-fn related_compounds(all_kw: &HashMap<SmolStr, u32>, index: &CrateSearchIndex) -> Result<(), anyhow::Error> {
+impl SynonymsFinder<'_> {
+fn related_compounds(&self) -> Result<(), anyhow::Error> {
     println!("# related_compounds");
-    for k1 in all_kw.keys() {
-        let res = index.search(k1, 100, QueryType::Relevance)?;
+    for k1 in self.all_kw.keys() {
+        let res = self.index.search(k1, 100, QueryType::Relevance)?;
         if res.dividing_keywords.is_empty() {
             continue;
         }
-        let mut printed = false;
-        for k in &res.dividing_keywords {
-            if all_kw.contains_key(format!("{k1}-{k}").as_str()) {
-                if !printed { print!("{k1}:"); printed = true; }
-                print!(" +{k}");
-            }
-            if all_kw.contains_key(format!("{k}-{k1}").as_str()) {
-                if !printed { print!("{k1}:"); printed = true; }
-                print!(" {k}+");
+        for other in &res.dividing_keywords {
+            for (k1, k2) in [(other, k1), (k1, other)] {
+                if self.all_kw.get(format!("{k1}-{k2}").as_str()).is_some_and(|p| *p > 50) {
+                    println!("{k1} + {k2}");
+                }
             }
         }
-        if printed { println!(); }
     }
     Ok(())
 }
 
-fn other_group(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex) {
+fn other_group(&self) {
     println!("# other_group");
-    for k in all_kw.keys() {
+    for k in self.all_kw.keys() {
         let mut groups = HashSet::default();
         let mut check = |prefixed: String| {
-            if all_kw.contains_key(prefixed.as_str()) {
+            if self.all_kw.contains_key(prefixed.as_str()) {
                 groups.insert(prefixed);
-            } else if let Some((alias, _)) = synon.get(&prefixed) {
-                if alias.contains('-') && all_kw.contains_key(alias) {
+            } else if let Some((alias, _)) = self.synon.get(&prefixed) {
+                if alias.contains('-') && self.all_kw.contains_key(alias) {
                     groups.insert(alias.into());
                 }
             }
         };
 
-        if let Ok(serp) = index.search(k, 150, QueryType::Keyword) {
+        if let Ok(serp) = self.index.search(k, 150, QueryType::Keyword) {
             for other in &serp.dividing_keywords {
                 check(format!("{other}-{k}"));
                 check(format!("{k}-{other}"));
-                if let Some((alias, _)) = synon.get(k) {
+                if let Some((alias, _)) = self.synon.get(k) {
                     check(format!("{other}-{alias}"));
                     check(format!("{alias}-{other}"));
                 }
             }
         }
         if !groups.is_empty() {
-            println!("{k} => {}", groups.iter().map(|n| synon.normalize(n, 1)).join(", "));
+            println!("{k} => {}", groups.iter().map(|n| self.synon.normalize(n, 1).0).join(", "));
         }
     }
 }
 
-fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSearchIndex, dest: &Path) {
+fn top_other(&self, dest: &Path) {
     println!("# top_other");
     use std::fmt::Write;
     let mut results = String::new();
     let mut rev_match: HashMap<SmolStr, SmolStr> = HashMap::default();
-    for k in all_kw.keys() {
-        let k = synon.normalize(k, 1);
-
-        if let Some((other, _)) = top_other_keyword(index, k, &[k, synon.normalize(k, 1)]) {
-            let other = synon.normalize(&other, 1);
+    for k in self.all_kw.keys() {
+        let k = self.synon.normalize(k, 1).0;
+        if let Some((other, alt)) = self.top_other_keyword(k, &[k, self.synon.normalize(k, 1).0]) {
+            let other = self.synon.normalize(&other, 1).0;
             if let Some(reverse) = rev_match.get(other) {
-                if reverse == k && synon.normalize(k, 1) != other {
-                    println!("{other},{k},2");
+                if reverse == k && self.synon.normalize(k, 1).0 != other {
+                    println!("{other},{k},2 # {alt:?}");
                     let _ = writeln!(&mut results, "{other},{k}");
                 }
             } else {
@@ -105,38 +112,38 @@ fn top_other(all_kw: &HashMap<SmolStr, u32>, synon: &Synonyms, index: &CrateSear
     std::fs::write(dest, results).unwrap();
 }
 
-fn normalize_dashes<'a>(synon: &Synonyms, all_kw: impl IntoIterator<Item = &'a str> + Clone) {
+fn normalize_dashes<'a>(&self) {
     println!("# normalize_dashes");
     let mut most_popular: HashMap<String, &str> = HashMap::default();
-    for k in all_kw.clone() {
+    for k in self.all_kw.keys() {
         let nodashed = k.replace('-', "");
         most_popular.entry(nodashed)
             .or_insert(k); // relies on sort order to pick most common
 
     }
-    for k in all_kw {
-        if let Some(undashed) = most_popular.get(k).copied() {
-            if k != undashed && synon.get(k).is_none() && synon.get(undashed).is_none() {
+    for k in self.all_kw.keys() {
+        if let Some(undashed) = most_popular.get(k.as_str()).copied() {
+            if k != undashed && self.synon.get(k).is_none() && self.synon.get(undashed).is_none() {
                 println!("{k},{undashed},4");
             }
         }
     }
 }
 
-fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+fn normalize_flip(&self) {
     println!("# normalize_flip");
-    for (k, &kw) in all_kw {
+    for (k, &kw) in self.all_kw {
         if let Some((a, b)) = k.split_once('-') {
             let flipped = smol_fmt!("{b}-{a}");
-            if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
-                if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
+            if let Some(flipped_w) = self.all_kw.get(flipped.as_str()).copied() {
+                if flipped_w > kw && self.synon.get(flipped.as_str()).is_none() && self.synon.get(k.as_str()).is_none() {
                     println!("{k},{flipped},5");
                 }
             }
             if let Some((c, d)) = a.split_once('-') {
                 let flipped = smol_fmt!("{b}-{d}-{c}");
-                if let Some(flipped_w) = all_kw.get(flipped.as_str()).copied() {
-                    if flipped_w > kw && synon.get(flipped.as_str()).is_none() && synon.get(k.as_str()).is_none() {
+                if let Some(flipped_w) = self.all_kw.get(flipped.as_str()).copied() {
+                    if flipped_w > kw && self.synon.get(flipped.as_str()).is_none() && self.synon.get(k.as_str()).is_none() {
                         println!("{k},{flipped},5");
                     }
                 }
@@ -145,9 +152,9 @@ fn normalize_flip(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
     }
 }
 
-fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
+fn normalize_plural(&self) {
     println!("# normalize_plural");
-    let mut all_kw = all_kw.iter()
+    let mut all_kw = self.all_kw.iter()
         .filter(|&(_, v)| *v > 2)
         .map(|(k, v)| (k.as_str(), *v)).collect::<Vec<(&str, u32)>>();
     all_kw.sort_by_key(|(_, v)| Reverse(*v));
@@ -156,8 +163,10 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
     for (k, _) in all_kw {
         let singular = k.strip_suffix('s').unwrap_or(k);
         let print = |k, prev, n| {
-            let prev = synon.normalize(prev, 1);
-            if k != prev && synon.get(k).is_none() && synon.get(prev).is_none() { println!("{k},{prev},{n}"); }
+            let prev = self.synon.normalize(prev, 1).0;
+            if k != prev && self.synon.get(k).is_none() && self.synon.get(prev).is_none() {
+                println!("{k},{prev},{n}");
+            }
         };
         if singular.len() > 2 {
             most_popular.entry(singular)
@@ -176,8 +185,8 @@ fn normalize_plural(synon: &Synonyms, all_kw: &HashMap<SmolStr, u32>) {
 }
 
 /// Most common + alterantive unrelated to most common
-fn top_other_keyword(index: &CrateSearchIndex, query: &str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
-    let res = index.search(query, 300, QueryType::Keyword).ok()?.crates;
+fn top_other_keyword(&self, query: &str, skip_words: &[&str]) -> Option<(SmolStr, Vec<SmolStr>)> {
+    let res = self.index.search(query, 300, QueryType::Keyword).ok()?.crates;
     if res.len() < 25 {
         return None; // noisy data?
     }
@@ -206,6 +215,7 @@ fn top_other_keyword(index: &CrateSearchIndex, query: &str, skip_words: &[&str])
     Some((most_common, alt))
 }
 
+}
 fn most_common_in_results(keyword_sets: &HashSet<Vec<&str>>) -> Option<SmolStr> {
     let mut counts: HashMap<&str, u32> = HashMap::default();
     for k in keyword_sets {

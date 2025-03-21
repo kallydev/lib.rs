@@ -5275,9 +5275,9 @@ impl KitchenSink {
         let mut dupes = HashSet::with_capacity_and_hasher(krate.keywords().len(), Default::default());
 
         let mut keywords: Vec<_> = join_all(krate.keywords().iter()
-            .map(|k| self.synonyms.normalize(k, 3)) // lightly normalize for display
+            .map(|k| self.synonyms.normalize(k, 3).0) // lightly normalize for display
             .filter(|k| !category_slugs.contains(k))
-            .filter(|k| dupes.insert(self.synonyms.normalize(k, 1))) // heavily normalize for dedupe
+            .filter(|k| dupes.insert(self.synonyms.normalize(k, 1).0)) // heavily normalize for dedupe
             .take(20)
             // displaying keywords that are same as categories is redundant
             .map(|k| async move {

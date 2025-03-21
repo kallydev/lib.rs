@@ -171,7 +171,7 @@ impl CrateSearchIndex {
     }
 
     #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
-        self.synonyms.normalize(kw, 2)
+        self.synonyms.normalize(kw, 2).0
     }
 
     fn parse_query(&self, query_text: &str) -> Result<Box<dyn Query>, QueryParserError> {
@@ -284,7 +284,7 @@ impl CrateSearchIndex {
 
     /// Assume the query is garbage, and just show anything at all
     pub fn search_fallback(&self, query_text: &str, limit: usize) -> tantivy::Result<SearchResults> {
-        let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2)).join(" ");
+        let query_text = query_text.split(' ').map(|w| self.synonyms.normalize(w, 2).0).join(" ");
         let results = self.search(&query_text, limit, QueryType::Relevance)?;
 
         let fudged = if query_text.contains(' ') {
@@ -394,7 +394,7 @@ impl CrateSearchIndex {
                 .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
                 .filter(|w| !w.is_empty())
                 .map(|w| {
-                    let n = self.synonyms.normalize(w, 1);
+                    let n = self.synonyms.normalize(w, 1).0;
                     if n != w { normalize_changed = true; }
                     n
                 }).join(" ");
@@ -427,17 +427,17 @@ impl CrateSearchIndex {
         let query = &*query_text.as_ascii_lowercase();
         let query_keywords: HashSet<_> = query.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
             .chain(Some(query))
-            .map(|k| self.synonyms.normalize(k, 1))
+            .map(|k| self.synonyms.normalize(k, 1).0)
             .take(20).collect();
         let mut counts = HashMap::with_capacity_and_hasher(64, Default::default());
         for res in docs {
             res.keywords_normalized()
                 .map(|k| self.synonyms.normalize(k, 1))
-                .filter(|k| !query_keywords.contains(k))
-                .for_each(|k| {
+                .filter(|(k, _)| !query_keywords.contains(k))
+                .for_each(|(k, weight)| {
                     let cnt = counts.entry(k).or_insert((0u32, 0f32));
                     cnt.0 += 1;
-                    cnt.1 += res.score;
+                    cnt.1 += res.score * weight;
                 });
         }
 
@@ -536,7 +536,7 @@ impl CrateSearchIndex {
         let query_rev = query_as_keyword.split('-').rev().join("-");
         let query_keywords: Vec<_> = query_text.split(|c: char| !c.is_alphanumeric()).filter(|k| !k.is_empty())
             .chain([query_text, &query_lower, &query_as_keyword, &query_rev])
-            .map(|k| self.synonyms.normalize(k, 1))
+            .map(|k| self.synonyms.normalize(k, 1).0)
             .collect();
         
         self.dividing_keywords_inner(docs, limit/2, &query_keywords, &query_as_keyword, &["blockchain", "solana", "holochain", "ethereum", "bitcoin", "cryptocurrency"]).unwrap_or_default()
@@ -661,14 +661,14 @@ impl CrateSearchIndex {
                 n.1 += w;
                 if w > 0 {
                     // for a query like "http" make "http-client" count as "client" too
-                    if let Some(rest) = k.strip_prefix(prefix).map(|k| self.synonyms.normalize(k, 1)) {
+                    if let Some(rest) = k.strip_prefix(prefix).map(|k| self.synonyms.normalize(k, 1).0) {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
                             n.1 += w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
                         }
-                    } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1)) {
-                        if !k_set.contains(rest) {
+                    } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1).0) {
+                        if !k_set.contains(&rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
                             n.1 += w * 2;
@@ -1011,7 +1011,7 @@ impl TokenStream for KeywordTokenStream<'_> {
                 self.tok.offset_to += 1;
                 continue;
             }
-            let kw = self.syn.normalize(kw, 4);
+            let kw = self.syn.normalize(kw, 4).0;
             let mut text: String = kw
                 .trim_matches(|c: char| c.is_ascii_punctuation())
                 .chars()

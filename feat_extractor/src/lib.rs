@@ -357,7 +357,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
         for _ in w.split('-').filter(move |&w| keyword_stopwords.contains(w)) {
             kw.weight *= 0.6;
         }
-        let norm = tag_synonyms.normalize(w, 4);
+        let norm = tag_synonyms.normalize(w, 4).0;
         keywords_out.insert(norm, kw);
         if norm != w {
             kw.weight *= 0.6;
@@ -426,7 +426,7 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
         // because they may make less sense without a word
         let mut had_a_stopword = false;
         for (w_orig, mut kw) in set {
-            let w = tag_synonyms.normalize(w_orig, 4);
+            let (w, norm_w) = tag_synonyms.normalize(w_orig, 4);
 
             if let Some(kw2) = keywords_out.get(w_orig) {
                 if kw2.combined_score() > kw.combined_score() {
@@ -437,6 +437,8 @@ fn combined_keywords(ranked_phrases: &[(Cow<'_, str>, Weight)], mut keywords_out
                         if kw3.combined_score() > kw.combined_score() {
                             kw = kw3;
                         }
+                    } else {
+                        kw.weight *= norm_w;
                     }
                 }
             }
@@ -1061,7 +1063,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
     }
 
     for k in inp.github_keywords.unwrap_or_default() {
-        existing_keywords.insert(inp.tag_synonyms.normalize(&normalize_keyword(k), 3), Weight::new(inp.repo_relevance, true, Sources::REPO_META));
+        existing_keywords.insert(inp.tag_synonyms.normalize(&normalize_keyword(k), 3).0, Weight::new(inp.repo_relevance, true, Sources::REPO_META));
     }
 
     for k in inp.bad_categories {
@@ -1077,7 +1079,7 @@ pub fn auto_keywords_for_package(inp: &KeywordsInputs<'_>) -> (Vec<(f32, SmolStr
     // but also explicitly add them word by word
     let must_keep_keywords: Vec<_> = package.keywords().iter().map(|k| {
         let mut k = normalize_keyword(k);
-        let alt = inp.tag_synonyms.normalize(&k, 4);
+        let (alt, _) = inp.tag_synonyms.normalize(&k, 4);
         if alt != k {
             k = alt.into();
         }
@@ -1144,12 +1146,12 @@ pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywor
         let kw = if let Some(kw) = keywords.keywords.get_mut(&k) {
             kw
         } else {
-            let syn = tag_synonyms.normalize(&k, 1);
+            let (syn, syn_weight) = tag_synonyms.normalize(&k, 1);
             if let Some(kw) = keywords.keywords.get_mut(syn) {
                 kw
             } else {
                 warn!("how did it lose a keyword!? #{k}");
-                keywords.insert(k, Weight::new(1., true, Sources::KEYWORDS));
+                keywords.insert(k, Weight::new(syn_weight, true, Sources::KEYWORDS));
                 continue;
             }
         };
@@ -1177,7 +1179,7 @@ pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywor
     // Swap normalized synonyms to have higher score than irregular keywords
     let mut synonyms = HashMap::<&str, &mut Weight>::with_capacity_and_hasher(keywords.keywords.len(), Default::default());
     keywords.keywords.iter_mut().for_each(move |(w, kw)| {
-        let norm = tag_synonyms.normalize(w, 3);
+        let norm = tag_synonyms.normalize(w, 3).0;
         if norm != w {
             if let Some(preferred) = synonyms.get_mut(&norm) {
                 if preferred.weight < kw.weight {
@@ -1239,7 +1241,7 @@ pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywor
             if !dupes.insert(Cow::Borrowed(replaced)) && !is_original_keyword {
                 kw.visible = false;
             }
-            let replaced2 = tag_synonyms.normalize(replaced, 1);
+            let replaced2 = tag_synonyms.normalize(replaced, 1).0;
             if replaced2 != replaced && !dupes.insert(Cow::Borrowed(replaced2)) && !is_original_keyword {
                 kw.visible = false;
             }
@@ -1268,7 +1270,7 @@ pub fn auto_keywords_raw(all_phrases: &[(Cow<'_, str>, Weight)], existing_keywor
         let mut dupes = HashSet::default();
         all.iter_mut()
             .filter(move |(k, kw)| {
-                let novel = dupes.insert(SmolStr::from(tag_synonyms.normalize(k, 1)));
+                let novel = dupes.insert(SmolStr::from(tag_synonyms.normalize(k, 1).0));
                 kw.visible || (novel && kw.sources.visible())
             })
             .take(3)
