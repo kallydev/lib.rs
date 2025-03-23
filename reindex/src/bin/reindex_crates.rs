@@ -424,7 +424,14 @@ impl Reindexer {
         let has_vet_reviews = !distrusted && vet_reviews.iter().any(|r| r.version().is_some() && !r.is_wildcard_trust()); // version is on full code reviews
         let has_vet_trust = !distrusted && vet_reviews.iter().any(|r| r.is_wildcard_trust());
         let downloads_per_month_or_equivalent = downloads_per_month_or_equivalent?.unwrap_or(0) as u32;
-        let advisories = crates.advisories_for_crate(origin)?;
+        let advisories = match crates.advisories_for_crate(origin) {
+            Ok(r) => r,
+            Err(err) => {
+                log::error!("rustsec broke during reindexing {err:?}");
+                tokio::time::sleep(crates.gh.wait_time()).await; // is github blocking the fetches?
+                vec![]
+            },
+        };
         let semver: SemVer = k.version_semver()?;
         let is_unmaintained = crates.is_unmaintained_in_advisories(k.origin(), &advisories, &crev_reviews, &semver).unwrap_or(false);
         let has_crev_reviews = !distrusted && !crev_reviews.is_empty();
