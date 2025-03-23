@@ -734,8 +734,8 @@ fn date_fudge<'de, D>(deserializer: D) -> Result<DateTime<Utc>, D::Error>
 {
     let date_str = <&str>::deserialize(deserializer)?;
 
-    let date_part = date_str.split('.').next().unwrap(); // trim millis
-    match Utc.datetime_from_str(date_part, "%Y-%m-%d %H:%M:%S") {
+    let date_part = date_str.split('.').next().unwrap().split('+').next().unwrap(); // trim millis; and TZ
+    match NaiveDateTime::parse_from_str(date_part, "%Y-%m-%d %H:%M:%S").map(|d| d.and_utc()) {
         Ok(date) => Ok(date),
         Err(e) => panic!("Bad date: {date_str}: {e}"),
     }
