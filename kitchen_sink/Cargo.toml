@@ -4,7 +4,6 @@ name = "kitchen_sink"
 version = "0.9.12"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
-rust-version = "1.85"
 
 [lib]
 name = "kitchen_sink"
@@ -37,8 +36,6 @@ fs4 = "0.12"
 serde = { workspace = true }
 serde_json = "1.0.100"
 toml = "0.8.8"
-lazy_static = "1.4.0"
-regex = { workspace = true }
 url = "2.5.2"
 tokio = { workspace = true }
 itertools.workspace = true

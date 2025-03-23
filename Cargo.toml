@@ -50,6 +50,7 @@ tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "
 chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
 crates-index = { version = "3.1.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.21", features = ["features"] }
+dashmap = "6.0.1"
 reqwest = { version = "0.12.9", features = ["blocking", "brotli", "gzip", "json"] }
 rusqlite = "0.32.1"
 itertools = "0.14"
@@ -62,7 +63,7 @@ env_logger = { version = "0.11.3", default-features = false }
 [workspace.lints.rust]
 # unused_results = "warn" # needs @discardableResult to be useful!
 unreachable_pub = "warn"
-unused_crate_dependencies = "warn"
+unused_crate_dependencies = "allow" # too naive about what is "crate"
 unused_extern_crates = "warn"
 absolute_paths_not_starting_with_crate = "warn"
 elided_lifetimes_in_paths = "warn"
@@ -169,4 +170,3 @@ debug = false
 [patch.crates-io]
 cargo_toml = { path = "cargo_toml" }
 cargo_author = { path = "cargo_author" }
-ammonia = { git = "https://github.com/rust-ammonia/ammonia", rev = "d11ff7605ae42730b44cb51b473493366eae668c" }

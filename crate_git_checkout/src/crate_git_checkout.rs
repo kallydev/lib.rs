@@ -3,13 +3,13 @@ pub use crate::iter::{HistoryIter, HistoryItem};
 use cargo_toml::{Inheritable, Manifest, Package};
 use git2::{AutotagOption, Blob, Commit, FetchOptions, Reference, Remote, RemoteCallbacks, RemoteUpdateFlags, RepositoryInitOptions};
 pub use git2::{Oid, Repository, FileMode, ObjectType, Object, Tree, TreeEntry};
-use lazy_static::lazy_static;
 use log::{debug, error, info, warn};
 use render_readme::Markup;
 use repo_url::Repo;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry::Vacant;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
+use util::FxBuildHasher;
 use std::collections::HashSet as StdHashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU32;
@@ -194,9 +194,7 @@ const ALWAYS_SHALLOW: &[&str] = &[
 
 mod iter;
 
-lazy_static! {
-    static ref GLOBAL_LOCK: Mutex<HashMap<String, Arc<Mutex<()>>>> = Mutex::new(HashMap::default());
-}
+static GLOBAL_LOCK: Mutex<HashMap<String, Arc<Mutex<()>>>> = Mutex::new(HashMap::with_hasher(FxBuildHasher::new()));
 
 #[derive(Debug, Clone)]
 pub struct ParseError(pub String);

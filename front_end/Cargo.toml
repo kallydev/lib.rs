@@ -33,7 +33,6 @@ locale = "0.2.2"
 url = "2.1.0"
 parking_lot = "0.12.0"
 unicase = "2.6.0"
-either = "1.5.3"
 heck.workspace = true
 tokio = { workspace = true }
 futures = "0.3.4"
@@ -43,14 +42,15 @@ anyhow = "1.0.41"
 peeking_take_while = "1.0.0"
 rand.workspace = true
 treemap = { git = "https://github.com/kornelski/treemap-rs", rev = "4a0beac18a61780b5f9e5910851c7b94c45be8b3" }
-style = { path = "../style" } # compiles SCSS
 textwrap = "0.16.1"
 validator = { version = "0.1.0", path = "../validator" }
 blake3 = "1.5.3"
-smartstring = { version = "1.0.1", features = ["serde"] }
 itertools.workspace = true
 hex = "0.4.3"
 rayon = "1.10.0"
+
+[dev-dependencies]
+_style = { package = "style", path = "../style" } # compiles SCSS
 
 [lints]
 workspace = true
