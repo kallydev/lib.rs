@@ -1,8 +1,9 @@
 use crate::CrateDb;
-use rusqlite::{Connection, Result};
+use crate::Error;
+use rusqlite::Connection;
 
 impl CrateDb {
-    pub(crate) fn db(url: &str) -> Result<Connection> {
+    pub(crate) fn db(url: &str) -> Result<Connection, Error> {
         let conn = Connection::open(url)?;
         conn.execute_batch(r#"
             PRAGMA busy_timeout = 5000;
@@ -82,7 +83,9 @@ impl CrateDb {
             );
             CREATE UNIQUE INDEX IF NOT EXISTS categories_idx on categories(crate_id, slug);
             CREATE INDEX IF NOT EXISTS categories_slug_idx on categories(slug);
-            COMMIT;"#)?;
+            COMMIT;"#).map_err(|e| {
+                Error::Db(e, "crate_data.db schema")
+            })?;
         conn.execute_batch("
             PRAGMA threads = 4;")?;
         conn.busy_timeout(std::time::Duration::from_secs(10))?;

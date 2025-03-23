@@ -16,8 +16,8 @@ type FResult<T, E = Error> = std::result::Result<T, E>;
 
 #[derive(thiserror::Error, Debug)]
 pub enum Error {
-    #[error("DB sqlite error?")]
-    LezyDbErrorWithoutContext(#[source] #[from] rusqlite::Error),
+    #[error("crate_data.db error")]
+    CrateDbError(#[source] #[from] rusqlite::Error),
 
     #[error("DB sqlite error in {1}")]
     Db(#[source] rusqlite::Error, &'static str),
@@ -25,8 +25,22 @@ pub enum Error {
     #[error("DB I/O error")]
     Io(#[source] #[from] std::io::Error),
 
-    #[error("{0}")]
+    #[error("crate_data.db: {0}")]
     Other(String),
+}
+
+impl Error {
+    pub fn sqlite_code(&self) -> Option<ErrorCode> {
+        match self {
+            Self::CrateDbError(e) | Self::Db(e, _) => {
+                match e {
+                    rusqlite::Error::SqliteFailure(e, _) => Some(e.code),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
 }
 
 pub mod builddb;
@@ -98,6 +112,17 @@ impl CrateDb {
             let elapsed = now.elapsed();
             if elapsed > Duration::from_secs(1) {
                 warn!("{context} read callback took {}ms", elapsed.as_millis() as u32);
+            }
+            if let Err(e) = &res {
+                match e.sqlite_code() {
+                    Some(ErrorCode::DatabaseCorrupt) => {
+                        error!("crate_db is borked (detected in  {context}): {}", util::error::ErrDump(e));
+                        panic!("The main sqlite database is corrupt. This is pretty bad. This is a non-recoverable error, time to restore backups!");
+                    },
+                    _ => {
+                        error!("crate_db query failed in {context}: {}", util::error::ErrDump(e));
+                    }
+                }
             }
             res
         })
