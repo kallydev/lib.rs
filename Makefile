@@ -11,14 +11,32 @@ Cargo.lock: Cargo.toml
 	rm Cargo.lock; git submodule update --init --recursive
 	cargo update
 
-backup_data:
-	rsync -Praz librs:/var/lib/crates-server/crate_data.db data/crate_data.db;
+prepare_for_db_backup:
+	rm -f data/*-shm data/*-wal
+	ssh librs "killall -SIGINT sqlite3 reindex_crates; service crates-server restart"
+
+remote_backup_data: prepare_for_db_backup
+	# sqlite is surprisingly fragile when rsynced
+	ssh librs "nice -n -1 sqlite3 /var/lib/crates-server/crate_data.db \".timeout 30000\" \".backup '/var/lib/crates-server/crate_data.db.bak'\""
+
+remote_backup_derived: prepare_for_db_backup
+	ssh librs "nice -n -1 sqlite3 /var/lib/crates-server/derived.db \".timeout 30000\" \".backup '/var/lib/crates-server/derived.db.bak'\""
+
+backup_other_dbs: prepare_for_db_backup
+	rsync -Praz librs:/var/lib/crates-server/ data/ --fuzzy --exclude=tarballs --exclude='crate_data.db*' --exclude='derived.db*' --exclude=tarballs --exclude='rustsec*' --exclude='debcargo*' --exclude=*-shm --exclude=*.bak --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='tag-synonyms.csv' --exclude='ablocklist.csv' --exclude=data
 
 backup:
-	rm -f data/*-shm data/*-wal
-	rsync -Praz librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude=rustsec --exclude='debcargo*' --exclude=*-shm --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='tag-synonyms.csv' --exclude='ablocklist.csv' --exclude=data
-	rsync -Pra librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude=rustsec --exclude='debcargo*' --exclude=*-shm --exclude='*.mpbr' --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='tag-synonyms.csv' --exclude='ablocklist.csv' --exclude=data
-	cd data/index && git fetch && git reset --hard origin/master
+	make -j4 backup_y_u_no_parallel
+
+pull_index:
+	GIT_DIR=data/index git fetch origin +HEAD +HEAD:master --depth=1
+
+backup_y_u_no_parallel: remote_backup_data backup_other_dbs remote_backup_derived pull_index
+	rsync -Praz --remove-source-files --fuzzy --compare-dest=data 'librs:/var/lib/crates-server/*.db.bak' data/
+	mv data/crate_data.db.bak data/crate_data.db
+	mv data/derived.db.bak data/derived.db
+
+	rsync -Pra librs:/var/lib/crates-server/ data/ --exclude=tarballs --exclude='crate_data.db*' --exclude='derived.db*' --exclude='rustsec*' --exclude='*-journal' --exclude='debcargo*' --exclude='*-shm' --exclude='*.mpbr' --exclude=*.bak --exclude=git --exclude=index --exclude=event_log.db --exclude='.*' --exclude='*.txt' --exclude='tag-synonyms.csv' --exclude='ablocklist.csv' --exclude=data
 
 $(CACHE_FILES):
 	if [ ! -d data/data.tar.xz -a -f data.tar.xz ]; then mv data.tar.xz data/; fi
@@ -59,7 +77,7 @@ data/index/1:
 	@echo Getting crates index
 	git submodule update --init
 
-.PHONY: all download-caches styles clean clean-cache
+.PHONY: all download-caches styles clean clean-cache backup
 
 clean:
 	rm -rf style/public/*.css Cargo.lock
