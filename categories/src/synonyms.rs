@@ -6,6 +6,7 @@ use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::{fs, io};
 use util::{FxHashMap as HashMap, SmolStr, smol_fmt};
+use util::CowAscii;
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -152,11 +153,10 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
             "I/O" => "io",
             "i/o" => "io",
             "C++" => "cpp",
+            "C/C++" => "c-or-cpp",
             "c++" => "cpp",
-            "IoT" => "iot",
-            "NaN" => "nan",
-            "TeX" => "tex",
             "LaTeX" => "latex",
+            "XeTeX" => "xetex",
             other => other,
         };
 
@@ -188,6 +188,18 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
         if let Some((first, second)) = chars.next().zip(chars.next()) {
             if first.is_ascii_lowercase() && second.is_ascii_uppercase() {
                 k.to_mut().make_ascii_lowercase();
+            } else if k.len() == 3 && first.is_ascii_uppercase() && second.is_ascii_lowercase() && chars.next().is_some_and(|t| t.is_ascii_uppercase()) {
+                k.to_mut().make_ascii_lowercase();
+            }
+        }
+
+        let k_lower = k.as_ascii_lowercase();
+        for prefix in ["rfc", "iso", "iec", "bcp"] {
+            if let Some(rest) = k_lower.strip_prefix(prefix) {
+                if rest.len() >= 2 && rest.as_bytes().iter().all(|&b| b.is_ascii_digit()) {
+                    k = format!("{prefix}-{rest}").into();
+                }
+                break;
             }
         }
 
@@ -202,14 +214,14 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
     .take(30)
     .join(" ");
 
-    // heck messes up CJK
-    if !k.is_ascii() {
-        return k.chars().flat_map(|c| if c.is_ascii_punctuation() || c.is_ascii_whitespace() { '-' } else { c }.to_lowercase()).collect();
-    }
-
     let mut res = smol_fmt!("{}", AsKebabCase(k.as_str()));
-    if cfg!(debug_assertions) && res.trim_start().is_empty() {
-        log::error!("'{k_input}' created empty keyword");
+    if res.trim_start().is_empty() {
+        log::debug!("'{k_input}' created empty keyword");
+        let k = deunicode::deunicode_with_tofu_cow(&k, "-");
+        res = smol_fmt!("{}", AsKebabCase(&k));
+        if cfg!(debug_assertions) && res.trim_start().is_empty() {
+            log::warn!("'{k_input}' -> {k} created empty keyword");
+        }
     }
     if res.len() > 65 && res.get(..55).is_some() {
         res.truncate(55);
