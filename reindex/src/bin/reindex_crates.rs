@@ -142,7 +142,7 @@ fn run() -> anyhow::Result<()> {
         if let [only] = &filters[..] {
             name.contains(only)
         } else  {
-            filters.iter().any(|p| p == name)
+            filters.iter().any(|p| if use_filter { name.contains(p) } else { p == name })
         }
     };
 
@@ -154,8 +154,16 @@ fn run() -> anyhow::Result<()> {
             .into_iter().filter(&filter).collect::<Vec<_>>() };
         urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
+        let mut uncategorized = r.crates.crate_db.top_crates_uncategorized(5000)?;
+        uncategorized.shuffle(&mut rng);
         all.retain(filter);
         all.shuffle(&mut rng);
+        let num_uncategorized = uncategorized.len();
+        all.extend(uncategorized.into_iter().map(|(o, _)| o));
+        all.rotate_right(num_uncategorized/2);
+        let all_len = all.len();
+        all[.. all_len.min(num_uncategorized*3)].shuffle(&mut rng);
+
         let r = Arc::clone(&r);
         let all = all.into_iter().filter(move |origin| {
             // reindexing of the bulk of sturgeon's law takes too much time

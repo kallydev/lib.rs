@@ -24,6 +24,7 @@ pub(crate) struct CommaIter<It> where It: Iterator {
     oxford: bool,
 }
 
+#[allow(dead_code)]
 pub(crate) struct PrevIter<It>
 where It: Iterator
 {

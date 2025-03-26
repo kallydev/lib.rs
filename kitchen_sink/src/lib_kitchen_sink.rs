@@ -661,7 +661,7 @@ impl KitchenSink {
             if crate_name.is_empty() {
                 continue;
             }
-            let mut categories: Vec<_> = parts.next().expect("overrides broken").split(',')
+            let mut categories: Vec<_> = parts.next().unwrap_or_else(|| panic!("overrides broken {line:?}")).split(',')
                 .map(|s| s.trim_ascii()).filter(|s| !s.is_empty()).map(From::from).collect();
             if categories.is_empty() {
                 continue;
@@ -3180,7 +3180,7 @@ impl KitchenSink {
             readme_by_section: &readme_by_section,
             github_description: source_data.github_description.as_deref(),
             github_keywords: source_data.github_keywords.as_deref(),
-            repo_relevance: if parent_origin.is_some() { 0.3 } else { 0.6 }, // github topics are spammy
+            repo_relevance: if parent_origin.is_some() { 0.2 } else { 0.5 }, // github topics are spammy
             text_from_source_code: &source_data.text_from_source_code,
             parent_crate_name: parent_origin.as_ref().map(|o| o.package_name_icase()),
             bad_categories: &bad_categories,
@@ -3452,7 +3452,7 @@ impl KitchenSink {
         running()?;
 
         let (_g, stop) = Stop::new();
-        let changes = timeout("dep-changes", 200, blocking::awatch(&check_cache_key, spawn_blocking({let repo = repo_url.clone(); move || {
+        let changes = timeout("dep-changes", 300, blocking::awatch(&check_cache_key, spawn_blocking({let repo = repo_url.clone(); move || {
             let mut changes = Vec::new();
             let url = repo.canonical_git_url();
             crate_git_checkout::find_dependency_changes(&checkout, |added, removed, age| {

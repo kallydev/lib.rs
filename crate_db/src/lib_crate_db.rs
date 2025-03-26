@@ -756,9 +756,9 @@ impl CrateDb {
                     JOIN crate_keywords ck ON (ck.keyword_id = k.id)
                     WHERE k.visible
                     GROUP BY k.id
-                    HAVING count(*) > 4
+                    HAVING count(*) > 2
                     ORDER BY 3 DESC
-                    LIMIT 25000
+                    LIMIT 75000
                 ").map_err(|e| Error::Db(e, "akw"))?;
                 let mut max_cnt = 0;
                 let mut max_w = 0.;

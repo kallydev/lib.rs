@@ -115,7 +115,7 @@ pub struct ExperienceAtReleaseDate {
     pub gh_age: u32,
     /// contributon to the current crate, biased towards owners
     pub contrib_weight: f64,
-    /// owner trust score from page-rank-like collaboration (crate_owners_trust())
+    /// owner trust score from page-rank-like collaboration (`crate_owners_trust()`)
     /// — it's decreased for old releases, because the value is calculated on latest data
     /// and not state at the time of the release
     pub trust: f64,

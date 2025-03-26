@@ -835,6 +835,7 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
 
     let mut newer_deps: HashMap<String, State> = HashMap::with_capacity_and_hasher(100, Default::default());
     let mut package_versions: PackageVersionTimestamps = HashMap::with_capacity_and_hasher(4, Default::default());
+    let deadline = Instant::now() + Duration::from_secs(120);
 
     // iterates from the latest!
     // The generation number here is not quite accurate (due to diamond-shaped histories),
@@ -842,6 +843,10 @@ pub fn find_dependency_changes(repo: &Repository, mut cb: impl FnMut(HashSet<Str
     // A recursive implementation could do it better, maybe.
     let commits = commit_history_iter(repo, &head)?.filter(|c| !c.is_merge).map(|c| c.commit);
     for (age, commit) in commits.enumerate().take(1000) {
+        if Instant::now() > deadline {
+            error!("Timed out indexing commits age={age} {}", repo.path().display());
+            break;
+        }
         // All deps in a repo, because we traverse history once per repo, not once per crate,
         // and because moving of deps between internal crates doesn't count.
         let mut older_deps = HashSet::with_capacity_and_hasher(100, Default::default());
