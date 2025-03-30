@@ -3,8 +3,8 @@
 
 use itertools::Itertools;
 use crate::CATEGORIES;
-use log::{debug, trace};
-use std::collections::BTreeMap;
+use log::trace;
+use std::{collections::BTreeMap, sync::LazyLock};
 use std::collections::hash_map::Entry;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, sort_top_n_unstable_by};
 
@@ -2157,7 +2157,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// Based on the set of keywords, adjust relevance of given categories
 ///
 /// Returns (weight, slug)
-#[must_use] pub fn adjusted_relevance(mut candidates: HashMap<SmolStr, f64>, keywords: &HashMap<SmolStr, (f64, bool)>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
+#[must_use] pub fn adjusted_relevance<'k>(mut candidates: HashMap<SmolStr, f64>, keywords: &'k HashMap<SmolStr, (f64, bool)>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
     // everyone gets this wrong…
     if let Some(val) = candidates.get("parsing").copied() {
         if !candidates.contains_key("parser-implementations") && !["parser-generator", "lexer", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains_key(k)) {
@@ -2165,11 +2165,44 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         }
     }
 
+    const RECOGNIZED: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+        let mut recognizable_keywords = HashSet::default();
+        for (cond, _) in KEYWORD_CATEGORIES {
+            match cond {
+                Cond::All(reqs) | Cond::NotAny(reqs) | Cond::Any(reqs) => {
+                    recognizable_keywords.extend(*reqs);
+                }
+            }
+        }
+        recognizable_keywords
+    });
+
+    let recognizable_keywords = &*RECOGNIZED;
+
+    let mut more_keywords = HashMap::default();
+    let mut maybe_add = |k: &'k str, weight: f64| {
+        if !keywords.contains_key(k) && recognizable_keywords.contains(k) {
+            more_keywords.entry(k).or_insert((0., false)).0 += weight * if k.contains('-') { 0.33 } else { 0.2 };
+        }
+    };
+
+    for (keyword, (weight, _)) in keywords {
+        let keyword = keyword.as_str();
+        if let Some((a, b)) = keyword.split_once('-') {
+            if !recognizable_keywords.contains(keyword) && !keyword.contains([' ',':','@','!','_','/']) {
+                maybe_add(a, *weight);
+                maybe_add(b, *weight);
+            }
+        }
+    }
+
     for (cond, actions) in KEYWORD_CATEGORIES {
         let match_relevance = match cond {
             Cond::All(reqs) => {
-                assert!(reqs.len() < 5);
-                if !reqs.iter().all(|&k| keywords.contains_key(k)) {continue;}
+                debug_assert!(reqs.len() < 5);
+                if !reqs.iter().all(|&k| keywords.contains_key(k) || more_keywords.contains_key(k)) {
+                    continue;
+                }
 
                 let n = reqs.iter().filter_map(|&k| keywords.get(k))
                     .map(|&(w,_)| 1.+w.min(0.8)).sum::<f64>() * 0.66;
@@ -2179,7 +2212,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
                 if !reqs.iter().any(|&k| keywords.contains_key(k)) {1.} else {continue;}
             },
             Cond::Any(reqs) => {
-                let n = reqs.iter().filter_map(|&k| keywords.get(k))
+                let n = reqs.iter().filter_map(|&k| keywords.get(k).or_else(|| more_keywords.get(k)))
                     .map(|&(w,_)| 1.+w.min(0.8)).sum::<f64>() * 0.66;
                 if n == 0. {
                     continue;
