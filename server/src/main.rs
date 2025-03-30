@@ -1493,7 +1493,12 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
     )?;
 
     let (matches, actions) = bans;
-    let redir = matches && actions.iter().all(|a| a.is_redirect());
+    let redir =
+        // otherwise the site says the crate doesn't exist, which is confusing
+        ver.is_spam() ||
+        // the hidden flag is set for bordeline cases, so let people judge - elsewhere
+        (ver.is_hidden() && ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies")) ||
+        (matches && actions.iter().all(|a| a.is_redirect()));
     Ok((matches, redir, all, ver))
 }
 
