@@ -11,9 +11,9 @@ path = "src/lib_docs_rs_client.rs"
 doctest = false
 
 [dependencies]
-serde = { workspace = true }
+serde.workspace = true
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
-tokio = { workspace = true }
+tokio.workspace = true
 fetcher = { path = "../fetcher/" }
 
 [lints]

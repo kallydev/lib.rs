@@ -8,11 +8,11 @@ publish = false
 doctest = false
 
 [dependencies]
-rustc-hash = "2.0"
-log = "0.4.20"
-tokio = { workspace = true }
-futures = { version = "0.3.30", default-features = false, features = ["std"] }
-ctrlc = "3.4.5"
+ctrlc = "3.4.6"
+futures.workspace = true
+log.workspace = true
+rustc-hash.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

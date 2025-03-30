@@ -8,8 +8,8 @@ publish = false
 doctest = false
 
 [dependencies]
-anyhow = "1.0.80"
 resvg = { version = "0.45.0", default-features = false, features = ["system-fonts", "text"] }
+anyhow.workspace = true
 
 [lints]
 workspace = true

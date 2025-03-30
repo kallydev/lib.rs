@@ -9,10 +9,10 @@ path = "src/util.rs"
 doctest = false
 
 [dependencies]
-rustc-hash = "2.0.0"
-rand.workspace = true
 smartstring = { version = "1.0.1", features = ["serde"] }
 itertools.workspace = true
+rand.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

@@ -11,9 +11,9 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 synscrape = { path = "../synscrape" }
-tokei = "13.0.0-alpha.7"
-serde = { workspace = true }
-log = "0.4.17"
+tokei = "13.0.0-alpha.8"
+serde.workspace = true
+log.workspace = true
 
 [badges]
 maintenance = { status = "as-is" }

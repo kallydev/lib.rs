@@ -44,23 +44,42 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
+anyhow = "1.0.98"
 arrayvec = "0.7.6"
-serde = { version = "1.0.152", features = ["derive"] }
-regex = { version = "1.10.0", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
-tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
-chrono = { version = "0.4.22", default-features = false, features = ["std", "serde", "clock"] }
-crates-index = { version = "3.1.0", default-features = false, features = ["git", "parallel"] }
+blake3 = "1.8.2"
+cargo-lock = "10.1"
+fs4 = "0.13.1"
+futures = "0.3.31"
+hex = "0.4.3"
+log = "0.4.27"
+parking_lot = "0.12.3"
+quick-error = "2.0.1"
+rustc-hash = "2.1.1"
+semver = { version = "1.0.26", features = ["serde"] }
+serde_json = "1.0.140"
+tar = "0.4.44"
+thiserror = "2.0.12"
+toml = "0.8.21"
+triomphe = "0.1.14"
+unicase = "2.8.1"
+url = "2.5.4"
+urlencoding = "2.1.3"
+serde = { version = "1.0.219", features = ["derive"] }
+regex = { version = "1.11.1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
+tokio = { version = "1.44.2", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
+chrono = { version = "0.4.40", default-features = false, features = ["std", "serde", "clock"] }
+crates-index = { version = "3.9.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.22", features = ["features"] }
-dashmap = "6.0.1"
-reqwest = { version = "0.12.9", features = ["blocking", "brotli", "gzip", "json"] }
-rusqlite = "0.34.0"
+dashmap = "6.1.0"
+reqwest = { version = "0.12.15", features = ["blocking", "brotli", "gzip", "json"] }
+rusqlite = "0.35.0"
 itertools = "0.14"
-brotli = "7"
+brotli = "8"
 heck = "0.5"
 rayon = "1.10"
 rand = { version = "0.9", features = ["small_rng"] }
-env_logger = { version = "0.11.3", default-features = false }
-deunicode = "1.6.0"
+env_logger = { version = "0.11.8", default-features = false }
+deunicode = "1.6.2"
 
 [workspace.lints.rust]
 # unused_results = "warn" # needs @discardableResult to be useful!
@@ -154,11 +173,18 @@ debug = "line-tables-only"
 
 
 [profile.dev.package]
+actix-rt = { opt-level = 2, debug = false }
+actix-server = { opt-level = 2, debug = false }
 flate2 = { opt-level = 2, debug = false }
 brotli = { opt-level = 2, debug = false }
 ahash = { opt-level = 2, debug = false }
 rustc-hash = { opt-level = 2, debug = false }
 hashbrown = { opt-level = 2, debug = false }
+categories = { opt-level = 2, debug = false }
+tantivy = { opt-level = 2, debug = false }
+rayon = { opt-level = 2, debug = false }
+tantivy-common = { opt-level = 2, debug = false }
+aho-corasick = { opt-level = 2, debug = false }
 
 [profile.release]
 opt-level = 2

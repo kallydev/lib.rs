@@ -14,11 +14,11 @@ license = "CC0-1.0"
 [dependencies]
 reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1.0.135", features = ["derive"] }
-thiserror = "2.0.3"
-futures = "0.3.19"
-async-stream = "0.3.2"
 tokio = { version = "1.36.0", features = ["time"] }
-urlencoding = "2.1.0"
+async-stream = "0.3.6"
+futures.workspace = true
+thiserror.workspace = true
+urlencoding.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1.42.0", features = ["rt-multi-thread", "macros", "time"] }

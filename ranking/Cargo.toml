@@ -13,12 +13,12 @@ doctest = false
 [dependencies]
 rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
-chrono = { workspace = true }
-cargo_toml = { workspace = true }
+chrono.workspace = true
+cargo_toml.workspace = true
 render_readme = { path = "../render_readme" }
-semver = "1.0.14"
+semver.workspace = true
 itertools.workspace = true
-log = "0.4.20"
+log.workspace = true
 
 [lints]
 workspace = true

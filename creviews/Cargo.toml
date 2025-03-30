@@ -15,14 +15,14 @@ rustsec = "0.30"
 crev-data = "0.26"
 crev-lib = "0.26"
 crev-wot = "0.26"
-log = "0.4.22"
-toml = "0.8.19"
-semver = { version = "1.0.18", features = ["serde"] }
-parking_lot = "0.12.3"
-unicase = "2.8.0"
+log.workspace = true
+parking_lot.workspace = true
+semver.workspace = true
+toml.workspace = true
+unicase.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true }
+tokio.workspace = true
 
 [lints]
 workspace = true

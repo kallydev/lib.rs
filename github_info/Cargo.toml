@@ -15,11 +15,11 @@ repo_url = { path = "../repo_url" }
 github_v3 = { path = "../github_v3" }
 util = { path = "../util" }
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
-serde = { workspace = true }
-serde_json = "1.0.125"
+serde.workspace = true
+serde_json.workspace = true
 quick-error = "2"
-log = "0.4.17"
-tokio = { workspace = true }
+log.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

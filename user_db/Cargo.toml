@@ -13,10 +13,10 @@ path = "src/lib_user_db.rs"
 [dependencies]
 rusqlite.workspace = true
 github_info = { path = "../github_info", version = "0.9" }
-parking_lot = "0.12.0"
-log = "0.4.17"
 rich_crate = { path = "../rich_crate" }
 util = { path = "../util" }
+log.workspace = true
+parking_lot.workspace = true
 
 [lints]
 workspace = true

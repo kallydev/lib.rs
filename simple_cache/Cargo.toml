@@ -12,18 +12,18 @@ doctest = false
 
 [dependencies]
 quick-error = "2"
-serde_json = "1.0.117"
+serde_json.workspace = true
 serde.workspace = true
 rusqlite.workspace = true
-thread_local = "1.0.1"
-tempfile = "3.1.0"
-rmp-serde = "1.0.0"
-parking_lot = "0.12.0"
+thread_local = "1.1.8"
+tempfile = "3.19.1"
+rmp-serde = "1.3.0"
+parking_lot.workspace = true
 fetcher = { path = "../fetcher/" }
 blocking = { path = "../blocking/" }
 brotli.workspace = true
-log = "0.4.14"
-rayon = "1.9.0"
+log.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

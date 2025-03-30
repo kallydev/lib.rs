@@ -15,14 +15,14 @@ tantivy = { version = "0.22", default-features = false, features = ["mmap", "sto
 rich_crate = { path = "../rich_crate" }
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
-itertools.workspace = true
 categories = { path = "../categories" }
-rustc-hash = "2.0"
 levenshtein_automata = "0.2.1"
-unicase = "2.8.0"
-log = "0.4.22"
-deunicode = "1.6.0"
 rust-stemmers = "1.2.0"
+deunicode.workspace = true
+itertools.workspace = true
+log.workspace = true
+rustc-hash.workspace = true
+unicase.workspace = true
 
 [lints]
 workspace = true

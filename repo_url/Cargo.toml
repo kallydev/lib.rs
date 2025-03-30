@@ -14,8 +14,8 @@ doctest = false
 
 [dependencies]
 smartstring = { version = "1.0.1", features = ["serde"] }
-url = "2.5"
-hex = "0.4.3"
+hex.workspace = true
+url.workspace = true
 
 [lints]
 workspace = true

@@ -9,23 +9,23 @@ publish = false
 doctest = false
 
 [dependencies]
-crates-index.workspace = true
-flate2 = { version = "1.0.35", features = ["cloudflare_zlib"], default-features = false } # for crates-index
+flate2 = { version = "1.1.1", features = ["cloudflare_zlib"], default-features = false } # for crates-index
 rich_crate = { path = "../rich_crate", version = "0.6" }
 util = { path = "../util" }
-serde = { workspace = true }
-rayon = "1.10.0"
-semver = { version = "1.0.4", features = ["serde"] }
-parking_lot = "0.12.0"
-parse_cfg = "4"
-triomphe = "0.1.1"
-thiserror = "2.0.3"
-log = "0.4.14"
 old_semver = { version = "0.10", package = "semver", features = ["serde"] }
-dashmap.workspace = true
 blocking = { path = "../blocking" }
-lasso = { version = "0.7.2", features = ["multi-threaded", "dashmap", "ahasher"] }
+lasso = { version = "0.7.3", features = ["multi-threaded", "dashmap", "ahasher"] }
 arc-swap = "1.7.1"
+parse_cfg = "4"
+crates-index.workspace = true
+dashmap.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+rayon.workspace = true
+semver.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+triomphe.workspace = true
 
 [lints]
 workspace = true

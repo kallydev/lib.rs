@@ -11,10 +11,10 @@ doctest = false
 
 [dependencies]
 util = { path = "../util" }
-serde = { workspace = true }
-rustc-hash = "2.1"
-syn = { version = "2.0.90", features = ["visit", "parsing", "full"], default-features = false }
-log = "0.4.22"
+serde.workspace = true
+rustc-hash.workspace = true
+syn = { version = "2.0.100", features = ["visit", "parsing", "full"], default-features = false }
+log.workspace = true
 parse_cfg = "4.1.1"
 
 [badges]

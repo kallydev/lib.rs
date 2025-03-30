@@ -12,16 +12,16 @@ doctest = false
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
 deunicode.workspace = true
-semver = "1.0.14"
-regex = { workspace = true }
-blake3 = "1.5.3"
-log = "0.4.22"
+semver.workspace = true
+regex.workspace = true
+blake3.workspace = true
+log.workspace = true
 itertools.workspace = true
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
 heck.workspace = true
-bitflags = "2.6.0"
-either = "1.13.0"
+bitflags = "2.9.0"
+either = "1.15.0"
 
 [lints]
 workspace = true

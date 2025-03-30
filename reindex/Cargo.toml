@@ -15,35 +15,35 @@ repo_url = { path = "../repo_url" }
 util = { path = "../util" }
 categories = { path = "../categories" }
 user_db = { path = "../user_db", version = "0.3" }
-rand.workspace = true
 search_index = { path = "../search_index" }
 render_readme = { path = "../render_readme" }
 feat_extractor = { path = "../feat_extractor" }
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.5" }
 ranking = { path = "../ranking" }
-parking_lot = "0.12.3"
-hex = "0.4.3"
 udedokei = { path = "../udedokei" }
-tokio = { workspace = true }
-rayon.workspace = true
-futures = "0.3.30"
-triomphe = "0.1.13"
 simple_cache = { path = "../simple_cache", version = "0.7.0" }
 debcargo_list = { path = "../debcargo_list" }
-blake3 = "1.0.0"
-log = "0.4.14"
-anyhow = "1.0.41"
-rustc-hash = "2.0"
-itertools.workspace = true
 rich_crate = { path = "../rich_crate" }
-reqwest = "0.12.8"
-serde = { version = "1.0.211", features = ["derive"] }
-serde_json = "1.0.132"
-cargo-lock = "10.0.0"
-chrono = { workspace = true }
+anyhow.workspace = true
+blake3.workspace = true
+cargo-lock.workspace = true
+chrono.workspace = true
+futures.workspace = true
+hex.workspace = true
+itertools.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+rand.workspace = true
+rayon.workspace = true
+reqwest.workspace = true
+rustc-hash.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+triomphe.workspace = true
 
 [dev-dependencies]
-rustc-hash = "2.0"
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

@@ -10,11 +10,11 @@ doctest = false
 
 [dependencies]
 util = { path = "../util" }
-itertools.workspace = true
-serde = { workspace = true }
 toml_edit = "0.22"
-regex = { workspace = true }
-log = "0.4.22"
+itertools.workspace = true
+log.workspace = true
+regex.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 env_logger = { version = "0.11.1", default-features = false }

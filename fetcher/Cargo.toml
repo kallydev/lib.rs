@@ -12,9 +12,9 @@ doctest = false
 
 [dependencies]
 reqwest.workspace = true
-tokio = { workspace = true }
-log = "0.4.17"
-quick-error = "2.0.1"
+tokio.workspace = true
+log.workspace = true
+quick-error.workspace = true
 serde.workspace = true
 
 [lints]

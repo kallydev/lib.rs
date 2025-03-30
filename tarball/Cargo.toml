@@ -8,18 +8,18 @@ publish = false
 doctest = false
 
 [dependencies]
-anyhow = "1.0.86"
-cargo_toml = { workspace = true }
+anyhow.workspace = true
+cargo_toml.workspace = true
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.5" }
 hex = { version = "0.4.3", features = ["serde"] }
-libflate = "2.0.0"
-log = "0.4.17"
+libflate = "2.1.0"
+log.workspace = true
 render_readme = { path = "../render_readme" }
 util = { path = "../util" }
-serde = { workspace = true }
-serde_json = "1.0.85"
-tar = "0.4.38"
-thiserror = "2.0.3"
+serde.workspace = true
+serde_json.workspace = true
+tar.workspace = true
+thiserror.workspace = true
 udedokei = { path = "../udedokei" }
 manifest = { path = "../manifest" }
 blocking = { path = "../blocking" }
@@ -28,14 +28,14 @@ crossbeam-channel = "0.5.14"
 gix-submodule = "0.15"
 gix-config = "0.41"
 itertools.workspace = true
-rustc-hash = "2.0"
+rustc-hash.workspace = true
 repo_url = { version = "0.3.3", path = "../repo_url" }
 similar = "2.6.0"
 chrono.workspace = true
 unicode-normalization = "0.1.24"
-cargo-lock = "10.0.0"
-toml = "0.8.19"
-deunicode = "1.6.0"
+cargo-lock.workspace = true
+toml.workspace = true
+deunicode.workspace = true
 
 [dev-dependencies]
 repo_url = { path = "../repo_url", version = "0.3.3" }

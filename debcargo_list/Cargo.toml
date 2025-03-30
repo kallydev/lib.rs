@@ -9,11 +9,11 @@ publish = false
 doctest = false
 
 [dependencies]
-rustc-hash = "2.0"
-quick-error = "2.0.0"
 smartstring = { version = "1.0.1", features = ["serde"] }
 index-debcargo = "2.0"
-log = "0.4.22"
+log.workspace = true
+quick-error.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

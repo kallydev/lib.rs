@@ -12,26 +12,26 @@ name = "builder"
 
 [dependencies]
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
-parking_lot = "0.12.1"
-chrono = { workspace = true }
-regex = { workspace = true }
-serde = { workspace = true }
-serde_json = "1.0.133"
+parking_lot.workspace = true
+chrono.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 rand.workspace = true
 crate_db = { path = "../crate_db", version = "0.4.5" }
 util = { path = "../util" }
 crates-index.workspace = true
-tokio = { workspace = true }
-crossbeam-channel = "0.5.13"
-fs4 = "0.13"
-log = "0.4.14"
-futures = "0.3.14"
+tokio.workspace = true
+crossbeam-channel = "0.5.15"
+fs4.workspace = true
+log.workspace = true
+futures.workspace = true
 env_logger.workspace = true
 itertools.workspace = true
-tempfile = "3.14.0"
-anyhow = "1.0.94"
+tempfile = "3.19.1"
+anyhow.workspace = true
 cargo_toml.workspace = true
-toml = "0.8.19"
+toml.workspace = true
 
 [lints]
 workspace = true
