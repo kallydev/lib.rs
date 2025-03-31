@@ -373,40 +373,37 @@
             </section>
           </section>
 
-          @if let Some(readme) = c.ver.readme() {
-              <section id=readme class="readme" vocab="">
-                @c.render_readme(readme)
-              </section>
+          @if let Some(sections) = c.rendered_readme_sections() {
+            @for (i, (is_lib, markup)) in sections.into_iter().enumerate() {
+              @if i > 0 { <hr> }
+              @if is_lib {
+                <section id=lib_intro class="readme" vocab="">
+                   @if i > 0 {
+                    <h3>
+                      @if let Some(doc) = c.api_reference_url() {
+                        <a href="@doc"><code>lib.rs</code></a>:
+                      } else {
+                        <code>lib.rs</code>:
+                      }
+                    </h3>
+                  }
+                  @markup
+                </section>
+              } else {
+                <section id=readme class="readme" vocab="">
+                  @markup
+                </section>
+              }
+            }
           } else {
-            @if c.has_no_readme_or_lib() {
-              <section id=readme class="readme" vocab="">
-                @if let Some(desc) = c.ver.description() {
-                  <hr>
-                  <p class=desc>@c.render_maybe_markdown_str(desc)</p>
-                } else {
-                  <p class=error>(This crate has no description)</p>
-                }
-              </section>
+            <section id=readme class="readme" vocab="">
+              @if let Some(desc) = c.ver.description() {
+                <hr>
+                <p class=desc>@c.render_maybe_markdown_str(desc)</p>
+              } else {
+                <p class=error>(This crate has no description)</p>
+              }
             }
-          }
-
-          @if c.is_readme_short_or_irrelevant() {
-            @if let Some(intro) = c.render_lib_intro() {
-              @if c.ver.readme().is_some() { <hr> }
-              <section id=lib_intro class="readme" vocab="">
-                @if c.ver.readme().is_some() {
-                  <h3>
-                    @if let Some(doc) = c.api_reference_url() {
-                      <a href="@doc"><code>lib.rs</code></a>:
-                    } else {
-                      <code>lib.rs</code>:
-                    }
-                  </h3>
-                }
-                @intro
-              </section>
-            }
-          }
         </div>
         <section id="deps">
           @if let Some((normal, dev, build)) = c.direct_dependencies() {

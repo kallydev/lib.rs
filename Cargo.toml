@@ -44,6 +44,7 @@ members = [
 edition = "2024"
 
 [workspace.dependencies]
+arrayvec = "0.7.6"
 serde = { version = "1.0.152", features = ["derive"] }
 regex = { version = "1.10.0", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
 tokio = { version = "1.36.0", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }

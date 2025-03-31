@@ -1,3 +1,6 @@
+use arrayvec::ArrayVec;
+use log::debug;
+use render_readme::Markup;
 use crate::download_graph::DownloadsGraph;
 use crate::urler::Urler;
 use crate::{Page, base_urls_fallback, limit_text_len_mid, make_link_fixer, parsed_url_domain, templates, url_domain};
@@ -14,7 +17,7 @@ use locale::Numeric;
 use log::warn;
 use manifest::IdentifiedBinFile;
 use render_readme::{Links, LinksContext, Renderer};
-use rich_crate::{MaintenanceStatus, Manifest, ManifestExt, Readme, Repo, RichCrate, RichCrateVersion, RichDep};
+use rich_crate::{MaintenanceStatus, Manifest, ManifestExt, Repo, RichCrate, RichCrateVersion, RichDep};
 use semver::Version as SemVer;
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -383,39 +386,62 @@ impl<'a> CratePage<'a> {
         crate::render_maybe_markdown_str(s, self.markup, base_urls, Some(self.ver.short_name()))
     }
 
-    pub(crate) fn render_lib_intro(&self) -> Option<templates::Html<String>> {
-        let k = &self.ver;
-        k.lib_file_markdown().map(|markup| {
-            let mut tmp = None;
-            let docs_url = k.docs_rs_url();
-            let base_url = docs_url.as_deref().map(|u| (u, u)).or_else(|| base_urls_fallback(k, &mut tmp));
-            let own_crate_name = Some(k.short_name());
-            let (html, warnings) = self.markup.page(&markup, &LinksContext {
-                base_url,
-                nofollow: self.nofollow_markup(),
-                own_crate_name,
-                link_own_crate_to_crates_io: true,
-                link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
-            }, true, self.deadline);
-            if !warnings.is_empty() {
-                warn!("{} lib: {:?}", k.short_name(), warnings);
-            }
-            templates::Html(html)
-        })
-    }
 
-    pub(crate) fn is_readme_short_or_irrelevant(&self) -> bool {
-        log::debug!("missing readme? {}", self.ver.readme_was_missing());
-        self.ver.readme_was_missing() || self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup))
+    /// bool is true if it's lib.rs
+    pub(crate) fn rendered_readme_sections(&self) -> Option<ArrayVec<(bool, templates::Html<String>), 2>> {
+        let lib_markdown = self.ver.lib_file_markdown();
+        let lib_is_much_longer = lib_markdown.as_ref().zip(self.ver.readme()).is_some_and(|(l, r)| l.any_format_content().len() > 200 + r.markup.any_format_content().len() * 2);
+        let show_lib_first = self.parent_crate().is_some() || (!lib_is_much_longer && self.kitchen_sink.is_readme_short(self.ver.readme().as_ref().map(|r| &r.markup)));
+        let show_lib = show_lib_first || self.ver.readme_was_missing() || lib_is_much_longer;
+
+        let mut out = ArrayVec::new();
+        if let Some(readme) = self.render_readme() {
+            out.push((false, readme));
+        }
+        if show_lib {
+            if let Some(libme) = lib_markdown.as_ref().map(|l| self.render_lib_intro(l)) {
+                let too_similar = out.get(0).is_some_and(|(_, readme)| is_similar_or_redundant_text(&readme.0, &libme.0));
+                if !too_similar {
+                    if show_lib_first {
+                        out.insert(0, (true, libme));
+                    } else {
+                        out.push((true, libme));
+                    }
+                } else {
+                    debug!("not showing lib because it's similar to readme {}", out.len());
+                }
+            }
+        }
+        (!out.is_empty()).then_some(out)
     }
 
     pub(crate) fn has_no_readme_or_lib(&self) -> bool {
         self.ver.readme().is_none() && self.ver.lib_file_markdown().is_none()
     }
 
-    pub(crate) fn render_readme(&self, readme: &Readme) -> templates::Html<String> {
+    fn render_lib_intro(&self, markup: &Markup) -> templates::Html<String> {
+        let k = &self.ver;
+        let mut tmp = None;
+        let docs_url = k.docs_rs_url();
+        let base_url = docs_url.as_deref().map(|u| (u, u)).or_else(|| base_urls_fallback(k, &mut tmp));
+        let own_crate_name = Some(k.short_name());
+        let (html, warnings) = self.markup.page(&markup, &LinksContext {
+            base_url,
+            nofollow: self.nofollow_markup(),
+            own_crate_name,
+            link_own_crate_to_crates_io: true,
+            link_fixer: Some(&make_link_fixer(own_crate_name, base_url, Some(&|name| self.exists_check(name)))),
+        }, true, self.deadline);
+        if !warnings.is_empty() {
+            warn!("{} lib: {:?}", k.short_name(), warnings);
+        }
+        templates::Html(html)
+    }
+
+    fn render_readme(&self) -> Option<templates::Html<String>> {
         blocking::block_in_place("rr", move || {
         let k = &self.ver;
+        let readme = k.readme()?;
         let mut tmp = None;
         let base_url = readme.base_urls().or_else(|| base_urls_fallback(k, &mut tmp));
         log::debug!("readme base {base_url:?} of {}", k.short_name());
@@ -430,7 +456,7 @@ impl<'a> CratePage<'a> {
         if !warnings.is_empty() {
             warn!("{} readme: {:?}", k.short_name(), warnings);
         }
-        templates::Html(html)
+            Some(templates::Html(html))
         })
     }
 
@@ -1220,6 +1246,30 @@ fn virality_score(license: &str) -> u8 {
             }
         }).min()
     }).max().unwrap_or(0)
+}
+
+// lib and readme sometimes differ only by a heading or have a slightly older version of the text
+fn is_similar_or_redundant_text(base: &str, additional: &str) -> bool {
+    if additional.len() > base.len() * 2 {
+        return false;
+    }
+    let [base, additional] = [base, additional].map(|d| {
+        let mut chunks = HashSet::<u32>::default();
+        let mut prev = 0;
+        for chunk in d.as_bytes().split(|&c| c == b'\n' || c == b',' || c == b';' || c == 0x80 || c == b'<' || c == b'>') {
+            for c in chunk.chunks_exact(4) {
+                let v = u32::from_ne_bytes(c.try_into().unwrap());
+                chunks.insert(v ^ std::mem::replace(&mut prev, v));
+            }
+            if chunks.len() > 5000 {
+                break;
+            }
+        }
+        chunks
+    });
+    let additions = additional.difference(&base).count();
+    debug!("similarity {additions}; len=({}, {})", base.len(), additional.len());
+    additions <= 10.min(base.len()/2).max(base.len()/32)
 }
 
 #[test]

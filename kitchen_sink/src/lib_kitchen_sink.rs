@@ -658,7 +658,7 @@ impl KitchenSink {
                 continue;
             }
             for k in &categories {
-                debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}'");
+                debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}' {line}");
             }
             match out.entry(crate_name.into()) {
                 Occupied(mut e) => {
@@ -3121,16 +3121,18 @@ impl KitchenSink {
 
         let renderer = render_readme::Renderer::new(None);
 
-        let mut readme_sections = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
+        let mut readme_by_section = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
         let mut lib_text = source_data.lib_file.as_ref().map(|rs| {
             let lines = rs.lines().filter_map(|l| l.strip_prefix("//!")).join("\n");
             renderer.visible_text_by_section(&Markup::Markdown(lines))
         }).unwrap_or_default();
-        readme_sections.append(&mut lib_text);
+
+        lib_text.append(&mut readme_by_section);
+        std::mem::swap(&mut readme_by_section, &mut lib_text);
 
         let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::auto_keywords_for_package(&KeywordsInputs {
             manifest: &manifest,
-            readme_by_section: &readme_sections,
+            readme_by_section: &readme_by_section,
             github_description: source_data.github_description.as_deref(),
             github_keywords: source_data.github_keywords.as_deref(),
             repo_relevance: if parent_origin.is_some() { 0.3 } else { 0.6 }, // github topics are spammy
