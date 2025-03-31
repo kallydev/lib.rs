@@ -173,9 +173,9 @@ fn run() -> anyhow::Result<()> {
 
     rt.block_on(SpawnAbortOnDrop(rt.spawn(async move {
         is_send(main_indexing_loop(r, c, tx, repos, search_only, everything)).await;
-        if stopped() {return;}
-        index_thread.await.unwrap().unwrap();
-    })))?;
+        if stopped() {return Ok(());}
+        index_thread.await?
+    })))??;
 
     stop();
     let _ = async_cleanup_thread.join();

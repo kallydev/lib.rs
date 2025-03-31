@@ -9,6 +9,9 @@
     <meta name=color-scheme value="light dark">
     <title>@props.title // Lib.rs</title>
     <meta name="twitter:title" content="@props.title">
+    @if let Some(ref item_name) = props.item_name {
+      <meta property="og:title" content="@item_name">
+    }
 
     <link crossorigin=anonymous rel=preload as=font href="/fira/va9B4kDNxMZdWfMOD5VnLK3eRhf6Xl7Glw.woff2">
     <link crossorigin=anonymous rel=preload as=font href="/fira/va9B4kDNxMZdWfMOD5VnPKreRhf6Xl7Glw.woff2">
@@ -40,6 +43,7 @@
     <link crossorigin=anonymous rel=icon href="/favicon.png" type=image/png sizes=32x32>
     <link crossorigin=anonymous rel=mask-icon href="/logo.svg">
     <meta name=theme-color content="#aaaaaa">
+    <meta name=theme-color content="#353746" media="(prefers-color-scheme: dark)">
 
     @if let Some(ref url) = props.canonical {
       <meta property="og:url" content="@url">
@@ -49,37 +53,34 @@
       <link rel=alternate href="@alt" @if let Some(ty) = props.alternate_type { type="@ty" }>
       <link rel="og:see_also" href="@alt">
     }
-    @if let Some(ref item_name) = props.item_name {
-      <meta property="og:title" content="@item_name">
-    }
     @if let Some(ref desc) = props.item_description {
       <meta property="og:description" content="@desc">
     }
     @if let Some(ref desc) = props.description {
       <meta name=description content="@desc">
     }
+    @if let Some(ref k) = props.keywords {
+      <meta name=keywords content="@k">
+    }
     @if let Some(ref d) = props.created {
       <meta name="date.created" content="@d">
       <meta name="article:published_time" content="@d">
     }
-    @if let Some(ref k) = props.keywords {
-      <meta name=keywords content="@k">
-    }
     <meta property="og:type" content=@props.og_type.unwrap_or("website")>
     @if let Some(ref u) = props.username {
       <meta name=profile:username content="@u">
-    }
-    <meta property="og:determiner" content="">
-    <meta property="og:site_name" content="Lib.rs">
-    @if let Some(cat) = &props.og_section {
-      <meta property="og:article:section" content="@cat">
-      <meta property="og:article:tag" content="@cat">
     }
     @if let Some(ref a) = props.author {
       <meta name="article:author" content="@a">
     }
     @for handle in &props.fediverse_creators {
       <meta name="fediverse:creator" content="@handle">
+    }
+    <meta property="og:determiner" content="">
+    <meta property="og:site_name" content="Lib.rs">
+    @if let Some(cat) = &props.og_section {
+      <meta property="og:article:section" content="@cat">
+      <meta property="og:article:tag" content="@cat">
     }
     @if props.search_meta {
       <link title="Lib.rs" type="application/opensearchdescription+xml" rel=search href="@props.url_prefix()/opensearch.xml">

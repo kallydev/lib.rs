@@ -547,7 +547,7 @@ impl Index {
         let set: Result<_,_> = all_enabled_dependencies.into_values().filter_map(|(mut default_features, crate_name, requirement, mut all_features)| {
             let crate_name_lc = &*crate_name.as_ascii_lowercase();
             let Some(krate) = indexed_crates.get(crate_name_lc) else {
-                log::warn!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version());
+                log::info!("{}@{} depends on missing crate {crate_name_lc} (@{requirement})", ver.name(), ver.version());
                 return None;
             };
             let req = VersionReq::parse(requirement)
