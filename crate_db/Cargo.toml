@@ -17,6 +17,7 @@ rich_crate = { path = "../rich_crate" }
 feat_extractor = { path = "../feat_extractor" }
 categories = { path = "../categories" }
 blocking = { path = "../blocking" }
+itertools.workspace = true
 util = { path = "../util" }
 chrono = { workspace = true }
 parking_lot = "0.12.1"

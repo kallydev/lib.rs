@@ -683,7 +683,7 @@ async fn latest_version_matching_requirement(req: &str, deadline: Instant, kitch
 fn comma_list_escaped(items: impl Iterator<Item = impl std::fmt::Display>) -> String {
     let mut res = items.take(5).map(|c| {
         format!("\"{}\"", markdown_escape_code(c.to_string()))
-    }).collect::<Vec<_>>().join(", ");
+    }).join(", ");
     if res.is_empty() {
         res.push_str("\"…\"");
     }

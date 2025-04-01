@@ -1,6 +1,7 @@
 use util::FxHashMap as HashMap;
 use chrono::prelude::*;
 use feat_extractor::stopwords::{COND_STOPWORDS, KEYWORD_STOPWORDS as STOPWORDS};
+use itertools::Itertools;
 use log::{debug, error, info, warn};
 use rich_crate::{CrateOwner, CrateVersionSourceData, Manifest, ManifestExt, Markup, Origin, Readme, Repo, RichCrate};
 use rusqlite::*;
@@ -242,7 +243,7 @@ impl CrateDb {
             if !had_explicit_categories {
                 let mut tmp = insert_keyword.keywords.iter().collect::<Vec<_>>();
                 tmp.sort_unstable_by(|a, b| b.1.partial_cmp(a.1).unwrap_or(std::cmp::Ordering::Equal));
-                let _ = write!(&mut out, " #{}", tmp.into_iter().take(10).map(|(k, _)| k.as_str()).collect::<Vec<_>>().join(" #"));
+                let _ = write!(&mut out, " #{}", tmp.into_iter().take(10).map(|(k, _)| k.as_str()).format(" #"));
             }
 
             for &CategoryCandidate {rank_weight, category_relevance, ref slug, explicit} in &categories {

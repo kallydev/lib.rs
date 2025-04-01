@@ -1,3 +1,4 @@
+use itertools::Itertools;
 use cargo_toml::{Manifest, Package};
 use deunicode::deunicode_char;
 use libflate::{deflate, gzip};
@@ -524,7 +525,7 @@ impl Collector {
 
     fn finish(mut self) -> Result<CrateFilesSummary, UnarchiverError> {
         let Some(mut manifest) = self.manifest else {
-            return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", ")));
+            return Err(UnarchiverError::TomlNotFound(self.files.iter().map(|p| p.display()).join(", ")));
         };
 
         manifest.complete_from_abstract_filesystem::<(), _>(FilesFs(&self.files), None)?;

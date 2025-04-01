@@ -1,5 +1,6 @@
 use crate::dockerize::Line;
 use crate_db::builddb::{Compat, RustcMinorVersion};
+use itertools::Itertools;
 use kitchen_sink::SemVer;
 use log::{debug, error, info, warn};
 use regex::Regex;
@@ -1256,7 +1257,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                             _ => {},
                         }
                         Some(format!("{name}@{ver}: {reason}"))
-                    }).collect::<Vec<_>>().join("\n"))
+                    }).join("\n"))
                 };
                 self.insert(None, top_level_crate_name.to_owned(), top_level_crate_ver.clone(), compat, reason);
             } else {
@@ -1363,7 +1364,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                 _ => {},
             }
             Some(format!("{name}@{ver}: {reason}?? ({top_level_crate_name} c={some_deps_certainly_broken})"))
-        }).collect::<Vec<_>>().join("\n");
+        }).join("\n");
         self.using_minimal_versions = false; // keep the final failure anyway, because the fallback to minimal-versions happens on error
         self.insert(None, top_level_crate_name.to_owned(), top_level_crate_ver, if some_deps_certainly_broken { Compat::BrokenDepsLikely } else { Compat::BrokenDeps }, reason);
     }

@@ -1,6 +1,7 @@
 #![allow(clippy::type_complexity)]
 #![allow(clippy::unreadable_literal)]
 
+use itertools::Itertools;
 use crate::CATEGORIES;
 use log::{debug, trace};
 use std::collections::BTreeMap;
@@ -2188,7 +2189,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         };
         trace!("matched rule {}:{} *{match_relevance:0.1}",
             match cond { Cond::All(_) => "all", Cond::NotAny(_) => "not", Cond::Any(_) => "any" },
-            match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|&k| keywords.contains_key(k)).collect::<Vec<_>>().join(","), Cond::NotAny(r) => r.join("~") });
+            match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|&k| keywords.contains_key(k)).join(","), Cond::NotAny(r) => r.join("~") });
 
         for &(slug, mul, add) in *actions {
             debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);

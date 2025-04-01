@@ -1,3 +1,4 @@
+use itertools::Itertools;
 use quick_error::quick_error;
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -134,7 +135,7 @@ impl Categories {
                 }
 
                 // bad syntax! Fix!
-                let slug = s.as_ascii_lowercase().split(':').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("::");
+                let slug = s.as_ascii_lowercase().split(':').filter(|s| !s.is_empty()).join("::");
                 if slug.is_empty() {
                     return None;
                 }

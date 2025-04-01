@@ -27,6 +27,7 @@ sha1 = "0.10.6"
 crossbeam-channel = "0.5.14"
 gix-submodule = "0.15"
 gix-config = "0.41"
+itertools.workspace = true
 rustc-hash = "2.0"
 repo_url = { version = "0.3.3", path = "../repo_url" }
 similar = "2.6.0"

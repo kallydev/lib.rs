@@ -13,6 +13,7 @@ use cap::Cap;
 use categories::{CATEGORIES, Category};
 use chrono::prelude::*;
 use futures::future::{Future, FutureExt, try_join_all};
+use itertools::Itertools;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::{ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop, running, stop, stopped};
 use locale::Numeric;
@@ -560,7 +561,7 @@ fn path_to_rawtext(path: &str) -> Cow<'_, str> {
 fn query_from_rawtext(rawtext: &str) -> String {
     rawtext.split(|c: char| !c.is_alphanumeric())
         .filter(|&p| !p.is_empty() && p != "crate" && p != "crates" && p != "lib" && p != "gh" && p != "lab")
-        .take(10).collect::<Vec<_>>().join(" ")
+        .take(10).join(" ")
 }
 
 async fn render_404_page(state: &AServerState, path: &str, item_name: &str) -> Result<HttpResponse, ServerError> {
@@ -1462,7 +1463,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                     },
                     Err(e) => {
                         should_purge_now = false;
-                        error!("Refresh err: {} {}", e.chain().map(|e| e.to_string()).collect::<Vec<_>>().join("; "), cache_file.display());
+                        error!("Refresh err: {} {}", e.chain().format("; "), cache_file.display());
                     },
                 }
             } else {
