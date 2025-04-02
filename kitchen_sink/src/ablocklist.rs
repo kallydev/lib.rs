@@ -106,7 +106,7 @@ impl ABlockList {
         let mut out = HashMap::default();
         let mut out_ids = HashMap::default();
         for (n, l) in list.lines().enumerate() {
-            let line = l.trim();
+            let line = l.trim_ascii();
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
@@ -134,15 +134,15 @@ impl ABlockList {
 
     fn parse_line(line: &str) -> Option<((SmolStr, Option<u32>), ABlockReason)> {
         let mut parts = line.splitn(4, ',');
-        let mut username = parts.next()?.trim();
+        let mut username = parts.next()?.trim_ascii();
         let mut id = None;
         if let Some((u, id_str)) = username.split_once(':') {
             username = u;
             id = id_str.parse().ok();
         }
-        let kind = parts.next()?.trim();
-        let url = parts.next()?.trim();
-        let reason = parts.next()?.trim();
+        let kind = parts.next()?.trim_ascii();
+        let url = parts.next()?.trim_ascii();
+        let reason = parts.next()?.trim_ascii();
 
         let b = match kind {
             "b" => ABlockReason::Banned(reason.into()),

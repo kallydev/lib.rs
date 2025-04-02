@@ -122,7 +122,7 @@ impl Categories {
         let mut cats = cats.iter().enumerate()
         .filter_map(|(idx, orig_name)| {
             let orig_name = orig_name.as_str();
-            let s = orig_name.trim().trim_matches(':');
+            let s = orig_name.trim_ascii().trim_matches(':');
             let mut chars = s.chars().peekable();
             while let Some(cur) = chars.next() {
                 // look for a:b instead of a::b

@@ -206,7 +206,7 @@ struct MarkupProps {
 fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
     match node.data {
         NodeData::Text { ref contents } => {
-            let len = contents.borrow().trim().len();
+            let len = contents.borrow().trim_ascii().len();
             if len > 0 {
                 if in_code {
                     props.code_len += len + 1; // +1 to account for separators that were trimmed

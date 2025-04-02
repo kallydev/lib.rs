@@ -653,7 +653,7 @@ impl KitchenSink {
                 continue;
             }
             let mut categories: Vec<_> = parts.next().expect("overrides broken").split(',')
-                .map(|s| s.trim()).filter(|s| !s.is_empty()).map(From::from).collect();
+                .map(|s| s.trim_ascii()).filter(|s| !s.is_empty()).map(From::from).collect();
             if categories.is_empty() {
                 continue;
             }
@@ -5589,7 +5589,7 @@ impl Rustacean {
     #[must_use]
     #[inline(never)]
     pub fn mastodon(&self) -> Option<(String, &str)> {
-        let handle = self.mastodon.as_ref()?.trim();
+        let handle = self.mastodon.as_ref()?.trim_ascii();
         let (username, host) = handle.trim_start_matches('@').split_once('@')?;
 
         Some((format!("https://{host}/@{username}"), handle))

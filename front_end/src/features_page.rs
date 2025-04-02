@@ -84,7 +84,7 @@ impl<'a> DepMetaKindExtra<'a> {
         if !self.comment.is_empty() {
             return;
         }
-        let trimmed_comment = comment.trim();
+        let trimmed_comment = comment.trim_ascii();
         if trimmed_comment == key || trimmed_comment == self.crate_name {
             return;
         }
@@ -109,7 +109,7 @@ impl<'a> FeatExtra<'a> {
             return;
         }
         // skip trivial repetition
-        let trimmed_comment = comment.trim();
+        let trimmed_comment = comment.trim_ascii();
         // TODO: check against target package name too
         if trimmed_comment == self.f.key || self.f.enables_deps.contains_key(trimmed_comment) || self.f.enables_features.contains(trimmed_comment) {
             return;

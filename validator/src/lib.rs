@@ -215,7 +215,7 @@ fn find_most_recent_release<'a>(versions: &'a [(SemVer, &CrateVersion)], pre: bo
 async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink) {
     let mut lax_dep_warned = false;
     for richdep in dependencies {
-        let req_str = richdep.dep.req().trim();
+        let req_str = richdep.dep.req().trim_ascii();
         let origin = richdep.origin();
         if req_str == "*" || !richdep.dep.is_crates_io() {
             warnings.insert(Warning::BadRequirement(origin, req_str.into()));

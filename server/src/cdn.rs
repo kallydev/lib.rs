@@ -63,7 +63,7 @@ mod tests {
     #[tokio::test]
     async fn purge_test() {
         let c = env::var("CRATE_CDN_CREDENTIALS").ok().as_ref()
-            .and_then(|c| c.trim().split_once(' ')).map(|(a,b)| Cdn::new(a, b)).transpose().unwrap();
+            .and_then(|c| c.trim_ascii().split_once(' ')).map(|(a,b)| Cdn::new(a, b)).transpose().unwrap();
         let Some(cdn) = c else { return };
         cdn.purge(&["https://lib.rs/new".into()]).await.unwrap();
     }

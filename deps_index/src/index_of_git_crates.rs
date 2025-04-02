@@ -12,7 +12,7 @@ impl LocalGitCratesIndex {
         let path = dir.join("git_crates.txt");
         let index = if path.exists() {
             match fs::read_to_string(&path) {
-                Ok(file) => file.split('\n').map(|s| s.trim()).filter(|s| !s.is_empty()).map(Origin::from_str).collect(),
+                Ok(file) => file.split('\n').map(|s| s.trim_ascii()).filter(|s| !s.is_empty()).map(Origin::from_str).collect(),
                 Err(e) => return Err(DepsErr::LocalGitIndexFile(path, e.to_string())),
             }
         } else {

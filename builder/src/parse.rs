@@ -883,7 +883,7 @@ impl ErrLogParser {
     }
 
 fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, String> {
-    let stdout = stdout.trim();
+    let stdout = stdout.trim_ascii();
     if stdout.is_empty() {
         return Err("no input".into());
     }
