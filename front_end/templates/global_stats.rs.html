@@ -66,6 +66,8 @@
 
             <h2 id="downloads-growth">Growth of the crates.io registry</h2>
 
+            <figure class="wide">
+                <div>
             <svg viewBox="0 -5 1030 116" width=1040 height=116 style="width:100%; margin: 1em auto 0">
                 <title>Download history of all crates since 2015</title>
                 @for y in (0..stats.max_downloads_per_week).step_by(stats.dl_grid_line_every as _) {
@@ -91,7 +93,9 @@
                     x="@round2((x + 26_u32.saturating_sub(stats.start_week_offset)) as f32 / (dl_by_week.len() as f32 / 1000.))">@(x / 52 + 2015)</text>
                 }
             </svg>
-            <p class=legend>Daily downloads since Rust 1.0, 7-day average</p>
+                </div>
+            <figcaption><p class=legend>Daily downloads since Rust 1.0, 7-day average</p></figcaption>
+            </figure>
 
             <p>Crate downloads are growing at a rate of
             @GlobalStats::relative_increase((stats.dl_per_day_this_year.0 + stats.dl_per_day_this_year.1, stats.dl_per_day_last_year.0 + stats.dl_per_day_last_year.1)) per year.</p>
