@@ -165,6 +165,20 @@ pub fn crate_name_fuzzy_eq(a: &str, b: &str) -> bool {
     ).all(|x| x.both().is_some_and(|(a, b)| a.eq_ignore_ascii_case(&b)))
 }
 
+#[must_use]
+pub fn crate_name_trim_common_suffixes(mut name: &str) -> &str {
+    if let Some((rest, "rs" | "cli" | "rust")) = name.rsplit_once(['-', '_']) {
+        name = rest;
+    }
+    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys")) = name.rsplit_once(['-', '_']) {
+        name = rest;
+    }
+    if let Some(("rust" | "cargo", rest)) = name.split_once(['-', '_']) {
+        name = rest;
+    }
+    name
+}
+
 #[inline(always)]
 #[must_use]
 pub fn smol_fmt_write(args: Arguments<'_>) -> SmolStr {

@@ -5457,18 +5457,8 @@ fn not_a_personal_login(login: &str) -> bool {
 }
 
 /// foo & libfoo-sys && cargo-foo && rust-foo
-fn crate_name_namespace_prefix(mut name: &str) -> &str {
-    if let Some((rest, "derive" | "impl" | "core" | "internal" | "sys")) = name.rsplit_once(['-', '_']) {
-        name = rest;
-    }
-    if let Some(("rust" | "cargo", rest)) = name.split_once(['-', '_']) {
-        name = rest;
-    }
-    if let Some((rest, "rs" | "cli" | "rust")) = name.rsplit_once(['-', '_']) {
-        name = rest;
-    }
-
-    name
+fn crate_name_namespace_prefix(name: &str) -> &str {
+    util::crate_name_trim_common_suffixes(name)
         .trim_start_matches("lib")
         .split(['_', '-']).find(|&n| n.len() > 1)
         .unwrap_or(name)
