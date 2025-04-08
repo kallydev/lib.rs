@@ -180,6 +180,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 // must reload subscriber to avoid holding a reference to the old db after crates reload
                 let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
                 for _ in 0..30 {
+                    let _ = state.background_job.acquire().await;
                     let Ok(mut batch) = subscriber.next_batch(batch_size.max(1)).await else { batch_size /= 2; break; };
                     debug!("Got events from the log {:?}", batch);
                     batch.allow_auto_ack(false);
