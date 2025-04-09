@@ -4125,8 +4125,11 @@ impl KitchenSink {
         }
         let Some(repo) = k.repository() else { return Ok(false) };
 
-        if self.repo_comparison_report_for_crate(k.short_name(), k.version()).is_some_and(|r| r.result().all_files_verified) {
-            return Ok(true);
+        if let Some(report) = self.repo_comparison_report_for_crate(k.short_name(), k.version()) {
+            if report.result().all_files_verified {
+                debug!("found all-ok git check {report:?} for {}", k.short_name());
+                return Ok(true);
+            }
         }
 
         if let Ok(Some(_)) = self.crate_db.path_in_repo(repo, k.short_name()) {
@@ -4138,12 +4141,13 @@ impl KitchenSink {
         // can't use the URL, because the URL could be using an old username.
         // can't support gitlab or others, because crates-io logins are GH-only.
         let owners = self.crate_owners(k.origin(), CrateOwners::Strict).await?;
-        let Some(repo) = Box::pin(self.github_repo(repo)).await? else { return Ok(false) };
+        let Some(gh_repo) = Box::pin(self.github_repo(repo)).await? else { return Ok(false) };
 
-        if let Some(repo_owner_id) = repo.owner.as_ref().and_then(|o| o.id) {
+        if let Some(repo_owner_id) = gh_repo.owner.as_ref().and_then(|o| o.id) {
             if owners.iter()
                 .filter_map(|o| o.github_id)
                 .any(|gh_id| gh_id == repo_owner_id) {
+                    debug!("owner of {gh_repo:?} is in {owners:?} so {repo:?} is verified");
                     return Ok(true);
                 }
             // Owner may belong to an org, which owns the repo. That's close enough for link verification.
@@ -4151,6 +4155,7 @@ impl KitchenSink {
                 if let Ok(Some(orgs)) = self.user_github_orgs(login).await {
                     for org_id in orgs.iter().filter_map(|o| o.id) {
                         if org_id == repo_owner_id {
+                            debug!("owner of {gh_repo:?} matches {orgs:?}; so {repo:?} is verified");
                             return Ok(true);
                         }
                     }

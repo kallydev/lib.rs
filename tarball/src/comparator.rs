@@ -609,14 +609,13 @@ impl Report {
         let fatal_errors = self.issues.iter().any(|i| i.is_fatal());
         let cargo_lock_skipped = self.issues.iter().any(|i| matches!(i, Issue::NotFoundInRepo(p) if p.as_os_str() == "Cargo.lock"));
 
-        let unclear_vcs_info = self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo| Issue::PackageNotFoundAtKnownPath | Issue::NoPathInPackage));
-        let has_a_good_tag = self.repos_used.first().is_some_and(|r| r.tag.is_some()) && !unclear_vcs_info && !self.issues.iter().any(|i| matches!(i, Issue::NoMatchingTagForVer(_) | Issue::NoMatchingTagForSha{..} | Issue::TooManyErrors));
+        let unclear_vcs_info = self.issues.iter().any(|i| matches!(i, Issue::UsedHeadCommitAsFallback | Issue::SearchedRepoForCommit | Issue::SearchedRepoForReleases | Issue::PathInRepoNotDiscovered | Issue::PackageNotFoundInRepo| Issue::PackageNotFoundAtKnownPath | Issue::NoPathInPackage | Issue::TagWrongSha(_)));
+        let has_a_good_tag = !unclear_vcs_info && self.repos_used.first().is_some_and(|r| r.tag.is_some()) && !self.issues.iter().any(|i| matches!(i, Issue::NoMatchingTagForVer(_) | Issue::NoMatchingTagForSha{..} | Issue::TagWrongSha(_) | Issue::TooManyErrors));
 
-        let all_files_verified = !fatal_errors && self.verified_files > 0 && if self.version < 15 {
-            self.skipped_files <= 3 && (self.tried_files == self.verified_files || (cargo_lock_skipped && self.tried_files == self.verified_files + 1))
-        } else {
-            self.tried_files == self.verified_files + self.skipped_files
-        };
+        // github has a vulnerability of adding fork/PR commits to the repo, which can be used to fake being in the repo
+        let used_accessible_commit = has_a_good_tag || self.repos_used.first().is_some_and(|r| r.reachable_from.is_some()) && !self.issues.iter().any(|i| matches!(i, Issue::ShaNotInHeadBranch(_)));
+
+        let all_files_verified = !fatal_errors && used_accessible_commit && self.verified_files > 0 && self.tried_files == self.verified_files + self.skipped_files;
 
         ReportResult { all_files_verified, unclear_vcs_info, has_a_good_tag, cargo_lock_skipped }
     }
@@ -1098,7 +1097,7 @@ impl<'a> Comparator<'a> {
 
         let tag = refs.into_iter().find(|(.., commit_id)| commit_id == &sha1).map(|(_, tag_name, _)| tag_name.into());
         // if there's a nice tag, check if it's in the main branch
-        if tag.is_some() && reachable_from.is_none() {
+        if (!tags_match_sha1 || tag.is_some()) && reachable_from.is_none() {
             info!("got a nice tag {tag:?}, so will check if it's in the main branch");
             match history_iterator_from_head(&git_repo, &mut remote, stop) {
                 Ok((start_oid, h)) => {
