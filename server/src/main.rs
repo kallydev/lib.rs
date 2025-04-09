@@ -414,7 +414,7 @@ async fn handle_crates_rs_redir(req: HttpRequest) -> Result<HttpResponse, Server
 async fn handle_maintainer_form(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = req.query_string().trim_start_matches('?');
     if let Some(u) = query.strip_prefix("username=") {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{u}/dash"))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(u)))).finish());
     }
 
     let mut page = Vec::with_capacity(5000);
@@ -689,8 +689,12 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
 async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
-    let rest = inf.query("rest");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/{rest}"))).finish()
+    let mut rest = urlencoding::encode(inf.query("rest"));
+    if let Cow::Owned(_) = rest {
+        // match_info() performs partial decoding, which is annoying
+        rest = rest.replace("%25", "%").into();
+    }
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/{rest}"))).finish()
 }
 
 async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
@@ -728,17 +732,17 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
 async fn handle_crate_reverse_dependencies_redir(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("crate");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{rest}/rev"))).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/crates/{}/rev", Encoded(rest)))).finish()
 }
 
 async fn handle_author_redirect(req: HttpRequest) -> HttpResponse {
     let inf = req.match_info();
     let rest = inf.query("author");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/~{rest}"))).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/~{}", Encoded(rest)))).finish()
 }
 
 async fn handle_game_redirect(_: HttpRequest) -> HttpResponse {
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/game-development")).finish()
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "https://lib.rs/game-development")).finish()
 }
 
 async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -749,6 +753,7 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
     };
 
     if !state.crates.load().crate_exists(&origin) {
+        // this allows only github/gitlab, so it's not a complete open redirect
         let (repo, _) = origin.into_repo().expect("repohost");
         let url = repo.canonical_http_url("", None);
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish());
@@ -958,7 +963,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     debug!("author page for {login:?}");
     if !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect()
-            .insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login))))
+            .insert_header((header::LOCATION, format!("https://lib.rs/~{}", Encoded(&aut.github.login))))
             .finish());
     }
 
@@ -1030,7 +1035,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
         Ok(aut) => aut,
         Err(e) => {
             if let Some(gh) = author_by_crate_name(login, state).await {
-                return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
+                return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("https://lib.rs/~{}/dash", Encoded(gh)))).finish());
             }
             debug!("user fetch {} failed: {}", login, e);
             return render_404_page(state, login, "user").await;
@@ -1038,13 +1043,13 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     };
     if !atom_feed && !aut.github.login.eq_ignore_ascii_case(login) {
         return Ok(HttpResponse::PermanentRedirect()
-            .insert_header((header::LOCATION, format!("/~{}/dash", Encoded(&aut.github.login))))
+            .insert_header((header::LOCATION, format!("https://lib.rs/~{}/dash", Encoded(&aut.github.login))))
             .finish());
     }
 
     let crates = state.crates.load();
     if crates.crates_io_login_on_blocklist(&aut.github.login, Some(aut.github.id)).is_some() {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(login)))).finish());
+        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("https://lib.rs/~{}", Encoded(login)))).finish());
     }
 
     let aut2 = aut.clone();
@@ -1053,10 +1058,10 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
 
     if rows.is_empty() {
         if let Some(gh) = author_by_crate_name(login, state).await {
-            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}/dash", Encoded(gh)))).finish());
+            return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("https://lib.rs/~{}/dash", Encoded(gh)))).finish());
         }
         return Ok(HttpResponse::TemporaryRedirect()
-            .insert_header((header::LOCATION, format!("/~{}", Encoded(&aut.github.login))))
+            .insert_header((header::LOCATION, format!("https://lib.rs/~{}", Encoded(&aut.github.login))))
             .finish());
     }
 
@@ -1195,7 +1200,7 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
 
 async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
     let c = req.match_info().query("crate");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/crates/{}/audit", Encoded(c)))).body(())
+    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/crates/{}/audit", Encoded(c)))).body(())
 }
 
 async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1592,12 +1597,12 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let query = query.as_ascii_lowercase();
     let norm = state.index.normalize_keyword(&query);
     if norm != query {
-        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("/keywords/{norm}"))).finish());
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
     }
 
     // keywords equal categories should be categories
     if find_category(norm.split('/')).is_some() {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("/{norm}"))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
     }
 
     let query = query.into_owned();
