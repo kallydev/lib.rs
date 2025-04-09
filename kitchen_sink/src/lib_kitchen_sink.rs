@@ -3854,16 +3854,24 @@ impl KitchenSink {
         // dependencies are not enough to establish relationship, because they're uni-directional,
         // and neither parent nor child may want false association
 
-        for parent_origin in parent_origins {
-            let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
-            if parent.is_yanked() || parent.is_hidden() {
-                continue;
-            }
-            if Box::pin(self.are_namespace_related(&parent, child)).await.ok()?.is_some() {
-                return Some(parent);
-            }
-        }
-        None
+        futures::stream::iter(parent_origins)
+            .map(async |parent_origin| {
+                let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
+                if parent.is_yanked() {
+                    return None;
+                }
+                let score = self.are_namespace_related(&parent, child).await.ok()??;
+                Some((score, parent))
+            })
+            .buffer_unordered(3)
+            .fold((0., None), async |best, res| {
+                if let Some((score, parent)) = res {
+                    if score > best.0 {
+                        return (score, Some(parent))
+                    }
+                }
+                best
+            }).await.1
     }
 
     /// Do these crate belong to the same project? (what would have been a namespace)
@@ -3913,10 +3921,12 @@ impl KitchenSink {
         let (common, max_owners) = self.common_real_owners(a.origin(), b.origin()).await.kontext("Can't fetch owners of crates to compare them")?;
         if common > 0 {
             debug!("{} and {} are related {common}/{max_owners} owners", a.short_name(), b.short_name());
-            return Ok(Some((common + 1) as f32 / (max_owners + 1) as f32 * commonalities_frac));
+            let score = (common + 1) as f32 / (max_owners + 1) as f32 * commonalities_frac;
+            return Ok(Some(score));
         }
         // they're related if have same repo owner, but make sure the repo url isn't fake
-        if have_same_repo_owner && self.has_verified_repository_link(a).await.unwrap_or(false) && self.has_verified_repository_link(b).await.unwrap_or(false) {
+        let (link_a, link_b) = futures::join!(self.has_verified_repository_link(a), self.has_verified_repository_link(b));
+        if have_same_repo_owner && link_a.unwrap_or(false) && link_b.unwrap_or(false) {
             debug!("{} and {} are related not by owners, but by repo {} + {commonalities}", a.short_name(), b.short_name(), a_repo_owner.unwrap());
             return Ok(Some(0.1 * commonalities_frac));
         }
