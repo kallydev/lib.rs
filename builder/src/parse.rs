@@ -8,7 +8,7 @@ use serde::Deserialize;
 use std::collections::VecDeque;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
-pub(crate) const DIVIDER: &str = "---XBdt28898ziaQZZMWcSsHXz2---";
+pub(crate) const DIVIDER: &str = "---XBdt21928ziaQZZMWcSsHXz2---";
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct CompilerMessageInner {
@@ -835,6 +835,7 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (84, "unsafe_cell_from_mut"),
 (85, "async_closure"),
 (85, "build_hasher_default_const_new"),
+(85, "c_string_from_str"),
 (85, "io_error_crosses_devices"),
 (85, "io_error_quota_exceeded"),
 (85, "noop_waker"),
@@ -847,6 +848,31 @@ const RUSTC_FEATURES_STABLE_SINCE: &[(u16, &str)] = &[
 (86, "non_zero_count_ones"),
 (86, "once_wait"),
 (86, "vec_pop_if"),
+(87, "anonymous_pipe"),
+(87, "box_uninit_write"),
+(87, "extract_if"),
+(87, "inherent_str_constructors"),
+(87, "integer_sign_cast"),
+(87, "io_error_invalid_filename"),
+(87, "num_midpoint_signed"),
+(87, "os_str_display"),
+(87, "ptr_sub_ptr"),
+(87, "slice_take"),
+(87, "string_extend_from_within"),
+(87, "try_from_vec_u8_for_string"),
+(87, "unbounded_shifts"),
+(87, "unsigned_is_multiple_of"),
+(88, "cell_update"),
+(88, "c_str_module"),
+(88, "hash_extract_if"),
+(88, "naked_functions"),
+(88, "proc_macro_span_file"),
+(88, "proc_macro_span_location"),
+(88, "raw_ptr_default"),
+(88, "select_unpredictable"),
+(88, "slice_as_chunks"),
+(89, "avx512_target_feature"),
+(89, "stdarch_loongarch_feature"),
 ];
 
 #[derive(Default)]
@@ -1457,17 +1483,17 @@ fn parse_test() {
     let out = r##"
 
 garbage
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 CHECKING 1.37.0 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-a0e1c737778cdd0d.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018","doctest":true},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-f9ac6cbd40409fbe.rmeta"],"executable":null,"fresh":false}
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 CHECKING 1.34.2 wat 6.7.8
 
 {"reason":"compiler-artifact","package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","target":{"kind":["proc-macro"],"crate_types":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libproc_vector2d-9470d66afa730e34.so"],"executable":null,"fresh":false}
 {"reason":"compiler-artifact","package_id":"vector2d 2.2.0 (path+file:///crate)","target":{"kind":["lib"],"crate_types":["lib"],"name":"vector2d","src_path":"/crate/src/lib.rs","edition":"2018"},"profile":{"opt_level":"0","debuginfo":2,"debug_assertions":true,"overflow_checks":true,"test":false},"features":[],"filenames":["/tmp/cargo-target-dir/debug/deps/libvector2d-59c2022ebc0120a6.rmeta"],"executable":null,"fresh":false}
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 
 {"message":{"children":[],"code":null,"level":"error","message":"function-like proc macros are currently unstable (see issue #38356)","rendered":"error: function-like proc macros are currently unstable (see issue #38356)\n --> /usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs:4:1\n  |\n4 | #[proc_macro]\n  | ^^^^^^^^^^^^^\n\n","spans":[{"byte_end":68,"byte_start":55,"column_end":14,"column_start":1,"expansion":null,"file_name":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs","is_primary":true,"label":null,"line_end":4,"line_start":4,"suggested_replacement":null,"text":[{"highlight_end":14,"highlight_start":1,"text":"#[proc_macro]"}]}]},"package_id":"proc_vector2d 1.0.2 (registry+https://github.com/rust-lang/crates.io-index)","reason":"compiler-message","target":{"crate_types":["proc-macro"],"kind":["proc-macro"],"name":"proc_vector2d","src_path":"/usr/local/cargo/registry/src/-18c1fa267ed022ff/proc_vector2d-1.0.2/src/lib.rs"}}
@@ -1477,7 +1503,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 "##;
 
     let err = r##"WARNING: Your kernel does not support swap limit capabilities or the cgroup is not mounted. Memory limited without swap.
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 + rustup show
 + cargo check --locked --message-format=json
    Compiling proc_vector2d v1.0.2
@@ -1487,7 +1513,7 @@ CHECKING 1.24.1 toplevelcrate 1.0.1-testcrate
 real    0m1.413s
 user    0m0.880s
 sys 0m0.376s
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 + rustup default 1.34.2
 info: using existing install for '1.34.2-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
@@ -1500,7 +1526,7 @@ info: default toolchain set to '1.34.2-x86_64-unknown-linux-gnu'
 real    0m1.660s
 user    0m1.060s
 sys 0m0.412s
----XBdt28898ziaQZZMWcSsHXz2---
+---XBdt21928ziaQZZMWcSsHXz2---
 + rustup default 1.24.1
 info: using existing install for '1.24.1-x86_64-unknown-linux-gnu'
 info: default toolchain set to '1.24.1-x86_64-unknown-linux-gnu'
