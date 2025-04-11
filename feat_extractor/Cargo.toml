@@ -11,11 +11,12 @@ doctest = false
 [dependencies]
 rich_crate = { path = "../rich_crate" }
 categories = { path = "../categories" }
+deunicode.workspace = true
 semver = "1.0.14"
 regex = { workspace = true }
 blake3 = "1.5.3"
 log = "0.4.22"
-itertools = "0.14.0"
+itertools.workspace = true
 synscrape = { path = "../synscrape" }
 util = { path = "../util" }
 heck.workspace = true

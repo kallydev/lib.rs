@@ -3147,7 +3147,13 @@ impl KitchenSink {
         lib_text.append(&mut readme_by_section);
         mem::swap(&mut readme_by_section, &mut lib_text);
 
-        let (visible_auto_keywords, invisible_auto_keywords) = feat_extractor::auto_keywords_for_package(&KeywordsInputs {
+        let kw_extractor = feat_extractor::KeywordsExtractor {
+            all_keywords,
+            tag_synonyms: &self.synonyms,
+            specifics: &self.specifics,
+        };
+
+        let (visible_auto_keywords, invisible_auto_keywords) = kw_extractor.auto_keywords_for_package(&KeywordsInputs {
             manifest: &manifest,
             readme_by_section: &readme_by_section,
             github_description: source_data.github_description.as_deref(),
@@ -3155,10 +3161,7 @@ impl KitchenSink {
             repo_relevance: if parent_origin.is_some() { 0.3 } else { 0.6 }, // github topics are spammy
             text_from_source_code: &source_data.text_from_source_code,
             parent_crate_name: parent_origin.as_ref().map(|o| o.package_name_icase()),
-            data_dir: self.main_data_dir(),
-            all_keywords,
             bad_categories: &bad_categories,
-            tag_synonyms: &self.synonyms,
         });
 
         let db_index = async { self.crate_db.index_latest(&CrateVersionData {
