@@ -377,7 +377,7 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
 fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut s = Score::new();
     if cr.total_code_lines == 0 {
-        log::warn!("no code found?");
+        log::warn!("no code found? {:?}", cr.versions.get(0));
     }
     if cr.total_code_lines != 0 && cr.total_code_lines < 100 { // if 0 maybe a bug?
         s.has("HelloWorld", 10, false);

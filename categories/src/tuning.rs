@@ -2401,8 +2401,8 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             match cond { Cond::All(r) | Cond::Any(r) => r.iter().copied().filter(|&k| keywords.contains_key(k)).join(","), Cond::NotAny(r) => r.join("~") });
 
         for &(slug, mul, add) in *actions {
-            debug_assert!(CATEGORIES.from_slug(slug).1, "{}", slug);
-            debug_assert!(mul >= 1.0 || add < 0.0000001, "{}", slug);
+            debug_assert!(CATEGORIES.from_slug(slug).1, "{slug} in {cond:?} => {actions:?}");
+            debug_assert!(mul >= 1.0 || add < 0.0000001, "{slug} in {cond:?} => {actions:?}");
             let entry = candidates.entry(slug.into());
             if mul <= 1. && add == 0. && matches!(entry, Entry::Vacant(_)) {
                 continue;

@@ -42,7 +42,7 @@ use kitchen_sink::vet::Review as VetReview;
 use kitchen_sink::{
     ArcRichCrateVersion, CrateAuthor, CrateOwnerRow, CrateOwners, KitchenSink, KitchenSinkErr, RendCtx, Review, RichAuthor, SortOrder, running
 };
-use log::{error, warn};
+use log::{debug, error, warn};
 use maintainer_dashboard::MaintainerDashboard;
 use render_readme::{Links, LinksContext, Markup, Renderer};
 use rich_crate::{Origin, RichCrate, RichCrateVersion};
@@ -317,7 +317,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
         }
     }
 
-    let mut trending = awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| res.ok()).collect::<Vec<_>>();
+    let mut trending = awatch("tren-2", join_all(tmp2)).await.into_iter().filter_map(|res| res.inspect_err(|e| debug!("tr: {e}")).ok()).collect::<Vec<_>>();
     if trending.is_empty() {
         anyhow::bail!("failed to load trending crates");
     }

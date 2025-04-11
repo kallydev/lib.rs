@@ -281,7 +281,7 @@ pub enum KitchenSinkErr {
     #[error("Problem with user cache/db: {}", _0)]
     UserDb(String),
     #[error("Crate cache failed")]
-    BorkedCache(Arc<crates_io_client::Error>),
+    BorkedCache(#[source] Arc<crates_io_client::Error>),
     #[error("Error fetching crate releases from GitHub")]
     GitHubReleases(#[source] Arc<github_info::Error>),
     #[error("Error fetching data from GitHub")]
@@ -1358,7 +1358,7 @@ impl KitchenSink {
                 KitchenSinkErr::Context(format!("The server needs to reload data of {}, but is currently too busy reloading other crates", origin.package_name_icase()).into(), e.into())
             })?;
             timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
-                .await.map_err(|e| { error!("{origin:?} crate reindex: {e}"); e })
+                .await.inspect_err(|e| error!("{origin:?} crate reindex: {}", e.dump()))
                 .kontext("Error during reindexing of the crate")?;
             self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?
         };
@@ -5331,7 +5331,7 @@ impl KitchenSink {
             .map(|k| async move {
                 let k_owned = SmolStr::from(k);
                 let populated = self.crate_db(move |db| db.crates_with_keyword(&k_owned).map(|n| n >= 3)).await
-                    .map_err(|e| error!("kw {e}")).unwrap_or(true);
+                    .map_err(|e| error!("kw {}", ErrDump(e))).unwrap_or(true);
                 (k, populated)
             })).await;
         keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort

@@ -1666,12 +1666,12 @@ impl KeywordsExtractor<'_> {
         });
         for (preferred_word, (sum, mut kw)) in synonyms_found {
             if let Some(preferred) = keywords.keywords.get_mut(preferred_word) {
-                debug!("Synonym {preferred_word} += {sum:0.2}");
+                debug!("  synonym {preferred_word} += {sum:0.2}");
                 preferred.add_weight(sum);
                 preferred.sources |= kw.sources - Sources::DERIVED;
                 preferred.visible |= kw.visible;
             } else {
-                debug!("Synonym {preferred_word} == {sum:0.2}");
+                debug!("  synonym {preferred_word} == {sum:0.2}");
                 kw.set_weight(sum);
                 keywords.add_derived(preferred_word, kw);
             }
@@ -1921,13 +1921,13 @@ fn hide_broken_keywords(keywords: &mut KeywordBag) {
         let mut s = word.split('-');
         let prefix = s.next().unwrap_or_default();
         if s.filter(|&rest| rest == prefix).count() >= 2 {
-            log::error!("found weirdly repetitive keyword! {word}");
+            log::warn!("found weirdly repetitive keyword! {word}");
             kw.visible = false;
         }
         let mut s = word.rsplit('-');
         let suffix = s.next().unwrap_or_default();
         if s.filter(|&rest| rest == suffix).count() >= 2 {
-            log::error!("found weirdly repetitive keyword! {word}");
+            log::warn!("found weirdly repetitive keyword! {word}");
             kw.visible = false;
         }
     }

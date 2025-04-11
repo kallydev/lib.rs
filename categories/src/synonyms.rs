@@ -262,15 +262,17 @@ impl Specifics {
     pub fn new(path: &Path) -> io::Result<Self> {
         let (parsed, errors) = Self::parse_keywords(&fs::read_to_string(path.join("specific-keywords.txt"))?);
 
-        if errors || true {
-            log::error!("Found sytax errors");
+        if errors || cfg!(debug_assertions) {
+            if errors { log::error!("Found sytax errors"); }
             parsed.dump_lists(path)?;
         }
 
-        #[cfg(debug_assertions)]
-        parsed.relate.keys().for_each(|k| {
-            let _ = parsed.check_relations_recurse(k, &mut vec![], &mut 100000);
-        });
+        #[cfg(debug_assertions)] {
+            use rayon::prelude::*;
+            parsed.relate.par_iter().for_each(|(k, _)| {
+                let _ = parsed.check_relations_recurse(k, &mut vec![], &mut 100000);
+            });
+        }
 
         Ok(parsed)
     }

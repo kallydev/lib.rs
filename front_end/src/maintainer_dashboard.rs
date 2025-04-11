@@ -26,7 +26,7 @@ pub(crate) struct MaintainerDashboard<'a> {
     deadline: Instant,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(crate) struct StructuredWarning {
     pub(crate) title: Cow<'static, str>,
     pub(crate) desc: Cow<'static, str>,
@@ -42,7 +42,8 @@ impl<'a> MaintainerDashboard<'a> {
         let deadline = (Instant::now() + Duration::from_secs(12)).min(rend.deadline);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
             .map(move |(origin, crate_ranking, res)| {
-                elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend)
+                blocking::awatch(format!("maintainer warnings {origin:?}"),
+                    elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend))
             })
             .buffered(8)
             .collect().await;
@@ -59,6 +60,7 @@ impl<'a> MaintainerDashboard<'a> {
 
         if !warnings.is_empty() && warnings.iter().all(|(_, _, w)| w.iter().all(|w| w.title == "Internal error")) {
             rend.set_incomplete();
+            log::error!("dashboard bork: {warnings:?}");
             return Err(anyhow::anyhow!("Temporary error fetching crates. Please try again."));
         }
 
@@ -108,7 +110,7 @@ impl<'a> MaintainerDashboard<'a> {
 
     fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>)> + '_ {
         futures::stream::iter(rows)
-            .map(move |row| async move {
+            .map(move |row| blocking::awatch(format!("lookup {:?}", row.origin), async move {
                 let origin = row.origin;
                 let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
                 let cw = timeout_at(deadline.into(), Box::pin(async {
@@ -118,7 +120,7 @@ impl<'a> MaintainerDashboard<'a> {
                     Ok::<_, CError>((c, all, w, r))
                 })).await.map_err(CError::from).and_then(|x| x);
                 (origin, crate_ranking, cw)
-            })
+            }))
             .buffered(8)
     }
 
