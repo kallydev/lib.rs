@@ -1,5 +1,4 @@
 use crate::MiniVer;
-use util::FxHashMap as HashMap;
 use chrono::{Datelike, Utc};
 use dashmap::DashMap;
 use parking_lot::Mutex;

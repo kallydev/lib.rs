@@ -1,15 +1,10 @@
 #[cfg(feature = "cap-alloc")]
 use crate::MAX_MEM;
-use crate::{HUP_SIGNAL, periodic_new_page_refresh};
+use crate::{AServerState, HUP_SIGNAL, periodic_new_page_refresh};
 use blocking::block_in_place;
-use kitchen_sink::{stop, KitchenSink, KitchenSinkErr};
+use kitchen_sink::{KitchenSink, KitchenSinkErr, stop};
 use log::{error, info, warn};
 use std::panic::catch_unwind;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use crate::AServerState;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};

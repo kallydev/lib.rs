@@ -346,10 +346,12 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
             headroom, lookaround,
             names: names.iter().copied().collect::<HashSet<_>>(),
         })
-        .collect();
+    }).collect();
+
     if incidents.is_empty() {
         return;
     }
+
     eprintln!("Despamming {} incidents", incidents.len());
     for (crate_id, name) in crates {
         let crate_vers = versions_by_crate.get(crate_id).expect(name);

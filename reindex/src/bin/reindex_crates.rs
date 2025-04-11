@@ -1,10 +1,6 @@
-use rand::rngs::SmallRng;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet};
-use chrono::prelude::*;
 use anyhow::anyhow;
 use chrono::prelude::*;
 use debcargo_list::DebcargoList;
-use feat_extractor::adhoc_index::{AdHocIndex, load_all_adhoc_categories};
 use feat_extractor::{is_autopublished, is_deprecated, is_squatspam, wlita};
 use futures::Future;
 use futures::future::join_all;
@@ -15,7 +11,6 @@ use kitchen_sink::{
 };
 use log::{debug, info, warn};
 use parking_lot::Mutex;
-use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
 use rand::{Rng, SeedableRng};
 use ranking::{CrateTemporalInputs, CrateVersionInputs, ExperienceAtReleaseDate, OverallScoreInputs};
@@ -155,15 +150,15 @@ fn run() -> anyhow::Result<()> {
     } else if everything || search_only {
         let mut urgent = if use_filter { vec![] } else { rt.block_on(r.crates.crates_to_reindex(2000))?
             .into_iter().filter(&filter).collect::<Vec<_>>() };
-        let mut rng = rand::rngs::StdRng::from_entropy();
+        let mut rng = rand::rngs::StdRng::from_rng(&mut rand::rng());
         urgent.shuffle(&mut rng);
         let mut all = r.crates.index()?.all_crates()?;
         all.retain(filter);
-        all.shuffle(&mut SmallRng::from_entropy());
+        all.shuffle(&mut rng);
         let r = Arc::clone(&r);
         let all = all.into_iter().filter(move |origin| {
             // reindexing of the bulk of sturgeon's law takes too much time
-            if has_no_filters && r.crates.crate_ranking_for_builder(origin).is_ok_and(|r| r < 0.33 && r < rng.gen_range(0.0..0.33)) {
+            if has_no_filters && r.crates.crate_ranking_for_builder(origin).is_ok_and(|r| r < 0.33 && r < rng.random_range(0.0..0.33)) {
                 log::debug!("skipping low-ranking {origin:?}");
                 return false;
             }

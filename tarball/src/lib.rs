@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use tar::{Archive, Entry, EntryType};
 use udedokei::LanguageExt;
 use unicode_normalization::UnicodeNormalization;
-use util::FxHashSet as HashSet;
+use util::FxHashMap as HashMap;
 
 pub mod comparator;
 mod option_hex;
@@ -241,7 +241,7 @@ impl ArchiveChecker {
                     }
                 },
                 _ => {
-                    return Err("not a relative path".into().into());
+                    return Err("not a relative path".into());
                 },
             }
         }
