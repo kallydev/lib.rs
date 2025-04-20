@@ -155,7 +155,7 @@ pub async fn render_sitemap<W: Write>(sitemap: &mut BufWriter<W>, crates: &Kitch
 
     sitemap.write_all(br#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">"#)?;
 
-    for (origin, _rank, lastmod) in all_crates {
+    for (origin, _rank, lastmod) in all_crates.into_iter().take(50_000) {
         write!(
             sitemap,
             r#"
