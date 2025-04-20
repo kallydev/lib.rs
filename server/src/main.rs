@@ -12,6 +12,7 @@ use blocking::block_in_place;
 use cap::Cap;
 use categories::{CATEGORIES, Category};
 use chrono::prelude::*;
+use front_end::Urler;
 use futures::future::{Future, FutureExt, try_join_all};
 use itertools::Itertools;
 use kitchen_sink::filter::ImageOptimAPIFilter;
@@ -305,7 +306,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let _stopme = SpawnAbortOnDrop(state.rt.spawn(async {
         let _ = actix_web::rt::signal::ctrl_c().await;
         info!("Actix got ctrl-c");
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
         stop();
     }));
 
@@ -451,6 +452,11 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             .body("ERROR: lib.rs server is restarting, please try again in a second"));
     }
 
+    let (_, bad_bot) = is_bot(&req);
+    if bad_bot {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+
     let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
     if let Some(path_trimmed) = path.strip_suffix('/').or_else(|| if path.starts_with("//") { path.strip_prefix('/') } else { None }) {
@@ -459,6 +465,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     let mut path = path.strip_prefix('/').unwrap_or(path);
     if path.starts_with('.') || path.starts_with("wp-content/") || path.starts_with("wp-admin/") || path.ends_with(".php") {
+        tokio::time::sleep(Duration::from_secs(25)).await;
         return Ok(HttpResponse::Forbidden().finish());
     }
     let path_no_feed_suffix = path.strip_suffix(".atom").unwrap_or(path);
@@ -548,6 +555,9 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     if let Some(author) = found_author {
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/~{}", Encoded(&author)))).finish());
     }
+    if bad_bot {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
     if timed_out {
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish());
     }
@@ -593,35 +603,43 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
     })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?))
 }
 
-fn is_bot(req: &HttpRequest) -> bool {
+/// (any bot at all, bad bot)
+fn is_bot(req: &HttpRequest) -> (bool, bool) {
     req.headers().get(header::USER_AGENT)
         .and_then(|ua| ua.to_str().ok())
-        .is_none_or(is_bot_ua)
+        .map_or((true, true), |ua| {
+            let legit = is_legit_bot_ua(ua);
+            let any = legit || is_suspicious_ua(ua);
+            (any, any && (!legit || ua.contains("perplexity")))
+        })
 }
 
-fn is_bot_ua(ua: &str) -> bool {
+fn is_legit_bot_ua(ua: &str) -> bool {
+    ua.contains("+http") ||
+    ua.contains("https://") ||
+    ua.contains("Bot/") ||
+    ua.bytes().any(|c| c == b'@') ||
+    ua.contains("feed/")
+}
+
+fn is_suspicious_ua(ua: &str) -> bool {
     ua.split_once("Chrome/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 128) ||
     ua.split_once("Firefox/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 100) ||
     ua.split_once("Safari/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 521) ||
-    ua.contains("+http") ||
     ua.starts_with("python") ||
     ua.starts_with("Python") ||
-    ua.bytes().any(|c| c == b'@') ||
-    ua.contains("https://") ||
     ua.contains("Headless") ||
-    ua.contains("Bot/") ||
-    ua.contains("feed/")
+    ua.contains("Google")
 }
 
 #[test]
 fn screw_those_bots() {
-    assert!(is_bot_ua("AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"));
-    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"));
-    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0"));
-    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
-    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
-    assert!(is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14.0.0.0 Safari/537.36"));
-    assert!(!is_bot_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/167.0.0.0 Safari/537.36"));
+    assert!(is_suspicious_ua("AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"));
+    assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"));
+    assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0"));
+    assert!(is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
+    assert!(is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14.0.0.0 Safari/537.36"));
+    assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/167.0.0.0 Safari/537.36"));
 }
 
 async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bool) -> Result<HttpResponse, ServerError> {
@@ -639,7 +657,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
     };
     let kind = if atom_feed { "xml" } else { "html" };
 
-    let stale = is_bot(&req);
+    let (stale, _) = is_bot(&req);
     let mut cache_time = if atom_feed { 3600 } else { 1800 };
     let purge = Purge::Category(cat);
     Ok(serve_page(Some(&req),
@@ -718,7 +736,16 @@ async fn handle_redirect(req: HttpRequest) -> HttpResponse {
         // match_info() performs partial decoding, which is annoying
         rest = rest.replace("%252F", "/").replace("%25", "%").into();
     }
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/{rest}"))).finish()
+
+    let (bot, _) = is_bot(&req);
+    if bot {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
+
+    HttpResponse::TemporaryRedirect()
+        .insert_header((header::CACHE_CONTROL, "no-cache"))
+        .insert_header((header::LOCATION, format!("https://lib.rs/{rest}")))
+        .finish()
 }
 
 async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
@@ -783,7 +810,7 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish());
     }
 
-    let stale = is_bot(&req);
+    let (stale, _) = is_bot(&req);
     let cache_time = 86400;
     let purge = Purge::Crate(origin.clone());
     Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
@@ -1010,7 +1037,10 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             .insert_header((header::LOCATION, format!("https://github.com/{}", Encoded(&aut.github.login)))).finish());
     }
 
-    let stale = is_bot(&req);
+    let (stale, bad_bot) = is_bot(&req);
+    if bad_bot {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+    }
     let cache_time = 3600;
     Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("@{}.html", aut.github.login.as_ascii_lowercase()), cache_time, stale, {
@@ -1139,19 +1169,28 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     debug!("crate page for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
 
+    let (bot, bad_bot) = is_bot(&req);
+    if bad_bot {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    let bot = is_bot(&req);
+    let delay = Instant::now() + Duration::from_millis(if bad_bot { 3200 } else { 400 });
     let stale = bot || req.headers().contains_key(header::IF_NONE_MATCH);
     let cache_time = 600;
     let purge = Purge::Crate(origin.clone());
     let state2 = state.clone();
     Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, Box::pin(async move {
         if bot {
-            tokio::time::sleep(Duration::from_millis(60)).await; // throttle
+            tokio::time::sleep(Duration::from_millis(if bad_bot { 2400 } else { 100 })).await;  // throttle
         }
-        render_crate_page(state2, origin, cache_time).await
+        let res = render_crate_page(state2, origin, cache_time).await;
+        if bot {
+            tokio::time::sleep_until(delay.into()).await; // throttle
+        }
+        res
     }), purge).await?))
 }
 
@@ -1188,10 +1227,14 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
     let at_ver = qs.get("at").unwrap_or_default();
-    let new_check = qs.get("botsaway").unwrap_or_default();
+    let new_check = qs.get("auth").unwrap_or_default();
 
+    let (bot, bad_bot) = is_bot(&req);
     // Bots force me to fetch too many crate tarballs
-    if new_check.is_empty() || is_bot(&req) {
+    if new_check.is_empty() || bot {
+        if bot {
+            tokio::time::sleep(Duration::from_millis(if bad_bot { 4500 } else { 450 })).await;
+        }
         let url = format!("https://docs.rs/crate/{crate_name}/{at_ver}/source/");
         return Ok(HttpResponse::TemporaryRedirect()
             .insert_header(("X-Robots-Tag", "noindex, nofollow"))
@@ -1451,7 +1494,7 @@ fn not_found_from_err(kerr: &KitchenSinkErr) -> Option<(&str, &str)> {
 impl ServerState {
     async fn purge(&self, purge: &Purge) {
         let Some(cdn) = &self.cdn else { return };
-        let url = front_end::Urler::new(None);
+        let url = Urler::new(None);
         let files = match purge {
             Purge::Nothing => return,
             Purge::Trending => vec!["https://lib.rs/new".into()],
@@ -1723,6 +1766,8 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
     }
 
+    let (_, bad_bot) = is_bot(&req);
+
     let query = query.into_owned();
     let state2 = state.clone();
     let (query, page) = tokio::task::spawn_blocking(blocking::closure("hkw", move || {
@@ -1736,8 +1781,12 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
         if results.crates.len() > 7 && !results.nothing_found_without_dym {
+            let mut urler = Urler::new(None);
+            if bad_bot {
+                urler.add_anti_bot_prefix();
+            }
             let mut page: Vec<u8> = Vec::with_capacity(60_000);
-            front_end::render_keyword_page(&mut page, &query, &results, &state2.markup)?;
+            front_end::render_keyword_page(&mut page, &query, &results, &urler, &state2.markup)?;
             minify_html(&mut page);
             Ok((query, Some(page)))
         } else {
@@ -1749,7 +1798,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(if let Some(page) = page {
         HttpResponse::Ok()
             .content_type("text/html;charset=UTF-8")
-            .insert_header((header::CACHE_CONTROL, "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400"))
+            .insert_header((header::CACHE_CONTROL, if bad_bot { "must-revalidate" } else { "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400" }))
             .no_chunking(page.len() as u64)
             .body(page)
     } else {
@@ -1863,11 +1912,23 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
 
+    let (bot, bad_bot) = is_bot(&req);
+
     let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();
-    let old_dym_url = !qs.get("dym").unwrap_or_default().is_empty();
-    let is_dym_query = old_dym_url || !qs.get("tarpit").unwrap_or_default().is_empty();
-    let cache = if is_fallback_query || is_dym_query { Cache::BypassCdn } else { Cache::Normal };
-    let cache_time = if is_fallback_query || is_dym_query { 30 } else { 600 };
+    let old_dym_url = qs.has("dym") || qs.has("tarpit");
+    let is_dym_query = old_dym_url || qs.has("more");
+    let cache = if is_fallback_query || is_dym_query || bad_bot { Cache::BypassCdn } else { Cache::Normal };
+    let cache_time = if is_fallback_query || is_dym_query || bad_bot { 30 } else { 600 };
+
+    // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
+    // bots being lost in the see-also links)
+    if bot || old_dym_url {
+        let reject = is_fallback_query || is_dym_query || q.splitn(3, ' ').count() > 2;
+        tokio::time::sleep(Duration::from_millis(if reject || bad_bot { 7500 } else { 800 })).await; // throttle
+        if reject {
+            return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
+        }
+    }
 
     // This was unambiguous, and blocking his personal propaganda outlet is the least I can do
     // to oppose the trumpism.
@@ -1888,7 +1949,8 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
     // bots being lost in the see-also links)
-    if (is_fallback_query || is_dym_query || q.contains(' ')) && is_bot(&req) {
+    if (is_fallback_query || is_dym_query || q.contains(' ')) && is_bot(&req).0 {
+        tokio::time::sleep(Duration::from_secs(7)).await;
         return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
     }
 
@@ -1916,7 +1978,11 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             }
 
             let mut page = Vec::with_capacity(32000);
-            front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
+            let mut urler = Urler::new(None);
+            if bad_bot {
+                urler.add_anti_bot_prefix();
+            }
+            front_end::render_serp_page(&mut page, &query, &results, &urler, &state.markup)?;
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {
                 page: Page::Html(StatusCode::OK, page),

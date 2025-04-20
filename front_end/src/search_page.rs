@@ -59,9 +59,10 @@ impl SearchPage<'_> {
     pub(crate) fn anti_bot_url_suffix(&self) -> SmolStr {
         use std::hash::Hasher;
         let mut h = util::FxHasher::default();
+        true.hash(&mut h);
         self.query.hash(&mut h);
         let decoy = h.finish() as u32;
-        smol_fmt!("&dym={decoy}")
+        smol_fmt!("&more={decoy:x}")
     }
 
     #[must_use]
@@ -192,16 +193,14 @@ fn split_bad_results(results: &SearchResults) -> (&[search_index::CrateFound], &
     (good_results, bad_results)
 }
 
-pub fn render_serp_page(out: &mut Vec<u8>, query: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
-    let urler = Urler::new(None);
+pub fn render_serp_page(out: &mut Vec<u8>, query: &str, results: &SearchResults, urler: &Urler, markup: &Renderer) -> Result<(), anyhow::Error> {
     let page = SearchPage::new(query, results, markup);
-    templates::serp_html(out, &page, &urler)?;
+    templates::serp_html(out, &page, urler)?;
     Ok(())
 }
 
-pub fn render_keyword_page(out: &mut Vec<u8>, keyword: &str, results: &SearchResults, markup: &Renderer) -> Result<(), anyhow::Error> {
-    let urler = Urler::new(None);
+pub fn render_keyword_page(out: &mut Vec<u8>, keyword: &str, results: &SearchResults, urler: &Urler, markup: &Renderer) -> Result<(), anyhow::Error> {
     let page = SearchPage::new_keyword(keyword, results, markup);
-    templates::serp_html(out, &page, &urler)?;
+    templates::serp_html(out, &page, urler)?;
     Ok(())
 }

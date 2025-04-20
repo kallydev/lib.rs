@@ -67,7 +67,8 @@ impl NotFoundPage<'_> {
 }
 
 pub fn render_404_page(out: &mut Vec<u8>, query: &str, item_label: &str, item_orig_name: &str, results: &[search_index::CrateFound], markup: &Renderer) -> Result<(), anyhow::Error> {
-    let urler = Urler::new(None);
+    let mut urler = Urler::new(None);
+    urler.add_anti_bot_prefix();
     let page = NotFoundPage::new(query, item_label, item_orig_name, results, markup);
     templates::not_found_html(out, &page, &urler)?;
     Ok(())

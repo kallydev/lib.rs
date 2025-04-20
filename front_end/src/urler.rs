@@ -11,12 +11,28 @@ use util::PushString;
 /// Should be used for every internal `<a href>`.
 pub struct Urler {
     own_crate: Option<Origin>,
+    slash_r_prefix_all: bool,
 }
 
 impl Urler {
     #[must_use]
     pub fn new(own_crate: Option<Origin>) -> Self {
-        Self { own_crate }
+        Self {
+            own_crate,
+            slash_r_prefix_all: false,
+        }
+    }
+
+    pub fn add_anti_bot_prefix(&mut self) {
+        self.slash_r_prefix_all = true;
+    }
+
+    fn abspath_prefix(&self) -> &'static str {
+        if self.slash_r_prefix_all {
+            "/r/"
+        } else {
+            "/"
+        }
     }
 
     /// Add scheme and domain if it hasn't have one yet. Not a safety mechanism.
@@ -48,23 +64,24 @@ impl Urler {
     /// Link to a dependency of a crate
     #[must_use]
     pub fn dependency(&self, dep: &RichDep) -> String {
+        let prefix = self.abspath_prefix();
         if let Some(git) = dep.dep.git() {
             if let Ok(repo) = Repo::new(git) {
                 return match repo.host() {
-                    Repo::GitHub(repo) => format!("/gh/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
-                    Repo::GitLab(repo) => format!("/lab/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
+                    Repo::GitHub(repo) => format!("{prefix}gh/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
+                    Repo::GitLab(repo) => format!("{prefix}lab/{}/{}/{}", Encoded(&*repo.owner), Encoded(&*repo.repo), Encoded(&*dep.package)),
                     _ => repo.canonical_http_url("", dep.dep.git_rev()),
                 };
             }
         } else if dep.dep.detail().is_some_and(|d| d.path.is_some()) {
             if let Some(Origin::GitHub(r)) = &self.own_crate {
-                return format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
+                return format!("{prefix}gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
             }
             if let Some(Origin::GitLab(r)) = &self.own_crate {
-                return format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
+                return format!("{prefix}lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded(&*dep.package));
             }
         }
-        format!("/crates/{}", Encoded(&*dep.package))
+        format!("{prefix}crates/{}", Encoded(&*dep.package))
     }
 
     /// Summary of all crate's features
@@ -72,7 +89,7 @@ impl Urler {
     pub fn features(&self, origin: &Origin, feature_name: Option<&str>) -> String {
         let mut url = match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}/features", Encoded::str(lowercase_name))
+                format!("{}crates/{}/features", self.abspath_prefix(), Encoded::str(lowercase_name))
             },
             Origin::GitHub(r) => format!("https://deps.rs/repo/github/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
             Origin::GitLab(r) => format!("https://deps.rs/repo/gitlab/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo)),
@@ -88,11 +105,11 @@ impl Urler {
     pub fn install(&self, origin: &Origin) -> String {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                format!("/install/{}", Encoded::str(lowercase_name))
+                format!("{}install/{}", self.abspath_prefix(), Encoded::str(lowercase_name))
             },
             Origin::GitHub(r) | Origin::GitLab(r) => {
                 let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                format!("/install/{host}/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("{}install/{host}/{}/{}/{}", self.abspath_prefix(), Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             },
         }
     }
@@ -101,11 +118,11 @@ impl Urler {
     pub fn all_versions(&self, origin: &Origin) -> Option<String> {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                Some(format!("/crates/{}/versions", Encoded::str(lowercase_name)))
+                Some(format!("{}crates/{}/versions", self.abspath_prefix(), Encoded::str(lowercase_name)))
             }
             Origin::GitHub(_) | Origin::GitLab(_) => {
                 // let host = if let Origin::GitHub { .. } = origin { "gh" } else { "lab" };
-                // format!("/{}/{}/{}/{}/versions", host, Encoded(&*r.repo.owner), Encoded(&*repo.repo), Encoded::str(&package))
+                // format!("{prefix}{}/{}/{}/{}/versions", host, Encoded(&*r.repo.owner), Encoded(&*repo.repo), Encoded::str(&package))
                 None
             },
         }
@@ -115,7 +132,7 @@ impl Urler {
     pub fn reviews(&self, origin: &Origin) -> Option<String> {
         match origin {
             Origin::CratesIo(lowercase_name) => {
-                Some(format!("/crates/{}/audit", Encoded::str(lowercase_name)))
+                Some(format!("{}crates/{}/audit", self.abspath_prefix(), Encoded::str(lowercase_name)))
             },
             _ => None,
         }
@@ -124,7 +141,7 @@ impl Urler {
     #[must_use]
     pub fn reverse_deps(&self, origin: &Origin) -> Option<String> {
         match origin {
-            Origin::CratesIo(lowercase_name) => Some(format!("/crates/{}/rev", Encoded::str(lowercase_name))),
+            Origin::CratesIo(lowercase_name) => Some(format!("{}crates/{}/rev", self.abspath_prefix(), Encoded::str(lowercase_name))),
             Origin::GitHub { .. } | Origin::GitLab { .. } => None,
         }
     }
@@ -167,7 +184,7 @@ impl Urler {
         let decoy = h.finish();
 
         use std::fmt::Write;
-        let _ = write!(&mut url, "/source?at={}&botsaway={decoy:x}", Encoded(version));
+        let _ = write!(&mut url, "/source?at={}&auth={decoy:X}", Encoded(version));
         url
     }
 
@@ -188,15 +205,16 @@ impl Urler {
 
     #[must_use]
     pub fn crate_abs_path_by_origin(&self, o: &Origin) -> String {
+        let prefix = self.abspath_prefix();
         match o {
             Origin::CratesIo(lowercase_name) => {
-                format!("/crates/{}", Encoded::str(lowercase_name))
+                format!("{prefix}crates/{}", Encoded::str(lowercase_name))
             },
             Origin::GitHub(r) => {
-                format!("/gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("{prefix}gh/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             },
             Origin::GitLab(r) => {
-                format!("/lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
+                format!("{prefix}lab/{}/{}/{}", Encoded(&*r.repo.owner), Encoded(&*r.repo.repo), Encoded::str(&r.package))
             },
         }
     }
@@ -204,7 +222,7 @@ impl Urler {
     /// FIXME: it doesn't normalize keywords as well as the db inserter
     #[must_use]
     pub fn keyword(&self, name: &str) -> String {
-        format!("/keywords/{}", Encoded(&name.to_kebab_case()))
+        format!("{}keywords/{}", self.abspath_prefix(), Encoded(&name.to_kebab_case()))
     }
 
     /// First page of category listing
@@ -253,17 +271,17 @@ impl Urler {
 
     #[must_use]
     pub fn crate_owner_by_github_login(&self, login: &str) -> String {
-        format!("/~{}", Encoded(login))
+        format!("{}~{}", self.abspath_prefix(), Encoded(login))
     }
 
     #[must_use]
     pub fn crate_maintainer_dashboard_by_github_login(&self, login: &str) -> String {
-        format!("/~{}/dash", Encoded(login))
+        format!("{}~{}/dash", self.abspath_prefix(), Encoded(login))
     }
 
     #[must_use]
     pub fn crate_maintainer_dashboard_github_login_atom_feed(&self, login: &str) -> String {
-        format!("/~{}/dash.xml", Encoded(login))
+        format!("{}~{}/dash.xml", self.abspath_prefix(), Encoded(login))
     }
 
     #[must_use]
@@ -273,7 +291,7 @@ impl Urler {
 
     #[must_use]
     pub fn search_lib_rs(&self, query: &str) -> String {
-        format!("/search?q={}", Encoded(query))
+        format!("{}search?q={}", self.abspath_prefix(), Encoded(query))
     }
 
     #[must_use]
