@@ -67,8 +67,7 @@
     <h2>
       @:labels_html(c.ver, c.is_build_or_dev(), c.is_unmaintained, c.deprecation_reason.as_deref().unwrap_or_default())
 
-      <span property="name">
-      @if c.ver.is_yanked() || c.ver.is_spam() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
+      <span property="name">@if c.ver.is_yanked() || c.ver.is_spam() || c.ver.maintenance() == MaintenanceStatus::Deprecated {
         <del>@c.ver.short_name()</del>
       } else {
         @if let Some((repo, package)) = c.ver.origin().simple_repo() {
@@ -82,12 +81,8 @@
           }
           @repo.owner<span class=un>/</span><wbr>@for (last, part) in package.split('_').identify_last() {@part@if !last {<span class=un>_<wbr></span>}}
         } else {
-          @for (last, part) in c.ver.short_name().split('_').identify_last() {@part@if !last {<span class=un>_<wbr></span>}}
-        }
-      }
-      </span>
+          @for (last, part) in c.ver.short_name().split('_').identify_last() {@part@if !last {<span class=un>_<wbr></span>}}}}</span></h2>
 
-    </h2>
     @if !c.blocklist_must_remove_data {
       @if let Some(desc) = c.ver.description() {
         @if !c.has_no_readme_or_lib() {
