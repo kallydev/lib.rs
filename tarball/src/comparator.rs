@@ -68,7 +68,7 @@ impl From<UnarchiverError> for ComprError {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub enum Issue {
     NoSha1InPackage,
     NoPathInPackage,
@@ -271,7 +271,7 @@ struct SubmoduleDef {
     failed: u8,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct UsedRepo {
     /// Actual commit used
     #[serde(default, with = "hex")]
@@ -299,7 +299,7 @@ pub struct UsedRepo {
     pub tag: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Report {
     /// Problems found
     pub issues: Vec<Issue>,
@@ -2051,19 +2051,50 @@ pub struct CompareDb {
 }
 
 impl CompareDb {
-    #[must_use] pub fn new(root_path: PathBuf) -> Self {
-        Self { root_path }
+    #[must_use]
+    pub fn new(root_path: PathBuf) -> Self {
+        let this = Self { root_path };
+
+        // Migrate old files
+        for dir in std::fs::read_dir(&this.root_path).unwrap() {
+            let e = dir.unwrap();
+            let path = e.path();
+            if path.extension().unwrap_or_default() == "json" {
+                let base = path.file_stem().unwrap_or_default().to_str().unwrap_or_default().get(1..).unwrap_or_default();
+                if let Some((crate_name, ver)) = base.split_once('@') {
+                    if let Ok(r) = this.report_for(crate_name, ver) {
+                        this.save_report_for(&r, crate_name, ver).unwrap();
+                    }
+                }
+            }
+        }
+
+        this
+
     }
 
-    fn path(&self, crate_name: &str, crate_version: &str) -> io::Result<PathBuf> {
+    fn old_path(&self, crate_name: &str, crate_version: &str) -> io::Result<PathBuf> {
         if !mundne_path(crate_name) || !mundne_path(crate_version) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(self.root_path.join(format!("_{crate_name}@{crate_version}.json")))
     }
 
+    fn path(&self, crate_name: &str) -> io::Result<PathBuf> {
+        if !mundne_path(crate_name) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(self.root_path.join(format!("_{crate_name}.json")))
+    }
+
     pub fn report_for(&self, crate_name: &str, crate_version: &str) -> io::Result<Report> {
-        let data = std::fs::read(self.path(crate_name, crate_version)?)?;
+        if let Ok(reports) = self.reports_for(crate_name) {
+            if let Some(r) = reports.into_iter().find(|r| r.crate_version.as_ref().is_some_and(|v| v == crate_version)) {
+                return Ok(r);
+            }
+        }
+
+        let data = std::fs::read(self.old_path(crate_name, crate_version)?)?;
         let mut report: Report = serde_json::from_slice(&data).map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
         if report.crate_version.is_none() {
             report.crate_version = Some(crate_version.into());
@@ -2071,9 +2102,20 @@ impl CompareDb {
         Ok(report)
     }
 
+    pub fn reports_for(&self, crate_name: &str) -> io::Result<Vec<Report>> {
+        let data = std::fs::read(self.path(crate_name)?)?;
+        serde_json::from_slice(&data).map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))
+    }
+
     pub fn save_report_for(&self, report: &Report, crate_name: &str, crate_version: &str) -> io::Result<()> {
-        let data = serde_json::to_vec(report).map_err(|e| io::ErrorKind::InvalidInput.into_io_error_with(e))?;
-        std::fs::write(self.path(crate_name, crate_version)?, data)
+        let mut reports: Vec<Report> = self.reports_for(crate_name).unwrap_or_default();
+        reports.retain(|r| r.crate_version.as_ref().is_some_and(|v| v != crate_version));
+        reports.push(report.clone());
+
+        std::fs::write(self.path(crate_name)?, serde_json::to_vec(&reports).map_err(|e| io::ErrorKind::InvalidInput.into_io_error_with(e))?)?;
+
+        let _ = std::fs::remove_file(self.old_path(crate_name, crate_version)?);
+        Ok(())
     }
 }
 
