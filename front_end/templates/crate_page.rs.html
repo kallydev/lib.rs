@@ -491,10 +491,16 @@
             }
           </nav>
       }
-      <aside role="contentinfo"><p><a href="/"><b>Lib.rs</b></a> is an unofficial list of Rust/Cargo crates, created by <a href="https://github.com/kornelski">kornelski</a>. It contains data from <a href="/data-processing">multiple sources, including heuristics, and manually curated data</a>. Content of this page is not necessarily endorsed by the authors of the crate. This site is not affiliated with nor endorsed by the Rust Project.
-        @if c.blocklist_actions.is_empty() { If something is missing or incorrect} else {
-          Blocks and bans are applied manually. To report or appeal},
-        please <a href="https://gitlab.com/lib.rs/main/issues/new">file a bug</a>.</p></aside>
+      @if let Some(nope_category) = c.category_slugs_unique().into_iter().flatten().find(|c| c.slug == "cryptography::cryptocurrencies") {
+        <!-- when everyone is busy training their roko's basilisk, I don't want my name appearing on pages of the dodgy crates -->
+        <p>@nope_category.description</p>
+        <aside role="contentinfo"><p><a href="/"><b>Lib.rs</b></a> is an unofficial list of Rust/Cargo crates. This site is not affiliated with nor endorsed by the Rust Project or authors of this crate.</p></aside>
+      } else {
+        <aside role="contentinfo"><p><a href="/"><b>Lib.rs</b></a> is an unofficial list of Rust/Cargo crates, created by <a href="https://github.com/kornelski">kornelski</a>. It contains data from <a href="/data-processing">multiple sources, including heuristics, and manually curated data</a>. Content of this page is not necessarily endorsed by the authors of the crate. This site is not affiliated with nor endorsed by the Rust Project.
+          @if c.blocklist_actions.is_empty() { If something is missing or incorrect} else {
+            Blocks and bans are applied manually. To report or appeal},
+          please <a href="https://gitlab.com/lib.rs/main/issues/new">file a bug</a>.</p></aside>
+      }
     </div>
   </footer>
 })
