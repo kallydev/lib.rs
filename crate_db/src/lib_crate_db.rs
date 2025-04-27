@@ -450,7 +450,7 @@ impl CrateDb {
     pub fn parent_crate(&self, repo_url: &Repo, child_name: &str) -> FResult<Option<Origin>> {
         let repo_url_str = repo_url.canonical_git_url();
         let paths = self.with_read("parent_crate", move |conn| {
-            let mut q = conn.prepare_cached("SELECT rc.path, rc.crate_name, MAX(0.5 + c.ranking * c.recent_downloads)
+            let mut q = conn.prepare_cached("SELECT rc.path, rc.crate_name, MAX(COALESCE(0.5 + c.ranking * c.recent_downloads, 0))
                 FROM repo_crates rc
                 JOIN crates c ON c.origin = 'crates.io:' || LOWER(rc.crate_name)
                 WHERE rc.repo = ?1
