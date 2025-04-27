@@ -11,9 +11,9 @@ use std::path::Path;
 use std::sync::Arc;
 use tantivy::collector::TopDocs;
 use tantivy::query::{FuzzyTermQuery, MoreLikeThisQuery, Query, QueryParser, QueryParserError, TermQuery};
-use tantivy::schema::{
-    FAST, Field, IndexRecordOption, OwnedValue as Value, STORED, STRING, SchemaBuilder, TantivyDocument as Document, Term, TextFieldIndexing, TextOptions
-};
+use tantivy::schema::document::CompactDocValue;
+use tantivy::schema::{FAST, Field, IndexRecordOption, STORED, STRING, SchemaBuilder};
+use tantivy::schema::{TantivyDocument as Document, Term, TextFieldIndexing, TextOptions, Value};
 use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
 use util::{CowAscii, SmolStr, crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, sort_top_n_unstable_by};
@@ -104,7 +104,7 @@ impl CrateSearchIndex {
         let synonyms = Arc::new(Synonyms::new(data_dir)?);
 
         let dir_name = std::env::var_os("TANTIVY_INDEX_DIR");
-        let index_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy22".as_ref()));
+        let index_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy24".as_ref()));
 
         if !index_dir.exists() {
             return Self::reset_db_to_empty(&index_dir, synonyms);
@@ -208,10 +208,11 @@ impl CrateSearchIndex {
         let docs = top_docs.into_iter().map(|(relevance_score, doc_address)| {
             let doc: Document = searcher.doc(doc_address)?;
             let crate_base_score = take_f64(doc.get_first(self.crate_score)) as f32;
-            let crate_name = SmolStr::from(get_as_str(doc.get_first(self.crate_name_field)));
-            let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
+            let crate_name = SmolStr::from(get_as_str(doc.get_first(self.crate_name_field).as_ref()));
+            let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey).as_ref()));
 
-            let mut keywords_s = get_as_str(doc.get_first(self.keywords_field));
+            let k = doc.get_first(self.keywords_field);
+            let mut keywords_s = get_as_str(k.as_ref());
             // we fudge the keywords field to have crate name always,
             // but that's not supposed to be visible to users
             if let Some((n, rest)) = keywords_s.split_once(' ') {
@@ -227,10 +228,10 @@ impl CrateSearchIndex {
                 relevance_score,
                 score: 0.,
                 crate_name,
-                description: get_as_str(doc.get_first(self.description_field)).into(),
+                description: get_as_str(doc.get_first(self.description_field).as_ref()).into(),
                 keywords_s: keywords_s.into(),
                 keywords_normalized_s: String::new(),
-                version: get_as_str(doc.get_first(self.crate_version)).into(),
+                version: get_as_str(doc.get_first(self.crate_version).as_ref()).into(),
                 monthly_downloads: if origin.is_crates_io() { take_int(doc.get_first(self.monthly_downloads)) } else { 0 },
                 origin,
             })
@@ -260,8 +261,8 @@ impl CrateSearchIndex {
              .with_stop_words(["proc-macro", "implementation", "api", "tool", "parser", "utility", "crate", "subcommand", "rust", "for",
                 "macro", "client", "test", "wrapper", "bindings", "no-std"].into_iter().map(String::from).collect())
              .with_document_fields(vec![
-                (self.keywords_field, the_doc.get_all(self.crate_name_field).chain(the_doc.get_all(self.keywords_field)).cloned().collect()),
-                (self.readme_field, the_doc.get_all(self.readme_field).cloned().collect())
+                (self.keywords_field, the_doc.get_all(self.crate_name_field).chain(the_doc.get_all(self.keywords_field)).map(From::from).collect()),
+                (self.readme_field, the_doc.get_all(self.readme_field).map(From::from).collect())
             ]);
              // .with_document(*doc_addr);
         let similar_docs = searcher.search(&query, &TopDocs::with_limit(10).tweak_score(move |segment_reader: &SegmentReader| {
@@ -277,7 +278,7 @@ impl CrateSearchIndex {
             .filter(move |&(_, addr)| addr != the_doc_addr)
             .map(move |(similarity, addr)| {
                 let doc: Document = searcher.doc(addr)?;
-                let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey)));
+                let origin = Origin::from_str(get_as_str(doc.get_first(self.origin_pkey).as_ref()));
                 Ok((origin, similarity))
             }).collect()
     }
@@ -878,37 +879,20 @@ fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>) {
 }
 
 #[track_caller]
-fn get_as_str(val: Option<&Value>) -> &str {
-    match val {
-        Some(val) => match val {
-            Value::Str(s) => s,
-            _ => panic!("invalid value type"),
-        },
-        _ => "",
-    }
+fn get_as_str<'a>(val: Option<&'a CompactDocValue<'a>>) -> &'a str {
+    val.expect("str").as_str().expect("str")
 }
 
 #[track_caller]
-fn take_int(val: Option<&Value>) -> u64 {
-    match val {
-        Some(val) => match val {
-            Value::U64(s) => *s,
-            Value::I64(s) => *s as u64,
-            _ => panic!("invalid value type"),
-        },
-        _ => 0,
-    }
+fn take_int(val: Option<CompactDocValue<'_>>) -> u64 {
+    let Some(val) = val else { return 0; };
+    val.as_u64().expect("int")
 }
 
 #[track_caller]
-fn take_f64(val: Option<&Value>) -> f64 {
-    match val {
-        Some(val) => match val {
-            Value::F64(s) => *s,
-            _ => panic!("invalid value type"),
-        },
-        _ => 0.0,
-    }
+fn take_f64(val: Option<CompactDocValue<'_>>) -> f64 {
+    let Some(val) = val else { return 0.0; };
+    val.as_f64().expect("f64")
 }
 
 pub struct IndexerData<'a> {
