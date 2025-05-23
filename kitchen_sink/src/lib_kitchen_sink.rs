@@ -3065,7 +3065,7 @@ impl KitchenSink {
         timeout("before-index", 5, async { self.crate_db.before_index_latest(origin).map_err(Arc::new).map_err(KitchenSinkErr::from) }).await
             .kontext("The crate hasn't been indexed yet, and the database seems too busy now")?;
 
-        let (source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await
+        let (mut source_data, mut manifest, mut warnings, cache_key) = Box::pin(self.fetch_rich_crate_version_data(origin)).await
             .kontext("The crate hasn't been indexed yet, and couldn't load all necessary information")?;
 
         let _ = block_in_place(format_args!("msrv {origin:?}"), || self.index_msrv_from_manifest(origin, &manifest))
@@ -3143,6 +3143,22 @@ impl KitchenSink {
         bad_categories.append(&mut keywords_from_categories);
 
         let renderer = render_readme::Renderer::new(None);
+
+        // remove HTML from docstrings, AWS SDK has tons of `<li><p>`
+        for (_, docstring) in &mut source_data.text_from_source_code.doc {
+            if docstring.contains('<') {
+                let markup = mem::take(docstring);
+                let tmp = renderer.visible_text_by_section(&Markup::Markdown(markup));
+                for (s, par) in tmp {
+                    if !s.is_empty() {
+                        docstring.push_str(&s);
+                        docstring.push_str("\n");
+                    }
+                    docstring.push_str(&par);
+                    docstring.push_str("\n\n");
+                }
+            }
+        }
 
         let mut readme_by_section = source_data.readme.as_ref().map(|r| renderer.visible_text_by_section(&r.markup)).unwrap_or_default();
         let mut lib_text = source_data.lib_file.as_ref().map(|rs| {
@@ -4077,7 +4093,7 @@ impl KitchenSink {
             return true;
         }
 
-        if let Some(readme_text) = k.readme().map(|r| r.raw_text().trim_start()) {
+        if let Some(readme_text) = k.readme().map(|r| r.raw_markup_source().trim_start()) {
             if readme_text.starts_with("This is an internal crate ") {
                 return true;
             }

@@ -848,7 +848,7 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
         return ok;
     }
     if let Some(readme) = k.readme() {
-        let text = readme.raw_text();
+        let text = readme.raw_markup_source();
         let text = text.get(..1000).unwrap_or(text);
         if text.contains("deprecated") || text.contains("DEPRECATED") {
             if DEPRECATED_README_REGEX.is_match(text) ||
