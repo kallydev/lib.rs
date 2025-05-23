@@ -3379,7 +3379,13 @@ impl KitchenSink {
     pub async fn index_repo(&self, repo_url: &Repo, as_of_version: &str) -> KResult<()> {
         let _f = self.throttle.acquire().await;
         running()?;
-        let checkout = self.checkout_repo(repo_url.clone(), CloneOptions::shallow(false)).await?;
+        let checkout = match self.checkout_repo(repo_url.clone(), CloneOptions::shallow(false)).await {
+            Err(KitchenSinkErr::GitCheckoutFailed(_, err)) if matches!(*err, crate_git_checkout::Error::ForbiddenURL) => {
+                warn!("Skipped indexing of forbidden {repo_url:?}");
+                return Ok(());
+            },
+            res => res?,
+        };
         let url = repo_url.canonical_git_url();
 
         let check_cache_key = format!("{url}/{as_of_version}");
