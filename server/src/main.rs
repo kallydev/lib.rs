@@ -1607,13 +1607,15 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
     let query = query.as_ascii_lowercase();
     let norm = state.index.normalize_keyword(&query);
-    if norm != query {
-        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
-    }
 
     // keywords equal categories should be categories
     if find_category(norm.split('/')).is_some() {
-        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
+        return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/{}", Encoded(norm)))).finish());
+    }
+
+    if norm != query {
+        log::debug!("normalize keyword {norm:?} <- {query:?}");
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("https://lib.rs/keywords/{}", Encoded(norm)))).finish());
     }
 
     let query = query.into_owned();
