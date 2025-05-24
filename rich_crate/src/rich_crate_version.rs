@@ -755,8 +755,17 @@ pub fn extract_doc_comments(code: &str) -> String {
                 out.push_ascii(b'\n');
             }
         } else if let Some(doccomment) = l.strip_prefix("//!") {
-            out.push_str(doccomment);
+            out.push_str(doccomment.strip_prefix(' ').unwrap_or(doccomment));
             out.push_ascii(b'\n');
+        } else if let Some(attr) = l.strip_prefix("#![cfg_attr(") {
+            // crude hack for #![cfg_attr(feature = "parse", doc = " ```")]
+            if let Some((cfg, rest)) = attr.split_once("doc =") {
+                if !cfg.contains("not(") {
+                    let doccomment = rest.trim_ascii().trim_matches('\"');
+                    out.push_str(doccomment.strip_prefix(' ').unwrap_or(doccomment));
+                    out.push_ascii(b'\n');
+                }
+            }
         }
     }
     out
