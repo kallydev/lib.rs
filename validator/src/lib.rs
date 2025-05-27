@@ -181,13 +181,13 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     let stats = c.index()?.deps_stats()?;
     let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
-    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv).await;
-    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv).await;
+    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv, false).await;
+    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv, false).await;
     warn_bad_requirements(k, &runtime, &mut warnings, c).await;
     warn_bad_requirements(k, &build, &mut warnings, c).await;
     // dev deps are very low priority, so don't warn about them unless there's nothing else to do
     if warnings.is_empty() {
-        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv).await;
+        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv, true).await;
     }
 
     // 1.60 is the first to support dep:
@@ -267,7 +267,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
     }
 }
 
-async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16) {
+async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16, dev_deps: bool) {
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse::<VersionReq>() {
             let package = richdep.package.as_str();
@@ -306,7 +306,10 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                 }
                 if !pop.matches_latest {
                     let outdated_percent = ((1. - pop.pop) * 100.).round() as u8;
-                    warnings.insert(Warning::OutdatedDependency(origin, richdep.dep.req().into(), outdated_percent));
+                    // don't bother people about dev deps too soon
+                    if !dev_deps || outdated_percent > 50 {
+                        warnings.insert(Warning::OutdatedDependency(origin, richdep.dep.req().into(), outdated_percent));
+                    }
                     continue;
                 }
             }
