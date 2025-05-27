@@ -150,7 +150,8 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
             "release history" | "troubleshooting" | "testing" | "current state" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
             "author" | "warning" | "debugging" | "dev setup" | "deployment" | "versioning" | "regenerating source" | "disclaimer" | "requirement" | "required" | "recent change" | "contact") { 0.08 }
         else {
-            out.push((section_orig.as_str(), Weight::new(if section_s.contains(own_name) || few_sections_added {1.} else {0.1}, true, Sources::README)));
+            let section_header_weight = Weight::new(if section_s.contains(own_name) { 1. } else if few_sections_added { 0.25 } else { 0.1 }, true, Sources::README);
+            out.push((section_orig.as_str(), section_header_weight));
             0.4
         };
 
