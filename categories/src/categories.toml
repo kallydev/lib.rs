@@ -667,6 +667,17 @@ short-description = """
 Bindings to Apple-specific APIs."""
 preference = 1
 
+
+[os.categories.android-apis]
+name = "Android"
+title = "Rust packages for Android"
+description = """
+Bindings and utilities for Google's mobile operating system.
+"""
+short-description = "Mobile development"
+obvious-keywords = ["android", "mobile", "bindings"]
+preference = 1
+
 [os.categories.unix-apis]
 name = "Unix APIs"
 title = "Rust API for Unix"

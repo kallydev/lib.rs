@@ -233,7 +233,6 @@ pub fn dep_interesting_for_index(name: &str) -> Option<bool> {
     "multimedia::encoding" |
     "os::freebsd-apis" |
     "os::linux-apis" |
-    "os::android-apis" |
     "virtualization" |
     "science::neuroscience")
 }

@@ -34,7 +34,8 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["windows", "com"]), &[("os::windows-apis", 1.2, 0.2), ("algorithms", 0.7, 0.), ("development-tools::ffi", 1.1, 0.)]),
         (Cond::All(&["windows", "uwp"]), &[("os::windows-apis", 1.2, 0.2), ("cryptography", 0.9, 0.)]),
         (Cond::All(&["microsoft", "api"]), &[("os::windows-apis", 1.2, 0.2), ("parsing", 0.1, 0.)]),
-        (Cond::Any(&["winauth", "ntlm"]), &[("os::windows-apis", 1.25, 0.2), ("text-processing", 0.8, 0.), ("authentication", 1.3, 0.2)]),
+        (Cond::Any(&["winauth", "ntlm"]), &[("os::windows-apis", 1.25, 0.2), ("os::android-apis", 0.7, 0.), ("text-processing", 0.8, 0.), ("authentication", 1.3, 0.2)]),
+        (Cond::Any(&["for-windows", "windows-only"]), &[("os::windows-apis", 1.2, 0.1)]),
         (Cond::Any(&["winauth", "ntlm", "windows-runtime"]), &[("os::windows-apis", 1.25, 0.2), ("algorithms", 0.7, 0.), ("authentication", 1.3, 0.2)]),
         (Cond::Any(&["dotnet", "csharp"]), &[("os::windows-apis", 1.2, 0.1), ("development-tools", 1.1, 0.), ("development-tools::ffi", 1.1, 0.)]),
         (Cond::Any(&["dep:core-foundation-sys", "dep:core-graphics", "dep:coreaudio-sys", "dep:apple-sys", "dep:cocoa-foundation", "dep:core-video-sys"]),
@@ -44,9 +45,10 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
         (Cond::Any(&["windows", "winsdk", "win32", "activex"]), &[("os::macos-apis", 0., 0.), ("os::unix-apis", 0., 0.), ("no-std", 0.5, 0.), ("science::math", 0.8, 0.),
             ("memory-management", 0.9, 0.), ("parsing", 0.5, 0.), ("config", 0.9, 0.)]),
-        (Cond::Any(&["macos", "osx", "ios", "cocoa", "tvos", "watchos", "erlang"]),
-            &[("os::windows-apis", 0.1, 0.), ("no-std", 0.01, 0.), ("parsing", 0.8, 0.), ("rust-patterns", 0.9, 0.)]),
-        (Cond::Any(&["macos", "osx", "cocoa", "mach-o", "uikit", "appkit"]), &[("os::macos-apis", 1.4, 0.2), ("os::unix-apis", 0.9, 0.), ("science::math", 0.75, 0.)]),
+        (Cond::Any(&["macos","apple-cocoa", "osx", "ios", "cocoa", "tvos", "watchos", "erlang"]),
+            &[("os::windows-apis", 0.1, 0.), ("no-std", 0.01, 0.), ("parsing", 0.8, 0.), ("os::android-apis", 0.8, 0.), ("rust-patterns", 0.9, 0.)]),
+        (Cond::Any(&["macos","mac-os", "osx", "cocoa", "mach-o", "uikit","apple-cocoa","apple-platform", "appkit"]),
+            &[("os::macos-apis", 1.4, 0.2), ("os::unix-apis", 0.9, 0.), ("science::math", 0.75, 0.)]),
         (Cond::All(&["os", "x"]), &[("os::macos-apis", 1.2, 0.)]),
         (Cond::All(&["mac", "bindings"]), &[("os::macos-apis", 1.2, 0.), ("parsing", 0.8, 0.)]),
         (Cond::Any(&["dmg", "fsevents", "fseventsd", "tvos", "watchos"]), &[("os::macos-apis", 1.2, 0.1), ("parsing", 0.1, 0.), ("algorithms", 0.9, 0.), ("os::unix-apis", 0.9, 0.)]),
@@ -68,20 +70,23 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("caching", 0.9, 0.), ("cryptography", 0.7, 0.), ("compression", 0.8, 0.), ("filesystem", 0.8, 0.), ("games", 0.2, 0.), ("authentication", 0.6, 0.),
             ("internationalization", 0.7, 0.), ("rendering", 0.8, 0.)]),
         (Cond::All(&["package", "manager"]), &[("os", 1.2, 0.1), ("development-tools", 1.2, 0.1), ("parsing", 0.1, 0.)]),
-        (Cond::All(&["packaging", "podman"]), &[("os", 1.2, 0.), ("development-tools", 1.2, 0.1)]),
-        (Cond::Any(&["package-management", "package-managemer"]), &[("os", 1.2, 0.), ("algorithms", 0.9, 0.), ("development-tools", 1.2, 0.1), ("text-processing", 0.75, 0.), ("development-tools::build-utils", 1.1, 0.05)]),
+        (Cond::All(&["packaging", "podman"]), &[("os", 1.2, 0.), ("os::android-apis", 0.7, 0.), ("development-tools", 1.2, 0.1)]),
+        (Cond::Any(&["package-management", "package-managemer"]), &[("os", 1.2, 0.), ("algorithms", 0.9, 0.), ("development-tools", 1.2, 0.1), ("text-processing", 0.75, 0.),
+            ("development-tools::build-utils", 1.1, 0.05), ("no-std", 0.5, 0.)]),
         (Cond::All(&["device", "configuration"]), &[("os", 1.2, 0.2), ("config", 0.9, 0.)]),
         (Cond::Any(&["os", "hostname"]), &[("os", 1.2, 0.1), ("data-structures", 0.6, 0.), ("no-std", 0.6, 0.)]),
         (Cond::All(&["shared", "library"]), &[("os", 1.2, 0.2), ("games", 0.8, 0.), ("no-std", 0.3, 0.), ("config", 0.9, 0.)]),
         (Cond::Any(&["dlopen"]), &[("os", 1.2, 0.2), ("no-std", 0.3, 0.), ("text-processing", 0.9, 0.), ("config", 0.8, 0.)]),
         (Cond::Any(&["library"]), &[("games", 0.8, 0.), ("development-tools::cargo-plugins", 0.8, 0.)]),
         (Cond::Any(&["ios", "objective-c", "core-foundation"]), &[("os::macos-apis", 1.2, 0.1), ("compression", 0.9, 0.), ("no-std", 0.1, 0.)]),
-        (Cond::Any(&["linux", "freebsd", "openbsd", "netbsd", "dragonflybsd", "arch-linux", "pacman", "deb", "appimage", "rpm", "freebsd-apis", "linux-apis", "os-freebsd-apis", "os-linux-apis"]),
-            &[("os", 1.1, 0.), ("os::unix-apis", 1.4, 0.1), ("os::macos-apis", 0.3, 0.), ("os::windows-apis", 0.1, 0.)]),
+        (Cond::Any(&["freebsd", "openbsd", "netbsd", "dragonflybsd", "arch-linux", "pacman", "deb", "appimage", "freebsd-apis", "linux-apis", "os-freebsd-apis", "os-linux-apis"]),
+            &[("os", 1.1, 0.), ("os::unix-apis", 1.4, 0.1), ("os::macos-apis", 0.3, 0.), ("os::android-apis", 0.7, 0.), ("os::windows-apis", 0.1, 0.)]),
+        (Cond::Any(&["linux", "rpm"]),
+            &[("os", 1.1, 0.), ("os::unix-apis", 1.2, 0.1), ("os::macos-apis", 0.8, 0.), ("os::android-apis", 0.95, 0.), ("os::windows-apis", 0.6, 0.)]),
         (Cond::Any(&["sudo", "sudoers"]),
-            &[("os", 1.1, 0.), ("os::unix-apis", 1.4, 0.1), ("algorithms", 0.7, 0.)]),
+            &[("os", 1.1, 0.), ("os::unix-apis", 1.4, 0.1), ("os::android-apis", 0.7, 0.), ("algorithms", 0.7, 0.)]),
         (Cond::Any(&["bpf"]), &[("os", 1.1, 0.), ("os::unix-apis", 1.3, 0.1), ("rendering", 0.8, 0.)]),
-        (Cond::Any(&["ebpf", "libbpf"]), &[("os", 1.1, 0.), ("os::unix-apis", 1.3, 0.1), ("os::macos-apis", 0.7, 0.), ("science::ml", 0.8, 0.), ("parsing", 0.1, 0.)]),
+        (Cond::Any(&["ebpf", "libbpf"]), &[("os", 1.1, 0.), ("os::unix-apis", 1.3, 0.1), ("os::android-apis", 0.7, 0.), ("os::macos-apis", 0.7, 0.), ("science::ml", 0.8, 0.), ("parsing", 0.1, 0.)]),
         (Cond::Any(&["glib", "gobject", "gdk"]), &[("os", 1.15, 0.), ("gui", 1.1, 0.), ("parsing", 0.8, 0.), ("cryptography", 0.8, 0.),  ("hardware-support", 0.8, 0.), ("os::unix-apis", 1.4, 0.15)]),
         (Cond::Any(&["fedora", "centos", "redhat", "debian"]),
             &[("os::unix-apis", 1.3, 0.1), ("os::macos-apis", 0.1, 0.), ("os::windows-apis", 0.1, 0.), ("rust-patterns", 0.9, 0.)]),
@@ -116,7 +121,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             &[("os::unix-apis", 1.2, 0.2), ("no-std", 0.5, 0.), ("multimedia::audio", 0.8, 0.), ("os::windows-apis", 0.7, 0.), ("cryptography", 0.8, 0.), ("cryptography::cryptocurrencies", 0.6, 0.)]),
         (Cond::Any(&["users"]), &[("os::unix-apis", 1.1, 0.), ("caching", 0.8, 0.)]),
         (Cond::Any(&["virtio", "virtio-fs"]), &[("os::unix-apis", 1.1, 0.), ("text-processing", 0.8, 0.), ("caching", 0.8, 0.)]),
-        (Cond::Any(&["nix", "nix-flake", "nixos", "nixpkgs"]), &[("os::unix-apis", 1.2, 0.1), ("os::macos-apis", 0.9, 0.), ("os::windows-apis", 0.7, 0.), ("development-tools::build-utils", 1.1, 0.)]),
+        (Cond::Any(&["nix", "nix-flake", "nixos", "nixpkgs"]), &[("os::unix-apis", 1.2, 0.1), ("os::macos-apis", 0.9, 0.), ("os::android-apis", 0.7, 0.), ("os::windows-apis", 0.7, 0.), ("development-tools::build-utils", 1.1, 0.)]),
         (Cond::Any(&["hypervisor", "hyper-v", "efi"]), &[("os", 1.1, 0.1), ("hardware-support", 1.1, 0.1)]),
         (Cond::Any(&["docker", "containerd", "docker-compose", "linux-containers", "containerize", "containerized", "terraform", "container-image"]),
             &[("development-tools", 1.2, 0.1), ("web-programming", 1.1, 0.), ("os::unix-apis", 1.1, 0.02), ("compression", 0.9, 0.), ("algorithms", 0.9, 0.), ("text-processing", 0.1, 0.), ("os::macos-apis", 0.9, 0.),
@@ -127,15 +132,15 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("os::windows-apis", 0.1, 0.), ("command-line-utilities", 1.1, 0.02), ("science::math", 0.6, 0.)]),
         (Cond::All(&["container", "tool"]), &[("development-tools", 1.2, 0.1)]),
         (Cond::All(&["deploy", "deployment"]), &[("development-tools", 1.2, 0.1), ("web-programming", 1.1, 0.02)]),
-        (Cond::Any(&["zookeeper"]), &[("development-tools", 1.2, 0.1), ("web-programming", 1.1, 0.02), ("config", 1.1, 0.02)]),
+        (Cond::Any(&["zookeeper"]), &[("development-tools", 1.2, 0.1),("os::android-apis", 0.7, 0.),  ("web-programming", 1.1, 0.02), ("config", 1.1, 0.02)]),
         (Cond::All(&["containers", "build"]), &[("development-tools", 1.2, 0.1), ("embedded", 0.9, 0.), ("text-processing", 0.85, 0.)]),
         (Cond::Any(&["ios"]), &[("development-tools::profiling", 0.8, 0.), ("os::windows-apis", 0.1, 0.), ("no-std", 0.9, 0.), ("development-tools::cargo-plugins", 0.8, 0.)]),
         (Cond::Any(&["android"]), &[("os::macos-apis", 0.5, 0.), ("os::windows-apis", 0.7, 0.), ("os::unix-apis", 0.9, 0.), ("development-tools::profiling", 0.9, 0.)]),
         (Cond::Any(&["cross-platform", "portable"]), &[("os::macos-apis", 0.25, 0.), ("os::windows-apis", 0.25, 0.), ("os::unix-apis", 0.25, 0.)]),
         (Cond::All(&["cross", "platform"]), &[("os::macos-apis", 0.25, 0.), ("os::windows-apis", 0.25, 0.), ("os::unix-apis", 0.25, 0.)]),
-        (Cond::All(&["freebsd", "windows"]), &[("os::macos-apis", 0.6, 0.), ("os::windows-apis", 0.8, 0.), ("os::unix-apis", 0.8, 0.)]),
-        (Cond::All(&["linux", "windows"]), &[("os::macos-apis", 0.5, 0.), ("os::windows-apis", 0.8, 0.), ("os::unix-apis", 0.9, 0.), ("parsing", 0.6, 0.)]),
-        (Cond::All(&["macos", "windows"]), &[("os::macos-apis", 0.9, 0.), ("os::windows-apis", 0.5, 0.), ("os::unix-apis", 0.5, 0.), ("no-std", 0.9, 0.)]),
+        (Cond::All(&["freebsd", "windows"]), &[("os::macos-apis", 0.6, 0.),("os::android-apis", 0.7, 0.),  ("os::windows-apis", 0.8, 0.), ("os::unix-apis", 0.8, 0.)]),
+        (Cond::All(&["linux", "windows"]), &[("os::macos-apis", 0.5, 0.), ("os::windows-apis", 0.8, 0.), ("os::android-apis", 0.9, 0.), ("os::unix-apis", 0.9, 0.), ("parsing", 0.6, 0.)]),
+        (Cond::All(&["macos", "windows"]), &[("os::macos-apis", 0.9, 0.), ("os::windows-apis", 0.5, 0.), ("os::android-apis", 0.7, 0.), ("os::unix-apis", 0.5, 0.), ("no-std", 0.9, 0.)]),
         (Cond::All(&["ios", "bindings"]), &[("os::macos-apis", 1.2, 0.1)]),
         (Cond::Any(&["apple"]), &[("os::macos-apis", 1.1, 0.01)]),
         (Cond::NotAny(&["ios", "objective-c", "objc", "obj-c", "objrs", "hfs", "osx", "os-x", "dylib",
@@ -188,7 +193,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             "investment", "investments", "quantitative-finance", "stock-market", "algo-trading", "algorithmic-trading", "cemtex"]),
             &[("finance", 1.3, 0.2), ("science::math", 0.8, 0.), ("multimedia", 0.5, 0.), ("asynchronous", 0.8, 0.), ("memory-management", 0.5, 0.),
             ("text-processing", 0.75, 0.), ("caching", 0.5, 0.),("asynchronous", 0.75, 0.), ("emulators", 0.5, 0.), ("development-tools::build-utils", 0.8, 0.), ("multimedia::audio", 0.5, 0.),
-            ("parsing", 0.1, 0.), ("database-implementations", 0.9, 0.), ("rendering", 0.8, 0.), ("text-processing", 0.85, 0.), ("compression", 0.8, 0.), ("multimedia", 0.9, 0.), ("multimedia::video", 0.9, 0.)]),
+            ("parsing", 0.1, 0.), ("database-implementations", 0.9, 0.), ("os::android-apis", 0.8, 0.), ("rendering", 0.8, 0.), ("no-std", 0.4, 0.), ("text-processing", 0.85, 0.), ("compression", 0.8, 0.), ("multimedia", 0.9, 0.), ("multimedia::video", 0.9, 0.)]),
 
         (Cond::Any(&["bonds", "stocks", "monetary", "financing", "fednow","tax-service", "payee", "orderbook", "order-book", "hft", "investing", "pricing", "portfolio", "stripe"]),
             &[("finance", 1.1, 0.), ("science::math", 0.9, 0.), ("date-and-time", 0.7, 0.), ("asynchronous", 0.8, 0.), ("wasm", 0.9, 0.), ("command-line-utilities", 0.8, 0.),
@@ -253,7 +258,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["svd2rust",  "esp", "esp32", "espressif", "hal-driver", "esp-idf", "embedded-systems", "embedded-hal-driver","embedded-hal", "interrupt", "interrupts", "microcontroller", "microcontrollers", "analog", "sdp",
             "bluez", "dep:btleplug", "ble", "cortex-m", "avr", "nickel", "device-drivers", "hal", "hardware-abstraction-layer",
             "bare-metal", "crt0", "stm32"]),
-            &[("embedded", 1.2, 0.1), ("hardware-support", 1.1, 0.), ("science::geo", 0.9, 0.), ("parsing", 0.75, 0.)]),
+            &[("embedded", 1.2, 0.1), ("hardware-support", 1.1, 0.), ("science::geo", 0.9, 0.), ("os::android-apis", 0.9, 0.), ("parsing", 0.75, 0.)]),
         (Cond::Any(&["api"]), &[("embedded", 0.9, 0.), ("web-programming::websocket", 0.9, 0.), ("data-structures", 0.8, 0.)]),
         (Cond::All(&["embedded", "no-std"]), &[("embedded", 1.2, 0.2), ("no-std", 0.8, 0.), ("text-processing", 0.8, 0.)]),
         (Cond::All(&["embedded", "no_std"]), &[("embedded", 1.2, 0.2), ("no-std", 0.8, 0.), ("rendering", 0.8, 0.)]),
@@ -315,7 +320,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             &[("science::geo", 0.8, 0.)]),
         (Cond::Any(&["gis", "latitude", "geospatial", "geojson", "ephemeris", "openstreetmap", "postgis", "cartography", "triangulation", "seismology", "lidar"]),
             &[("science::geo", 1.25, 0.2), ("science", 0.9, 0.), ("science::math", 0.6, 0.), ("algorithms", 0.9, 0.), ("data-structures", 0.9, 0.), ("no-std", 0.9, 0.), ("rust-patterns", 0.5, 0.),
-            ("command-line-utilities", 0.75, 0.), ("config", 0.8, 0.), ("multimedia", 0.8, 0.), ("rendering::graphics-api", 0.6, 0.), ("parsing", 0.75, 0.),
+            ("command-line-utilities", 0.75, 0.), ("os::android-apis", 0.8, 0.), ("config", 0.8, 0.), ("multimedia", 0.8, 0.), ("rendering::graphics-api", 0.6, 0.), ("parsing", 0.75, 0.),
             ("multimedia::images", 0.8, 0.), ("rendering", 0.8, 0.), ("cryptography::cryptocurrencies", 0.6, 0.), ("development-tools::build-utils", 0.6, 0.)]), // geo
         (Cond::Any(&["openstreetmap", "cartography", "geojson", "libgeos", "osm", "geographic", "geophysical", "geophysics", "geography", "geo", "geos", "wgs-84", "ephemeris"]),
             &[("science::geo", 1.2, 0.2), ("science::math", 0.6, 0.), ("data-structures", 0.7, 0.), ("text-processing", 0.75, 0.), ("template-engine", 0.7, 0.), ("filesystem", 0.7, 0.), ("algorithms", 0.9, 0.), ("multimedia", 0.7, 0.), ("multimedia::images", 0.8, 0.),
@@ -342,7 +347,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.), ("development-tools::cargo-plugins", 0.5, 0.), ("command-line-utilities", 0.8, 0.)]),
         (Cond::Any(&["rna-seq", "fastq","k-mer", "enzyme-kinetics","biological-data","chromosome" ,"bio", "htslib", "genomics", "metagenomics", "crispr","crispr-sequencing", "interactomics", "chemical", "biology", "systems-biology", "biomedical", "biological", "rna", "genome", "genotype", "genbank"]),
             &[("science", 1.1, 0.), ("science::bio", 1.2, 0.2), ("science::math", 0.6, 0.), ("template-engine", 0.7, 0.), ("no-std", 0.7, 0.),
-            ("parsing", 0.5, 0.), ("encoding", 0.9, 0.), ("parser-implementations", 0.9, 0.), ("embedded", 0.7, 0.), ("asynchronous", 0.7, 0.),
+            ("parsing", 0.5, 0.), ("os::android-apis", 0.8, 0.), ("encoding", 0.9, 0.), ("parser-implementations", 0.9, 0.), ("no-std", 0.5, 0.), ("embedded", 0.7, 0.), ("asynchronous", 0.7, 0.),
             ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.), ("development-tools::cargo-plugins", 0.5, 0.)]),
         (Cond::Any(&["chemistry", "chemical", "sensory", "benzene", "molecules", "computational-chemistry", "materials-science"]),
             &[("science", 1.2, 0.3), ("science::math", 0.6, 0.), ("rendering::graphics-api", 0.8, 0.), ("compression", 0.8, 0.), ("visualization", 1.1, 0.), ("compilers", 0.7, 0.), ("no-std", 0.9, 0.),
@@ -707,7 +712,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["newrelic", "open-telemetry", "telemetry", "jaeger"]),
             &[("development-tools::debugging", 1.1, 0.1), ("parsing", 0.3, 0.), ("algorithms", 0.7, 0.), ("rendering", 0.8, 0.),("asynchronous", 0.75, 0.), ("data-structures", 0.7, 0.), ("config", 0.9, 0.), ("text-processing", 0.5, 0.), ("value-formatting", 0.8, 0.), ("development-tools::profiling", 1.1, 0.1)]),
         (Cond::Any(&["tracing", "minidump", "crash", "metrics", "prometheus", "breakpad", "crash-context", "crash-reporting", "crash-reports", "statsd", "datadog"]),
-            &[("development-tools::debugging", 1.15, 0.1), ("web-programming", 0.9, 0.), ("filesystem", 0.9, 0.),("asynchronous", 0.6, 0.), ("database-implementations", 0.9, 0.),
+            &[("development-tools::debugging", 1.15, 0.1), ("os::android-apis", 0.9, 0.), ("web-programming", 0.9, 0.), ("filesystem", 0.9, 0.),("asynchronous", 0.6, 0.), ("database-implementations", 0.9, 0.),
             ("value-formatting", 0.8, 0.), ("web-programming::http-server", 0.8, 0.)]),
         (Cond::Any(&["dep:tracing-core", "observability"]), &[("development-tools::debugging", 1.1, 0.), ("development-tools::ffi", 0.8, 0.), ("parsing", 0.6, 0.)]),
         (Cond::Any(&["dlsym", "debug", "debugging", "debugger", "reverse-engineering", "ghidra", "memory-hacking", "debugging-tools", "debugging-tool", "disassemlber", "demangle", "dwarf", "stacktrace", "sentry"]),
@@ -755,9 +760,19 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["escape", "text-processing", "rot13"]), &[("text-processing", 1.2, 0.05), ("compression", 0.8, 0.)]),
         (Cond::Any(&["string", "unescape", "opengl", "opengl-es", "memchr", "ios",  "cuda"]),
             &[("development-tools::testing", 0.75, 0.), ("internationalization", 0.8, 0.), ("development-tools::build-utils", 0.8, 0.)]),
-        (Cond::Any(&["dex", "android", "android-ndk", "ndk"]), &[("development-tools", 1.2, 0.05), ("parsing", 0.7, 0.), ("config", 0.9, 0.), ("filesystem", 0.7, 0.), ("caching", 0.9, 0.)]),
-        (Cond::All(&["build", "system"]), &[("development-tools", 1.1, 0.1), ("development-tools::build-utils", 1.15, 0.1)]),
-        (Cond::All(&["android", "apk"]), &[("development-tools", 1.1, 0.1), ("development-tools::build-utils", 1.15, 0.1), ("algorithms", 0.7, 0.), ("embedded", 0.6, 0.)]),
+
+        (Cond::NotAny(&["android", "androidx", "ndk", "adb", "jni", "ios", "casting"]), &[("os::android-apis", 0.5, 0.)]),
+        (Cond::Any(&["dex", "android-dex", "androidx", "dalvik", "android", "android-ndk", "ndk", "android-adb"]), &[
+            ("os::android-apis", 1.2, 0.2), ("development-tools", 1.1, 0.05), ("parsing", 0.7, 0.), ("config", 0.9, 0.),
+            ("filesystem", 0.7, 0.), ("caching", 0.9, 0.), ("science::math", 0.8, 0.)
+        ]),
+        (Cond::Any(&["proof-systems", "zk-stark", "solana", "cosmwasm"]), &[("os::android-apis", 0.3, 0.)]),
+        (Cond::Any(&["apple-darwin", "manga-dex", "kubernetes"]), &[("os::android-apis", 0.6, 0.)]),
+
+        (Cond::All(&["build", "system"]), &[("development-tools", 1.1, 0.1), ("development-tools::build-utils", 1.15, 0.1), ("science::math", 0.8, 0.)]),
+        (Cond::All(&["build-system"]), &[("development-tools", 1.1, 0.1), ("development-tools::build-utils", 1.15, 0.1)]),
+        (Cond::All(&["android", "apk"]), &[("os::android-apis", 1.2, 0.2), ("development-tools", 1.1, 0.1), ("development-tools::build-utils", 1.15, 0.1), ("no-std", 0.1, 0.), ("algorithms", 0.7, 0.), ("embedded", 0.6, 0.)]),
+        (Cond::All(&["android", "ndk"]), &[("os::android-apis", 1.2, 0.2)]),
         (Cond::Any(&["streams", "streaming"]), &[("algorithms", 1.1, 0.03), ("network-programming", 1.1, 0.), ("development-tools::cargo-plugins", 0.5, 0.), ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.), ("development-tools::cargo-plugins", 0.7, 0.)]),
         (Cond::Any(&["boolean", "search"]), &[("development-tools::testing", 0.9, 0.), ("multimedia::images", 0.8, 0.), ("multimedia::audio", 0.8, 0.),
             ("internationalization", 0.8, 0.), ("rendering::data-formats", 0.8, 0.)]),
@@ -988,8 +1003,11 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["game", "graphics"]), &[("game-development", 1.1, 0.1), ("games", 1.1, 0.1), ("data-structures", 0.7, 0.), ("rendering::graphics-api", 1.2, 0.1)]),
         (Cond::Any(&["consensus", "erlang", "gossip"]), &[("concurrency", 1.2, 0.1), ("network-programming", 1.2, 0.1), ("text-processing", 0.75, 0.), ("asynchronous", 1.2, 0.1), ("gui", 0.8, 0.)]),
 
-        (Cond::Any(&["gui", "desktop-applications", "desktop-app", "window-manager"]), &[
-            ("gui", 1.35, 0.1), ("command-line-interface", 0.15, 0.), ("algorithms", 0.8, 0.), ("caching", 0.9, 0.), ("rendering::graphics-api", 0.9, 0.), ("hardware-support", 0.9, 0.), ("wasm", 0.8, 0.), ("multimedia::video", 0.5, 0.)]),
+        (Cond::Any(&["gui", "desktop-applications", "desktop-app", "window-manager", "graphical-user-interface", "gui-toolkit", "gui-widgets", "gui-applications"]), &[
+            ("gui", 1.35, 0.1), ("command-line-interface", 0.15, 0.), ("algorithms", 0.8, 0.), ("caching", 0.9, 0.), ("rendering::graphics-api", 0.9, 0.),
+            ("hardware-support", 0.9, 0.), ("wasm", 0.8, 0.), ("cryptography", 0.9, 0.), ("multimedia::video", 0.5, 0.)]),
+        (Cond::Any(&["x11", "xorg", "i3-wm", "desktop-applications", "wlroots", "linux-desktop", "swaywm", "swaybar", "i3wm"]),
+            &[("os::android-apis", 0.8, 0.)]),
         (Cond::Any(&["x11", "xorg", "wayland", "tiling-window-manager", "i3-wm", "wlroots", "linux-desktop", "gtk", "gtk4", "gtk3", "gtk-rs","leftwm", "swaywm", "swaybar", "i3wm"]),
             &[("gui", 1.35, 0.1), ("os::unix-apis", 1.2, 0.05), ("rendering::graphics-api", 1.1, 0.), ("os::windows-apis", 0.9, 0.), ("algorithms", 0.8, 0.), ("no-std", 0.7, 0.), ("cryptography::cryptocurrencies", 0.9, 0.),
             ("os::macos-apis", 0.25, 0.), ("caching", 0.5, 0.), ("email", 0.8, 0.), ("science::ml", 0.7, 0.), ("cryptography", 0.9, 0.), ("parsing", 0.5, 0.), ("development-tools::build-utils", 0.9, 0.), ("wasm", 0.6, 0.), ("command-line-interface", 0.15, 0.)]),
@@ -1021,8 +1039,10 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["dashboard", "displaying", "inspector", "instrumentation"]), &[("visualization", 1.2, 0.1), ("games", 0.5, 0.)]),
         (Cond::Any(&["applications", "back-end"]), &[("algorithms", 0.8, 0.), ("data-structures", 0.9, 0.)]),
         (Cond::All(&["user", "interface"]), &[("gui", 1.1, 0.), ("rendering::graphics-api", 0.8, 0.)]),
-        (Cond::Any(&["toolkit", "imgui", "egui", "clickable"]), &[("gui", 1.1, 0.), ("config", 0.9, 0.), ("data-structures", 0.9, 0.), ("caching", 0.9, 0.)]),
-        (Cond::Any(&["desktop-notifications"]), &[("gui", 1.1, 0.1), ("cryptography", 0.6, 0.), ("caching", 0.5, 0.)]),
+        (Cond::All(&["user-interface"]), &[("gui", 1.1, 0.), ("rendering::graphics-api", 0.8, 0.)]),
+        (Cond::Any(&["toolkit", "imgui", "egui", "clickable"]),
+            &[("gui", 1.1, 0.), ("config", 0.9, 0.), ("data-structures", 0.9, 0.), ("caching", 0.9, 0.)]),
+        (Cond::Any(&["desktop-notifications"]), &[("gui", 1.1, 0.1), ("cryptography", 0.6, 0.), ("os::android-apis", 0.8, 0.), ("no-std", 0.1, 0.), ("caching", 0.5, 0.)]),
         (Cond::Any(&["webview"]), &[("gui", 1.1, 0.1), ("hardware-support", 0.8, 0.), ("caching", 0.9, 0.), ("data-structures", 0.7, 0.)]),
         (Cond::Any(&["tauri-plugin"]), &[("gui", 1.1, 0.1), ("algorithms", 0.7, 0.), ("no-std", 0.1, 0.), ("data-structures", 0.7, 0.)]),
         (Cond::Any(&["dep:miniquad", "dep:imgui", "dep:egui"]), &[("gui", 1.1, 0.), ("games", 1.1, 0.05), ("no-std", 0.1, 0.), ("caching", 0.8, 0.), ("data-structures", 0.7, 0.),
@@ -1517,7 +1537,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["auto", "correct"]), &[("text-processing", 1.2, 0.1), ("multimedia::images", 0.5, 0.)]),
 
         (Cond::Any(&["templating", "template", "template-engine", "handlebars", "mustache", "jinja", "jinja2"]),
-            &[("template-engine", 1.4, 0.3), ("embedded", 0.2, 0.), ("text-processing", 0.6, 0.), ("games", 0.5, 0.), ("algorithms", 0.7, 0.), ("no-std", 0.8, 0.), ("filesystem", 0.7, 0.),
+            &[("template-engine", 1.4, 0.3), ("os::android-apis", 0.8, 0.), ("embedded", 0.2, 0.), ("text-processing", 0.6, 0.), ("games", 0.5, 0.), ("algorithms", 0.7, 0.), ("no-std", 0.8, 0.), ("filesystem", 0.7, 0.),
             ("internationalization", 0.6, 0.), ("development-tools::cargo-plugins", 0.7, 0.), ("rust-patterns", 0.9, 0.), ("command-line-interface", 0.4, 0.)]),
 
         (Cond::Any(&["binary-format"]), &[("template-engine", 0.8, 0.), ("encoding", 1.1, 0.1)]),
@@ -1597,8 +1617,9 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::All(&["elliptic-curve"]), &[("cryptography", 1.4, 0.2), ("asynchronous", 0.9, 0.), ("filesystem", 0.7, 0.), ("no-std", 0.1, 0.)]),
         (Cond::Any(&["dep:subtle", "paillier"]), &[("cryptography", 1.2, 0.2), ("asynchronous", 0.9, 0.), ("text-processing", 0.5, 0.), ("no-std", 0.1, 0.)]),
 
-        (Cond::Any(&["command-line-tool", "coreutil", "cli-utilities", "uutils", "coreutils"]), &[
-            ("command-line-utilities", 1.2, 0.4), ("algorithms", 0.8, 0.), ("algorithms", 0.9, 0.), ("parsing", 0.5, 0.), ("data-structures", 0.8, 0.), ("caching", 0.9, 0.), ("compilers", 0.8, 0.), ("asynchronous", 0.9, 0.), ("no-std", 0.7, 0.)
+        (Cond::Any(&["command-line-tool", "cli-command", "coreutil", "cli-utilities", "cli-tool", "cli-util", "uutils", "coreutils", "command-line-application"]), &[
+            ("command-line-utilities", 1.2, 0.4), ("algorithms", 0.8, 0.), ("algorithms", 0.9, 0.), ("parsing", 0.5, 0.), ("data-structures", 0.8, 0.), ("caching", 0.9, 0.),
+            ("compilers", 0.8, 0.), ("os::android-apis", 0.9, 0.), ("asynchronous", 0.9, 0.), ("template-engine", 0.8, 0.), ("no-std", 0.7, 0.)
         ]),
         (Cond::Any(&["command-line-utility", "command-line-application"]), &[("command-line-utilities", 1.2, 0.4), ("rust-patterns", 0.9, 0.), ("no-std", 0.6, 0.)]),
         (Cond::All(&["command", "line"]), &[("command-line-utilities", 1.15, 0.1), ("command-line-interface", 1.15, 0.)]),
@@ -1725,7 +1746,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             &[("hardware-support", 1.2, 0.1), ("embedded", 1.2, 0.1), ("date-and-time", 0.9, 0.)]),
         (Cond::Any(&["x86", "x86-64", "aarch64"]), &[("hardware-support", 1.1, 0.), ("algorithms", 0.9, 0.), ("compilers", 1.1, 0.), ("filesystem", 0.9, 0.)]),
         (Cond::All(&["hue", "light"]), &[("hardware-support", 1.2, 0.3), ("multimedia::audio", 0.5, 0.), ("no-std", 0.9, 0.)]),
-        (Cond::Any(&["home-assistant", "homeassistant"]), &[("hardware-support", 1.1, 0.05), ("data-structures", 0.7, 0.), ("web-programming::websocket", 0.5, 0.)]),
+        (Cond::Any(&["home-assistant", "homeassistant"]), &[("hardware-support", 1.1, 0.05), ("os::android-apis", 0.8, 0.), ("data-structures", 0.7, 0.), ("web-programming::websocket", 0.5, 0.)]),
         (Cond::Any(&["plc", "ferrous-systems", "automotive", "autosar"]), &[("hardware-support", 1.1, 0.05), ("embedded", 1.1, 0.05)]),
         (Cond::Any(&["message", "autosar"]), &[("algorithms", 0.9, 0.)]),
         (Cond::Any(&["google"]), &[("hardware-support", 0.8, 0.), ("embedded", 0.7, 0.), ("parsing", 0.7, 0.)]),
@@ -1881,7 +1902,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
              ("science", 0.8, 0.), ("science::math", 0.5, 0.), ("development-tools", 0.95, 0.), ("cryptography", 0.6, 0.), ("asynchronous", 0.9, 0.),
              ("concurrency", 0.8, 0.), ("algorithms", 0.8, 0.), ("multimedia::video", 0.8, 0.), ("development-tools::testing", 0.9, 0.), ("command-line-utilities", 0.8, 0.)]),
         (Cond::Any(&["xattr", "ionotify", "zfs", "libzfs", "btrfs", "inode", "temp-file", "file-system", "flock", "fuse", "fseventsd"]),
-             &[("filesystem", 1.25, 0.3), ("command-line-interface", 0.3, 0.), ("data-structures", 0.9, 0.), ("algorithms", 0.8, 0.), ("no-std", 0.5, 0.), ("os", 0.95, 0.), ("database-implementations", 0.9, 0.), ("gui", 0.9, 0.),
+             &[("filesystem", 1.25, 0.3), ("command-line-interface", 0.3, 0.), ("os::android-apis", 0.9, 0.), ("data-structures", 0.9, 0.), ("algorithms", 0.8, 0.), ("no-std", 0.5, 0.), ("os", 0.95, 0.), ("database-implementations", 0.9, 0.), ("gui", 0.9, 0.),
              ("science", 0.8, 0.), ("science::math", 0.3, 0.), ("development-tools", 0.95, 0.), ("cryptography", 0.6, 0.), ("asynchronous", 0.8, 0.),
              ("concurrency", 0.8, 0.), ("algorithms", 0.8, 0.), ("multimedia::video", 0.6, 0.), ("encoding", 0.7, 0.), ("development-tools::testing", 0.9, 0.), ("command-line-utilities", 0.8, 0.)]),
         (Cond::Any(&["file", "vfs"]), &[("filesystem", 1.1, 0.), ("memory-management", 0.7, 0.), ("no-std", 0.8, 0.)]),
@@ -2006,6 +2027,8 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("development-tools::build-utils", 0.8, 0.), ("parsing", 0.5, 0.), ("multimedia", 0.8, 0.), ("compression", 0.8, 0.)]),
         (Cond::All(&["protocol", "web"]), &[("web-programming", 1.4, 0.1), ("parsing", 0.5, 0.), ("rust-patterns", 0.8, 0.), ("filesystem", 0.7, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::All(&["protocol", "implementation"]), &[("network-programming", 1.3, 0.1), ("web-programming", 1.1, 0.)]),
+        (Cond::Any(&["protocol-implementation", "streaming-protocol", "messaging-protocol"]),
+            &[("network-programming", 1.3, 0.1), ("web-programming", 1.1, 0.), ("os::android-apis", 0.9, 0.)]),
         (Cond::Any(&["dep:js-sys", "dep:web-sys"]), &[("web-programming", 1.2, 0.1), ("wasm", 0.9, 0.), ("filesystem", 0.9, 0.), ("hardware-support", 0.6, 0.), ("embedded", 0.6, 0.)]),
         (Cond::Any(&["front-end"]), &[("web-programming", 1.2, 0.01)]),
         (Cond::All(&["compiler", "front-end"]), &[("web-programming", 0.9, 0.), ("compilers", 1.2, 0.1)]),
@@ -2111,6 +2134,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["github"]),
             &[("development-tools", 1.2, 0.12), ("science", 0.9, 0.), ("os", 0.9, 0.), ("parser-implementations", 0.9, 0.), ("command-line-interface", 0.3, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::All(&["lexical", "analysis"]), &[("compilers", 1.2, 0.12), ("parsing", 0.6, 0.)]),
+        (Cond::All(&["lexical-analysis"]), &[("compilers", 1.2, 0.12), ("os::android-apis", 0.8, 0.), ("parsing", 0.6, 0.)]),
         (Cond::All(&["ast", "parser"]), &[("compilers", 1.2, 0.12), ("parsing", 0.6, 0.), ("parser-implementations", 1.2, 0.)]),
         (Cond::All(&["ast-parser"]), &[("compilers", 1.2, 0.12), ("parsing", 0.6, 0.), ("parser-implementations", 1.2, 0.)]),
         (Cond::Any(&["sitter"]), &[("parsing", 0.6, 0.)]),
@@ -2154,7 +2178,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             &[("web-programming", 1.1, 0.), ("web-programming::websocket", 0.9, 0.), ("data-structures", 0.7, 0.), ("web-programming::http-server", 1.2, 0.1), ("config", 0.9, 0.), ("compression", 0.9, 0.),
             ("command-line-utilities", 0.9, 0.), ("network-programming", 0.9, 0.), ("database-implementations", 0.9, 0.), ("science::math", 0.9, 0.), ("date-and-time", 0.4, 0.)]),
         (Cond::Any(&["wamp", "nginx", "apache", "fastcgi", "fast-cgi"]),
-            &[("web-programming::http-server", 1.2, 0.1), ("algorithms", 0.7, 0.), ("database-implementations", 0.9, 0.), ("rust-patterns", 0.9, 0.), ("web-programming::websocket", 0.9, 0.), ("filesystem", 0.7, 0.), ("date-and-time", 0.7, 0.), ("command-line-utilities", 0.75, 0.)]),
+            &[("web-programming::http-server", 1.2, 0.1), ("algorithms", 0.7, 0.), ("database-implementations", 0.9, 0.), ("os::android-apis", 0.9, 0.), ("rust-patterns", 0.9, 0.), ("web-programming::websocket", 0.9, 0.), ("filesystem", 0.7, 0.), ("date-and-time", 0.7, 0.), ("command-line-utilities", 0.75, 0.)]),
         (Cond::Any(&["http", "dns", "nameserver", "ip-address", "ip-address-lookup", "network-interfaces", "dnssec", "grpc", "rpc", "json-rpc", "jsonrpc", "jsonapi", "json-api", "jwt", "statsd", "telemetry"]),
             &[("network-programming", 1.2, 0.1), ("web-programming", 1.1, 0.), ("web-programming::websocket", 0.88, 0.), ("parsing", 0.7, 0.), ("text-processing", 0.8, 0.), ("encoding", 0.8, 0.),
             ("config", 0.9, 0.), ("rendering::data-formats", 0.5, 0.), ("asynchronous", 0.9, 0.),
@@ -2250,12 +2274,15 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             ("games", 0.8, 0.), ("simulation", 0.5, 0.), ("data-structures", 0.8, 0.), ("text-editors", 0.9, 0.)]),
         (Cond::Any(&["blender", "maya", "autocad", "glsl", "3ds"]), &[("rendering", 1.2, 0.1), ("development-tools::build-utils", 0.8, 0.),
             ("parsing", 0.5, 0.), ("rust-patterns", 0.7, 0.), ("multimedia::audio", 0.8, 0.)]),
-        (Cond::Any(&["direct2d", "directx", "direct-x", "directdraw", "directwrite"]), &[("os::windows-apis", 1.2, 0.1), ("text-processing", 0.8, 0.), ("caching", 0.5, 0.), ("email", 0.7, 0.)]),
+        (Cond::Any(&["direct2d", "directx", "direct-x", "directdraw", "directwrite"]),
+            &[("os::windows-apis", 1.2, 0.1), ("os::android-apis", 0.8, 0.), ("text-processing", 0.8, 0.), ("caching", 0.5, 0.), ("email", 0.7, 0.)]),
+        (Cond::Any(&["shader-compiler", "shader-preprocessor"]), &[("compilers", 1.2, 0.1)]),
         (Cond::Any(&["renderdoc"]),
             &[("rendering", 1.2, 0.1), ("rendering::graphics-api", 1.2, 0.1), ("development-tools::debugging", 1.2, 0.1), ("parsing", 0.5, 0.), ("web-programming", 0.5, 0.)]),
         (Cond::All(&["ray", "tracing"]), &[("rendering", 1.2, 0.1), ("development-tools::build-utils", 0.8, 0.), ("caching", 0.5, 0.), ("filesystem", 0.7, 0.), ("encoding", 0.9, 0.), ("config", 0.9, 0.), ("parsing", 0.75, 0.), ("rust-patterns", 0.7, 0.)]),
-        (Cond::All(&["macos", "metal"]), &[("rendering::graphics-api", 1.2, 0.1), ("os::macos-apis", 1.2, 0.1), ("compression", 0.8, 0.)]),
-        (Cond::All(&["ios", "metal"]), &[("rendering::graphics-api", 1.2, 0.1), ("caching", 0.75, 0.), ("os::macos-apis", 1.2, 0.1)]),
+        (Cond::All(&["macos", "metal"]), &[("rendering::graphics-api", 1.2, 0.1), ("os::android-apis", 0.8, 0.), ("os::macos-apis", 1.2, 0.1), ("compression", 0.8, 0.)]),
+        (Cond::All(&["ios", "metal"]),
+            &[("rendering::graphics-api", 1.2, 0.1), ("caching", 0.75, 0.),("os::android-apis", 0.75, 0.), ("os::macos-apis", 1.2, 0.1)]),
         (Cond::All(&["apple", "metal"]), &[("rendering::graphics-api", 1.2, 0.1), ("algorithms", 0.9, 0.), ("os::macos-apis", 1.3, 0.1), ("development-tools", 0.9, 0.), ("rust-patterns", 0.9, 0.), ("os::windows-apis", 0.8, 0.)]),
         (Cond::Any(&["graphics", "image-processing"]), &[
             ("multimedia::images", 1.2, 0.1), ("rendering", 1.1, 0.1), ("development-tools::testing", 0.7, 0.), ("development-tools::build-utils", 0.7, 0.),
@@ -2287,7 +2314,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["discord", "discord-bot", "telegram", "ostatus", "social-networking", "twitch"]), &[("web-programming", 1.1, 0.1), ("no-std", 0.8, 0.), ("encoding", 0.9, 0.), ("compilers", 0.8, 0.), ("parser-implementations", 0.8, 0.), ("accessibility", 0.8, 0.),
             ("asynchronous", 0.8, 0.), ("parsing", 0.6, 0.), ("email", 0.8, 0.), ("web-programming::websocket", 0.7, 0.)]),
         (Cond::All(&["neural", "network"]), &[("network-programming", 0.7, 0.), ("data-structures", 0.8, 0.), ("filesystem", 0.7, 0.)]),
-        (Cond::Any(&["cybersecurity"]), &[("parsing", 0.1, 0.), ("algorithms", 0.7, 0.), ("games", 0.9, 0.), ("data-structures", 0.7, 0.)]),
+        (Cond::Any(&["cybersecurity"]), &[("parsing", 0.1, 0.), ("os::android-apis", 0.9, 0.), ("algorithms", 0.7, 0.), ("games", 0.9, 0.), ("data-structures", 0.7, 0.)]),
         (Cond::Any(&["rendering"]), &[("rendering", 1.1, 0.), ("science::math", 0.9, 0.)]),
         (Cond::Any(&["reserved"]), &[("email", 0.1, 0.)]),
 ];
@@ -2391,6 +2418,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "caching", "data-structures");
     either_or_category(&mut candidates, "algorithms", "data-structures");
     either_or_category(&mut candidates, "parser-implementations", "parsing");
+    either_or_category(&mut candidates, "os::android-apis", "os::windows-apis");
 
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "command-line-utilities");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "algorithms");
@@ -2400,6 +2428,8 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "database");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "development-tools::procedural-macro-helpers");
     if_this_then_not_that(&mut candidates, "encoding", "parsing");
+    if_this_then_not_that(&mut candidates, "os::android-apis", "parsing");
+    if_this_then_not_that(&mut candidates, "os::android-apis", "data-structures");
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "rust-patterns");
     if_this_then_not_that(&mut candidates, "science", "development-tools::debugging");
