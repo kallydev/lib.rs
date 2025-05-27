@@ -57,6 +57,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 triomphe.workspace = true
+unicase.workspace = true
 url.workspace = true
 urlencoding.workspace = true
 

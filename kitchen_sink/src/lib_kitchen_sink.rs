@@ -669,7 +669,7 @@ impl KitchenSink {
             for k in &categories {
                 debug_assert!(k == "hidden" || k == "spam" || categories::CATEGORIES.from_slug(k).1, "'{k}' is invalid for override '{crate_name}' {line}");
             }
-            match out.entry(crate_name.into()) {
+            match out.entry(crate_name.as_ascii_lowercase().into()) {
                 Occupied(mut e) => {
                     had_dupes = true;
                     e.get_mut().append(&mut categories);
@@ -680,13 +680,13 @@ impl KitchenSink {
             }
         }
         if had_dupes && cfg!(debug_assertions) {
-            let mut s = String::new();
+            let mut lines = Vec::new();
             for (k, v) in &mut out {
-                v.dedup();
-                s.push_str(k); s.push_str(": ");
-                s.push_str(&v.join(", ")); s.push('\n');
+                lines.push(format!("{k}: {}\n", v.iter().unique().join(", ")));
             }
-            std::fs::write(path, s.as_bytes()).unwrap();
+            lines.sort_unstable_by(|a, b| unicase::Ascii::new(a).cmp(&unicase::Ascii::new(b)));
+            let s: String = lines.join("");
+            std::fs::write(path, s).unwrap();
         }
         Ok(out)
     }
@@ -1382,8 +1382,8 @@ impl KitchenSink {
         let package = data.manifest.package();
 
         // allow overrides to take effect without reindexing
-        if let Some(overrides) = self.category_and_spam_overrides.get(package.name.as_str()) {
-            data.derived.categories = overrides.iter()
+        if let Some(overrides) = self.category_and_spam_overrides(&package.name) {
+            data.derived.categories = overrides
                 .filter_map(|c| {
                     if c == "hidden" {
                         data.derived.hidden = true;
@@ -1393,9 +1393,14 @@ impl KitchenSink {
                         data.derived.spam = true;
                         return None;
                     }
-                    Some((**c).into())
+                    Some(c.into())
                 }).collect();
         }
+    }
+
+    fn category_and_spam_overrides(&self, crate_name: &str) -> Option<impl Iterator<Item = &str>> {
+        self.category_and_spam_overrides.get(&*crate_name.as_ascii_lowercase())
+            .map(|v| v.iter().map(|s| s.as_str()))
     }
 
     #[inline(never)]
@@ -3121,8 +3126,8 @@ impl KitchenSink {
 
         let mut hidden = false;
         let mut spam = false;
-        if let Some(overrides) = self.category_and_spam_overrides.get(origin.package_name_icase()) {
-            category_slugs = overrides.iter().filter_map(|k| {
+        if let Some(overrides) = self.category_and_spam_overrides(origin.package_name_icase()) {
+            category_slugs = overrides.filter_map(|k| {
                 if k == "hidden" {
                     hidden = true;
                     return None;
@@ -3130,7 +3135,7 @@ impl KitchenSink {
                     spam = true;
                     return None;
                 }
-                Some((**k).into())
+                Some(k.into())
             }).collect();
         }
 
