@@ -933,9 +933,20 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
             &[("visualization", 0.8, 0.), ("cryptography", 0.8, 0.), ("filesystem", 0.8, 0.), ("hardware-support", 0.8, 0.),
             ("encoding", 0.9, 0.), ("data-structures", 0.9, 0.)]),
 
-        (Cond::Any(&["cve", "vulnerability", "security"]), &[("development-tools", 1.2, 0.1), ("date-and-time", 0.8, 0.), ("algorithms", 0.9, 0.)]),
+        (Cond::NotAny(&["cve", "owasp", "siem", "vulnerability", "obfuscation", "secured", "security","sandbox", "malware","csaf","advisories", "supply-chain-security","metasploit", "anti-virus", "audit", "rustsec", "virus", "pentesting", "bug-bounty", "osint", "redteaming", "security-vulnerabilities",
+            "hacking", "decompiling", "ctf", "cracking", "cracker", "code-review","advisory", "vulnerabilities", "vuln", "sbom","nvd","cvss","pwn","exploit", "binary-analysis","reverse-engineering"]), &[("security", 0.5, 0.)]),
+        (Cond::Any(&["cve", "security-compliance","penetration-testing", "vulnerability", "security"]), &[("security", 1.1, 0.1), ("development-tools", 1.1, 0.1), ("date-and-time", 0.8, 0.), ("algorithms", 0.9, 0.)]),
+        (Cond::Any(&["malware", "cyclone-dx", "sandbox","malware-analysis","sandboxing", "clam-av", "clamd", "antivirus","csaf","advisories", "supply-chain-security","metasploit", "anti-virus", "audit", "rustsec",
+            "virus", "pentesting", "bug-bounty", "shellcode", "osint", "redteaming", "security-vulnerabilities"]),
+            &[("security", 1.2, 0.2)]),
+        (Cond::Any(&["hacking", "reverse-shell", "redteam", "siem","landlock","obfuscation",  "decompiling","forensics", "seccomp", "ctf", "cracking", "cracker", "code-review","advisory",
+         "vulnerabilities", "owasp", "vuln", "security-analysis","code-obfuscation", "security-testing", "sbom","nvd","cvss","pwn","exploit", "binary-analysis","reverse-engineering", "reversing"]),
+            &[("security", 1.1, 0.1), ("data-structures", 0.9, 0.)]),
+        (Cond::Any(&["static-analysis","user-permissions", "elliptic-curve", "jwt", "data-structures", "payment", "password-generator", "blockchain", "authentication", "fuzzer",
+         "elf", "reproducible-builds", "vault", "encryption-key", "password-manager", "authorization", "permissions", "spdx","gamedev", "screenshot", "licensing"]),
+        &[("security", 0.8, 0.)]),
 
-        (Cond::Any(&["security", "disassemlber", "iota"]), &[("emulators", 0.6, 0.), ("multimedia", 0.8, 0.), ("game-development", 0.8, 0.), ("rust-patterns", 0.9, 0.), ("os::macos-apis", 0.7, 0.)]),
+        (Cond::Any(&["security", "disassemlber", "iota"]), &[("emulators", 0.6, 0.), ("security", 1.1, 0.), ("multimedia", 0.8, 0.), ("game-development", 0.8, 0.), ("rust-patterns", 0.9, 0.), ("os::macos-apis", 0.7, 0.)]),
         (Cond::Any(&["compilers"]), &[("development-tools", 1.3, 0.2), ("emulators", 1.2, 0.)]),
         (Cond::Any(&["zx", "gameboy", "super-nintendo", "emulator", "emulation", "chip8-emulator"]),
             &[("emulators", 1.25, 0.15), ("games", 0.7, 0.), ("parsing", 0.3, 0.), ("no-std", 0.7, 0.), ("email", 0.8, 0.), ("concurrency", 0.7, 0.),
@@ -2314,7 +2325,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         (Cond::Any(&["discord", "discord-bot", "telegram", "ostatus", "social-networking", "twitch"]), &[("web-programming", 1.1, 0.1), ("no-std", 0.8, 0.), ("encoding", 0.9, 0.), ("compilers", 0.8, 0.), ("parser-implementations", 0.8, 0.), ("accessibility", 0.8, 0.),
             ("asynchronous", 0.8, 0.), ("parsing", 0.6, 0.), ("email", 0.8, 0.), ("web-programming::websocket", 0.7, 0.)]),
         (Cond::All(&["neural", "network"]), &[("network-programming", 0.7, 0.), ("data-structures", 0.8, 0.), ("filesystem", 0.7, 0.)]),
-        (Cond::Any(&["cybersecurity"]), &[("parsing", 0.1, 0.), ("os::android-apis", 0.9, 0.), ("algorithms", 0.7, 0.), ("games", 0.9, 0.), ("data-structures", 0.7, 0.)]),
+        (Cond::Any(&["cybersecurity"]), &[("security", 1.2, 0.2), ("parsing", 0.1, 0.), ("os::android-apis", 0.9, 0.), ("algorithms", 0.7, 0.), ("games", 0.9, 0.), ("data-structures", 0.7, 0.)]),
         (Cond::Any(&["rendering"]), &[("rendering", 1.1, 0.), ("science::math", 0.9, 0.)]),
         (Cond::Any(&["reserved"]), &[("email", 0.1, 0.)]),
 ];
@@ -2413,11 +2424,13 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     either_or_category(&mut candidates, "text-processing", "algorithms");
     either_or_category(&mut candidates, "algorithms", "rust-patterns");
     either_or_category(&mut candidates, "algorithms", "science");
-    either_or_category(&mut candidates, "algorithms", "cryptography");
     either_or_category(&mut candidates, "science::math", "algorithms");
     either_or_category(&mut candidates, "caching", "data-structures");
     either_or_category(&mut candidates, "algorithms", "data-structures");
     either_or_category(&mut candidates, "parser-implementations", "parsing");
+    either_or_category(&mut candidates, "algorithms", "cryptography");
+    either_or_category(&mut candidates, "cryptography", "security");
+    either_or_category(&mut candidates, "authentication", "security");
     either_or_category(&mut candidates, "os::android-apis", "os::windows-apis");
 
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "command-line-utilities");
@@ -2425,11 +2438,19 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "wasm");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "finance");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "cryptography");
+    if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "security");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "database");
     if_this_then_not_that(&mut candidates, "cryptography::cryptocurrencies", "development-tools::procedural-macro-helpers");
+    if_this_then_not_that(&mut candidates, "science::bio", "security");
+    if_this_then_not_that(&mut candidates, "rendering", "security");
+    if_this_then_not_that(&mut candidates, "data-structures", "security");
+    if_this_then_not_that(&mut candidates, "parsing", "security");
+    if_this_then_not_that(&mut candidates, "accessibility", "security");
     if_this_then_not_that(&mut candidates, "encoding", "parsing");
     if_this_then_not_that(&mut candidates, "os::android-apis", "parsing");
     if_this_then_not_that(&mut candidates, "os::android-apis", "data-structures");
+    if_this_then_not_that(&mut candidates, "cryptography", "security");
+    if_this_then_not_that(&mut candidates, "authentication", "security");
     if_this_then_not_that(&mut candidates, "development-tools::procedural-macro-helpers", "development-tools");
     if_this_then_not_that(&mut candidates, "development-tools::debugging", "rust-patterns");
     if_this_then_not_that(&mut candidates, "science", "development-tools::debugging");
@@ -2451,8 +2472,11 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
     if_this_then_not_that(&mut candidates, "value-formatting", "data-structures");
     if_this_then_not_that(&mut candidates, "games", "science::geo");
     if_this_then_not_that(&mut candidates, "games", "parsing");
+    if_this_then_not_that(&mut candidates, "games", "security");
     if_this_then_not_that(&mut candidates, "games", "parser-implementations");
     if_this_then_not_that(&mut candidates, "game-development", "science::geo");
+    if_this_then_not_that(&mut candidates, "game-development", "science::bio");
+    if_this_then_not_that(&mut candidates, "game-development", "security");
     if_this_then_not_that(&mut candidates, "gui", "rendering::engine");
 
     relate_subcategory_candidates(&mut candidates, &CATEGORIES.root, 0.);

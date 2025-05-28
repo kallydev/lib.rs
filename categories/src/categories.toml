@@ -857,6 +857,16 @@ obvious-keywords = ["bio", "bioinformatics", "biology"]
 # Crates for research tools and processing of data related to the brain and nervous system.\
 # """
 
+[security]
+name = "Security"
+title = "Rust & security"
+description = """
+Crates related to vulnerability research, stopping viruses and malware, supply-chain security, reverse engineering, pentesting, and other areas of cybersecurity.\
+"""
+short-description = "anti-malware, pentesting, reversing, and code reviews"
+obvious-keywords = ["security", "cybersecurity"]
+preference = 1
+
 [simulation]
 name = "Simulation"
 title = "Rust simulation library"
