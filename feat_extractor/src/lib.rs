@@ -988,6 +988,9 @@ pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> Option<
         return Some("reserved-version");
     }
     if let Some(desc) = description {
+        if desc == "A short description of my package" {
+            return Some("hello-world");
+        }
         if is_reserved_boilerplate_text(desc) {
             return Some("reserved-description");
         }
