@@ -3644,7 +3644,7 @@ impl KitchenSink {
         }
 
         // uses Option as iter
-        let mut profiles = manifest.profile.release.iter().chain(&manifest.profile.dev).chain(&manifest.profile.test).chain(&manifest.profile.bench).chain(&manifest.profile.doc);
+        let mut profiles = manifest.profile.release.iter().chain(&manifest.profile.dev).chain(&manifest.profile.test).chain(&manifest.profile.bench);
         if msrv < 41 && profiles.any(|p| p.build_override.is_some() || !p.package.is_empty()) {
             msrv = 41;
             reason = "build-override";
@@ -3655,7 +3655,7 @@ impl KitchenSink {
             reason = "resolver = 2";
         }
 
-        let mut profiles = manifest.profile.release.iter().chain(&manifest.profile.dev).chain(&manifest.profile.test).chain(&manifest.profile.bench).chain(&manifest.profile.doc);
+        let mut profiles = manifest.profile.release.iter().chain(&manifest.profile.dev).chain(&manifest.profile.test).chain(&manifest.profile.bench);
         if msrv < 59 && profiles.any(|p| p.strip.is_some()) {
             msrv = 59;
             reason = "strip";
