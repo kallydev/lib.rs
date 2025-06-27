@@ -79,17 +79,17 @@ impl GitHub {
     pub fn new(cache_path: impl AsRef<Path>, token: &str) -> CResult<Self> {
         Ok(Self {
             client: github_v3::Client::new(Some(token)),
-            user_orgs: TempCache::new(cache_path.as_ref().with_file_name("github_user_orgs.bin"), Duration::from_secs(3600*24*19))?,
-            user_following: TempCache::new(cache_path.as_ref().with_file_name("github_user_following.bin"), Duration::from_secs(3600*24*31*3))?,
-            orgs: TempCache::new(cache_path.as_ref().with_file_name("github_orgs2.bin"), Duration::from_secs(3600*24*31))?,
-            users: TempCache::new(cache_path.as_ref().with_file_name("github_users3.bin"), Duration::from_secs(3600*24*10))?,
-            commits: TempCache::new(cache_path.as_ref().with_file_name("github_commits2.bin"), Duration::from_secs(3600*24*60))?,
-            releases: TempCache::new(cache_path.as_ref().with_file_name("github_releases2.bin"), Duration::from_secs(3600*24*14))?,
-            contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600*24*30*2))?,
-            repos: TempCache::new(cache_path.as_ref().with_file_name("github_repos2.bin"), Duration::from_secs(3600*24*21))?,
-            all_repos: TempCache::new(cache_path.as_ref().with_file_name("github_all_repos.bin"), Duration::from_secs(3600*24*33))?,
-            emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600*24*31*2))?,
-            social: TempCache::new(cache_path.as_ref().with_file_name("github_social.bin"), Duration::from_secs(3600*24*31*3))?,
+            user_orgs: TempCache::new(cache_path.as_ref().with_file_name("github_user_orgs.bin"), Duration::from_secs(3600 * 24 * 19))?,
+            user_following: TempCache::new(cache_path.as_ref().with_file_name("github_user_following.bin"), Duration::from_secs(3600 * 24 * 31 * 3))?,
+            orgs: TempCache::new(cache_path.as_ref().with_file_name("github_orgs2.bin"), Duration::from_secs(3600 * 24 * 31))?,
+            users: TempCache::new(cache_path.as_ref().with_file_name("github_users3.bin"), Duration::from_secs(3600 * 24 * 10))?,
+            commits: TempCache::new(cache_path.as_ref().with_file_name("github_commits2.bin"), Duration::from_secs(3600 * 24 * 60))?,
+            releases: TempCache::new(cache_path.as_ref().with_file_name("github_releases2.bin"), Duration::from_secs(3600 * 24 * 14))?,
+            contribs: TempCache::new(cache_path.as_ref().with_file_name("github_contribs.bin"), Duration::from_secs(3600 * 24 * 30 * 2))?,
+            repos: TempCache::new(cache_path.as_ref().with_file_name("github_repos2.bin"), Duration::from_secs(3600 * 24 * 21))?,
+            all_repos: TempCache::new(cache_path.as_ref().with_file_name("github_all_repos.bin"), Duration::from_secs(3600 * 24 * 33))?,
+            emails: TempCache::new(cache_path.as_ref().with_file_name("github_emails.bin"), Duration::from_secs(3600 * 24 * 31 * 2))?,
+            social: TempCache::new(cache_path.as_ref().with_file_name("github_social.bin"), Duration::from_secs(3600 * 24 * 31 * 3))?,
             wip: Mutex::new(HashMap::default()),
         })
     }

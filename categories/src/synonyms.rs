@@ -108,13 +108,11 @@ impl Synonyms {
                 };
             }
         }
-        if has_multiple_hyphens {
-            if let Some((start, end)) = keyword.rsplit_once('-') {
-                let start2 = self.max_normalize_inner(start, depth);
-                let end2 = self.max_normalize_inner(end, depth);
-                if start2 != start || end2 != end {
-                    keyword = format!("{start2}-{end2}").into();
-                }
+        if has_multiple_hyphens && let Some((start, end)) = keyword.rsplit_once('-') {
+            let start2 = self.max_normalize_inner(start, depth);
+            let end2 = self.max_normalize_inner(end, depth);
+            if start2 != start || end2 != end {
+                keyword = format!("{start2}-{end2}").into();
             }
         }
         keyword
@@ -159,14 +157,13 @@ impl WordPairs {
         let mut map = HashMap::default();
 
         let amb = fs::read_to_string(path)?;
-        amb.lines()
-            .filter_map(|l| l.split_once(',')).for_each(|(a, b)| {
-                let b = b.split(',').next().unwrap_or_default();
-                debug_assert_eq!(a, normalize_keyword(a));
-                debug_assert_eq!(b, normalize_keyword(b));
-                map.insert(a.into(), b.into());
-                map.insert(b.into(), a.into());
-            });
+        amb.lines().filter_map(|l| l.split_once(',')).for_each(|(a, b)| {
+            let b = b.split(',').next().unwrap_or_default();
+            debug_assert_eq!(a, normalize_keyword(a));
+            debug_assert_eq!(b, normalize_keyword(b));
+            map.insert(a.into(), b.into());
+            map.insert(b.into(), a.into());
+        });
 
         Ok(Self { map })
     }
@@ -221,10 +218,8 @@ impl fmt::Debug for SpecificsCond<'_> {
 impl<'a> SpecificsCond<'a> {
     fn new(action: &'a str) -> Self {
         debug_assert!(!action.starts_with(['+', '-']));
-        let (with, include_exclude) = action.split_once(['!','?']).and_then(|(w, _)| action.split_at_checked(w.len())).unwrap_or((action, ""));
-        Self {
-            with, include_exclude
-        }
+        let (with, include_exclude) = action.split_once(['!', '?']).and_then(|(w, _)| action.split_at_checked(w.len())).unwrap_or((action, ""));
+        Self { with, include_exclude }
     }
 
     pub fn unless(&self) -> impl Iterator<Item = &str> {
@@ -236,8 +231,7 @@ impl<'a> SpecificsCond<'a> {
     }
 
     pub fn matches(&self, cb: impl Fn(&str) -> bool + Copy) -> bool {
-        self.only_if_all().all(cb) &&
-        !self.unless().any(cb)
+        self.only_if_all().all(cb) && !self.unless().any(cb)
     }
 
     fn conditions(&self) -> impl Iterator<Item = (u8, &str)> {
@@ -376,7 +370,7 @@ impl Specifics {
             }
         }
 
-        for item in iter.step_by(stack.len()/10 + 1) {
+        for item in iter.step_by(stack.len() / 10 + 1) {
             let cond = match item {
                 SpecificsAction::Decrease(_) => continue,
                 SpecificsAction::Increase(c) | SpecificsAction::Fold(c) => c,
@@ -416,13 +410,13 @@ impl Specifics {
                     error!("Duplicate list item: {head} in {item}: {list}");
                     return false;
                 }
-                if let Some((s, _)) = item.split_once(['!','?']) {
+                if let Some((s, _)) = item.split_once(['!', '?']) {
                     if dupes.contains(s) {
                         error!("both ?! and non-?! versions of {item} in {list}");
                         return false;
                     }
                 }
-                for keyword in item.split(['!','?']) {
+                for keyword in item.split(['!', '?']) {
                     if keyword.is_empty() || keyword != normalize_keyword(keyword) {
                         error!("Syntax error in: {head} ... {item}: {list}");
                         return false;
@@ -571,7 +565,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
     items.dedup_by(|(a, op1), (b, op2)| op1 == op2 && a.with == b.with && a.include_exclude == b.include_exclude);
 
     for per_op in items.chunk_by(|(_, (a, _)), (_, (b, _))| a == b) {
-        let Some((_, (op, _))) = per_op.get(0).copied() else {
+        let Some((_, (op, _))) = per_op.first().copied() else {
             continue;
         };
         let mut chunk_len = 0;
@@ -584,11 +578,11 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
             if items_left <= 1 && aplus == bplus {
                 return true;
             }
-            let est_used = (chunk_len + b_ex).saturating_sub(a_ex) + if aplus != bplus { 10 } else { 0 };
+            let est_used = (chunk_len + b_ex).saturating_sub(a_ex) + if aplus == bplus { 0 } else { 10 };
             if est_used < 25 || (items_left < 5 && est_used + (items_left * (10 + b_ex)) < 40) {
                 return true;
             }
-            let split = est_used > 60 || a.with.as_bytes().get(0) != b.with.as_bytes().get(0);
+            let split = est_used > 60 || a.with.as_bytes().first() != b.with.as_bytes().first();
             if split {
                 chunk_len = 0;
             }
@@ -635,11 +629,10 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
 
         // SSDs, APIs, etc.
         let mut chars = k.chars();
-        if let Some((last, before_last)) = chars.next_back().zip(chars.next_back()) {
-            if k.len() > 2 && last == 's' && before_last.is_ascii_uppercase() {
+        if let Some((last, before_last)) = chars.next_back().zip(chars.next_back())
+            && k.len() > 2 && last == 's' && before_last.is_ascii_uppercase() {
                 k = k.trim_end_matches('s');
             }
-        }
 
         let mut k = Cow::Borrowed(k);
 

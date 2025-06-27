@@ -99,7 +99,7 @@ impl CompatRanges {
     }
 
     pub fn required_deps(&self) -> impl Iterator<Item = (&str, (&SemVer, RustcMinorVersion))> {
-        self.required_deps.iter().map(|(k,(v, r))| (&**k, (v,*r)))
+        self.required_deps.iter().map(|(k, (v, r))| (&**k, (v, *r)))
     }
 
     #[must_use]
@@ -279,7 +279,8 @@ impl Compat {
         }
     }
 
-    #[must_use] pub fn successful(&self) -> bool {
+    #[must_use]
+    pub fn successful(&self) -> bool {
         matches!(self, Self::VerifiedWorks | Self::ProbablyWorks | Self::MaybeWorks)
     }
 
@@ -304,7 +305,9 @@ impl Compat {
     }
 
     #[must_use]
-    pub fn as_char(self) -> char { self as u8 as char }
+    pub fn as_char(self) -> char {
+        self as u8 as char
+    }
 }
 
 impl BuildDb {

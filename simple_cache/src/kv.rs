@@ -95,11 +95,10 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     #[track_caller]
     fn lock_for_write(&self) -> Result<RwLockWriteGuard<'_, Inner<K>>, Error> {
-        if let Some(inner) = self.inner.try_write() {
-            if inner.data.is_some() {
+        if let Some(inner) = self.inner.try_write()
+            && inner.data.is_some() {
                 return Ok(inner);
             }
-        }
         blocking::block_in_place("lfw", || {
             let mut inner = self.inner.try_write_for(Duration::from_secs(6)).ok_or(Error::Timeout)?;
             if inner.data.is_none() {
@@ -116,11 +115,10 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
     #[track_caller]
     fn lock_for_read(&self) -> Result<RwLockReadGuard<'_, Inner<K>>, Error> {
-        if let Some(inner) = self.inner.try_read() {
-            if inner.data.is_some() {
+        if let Some(inner) = self.inner.try_read()
+            && inner.data.is_some() {
                 return Ok(inner);
             }
-        }
         blocking::block_in_place("lfr", || {
             for _ in 0..5 {
                 let inner = self.inner.try_read_for(Duration::from_secs(8)).ok_or(Error::Timeout)?;
@@ -395,12 +393,12 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
 
 impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeOwned + Clone + Send + Eq + Ord> Drop for TempCache<T, K> {
     fn drop(&mut self) {
-        if let Some(mut d) = self.inner.try_write_for(Duration::from_secs(8)) {
-            if d.writes > 0 {
-                self.expire_old(&mut d);
-                if let Err(err) = self.save_unlocked(&d) {
-                    error!("Temp db save failed: {}", err);
-                }
+        if let Some(mut d) = self.inner.try_write_for(Duration::from_secs(8)) &&
+            d.writes > 0
+        {
+            self.expire_old(&mut d);
+            if let Err(err) = self.save_unlocked(&d) {
+                error!("Temp db save failed: {err}");
             }
         }
     }

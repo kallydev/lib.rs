@@ -162,7 +162,8 @@ impl RichCrateVersion {
         match self.package_authors.as_slice() {
             [one] => Either::Left(one.split(',')), // common mistake to use comma-separated string
             rest => Either::Right(rest.iter().map(|s| s.as_str())),
-        }.map(Author::new)
+        }
+        .map(Author::new)
     }
 
     #[inline]

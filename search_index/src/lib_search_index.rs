@@ -216,11 +216,10 @@ impl CrateSearchIndex {
             let mut keywords_s = get_as_str(k.as_ref());
             // we fudge the keywords field to have crate name always,
             // but that's not supposed to be visible to users
-            if let Some((n, rest)) = keywords_s.split_once(' ') {
-                if n == crate_name {
+            if let Some((n, rest)) = keywords_s.split_once(' ')
+                && n == crate_name {
                     keywords_s = rest;
                 }
-            }
 
             Ok(CrateFound {
                 exact_match: crate_name_fuzzy_eq(&crate_name, exact_match_text),
@@ -669,13 +668,12 @@ impl CrateSearchIndex {
                             n.0 += 1;
                             n.1 += w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
                         }
-                    } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1).0) {
-                        if !k_set.contains(&rest) {
+                    } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1).0)
+                        && !k_set.contains(&rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
                             n.1 += w * 2;
                         }
-                    }
                 }
             }
         }
@@ -940,7 +938,7 @@ impl Indexer {
                 readme_text.to_mut().extend(keywords.iter().flat_map(|k| [" ", k]));
             }
             if !readme_text.is_empty() {
-                doc.add_text(self.index.readme_field, readme_text.into_owned());
+                doc.add_text(self.index.readme_field, &readme_text);
             }
             if let Some(e) = extra_keywords {
                 doc.add_text(self.index.extra_field, e);

@@ -82,11 +82,10 @@ impl UserDb {
                 .filter(|url_login| url_login.eq_ignore_ascii_case(login));
             if let Some(url_login) = url_login {
                 login = url_login;
-            } else if let Some(name) = name {
-                if name.eq_ignore_ascii_case(login) {
+            } else if let Some(name) = name
+                && name.eq_ignore_ascii_case(login) {
                     login = name;
                 }
-            }
         }
         Ok((fetched_at, User {
             id: row.get(0)?,
@@ -134,10 +133,10 @@ impl UserDb {
                         return ok;
                     }
                 }
-                if let Some(login) = parts.next() {
-                    if let ok @ Ok(Some(_)) = self.user_by_github_login_opt(login, true) {
-                        return ok;
-                    }
+                if let Some(login) = parts.next() &&
+                    let ok @ Ok(Some(_)) = self.user_by_github_login_opt(login, true)
+                {
+                    return ok;
                 }
             }
         }

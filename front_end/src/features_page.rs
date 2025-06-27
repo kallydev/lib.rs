@@ -791,12 +791,13 @@ impl<'a> FeaturesPage<'a> {
         let mut intro_text = "Enables";
 
         if let [only] = out.as_mut_slice() {
-            let all_deps_boring = !only.show_comment && only.deps.iter().all(move |ac| {
-                ac.dep.not_latest.is_none() &&
+            let all_deps_boring = !only.show_comment &&
+                only.deps.iter().all(move |ac| {
+                    ac.dep.not_latest.is_none() &&
                 (!feature.explicit || !ac.dep.is_dep_only) && // otherwise there's no link to the crate from the simplified feature
                 !ac.is_conditional &&
                 ac.key == feature.key && ac.dep.origin.package_name_icase().eq_ignore_ascii_case(feature.key)
-            });
+                });
             // hiding the extra deps line also hides the link to the dep being enabled if it's an explicit feature (with dep: syntax) :/
             if all_deps_boring {
                 let has_any_features_set = only.all_features().next().is_some();

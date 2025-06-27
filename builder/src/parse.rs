@@ -77,12 +77,11 @@ impl CompilerMessage {
 
     pub(crate) fn package_id(&self) -> Option<(&str, &str)> {
         let id = self.package_id.as_deref()?;
-        if let Some((src, id)) = id.rsplit_once('#') {
-            if src.starts_with("registry+https://github.com/rust-lang") || src.starts_with("path+file:///") {
+        if let Some((src, id)) = id.rsplit_once('#')
+            && (src.starts_with("registry+https://github.com/rust-lang") || src.starts_with("path+file:///")) {
                 let (name, ver) = id.split_once('@')?;
                 return Some((name, ver));
             }
-        }
 
         let mut parts = id.splitn(3, ' ');
         let name = parts.next()?;
@@ -993,7 +992,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                     if let Some(feat) = desc.strip_prefix("use of unstable library feature '") {
                         let feat = feat.split('\'').next().unwrap();
                         if let Some(rustc_min) = feature_flags.get(feat).copied() {
-                            info!("found feature {} >= {} ({} {})", feat, rustc_min, name, ver);
+                            info!("found feature {feat} >= {rustc_min} ({name} {ver})");
                             // if testing the crate by itself, then there are no other uses (like non-default feature flags) that could break it.
                             // reports from nested depdendencies may be unreliable.
                             // but nobody bothers to make optional support for super old features, so assume they're just required
@@ -1001,7 +1000,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                                 Compat::DefinitelyIncompatible
                             } else { Compat::LikelyIncompatible }, desc);
                         } else {
-                            warn!("• err: unknown feature !? {}", feat);
+                            warn!("• err: unknown feature !? {feat}");
                         }
                     }
                     else if desc.starts_with("non-exhaustive patterns: ") {
@@ -1226,7 +1225,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                         desc.starts_with("aborting due to") {
                         continue;
                     } else if printed.insert(desc.to_string()) {
-                        info!("• err: {} ({})", desc, name);
+                        info!("• err: {desc} ({name})");
                     }
                 }
 
@@ -1246,7 +1245,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                 } else if reason == "compiler-artifact" {
                     self.insert(None, name, ver, Compat::VerifiedWorks, "ok");
                 } else if level != "warning" && reason != "build-script-executed" && !(level.is_empty() && reason == "compiler-message") {
-                    warn!("unknown line {} {} {}", level, reason, line);
+                    warn!("unknown line {level} {reason} {line}");
                 }
             } else if let Some(success) = msg.success {
                 let (compat, reason) = if success {
@@ -1263,10 +1262,10 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                 };
                 self.insert(None, top_level_crate_name.to_owned(), top_level_crate_ver.clone(), compat, reason);
             } else {
-                warn!("• Odd compiler message: {}", line);
+                warn!("• Odd compiler message: {line}");
             }
         } else {
-            error!("Does not parse as JSON: {}", line);
+            error!("Does not parse as JSON: {line}");
         }
     }
 
@@ -1308,7 +1307,7 @@ fn parse_analysis(mut self, stdout: &str, stderr: &str) -> Result<Findings, Stri
                     last_broken_manifest_crate = Some((cap[1].to_string(), ver));
                 }
             } else {
-                log::error!("bad crate name in path? {}", rest);
+                log::error!("bad crate name in path? {rest}");
             }
         }
         else if line.contains("lock file version 4 requires") || line.contains("No suitable version of LLVM") {

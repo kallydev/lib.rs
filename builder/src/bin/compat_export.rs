@@ -22,10 +22,8 @@ async fn main() {
         if stopped() {
             return;
         }
-        if let Some(f) = filter {
-            if !lowercased_name.contains(f) {
-                return;
-            }
+        if let Some(f) = filter && !lowercased_name.contains(f) {
+            return;
         }
         let origin = Origin::from_crates_io_name(lowercased_name);
         let rank = crates.crate_ranking_for_builder(&origin).unwrap_or(0.3);

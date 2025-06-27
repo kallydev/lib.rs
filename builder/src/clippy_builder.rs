@@ -295,11 +295,10 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
         log::log!(log_level, "build script {} {crate_origin:?} {msg:?}", if message_is_error { "failure" } else { "ok" });
         return Ok(());
     }
-    if res.edition.is_none() {
-        if let Some(ed) = msg.target.as_ref().and_then(|t| t.edition.as_deref()?.parse().ok()) {
+    if res.edition.is_none()
+        && let Some(ed) = msg.target.as_ref().and_then(|t| t.edition.as_deref()?.parse().ok()) {
             res.edition = Some(ed);
         }
-    }
     match msg.reason.as_deref().unwrap_or("") {
         "build-script-executed" => {},
         "compiler-artifact" => {
@@ -504,11 +503,10 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
             }
         },
         "clippy::used_underscore_binding" | "used_underscore_binding" => {
-            if let Some(rest) = message.strip_prefix("used binding `_") {
-                if rest.starts_with(|c: char| c.is_ascii_digit()) { // `_3d`
+            if let Some(rest) = message.strip_prefix("used binding `_")
+                && rest.starts_with(|c: char| c.is_ascii_digit()) { // `_3d`
                     code.clear();
                 }
-            }
         },
         _ => {},
     }
@@ -639,8 +637,8 @@ impl Batch<'_> {
         };
 
         // proc macros need a user
-        if self.batch.len() < 25 || is_a_proc_macro(crate_version) {
-            if let Some(rev) = self.kitchen_sink.index()?.deps_stats()?.crates_io_full_dependents_stats_of(&origin) {
+        if (self.batch.len() < 25 || is_a_proc_macro(crate_version))
+            && let Some(rev) = self.kitchen_sink.index()?.deps_stats()?.crates_io_full_dependents_stats_of(&origin) {
                 let self_mut = RefCell::new(self);
                 // adding influences selecting, so add some first
                 for try_size in [2, 25] {
@@ -677,7 +675,6 @@ impl Batch<'_> {
                     }
                 }
             }
-        }
         Ok(true)
     }
 
@@ -691,11 +688,10 @@ impl Batch<'_> {
             return None;
         }
 
-        if let Some(l) = crate_version.links() {
-            if self.links.contains(l) {
+        if let Some(l) = crate_version.links()
+            && self.links.contains(l) {
                 return None;
             }
-        }
 
         let mut new_deps = 0;
         let can = crate_version.dependencies().iter()

@@ -176,7 +176,7 @@ impl SimpleCache {
                 match Self::deserialize_compressed(&data) {
                     Ok(res) => Some(res),
                     Err(e) => {
-                        log::error!("Deserialization error: {} for key {:?}", e, key);
+                        log::error!("Deserialization error: {e} for key {key:?}");
                         self.delete(key)?;
                         None
                     },

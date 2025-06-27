@@ -289,11 +289,10 @@ impl CrateDb {
             insert_keyword.add(k, f64::from(*w), false);
         }
 
-        if let Some(url) = package.homepage() {
-            if url.len() > 5 {
+        if let Some(url) = package.homepage()
+            && url.len() > 5 {
                 insert_keyword.add_raw(format!("url:{url}").into(), 1., false); // crates sharing homepage are likely same project
             }
-        }
         for feat in manifest.features.keys() {
             if feat != "default" && feat != "std" && feat != "nightly" && feat != "all" {
                 insert_keyword.add_raw(format!("feature:{feat}").into(), 0.55, false);
@@ -535,12 +534,12 @@ impl CrateDb {
                 .map_err(|e| Error::Db(e, "own"))?;
             let q = query.query_map([], |row| {
                 let s = row.get_ref(1)?.as_str()?;
-                let y = s[0..4].parse().map_err(|e| error!("{} = {}", s, e)).ok();
-                let m = s[5..7].parse().map_err(|e| error!("{} = {}", s, e)).ok();
-                let d = s[8..10].parse().map_err(|e| error!("{} = {}", s, e)).ok();
+                let y = s[0..4].parse().map_err(|e| error!("{s} = {e}")).ok();
+                let m = s[5..7].parse().map_err(|e| error!("{s} = {e}")).ok();
+                let d = s[8..10].parse().map_err(|e| error!("{s} = {e}")).ok();
                 Ok((row.get(0)?, (y, m, d), row.get(2)?))
             })?;
-            let res: Vec<_> = q.filter_map(|row| row.map_err(|e| error!("owner: {}", e)).ok()).filter_map(|row| {
+            let res: Vec<_> = q.filter_map(|row| row.map_err(|e| error!("owner: {e}")).ok()).filter_map(|row| {
                 Some(CrateOwnerStat {
                     github_id: row.0,
                     created_at: ((row.1).0?, (row.1).1?, (row.1).2?),
@@ -556,10 +555,12 @@ impl CrateDb {
     pub fn index_crate_all_owners(&self, all_owners: &[(Origin, Vec<CrateOwner>)], now: DateTime<Utc>) -> FResult<bool> {
         self.with_write("index_crate_owners", |tx| {
             let mut get_crate_id = tx.prepare_cached("SELECT id FROM crates WHERE origin = ?1 LIMIT 1")?;
-            let mut get_current = tx.prepare_cached("SELECT github_id, invited_by_github_id, invited_at
+            let mut get_current = tx.prepare_cached(
+                "SELECT github_id, invited_by_github_id, invited_at
                 FROM author_crates2
                 WHERE crate_id = ?1
-                AND deleted_at IS NULL")?;
+                AND deleted_at IS NULL",
+            )?;
 
             let mut to_upsert = Vec::new();
             let mut to_delete = Vec::new();
@@ -575,12 +576,14 @@ impl CrateDb {
                     },
                     Err(e) => return Err(e.into()),
                 };
-                let mut current_owners = get_current.query_map([&crate_id], |row| {
-                    let github_id: u32 = row.get(0)?;
-                    let invited_by_github_id: Option<u32> = row.get(1)?;
-                    let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
-                    Ok((github_id, (invited_by_github_id, invited_at)))
-                })?.collect::<Result<util::FxHashMap<u32, _>>>()?;
+                let mut current_owners = get_current
+                    .query_map([&crate_id], |row| {
+                        let github_id: u32 = row.get(0)?;
+                        let invited_by_github_id: Option<u32> = row.get(1)?;
+                        let invited_at = row.get_ref(2)?.as_str().ok().and_then(parse_invited_at);
+                        Ok((github_id, (invited_by_github_id, invited_at)))
+                    })?
+                    .collect::<Result<util::FxHashMap<u32, _>>>()?;
 
                 for o in owners {
                     let Some(github_id) = o.github_id() else {
@@ -859,7 +862,7 @@ impl CrateDb {
                     limit 25
             "#).map_err(|e| Error::Db(e, "tkic"))?;
             let q = query.query_map([&slug], |row| Ok(row.get_ref(1)?.as_str()?.into()))?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("kw: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("kw: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -887,7 +890,7 @@ impl CrateDb {
             let q = query.query_map((slug, limit), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1)))
             })?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("top: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -907,7 +910,7 @@ impl CrateDb {
             let q = query.query_map([limit], |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1)))
             })?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("top: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("top: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -935,7 +938,7 @@ impl CrateDb {
             let q = query.query_map((slug, (Utc::now() - Duration::from_secs(3600*24*31*2)).timestamp()), |row| {
                 Ok((Origin::from_str(row.get_ref_unwrap(1).as_str()?), row.get_unwrap(2)))
             })?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("upd: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("upd: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -962,7 +965,7 @@ impl CrateDb {
                 let origin = Origin::from_str(row.get_ref_unwrap(2).as_str()?);
                 Ok((origin, row.get(1)?))
             })?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("ruc: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("ruc: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -979,7 +982,7 @@ impl CrateDb {
                 let origin = Origin::from_str(row.get_ref_unwrap(1).as_str()?);
                 Ok((origin, row.get(0)?))
             })?;
-            let q = q.filter_map(|r| r.map_err(|e| error!("mdc: {}", e)).ok());
+            let q = q.filter_map(|r| r.map_err(|e| error!("mdc: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -1007,7 +1010,7 @@ impl CrateDb {
             "#)?;
             let q = q.query_map([], |row| -> Result<(Origin, f64, i64)> {
                 Ok((Origin::from_str(row.get_ref_unwrap(0).as_str()?), row.get_unwrap(1), row.get_unwrap(2)))
-            })?.filter_map(|r| r.map_err(|e| error!("sitemap: {}", e)).ok());
+            })?.filter_map(|r| r.map_err(|e| error!("sitemap: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -1023,7 +1026,7 @@ impl CrateDb {
             "#).map_err(|e| Error::Db(e, "ccc"))?;
             let q = q.query_map([], |row| -> Result<(String, (u32, u32))> {
                 Ok((row.get_unwrap(0), (row.get_unwrap(1), row.get_unwrap(2))))
-            })?.filter_map(|r| r.map_err(|e| error!("counts: {}", e)).ok());
+            })?.filter_map(|r| r.map_err(|e| error!("counts: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -1056,7 +1059,7 @@ impl CrateDb {
             let q = q.query_map([&timestamp, &limit], |r| {
                 let s = r.get_ref_unwrap(0).as_str()?;
                 Ok(Origin::from_str(s))
-            })?.filter_map(|r| r.map_err(|e| error!("reindx: {}", e)).ok());
+            })?.filter_map(|r| r.map_err(|e| error!("reindx: {e}")).ok());
             Ok(q.collect())
         })
     }
@@ -1340,11 +1343,11 @@ impl KeywordInsert {
                 }
                 keyword_id
             } else {
-                insert_name.execute((word, if visible { 1i32 } else { 0i32 }))?;
+                insert_name.execute((word, i32::from(visible)))?;
                 select_id.query_row([word], |r| Ok(r.get_unwrap(0)))?
             };
             let weight = weight * overall_weight;
-            insert_value.execute((keyword_id, crate_id, weight, if visible { 1i32 } else { 0i32 }))?;
+            insert_value.execute((keyword_id, crate_id, weight, i32::from(visible)))?;
         }
         Ok(())
     }

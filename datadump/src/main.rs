@@ -173,9 +173,9 @@ async fn main() {
                     }
                 }
 
-                if !indexed_despammed_downloads {
-                    if let (Some(crates), Some(versions), Some(dependencies), Some(date_of_file)) = (&crates, &versions, &dependencies, date_of_file) {
-                        if let Some(mut downloads) = downloads.take() {
+                if !indexed_despammed_downloads
+                    && let (Some(crates), Some(versions), Some(dependencies), Some(date_of_file)) = (&crates, &versions, &dependencies, date_of_file)
+                        && let Some(mut downloads) = downloads.take() {
                             indexed_despammed_downloads = true;
                             filter_download_spam(crates, versions, &mut downloads);
                             eprintln!("Versions histogram");
@@ -184,17 +184,14 @@ async fn main() {
                             eprintln!("Indexing downloads for {} crates, {} dl-versions", versions.len(), downloads.len());
                             index_downloads(crates, versions, &downloads, &ksink);
                         }
-                    }
-                }
 
-                if !indexed_active_rev_dependencies {
-                    if let (Some(crates), Some(versions), Some(dependencies), Some(crate_owners), Some(date_of_file)) = (&crates, &versions, &dependencies, &crate_owners, date_of_file) {
+                if !indexed_active_rev_dependencies
+                    && let (Some(crates), Some(versions), Some(dependencies), Some(crate_owners), Some(date_of_file)) = (&crates, &versions, &dependencies, &crate_owners, date_of_file) {
                         indexed_active_rev_dependencies = true;
                         eprintln!("Indexing dependencies for {} crates", dependencies.len());
                         index_active_rev_dependencies(crates, versions, dependencies, crate_owners, &ksink, date_of_file)
                             .context("index_active_rev_dependencies")?;
                     }
-                }
 
                 if indexed_despammed_downloads && indexed_active_rev_dependencies {
                     versions = None;

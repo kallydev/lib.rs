@@ -80,9 +80,9 @@ impl ModuleScraper<'_, '_> {
                 Meta::Path(v) => if v.get_ident().is_some_and(|id| id == "test" || id == "bench") || v.segments.iter().map(|s| &s.ident).eq(["tokio", "test"]) {
                     is_test = true;
                 },
-                Meta::NameValue(v) => if v.path.get_ident().is_some_and(|id| id == "doc") {
-                    if let Expr::Lit(l) = &v.value {
-                        if let syn::Lit::Str(s) = &l.lit {
+                Meta::NameValue(v) => if v.path.get_ident().is_some_and(|id| id == "doc")
+                    && let Expr::Lit(l) = &v.value
+                        && let syn::Lit::Str(s) = &l.lit {
                             let text = s.value();
                             let text = text.as_str();
                             if !text.trim_start().is_empty() {
@@ -92,9 +92,7 @@ impl ModuleScraper<'_, '_> {
                                 }
                                 doc.push_str_in_cap(text);
                             }
-                        }
-                    }
-                },
+                        },
                 Meta::List(_) => {},
             }
         }

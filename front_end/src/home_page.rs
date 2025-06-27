@@ -170,7 +170,8 @@ impl<'a> HomePage<'a> {
             let mut c = future::join_all(c.into_iter().map(|cat| async move {
                 let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), deadline - Duration::from_millis(40), rend)).await;
                 (cat, top.map_err(anyhow::Error::from).and_then(|x| x.map_err(anyhow::Error::from)))
-            })).await;
+            }))
+            .await;
 
             // mark seen from least popular (assuming they're more specific)
             for (cat, top) in c.iter_mut().rev() {

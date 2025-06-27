@@ -43,7 +43,7 @@ pub trait ErrorChainDump: Sized {
 
 pub struct ErrDump<E>(pub E);
 
-impl<'a, E: std::error::Error + 'a> fmt::Debug for ErrDump<E> {
+impl<E: std::error::Error> fmt::Debug for ErrDump<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
         fmt::Display::fmt(self, f)
     }

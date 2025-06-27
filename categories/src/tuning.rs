@@ -2335,11 +2335,10 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 /// Returns (weight, slug)
 #[must_use] pub fn adjusted_relevance<'k>(mut candidates: HashMap<SmolStr, f64>, keywords: &'k HashMap<SmolStr, (f64, bool)>, min_category_match_threshold: f64, had_explicit_categories: bool) -> Vec<(f64, SmolStr)> {
     // everyone gets this wrong…
-    if let Some(val) = candidates.get("parsing").copied() {
-        if !candidates.contains_key("parser-implementations") && !["parser-generator", "lexer", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains_key(k)) {
+    if let Some(val) = candidates.get("parsing").copied()
+        && !candidates.contains_key("parser-implementations") && !["parser-generator", "lexer", "grammar", "peg", "parser-combinator", "generator"].iter().any(|&k| keywords.contains_key(k)) {
             candidates.insert("parser-implementations".into(), val*0.9);
         }
-    }
 
     static RECOGNIZED: LazyLock<HashSet<&str>> = LazyLock::new(|| {
         let mut recognizable_keywords = HashSet::default();
@@ -2364,12 +2363,11 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
 
     for (keyword, (weight, _)) in keywords {
         let keyword = keyword.as_str();
-        if let Some((a, b)) = keyword.split_once('-') {
-            if !recognizable_keywords.contains(keyword) && !keyword.contains([' ',':','@','!','_','/']) {
+        if let Some((a, b)) = keyword.split_once('-')
+            && !recognizable_keywords.contains(keyword) && !keyword.contains([' ',':','@','!','_','/']) {
                 maybe_add(a, *weight);
                 maybe_add(b, *weight);
             }
-        }
     }
 
     for (cond, actions) in KEYWORD_CATEGORIES {
@@ -2385,7 +2383,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
                 n.sqrt()
             },
             Cond::NotAny(reqs) => {
-                if !reqs.iter().any(|&k| keywords.contains_key(k)) {1.} else {continue;}
+                if reqs.iter().any(|&k| keywords.contains_key(k)) {continue;} else {1.}
             },
             Cond::Any(reqs) => {
                 let n = reqs.iter().filter_map(|&k| keywords.get(k).or_else(|| more_keywords.get(k)))
@@ -2725,11 +2723,10 @@ fn relate_subcategory_candidates(candidates: &mut HashMap<SmolStr, f64>, categor
 }
 
 fn if_this_then_not_that(candidates: &mut HashMap<SmolStr, f64>, if_this: &str, not_that: &str) {
-    if let Some(has) = candidates.get(if_this).copied() {
-        if let Some(shouldnt) = candidates.get_mut(not_that) {
+    if let Some(has) = candidates.get(if_this).copied()
+        && let Some(shouldnt) = candidates.get_mut(not_that) {
             *shouldnt -= has.min(*shouldnt * 0.5);
         }
-    }
 }
 
 /// Sometimes a crate half-fits in two categories, and this can push threshold to one of item.

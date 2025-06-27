@@ -533,7 +533,7 @@ impl KitchenSink {
 
         if let Ok(size) = fs4::available_space(data_path) {
             let free_mib = size / (1024 * 1024);
-            info!("free disk space: {}MiB", free_mib);
+            info!("free disk space: {free_mib}MiB");
             if free_mib < 500 {
                 error!("Refusing to start due to lack of free disk space on {}", data_path.display());
                 let _ = std::fs::remove_dir_all("/var/tmp/crates_env");
@@ -852,7 +852,7 @@ impl KitchenSink {
 
         let mut ratios = Vec::new();
         // randomize order at low cost (useful when it times out)
-        let variable_chunk = rand::random_range(all_crates.len()/128 .. all_crates.len()/32);
+        let variable_chunk = rand::random_range(all_crates.len() / 128..all_crates.len() / 32);
 
         ratios.try_reserve(all_crates.len() / 8)?;
         ratios.par_extend(all_crates.par_iter().with_min_len(variable_chunk).filter_map(|origin| {
@@ -1123,7 +1123,7 @@ impl KitchenSink {
                     let _ = SemVer::parse(num).map_err(|e| warn!("{origin:?}: ignoring {num_full}, {e}")).ok()?;
                     let date = r.published_at.or(r.created_at)?;
                     let date = DateTime::parse_from_rfc3339(&date)
-                        .map_err(|e| warn!("{:?}: ignoring {}, {}", origin, date, e)).ok()?
+                        .map_err(|e| warn!("{origin:?}: ignoring {date}, {e}")).ok()?
                         .with_timezone(&Utc);
                     Some(CrateVersion {
                         num: num.into(),
@@ -1154,7 +1154,7 @@ impl KitchenSink {
             return Ok(versions);
         }
         let _f = self.throttle.acquire().await;
-        info!("Need to scan repo {:?}", repo_url);
+        info!("Need to scan repo {repo_url:?}");
         let origin = origin.clone();
         let repo = repo_url.clone();
         let package = package.clone();
@@ -1269,7 +1269,7 @@ impl KitchenSink {
         let mut meta = watch(&format!("cio-meta-{name}"), self.crates_io.crate_meta(name, &latest_in_index).map_err(KitchenSinkErr::from))
             .await.kontext("Getting crate metadata from crates.io")?.ok_or_else(not_found_err)?;
         if !meta.versions.iter().any(|v| v.num == latest_in_index) {
-            warn!("Crate data missing latest version {}@{}", name, latest_in_index);
+            warn!("Crate data missing latest version {name}@{latest_in_index}");
             meta = watch("meta-retry", self.crates_io.crate_meta(name, &format!("{latest_in_index}-try-again")).map_err(KitchenSinkErr::from))
                 .await?.ok_or_else(not_found_err)?;
             if !meta.versions.iter().any(|v| v.num == latest_in_index) {
@@ -1312,7 +1312,7 @@ impl KitchenSink {
                     let expected_cache_key = self.index()?.cache_key_for_crates_io_index_state(name)
                         .map_err(KitchenSinkErr::from).kontext("Can't check crate version against the index")?;
                     if expected_cache_key != cached.cache_key {
-                        info!("Ignoring derived cache of {}, because it changed", name);
+                        info!("Ignoring derived cache of {name}, because it changed");
                         return Ok(None);
                     }
                 }
@@ -1333,10 +1333,10 @@ impl KitchenSink {
 
         if !include_warnings {
             if let Some(krate) = self.loaded_rich_crate_version_cache.read().get(origin) {
-                trace!("rich_crate_version_async HIT {:?}", origin);
+                trace!("rich_crate_version_async HIT {origin:?}");
                 return Ok((krate.clone(), HashSet::default()));
             }
-            trace!("rich_crate_version_async MISS {:?}", origin);
+            trace!("rich_crate_version_async MISS {origin:?}");
         }
 
         let mut data = if let Some(data) = self.rich_crate_version_data_derived(origin, allow_stale).kontext("Crate cache is busted")? { data } else {
@@ -1351,7 +1351,7 @@ impl KitchenSink {
                 return Err(KitchenSinkErr::CacheExpired);
             }
 
-            debug!("Getting/indexing {:?}", origin);
+            debug!("Getting/indexing {origin:?}");
             let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
                 KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
             })).await.map_err(|e| {
@@ -1394,7 +1394,8 @@ impl KitchenSink {
                         return None;
                     }
                     Some(c.into())
-                }).collect();
+                })
+                .collect();
         }
     }
 
@@ -1821,7 +1822,7 @@ impl KitchenSink {
                 },
                 None => (None, None),
             };
-            debug!("got readme at {:?} {:?}", base_url, base_image_url);
+            debug!("got readme at {base_url:?} {base_image_url:?}");
             Readme {
                 markup,
                 base_url,
@@ -2267,7 +2268,7 @@ impl KitchenSink {
             let res = match req.get(url).send().await {
                 Ok(res) => res.status().is_success(),
                 Err(e) => {
-                    warn!("URL CHK: {} = {}", url, e);
+                    warn!("URL CHK: {url} = {e}");
                     false
                 },
             };
@@ -2921,6 +2922,7 @@ impl KitchenSink {
         self.crate_db.index_versions(k, score, self.downloads_per_month(k.origin(), true).await?)?;
         Ok(())
     }
+
     pub fn post_index_crate_downloads(&self) {
         let _ = self.yearly.recalc_current_year().inspect_err(|e| error!("index: {}", ErrDump(e)));
     }
@@ -2933,7 +2935,7 @@ impl KitchenSink {
             let version = match MiniVer::try_from(version) {
                 Ok(v) => v,
                 Err(e) => {
-                    warn!("Bad version: {} {} {}", crates_io_name, version, e);
+                    warn!("Bad version: {crates_io_name} {version} {e}");
                     continue;
                 },
             };
@@ -3152,7 +3154,7 @@ impl KitchenSink {
                 for (s, par) in tmp {
                     if !s.is_empty() {
                         docstring.push_str(&s);
-                        docstring.push_str("\n");
+                        docstring.push('\n');
                     }
                     docstring.push_str(&par);
                     docstring.push_str("\n\n");
@@ -3468,7 +3470,7 @@ impl KitchenSink {
                                         continue;
                                     }
                                     if !is_alnum(dep1) {
-                                        error!("Bad crate name {} in {}", dep1, url);
+                                        error!("Bad crate name {dep1} in {url}");
                                         continue;
                                     }
                                     // Not really a replacement, but a recommendation if A then B
@@ -3480,7 +3482,7 @@ impl KitchenSink {
                 } else {
                     for crate_name in removed {
                         if !is_alnum(&crate_name) {
-                            error!("Bad crate name {} in {}", crate_name, url);
+                            error!("Bad crate name {crate_name} in {url}");
                             continue;
                         }
 
@@ -3546,7 +3548,7 @@ impl KitchenSink {
                     .map_err(|e| error!("index user {wanted_github_login}: {} {u:?}", ErrDump(e)));
             }).await;
         }
-        debug!("{wanted_github_login} fetched user {:?}", u);
+        debug!("{wanted_github_login} fetched user {u:?}");
         Ok(u)
     }
 
@@ -3676,7 +3678,7 @@ impl KitchenSink {
         }
 
         if msrv > 1 {
-            debug!("Detected {:?} as msrv 1.{} ({})", origin, msrv, reason);
+            debug!("Detected {origin:?} as msrv 1.{msrv} ({reason})");
             let latest_bad_rustc = msrv - 1;
             let ver = SemVer::parse(package.version()).map_err(|e| KitchenSinkErr::SemverParsingError(e.to_string()))?;
             db.set_compat(origin, &ver, latest_bad_rustc, Compat::DefinitelyIncompatible, reason)
@@ -4153,13 +4155,13 @@ impl KitchenSink {
 
     #[inline]
     pub async fn user_github_orgs(&self, github_login: &str) -> KResult<Option<Vec<UserOrg>>> {
-        trace!("gh orgs {}", github_login);
+        trace!("gh orgs {github_login}");
         Ok(self.gh.user_orgs(github_login).await.map_err(Arc::new)?)
     }
 
     #[inline]
     pub async fn github_org(&self, github_login: &str) -> KResult<Option<Org>> {
-        trace!("gh org {}", github_login);
+        trace!("gh org {github_login}");
         Ok(self.gh.org(github_login).await.map_err(Arc::new)?)
     }
 
@@ -4177,7 +4179,7 @@ impl KitchenSink {
                 // multiple crates share a repo, which causes cache churn when version "changes"
                 // so pick one of them and track just that one version
                 let cachebust = self.cachebust_string_for_repo(repo_url).await.kontext("repo cachebust")?;
-                debug!("getting contributors for {:?}", repo);
+                debug!("getting contributors for {repo:?}");
 
                 let contributors = match tokio::time::timeout(Duration::from_secs(16), self.gh.contributors(repo, &cachebust)).await {
                     Ok(c) => c.kontext("contributors")?.unwrap_or_default(),
@@ -4769,7 +4771,8 @@ impl KitchenSink {
                 warn!("crate owner of {origin:?} without github login: {owner:?}");
                 return;
             });
-        })).await;
+        }))
+        .await;
         Ok(owners)
     }
 
@@ -5078,7 +5081,8 @@ impl KitchenSink {
                 }
             }
             self.user_db.index_users(&batch, date_of_file.into(), true).map_err(|e| KitchenSinkErr::UserDb(e.to_string()))
-        }).await?;
+        })
+        .await?;
         running()?;
         ablock_in_place("all owners i", move || {
             self.crates_io_ids_to_github_mapping.set_many(all_owners.iter().flat_map(|(_, owners)| owners).filter_map(|o| {
@@ -5093,7 +5097,8 @@ impl KitchenSink {
                 Some((String::from(name).into(), owners))
             }))?;
             Ok(())
-        }).await
+        })
+        .await
     }
 
     // Sorted from the top, returns origins
@@ -5195,7 +5200,7 @@ impl KitchenSink {
                     let n = errors.fetch_add(1, Relaxed);
                     warn!("Skipping dedup {o:?} {n} because {e}");
                     for e in anyhow::Error::new(e).chain() {
-                        warn!(" • because {}", e);
+                        warn!(" • because {e}");
                     }
                     return None;
                 },
@@ -5903,7 +5908,7 @@ impl Drop for DropWatch<'_> {
 
 #[track_caller]
 fn watch<'a, T: 'a>(label: &'a str, f: impl Future<Output = T> + Send + 'a) -> Pin<Box<dyn Future<Output = T> + Send + 'a>> {
-    debug!("starting: {}", label);
+    debug!("starting: {label}");
     Box::pin(blocking::awatch(label, NonBlock::new(label, async move {
         let mut is_ok = DropWatch(false, label); // await dropping will run this
         yield_now().await;

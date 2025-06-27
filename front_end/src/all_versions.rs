@@ -101,7 +101,7 @@ impl<'a> AllVersions<'a> {
         let mut release_meta: HashMap<_, _> = release_meta.into_iter()
             .map(|v| (v.num, v.audit_actions))
             .collect();
-        let downloads = downloads.map_err(|e| log::error!("d/l: {}", e)).unwrap_or_default();
+        let downloads = downloads.map_err(|e| log::error!("d/l: {e}")).unwrap_or_default();
         let capitalized_name = krate.capitalized_name().to_string();
         let ver_dates: HashMap<_, _> = ver_dates.iter().map(|v| (v.num.as_str(), v)).collect();
 
@@ -126,7 +126,7 @@ impl<'a> AllVersions<'a> {
                 let actual_version = match crates_io_index.highest_version_matching_requirement_by_lowercase_name(dep_name_lc, ver_req) {
                     Ok(semver) => semver,
                     Err(e) => {
-                        log::warn!("{} requires broken {} {}: {}", capitalized_name, dep_name_lc, ver_req, e);
+                        log::warn!("{capitalized_name} requires broken {dep_name_lc} {ver_req}: {e}");
                         continue;
                     },
                 };

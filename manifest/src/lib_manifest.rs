@@ -174,7 +174,8 @@ pub fn is_no_std_keyword(c: &str) -> bool {
     matches!(no_no.strip_prefix("lib").unwrap_or(no_no), "std" | "alloc")
 }
 
-#[must_use] pub fn is_no_std_feature(c: &str) -> bool {
+#[must_use]
+pub fn is_no_std_feature(c: &str) -> bool {
     c == "std" || c == "alloc" || is_no_std_keyword(c)
 }
 

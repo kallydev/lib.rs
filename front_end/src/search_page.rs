@@ -81,7 +81,8 @@ impl SearchPage<'_> {
     pub(crate) fn alternative_searches(&self) -> Option<impl Iterator<Item = (String, &str)>> {
         let query = match self.query {
             SearchKind::Query(s) | SearchKind::Keyword(s) => s,
-        }.trim();
+        }
+        .trim();
 
         // did you mean is nice for single-word queries,
         // but specific queries give werid niche keywords

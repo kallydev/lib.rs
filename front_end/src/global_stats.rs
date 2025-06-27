@@ -912,12 +912,12 @@ impl Bucket {
 const BUCKET_MAX_EXAMPLES: usize = 25;
 
 impl Histogram {
-    #[must_use] pub(crate) fn perc(&self, val: u32) -> f32 {
+    #[must_use]
+    pub(crate) fn perc(&self, val: u32) -> f32 {
         val as f32 / (self.max as f32 / 100.)
     }
 
     /// `greater_mode` - bucket means this many or more, otherwise it's <=
-    ///
     pub(crate) fn new(data: kitchen_sink::StatsHistogram, greater_mode: bool, bucket_thresholds: &[u32], label: fn(u32) -> String) -> Self {
         let mut data: Vec<_> = data.into_iter().collect();
         data.sort_unstable_by_key(|d| d.0);
@@ -938,30 +938,28 @@ impl Histogram {
         let mut rng = SmallRng::from_rng(&mut rand::rng());
 
         #[allow(clippy::unused_peekable)] // used
-        let mut buckets: Vec<_> = bucket_thresholds.windows(2)
+        let mut buckets: Vec<_> = bucket_thresholds
+            .windows(2)
             .map(|thr_pair| (thr_pair[0], thr_pair[1]))
             .chain(std::iter::once((bucket_thresholds.last().copied().unwrap(), !0)))
             .map(|(threshold, next_thr)| {
-            let mut b = data.by_ref()
-                .peeking_take_while(|d| if greater_mode {
-                    d.0 < next_thr
-                } else {
-                    d.0 <= threshold
-                })
-                .fold(Bucket::new(0), make_bucket);
-            if greater_mode {
-                b.threshold = threshold;
-            } else {
-                // round threshold to max if close, otherwise show actual
-                if b.threshold / 9 > threshold / 10 {
+                let mut b = data
+                    .by_ref()
+                    .peeking_take_while(|d| if greater_mode { d.0 < next_thr } else { d.0 <= threshold })
+                    .fold(Bucket::new(0), make_bucket);
+                if greater_mode {
                     b.threshold = threshold;
+                } else {
+                    // round threshold to max if close, otherwise show actual
+                    if b.threshold / 9 > threshold / 10 {
+                        b.threshold = threshold;
+                    }
                 }
-            }
-            b.examples.shuffle(&mut rng);
-            b
-        })
-        .filter(|bucket| bucket.count > 0)
-        .collect();
+                b.examples.shuffle(&mut rng);
+                b
+            })
+            .filter(|bucket| bucket.count > 0)
+            .collect();
 
         let other = data.fold(Bucket::new(0), make_bucket);
         if other.count > 0 {

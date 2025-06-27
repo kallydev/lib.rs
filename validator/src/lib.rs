@@ -143,11 +143,10 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         warnings.insert(Warning::SysNoLinks);
     }
 
-    if let Some(readme_raw_path) = package.readme().as_path().and_then(|p| p.to_str()) {
-        if readme_raw_path.starts_with("..") || readme_raw_path.starts_with('/') {
+    if let Some(readme_raw_path) = package.readme().as_path().and_then(|p| p.to_str())
+        && (readme_raw_path.starts_with("..") || readme_raw_path.starts_with('/')) {
             warnings.insert(Warning::EscapingReadmePath(readme_raw_path.into()));
         }
-    }
 
     // rust-version should be set for msrv > 1.56
     // but not if it's the deps that cause the breakage - then it's up to the deps to declare correctly
@@ -166,14 +165,13 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     if (verified_breaking >= 55 && edition < Edition::E2021) || (verified_breaking >= 30 && edition < Edition::E2018) {
         warnings.insert(Warning::EditionMSRV(edition, estimated_real_msrv));
     }
-    if let Some(explicit_msrv) = explicit_msrv {
-        if explicit_msrv < verified_breaking && estimated_real_msrv != explicit_msrv {
-            let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(|c| c.newest_bad_certain()).unwrap_or(0);
+    if let Some(explicit_msrv) = explicit_msrv
+        && explicit_msrv < verified_breaking && estimated_real_msrv != explicit_msrv {
+            let msrv_no_deps = c.rustc_compatibility_no_deps(all)?.values().rev().find_map(kitchen_sink::CompatRanges::newest_bad_certain).unwrap_or(0);
             if msrv_no_deps >= 56 {
                 warnings.insert(Warning::BadMSRV(estimated_real_msrv, explicit_msrv)); // for UI consistency display MSRV with deps
             }
         }
-    }
 
     if !k.is_app() && !c.has_docs_rs(k.origin(), k.short_name(), k.version()).await {
         warnings.insert(Warning::DocsRs);
@@ -226,8 +224,8 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
             let mut uses_zero_semver_minor_versioning = uses_zero_semver_minor_versioning(&richdep.package);
             let mut its_fine = false;
 
-            if let Ok(k) = c.rich_crate_version_stale_is_ok(&origin).await {
-                if let Ok(v) = k.version_semver() {
+            if let Ok(k) = c.rich_crate_version_stale_is_ok(&origin).await
+                && let Ok(v) = k.version_semver() {
                     if v.minor > 0 {
                         uses_zero_semver_minor_versioning = false; // they've fixed it?
                     }
@@ -235,7 +233,6 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
                         its_fine = v.minor == 0; // if there's only 'x.0.y' version, then requirement 'x' is fine
                     }
                 }
-            }
 
             if !its_fine && !lax_dep_warned {
                 lax_dep_warned = true; // this is a boring common issue

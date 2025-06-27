@@ -267,15 +267,10 @@ impl CratesIoIndexLookup {
     #[inline]
     fn iter_crates_versions_matching_requirement<'a>(&self, krate: &'a Crate, req: &str) -> Result<impl DoubleEndedIterator<Item = SemVer> + 'a, DepsErr> {
         let req = VersionReq::parse(req).map_err(|e| DepsErr::SemverParsingError(e.to_string()))?;
-        Ok(krate
-            .versions()
-            .iter()
-            .filter_map(move |v| {
-                let semver = v.version().parse().ok()?;
-                if req.matches(&semver) {
-                    Some(semver)
-                } else {None}
-            }))
+        Ok(krate.versions().iter().filter_map(move |v| {
+            let semver = v.version().parse().ok()?;
+            if req.matches(&semver) { Some(semver) } else { None }
+        }))
     }
 }
 

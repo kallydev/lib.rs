@@ -308,12 +308,12 @@ async fn error_for_response(res: reqwest::Response) -> GHError {
 
 fn parse_next_link(link: &str) -> Option<String> {
     for part in link.split(',') {
-        if part.contains(r#"; rel="next""#) {
-            if let Some(start) = part.find('<') {
-                let next_link = &part[start + 1..];
-                if let Some(end) = next_link.find('>') {
-                    return Some(next_link[..end].to_owned());
-                }
+        if part.contains(r#"; rel="next""#) &&
+            let Some(start) = part.find('<')
+        {
+            let next_link = &part[start + 1..];
+            if let Some(end) = next_link.find('>') {
+                return Some(next_link[..end].to_owned());
             }
         }
     }

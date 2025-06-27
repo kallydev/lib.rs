@@ -267,7 +267,7 @@ pub fn clone_repository(repo_url: &Repo, base_path: &Path, opts: &CloneOptions, 
         let repo_path = git_repo.path();
         let mut remote = ConnectedRemote::new(&git_repo, "origin")?;
         fetch_repository(&mut remote, repo_path, opts, stop)
-            .and_then(|_| repo_head_commit(&git_repo).map(drop))
+            .and_then(|()| repo_head_commit(&git_repo).map(drop))
             .inspect_err(|e| if let Error::BrokenRepo(cause) = e {
                 error!("Deleting repo {cause}");
                 let _ = fs::remove_dir_all(repo_path);
@@ -370,14 +370,13 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
                 refspecs.push("HEAD".into());
             }
             retry = true;
-        } else if e.class() == git2::ErrorClass::Odb {
-            if let Some((oid, _)) = e.message().strip_prefix("object not found - no match for id (").and_then(|s| s.split_once(')')) {
+        } else if e.class() == git2::ErrorClass::Odb
+            && let Some((oid, _)) = e.message().strip_prefix("object not found - no match for id (").and_then(|s| s.split_once(')')) {
                 refspecs.clear();
                 refspecs.push(format!("+{oid}:refs/hash/{oid}"));
                 refspecs.push("+HEAD:refs/hacks/last_fetched_head".into());
                 retry = true;
             }
-        }
         if retry {
             let mut git = std::process::Command::new("git");
             git.current_dir(repo_path)
@@ -753,11 +752,10 @@ pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Resu
         let Ok(commit) = commit else { continue };
 
         for f in find_manifests_in_tree(repo, &commit, None, stop)?.0 {
-            if let Some(pkg) = f.manifest.package {
-                if pkg.name == package {
+            if let Some(pkg) = f.manifest.package
+                && pkg.name == package {
                     add_package(&mut package_versions, pkg, f.inner_path, &commit);
                 }
-            }
         }
     }
 
@@ -815,11 +813,10 @@ fn repo_head(repo: &Repository) -> Result<Reference<'_>, Error> {
                         continue;
                     }
 
-                    if r.starts_with("refs/") {
-                        if let Err(e) = repo.set_head(r) {
+                    if r.starts_with("refs/")
+                        && let Err(e) = repo.set_head(r) {
                             warn!("Can't set HEAD: {e}");
                         }
-                    }
                     info!("Had to fall back to {r} in {}", repo.path().display());
                     return Ok(found);
                 }

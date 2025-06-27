@@ -139,10 +139,9 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let crates = SpawnAbortOnDrop(rt.spawn({
         let data_dir = data_dir.clone();
         let github_token = github_token.clone();
-        async move {
-            KitchenSink::new(&data_dir, &github_token).await
-        }
-    })).await??;
+        async move { KitchenSink::new(&data_dir, &github_token).await }
+    }))
+    .await??;
     let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_data_dir().join("images.db"), img_rt).await?);
     let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
 
@@ -182,15 +181,18 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 let mut subscriber = state.crates.load().event_log().subscribe("server observer").unwrap();
                 for _ in 0..30 {
                     let _ = state.background_job.acquire().await;
-                    let Ok(mut batch) = subscriber.next_batch(batch_size.max(1)).await else { batch_size /= 2; break; };
-                    debug!("Got events from the log {:?}", batch);
+                    let Ok(mut batch) = subscriber.next_batch(batch_size.max(1)).await else {
+                        batch_size /= 2;
+                        break;
+                    };
+                    debug!("Got events from the log {batch:?}");
                     batch.allow_auto_ack(false);
 
                     let batch_res = try_join_all(batch.by_ref().filter_map(|e| e.ok()).map(|ev| async {
                         use kitchen_sink::SharedEvent::*;
                         match ev {
                             CrateIndexed(origin_str) => {
-                                info!("Purging local cache {}", origin_str);
+                                info!("Purging local cache {origin_str}");
                                 let o = Origin::from_str(&origin_str);
                                 state.crates.load().clear_local_cache_for_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
@@ -198,7 +200,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o.clone(), 600)), Purge::Crate(o)).await?;
                             },
                             CrateNeedsReindexing(origin_str) => {
-                                info!("Heard about outdated crate {}", origin_str);
+                                info!("Heard about outdated crate {origin_str}");
                                 let o = Origin::from_str(&origin_str);
                                 let s2 = state.clone();
                                 let _ = rt_run_timeout_bg(&state.rt, "bg reload", 300, async move {
@@ -215,7 +217,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                             },
                         }
                         Ok::<_, anyhow::Error>(())
-                    })).await;
+                    }))
+                    .await;
                     if (batch_res.is_ok() || batch_size == 1) && batch.ack().is_ok() {
                         batch_size = usize::midpoint(10, batch_size);
                     } else {
@@ -497,11 +500,10 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             let mut crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
             // also lowercases
             let inverted_hyphens = invert_hyphens(candidate_name);
-            if crate_maybe.is_none() {
-                if let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
+            if crate_maybe.is_none()
+                && let Some(o) = Origin::try_from_crates_io_name(&inverted_hyphens) {
                     crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
                 }
-            }
 
             if let Some(k) = crate_maybe {
                 // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
@@ -513,11 +515,10 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
                 return Ok((None, Some(inverted_hyphens), None, false));
             }
 
-            if let Ok(author) = crates.author_by_login(candidate_name).await {
-                if let Ok(rows) = crates.all_crates_of_author(&author).await {
+            if let Ok(author) = crates.author_by_login(candidate_name).await
+                && let Ok(rows) = crates.all_crates_of_author(&author).await {
                     return Ok((None, None, Some(author.github.login).filter(|_| !rows.is_empty()), false));
                 }
-            }
         }
         Ok((None, None, None, false))
     }).await.unwrap_or((None, None, None, true));
@@ -627,7 +628,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
         SortOrder::Popularity => "_pop",
         SortOrder::Recency => "_new",
     };
-    let kind = if !atom_feed { "html" } else { "xml" };
+    let kind = if atom_feed { "xml" } else { "html" };
 
     let stale = is_bot(&req);
     let mut cache_time = if atom_feed { 3600 } else { 1800 };
@@ -775,7 +776,7 @@ fn get_origin_from_req_match(req: &HttpRequest) -> Result<Origin, &str> {
     let owner = inf.query("owner");
     let repo = inf.query("repo");
     let crate_name = inf.query("crate");
-    debug!("{} crate {}/{}/{}", slug, owner, repo, crate_name);
+    debug!("{slug} crate {owner}/{repo}/{crate_name}");
     if !is_alnum_dot(owner) || !is_alnum_dot(repo) || !is_alnum(crate_name) {
         return Err(crate_name);
     }
@@ -958,7 +959,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await {
         Ok(aut) => aut,
         Err(e) => {
-            debug!("user fetch {} failed: {}", login, e);
+            debug!("user fetch {login} failed: {e}");
             return render_404_page(state, login, "user").await;
         },
     };
@@ -1015,18 +1016,20 @@ async fn author_by_crate_name(crate_name: &str, state: &ServerState) -> Option<S
     let crates = state.crates.load();
     rt_run_timeout(&state.rt, "chk", 5, async move {
         let owners = crates.crate_owners(&origin, kitchen_sink::CrateOwners::Strict).await?;
-        if let Some(gh) = owners.iter().find_map(|o| o.github_login()) {
-            if !gh.eq_ignore_ascii_case(&crate_name) {
-                return Ok(gh.to_owned());
-            }
+        if let Some(gh) = owners.iter().find_map(|o| o.github_login()) &&
+            !gh.eq_ignore_ascii_case(&crate_name)
+        {
+            return Ok(gh.to_owned());
         }
         anyhow::bail!("none")
-    }).await.ok()
+    })
+    .await
+    .ok()
 }
 
 async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Result<HttpResponse, ServerError> {
     let login = req.match_info().query("author").trim();
-    debug!("maintainer_dashboard for {:?}", login);
+    debug!("maintainer_dashboard for {login:?}");
     let state: &AServerState = req.app_data().expect("appdata");
 
     let aut = match rt_run_timeout(&state.rt, "aut1", 5, {
@@ -1039,7 +1042,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             if let Some(gh) = author_by_crate_name(login, state).await {
                 return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("https://lib.rs/~{}/dash", Encoded(gh)))).finish());
             }
-            debug!("user fetch {} failed: {}", login, e);
+            debug!("user fetch {login} failed: {e}");
             return render_404_page(state, login, "user").await;
         },
     };
@@ -1092,7 +1095,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
 
 async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("crate page for {:?}", crate_name);
+    debug!("crate page for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
 
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
@@ -1123,7 +1126,7 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
 
 async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("allver for {:?}", crate_name);
+    debug!("allver for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
@@ -1158,7 +1161,7 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     if at_ver.is_empty() {
         return Ok(HttpResponse::Forbidden().finish());
     }
-    debug!("git redirect for {:?} {:?}", crate_name, at_ver);
+    debug!("git redirect for {crate_name:?} {at_ver:?}");
 
     let state: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
@@ -1192,7 +1195,7 @@ async fn handle_crate_api_downloads(crate_name: web::Path<String>, state: web::D
 
 async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("rev deps for {:?}", crate_name);
+    debug!("rev deps for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
@@ -1207,7 +1210,7 @@ async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
 
 async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let crate_name = req.match_info().query("crate");
-    debug!("crev for {:?}", crate_name);
+    debug!("crev for {crate_name:?}");
     let state: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
@@ -1311,8 +1314,8 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             return Ok(Rendered {
                 enc: page.content_encoding,
                 page: Page::Html(StatusCode::OK, body),
-                cache_time: if !is_fresh { cache_time_remaining / 4 } else { cache_time_remaining }.max(2) as u32,
-                cache: if !is_acceptable { Cache::Refresh } else { Cache::Normal }, // TODO: preserve cdn state?
+                cache_time: if is_fresh { cache_time_remaining } else { cache_time_remaining / 4 }.max(2) as u32,
+                cache: if is_acceptable { Cache::Normal } else { Cache::Refresh }, // TODO: preserve cdn state?
                 last_modified: page.last_modified,
             });
         }
@@ -1567,7 +1570,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
 
 async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    
+
     rt_run_timeout(&s.rt, "deps", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
@@ -1826,11 +1829,10 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             let mut w = io::BufWriter::with_capacity(16000, w);
             let crates = state.crates.load();
             let res = front_end::render_sitemap(&mut w, &crates).await;
-            if let Err(e) = res {
-                if let Ok(mut w) = w.into_inner() {
+            if let Err(e) = res
+                && let Ok(mut w) = w.into_inner() {
                     w.fail(e.into()).await;
                 }
-            }
         }
     });
     Ok(HttpResponse::Ok()

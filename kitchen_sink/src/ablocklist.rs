@@ -74,9 +74,7 @@ impl ABlockList {
                         all = false;
                         None
                     },
-                    Some(why) => {
-                        Some((why, owner))
-                    },
+                    Some(why) => Some((why, owner)),
                 }
             })
             .map(|(a, owner)| match a {

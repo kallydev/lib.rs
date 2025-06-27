@@ -219,21 +219,19 @@ fn fill_props(node: &Handle, props: &mut MarkupProps, mut in_code: bool) {
         NodeData::Element { ref name, ref attrs, .. } => {
             match name.local.get(..).unwrap() {
                 "img" => {
-                    if let Some(src) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "src") {
-                        if render_readme::is_badge_url(&src.value) {
+                    if let Some(src) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "src")
+                        && render_readme::is_badge_url(&src.value) {
                             return; // don't count badges
                         }
-                    }
                     props.images += 1;
                     return;
                 },
                 "li" | "tr" => props.list_or_table_rows += 1,
                 "a" => {
-                    if let Some(href) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "href") {
-                        if render_readme::is_badge_url(&href.value) {
+                    if let Some(href) = attrs.borrow().iter().find(|a| a.name.local.get(..).unwrap() == "href")
+                        && render_readme::is_badge_url(&href.value) {
                             return; // don't count badge image children
                         }
-                    }
                 },
                 "pre" => {
                     in_code = true;
@@ -377,7 +375,7 @@ fn authors_score(cr: &CrateVersionInputs<'_>) -> Score {
 fn code_score(cr: &CrateVersionInputs<'_>) -> Score {
     let mut s = Score::new();
     if cr.total_code_lines == 0 {
-        log::warn!("no code found? {:?}", cr.versions.get(0));
+        log::warn!("no code found? {:?}", cr.versions.first());
     }
     if cr.total_code_lines != 0 && cr.total_code_lines < 100 { // if 0 maybe a bug?
         s.has("HelloWorld", 10, false);

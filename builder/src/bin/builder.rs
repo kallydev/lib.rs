@@ -80,7 +80,7 @@ pub(crate) fn out_of_disk_space() -> bool {
             size < 5_000_000_000 // cargo easily chews gigabytes of disk space per build
         },
         Err(e) => {
-            error!("disk space check: {}", e);
+            error!("disk space check: {e}");
             true
         },
     }
@@ -270,7 +270,12 @@ async fn msrv_builds(crates: Arc<KitchenSink>, db: BuildDb, all_crates: &mut dyn
                     continue;
                 }
 
-                eprintln!("\nselected: {}/{} ({})", versions.len(), candidates.len(), versions.iter().take(10).map(|c| format!("{} {}", c.crate_name, c.version)).collect::<Vec<_>>().join(", "));
+                eprintln!(
+                    "\nselected: {}/{} ({})",
+                    versions.len(),
+                    candidates.len(),
+                    versions.iter().take(10).map(|c| format!("{} {}", c.crate_name, c.version)).collect::<Vec<_>>().join(", ")
+                );
 
                 if let Err(e) = builder.run_and_analyze_versions(&db, &versions) {
                     eprintln!("•• {e}");
@@ -583,7 +588,7 @@ fn do_builds(&self, versions: &[CrateToRun], out_chan: crossbeam_channel::Sender
                 if v.major == 0 { v.minor } else { v.major }
             );
         }
-        debug!("{}", cargo_toml);
+        debug!("{cargo_toml}");
         std::fs::write(dir.join("Cargo.toml"), cargo_toml)?;
 
         // Fill the lockfile with versions that have built okay

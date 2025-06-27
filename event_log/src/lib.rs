@@ -116,7 +116,7 @@ impl<T: DeserializeOwned + Serialize + Clone> EventBatch<'_, T> {
                 self.sub.mark_ack(ack, &conn)
             })
             .inspect_err(|e| {
-                error!("drop-ack: {}", e);
+                error!("drop-ack: {e}");
             })
         } else {
             Ok(())

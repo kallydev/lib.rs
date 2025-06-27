@@ -15,13 +15,13 @@ impl ServerError {
     pub(crate) fn new(err: anyhow::Error) -> Self {
         for cause in err.chain() {
             let mut s = cause.to_string();
-            error!("• {}", s);
+            error!("• {s}");
             // The server is stuck and useless
             s.make_ascii_lowercase();
             if s.contains("too many open files") || s.contains("instance has previously been poisoned") ||
                s.contains("cannot allocate memory") ||
                s.contains("inconsistent park state") || s.contains("failed to allocate an alternative stack") {
-                error!("Fatal error: {}", s);
+                error!("Fatal error: {s}");
                 stop();
                 std::thread::sleep(Duration::from_secs(1));
                 std::process::exit(2);

@@ -245,7 +245,8 @@ impl Issue {
 pub struct Comparator<'a> {
     repository_is_gone: bool,
 
-    crate_name: &'a str, ver: &'a str,
+    crate_name: &'a str,
+    ver: &'a str,
     tarball: &'a [u8],
     sha1: Option<[u8; 20]>,
     path_in_repo: Option<Cow<'a, str>>,
@@ -510,7 +511,7 @@ impl Report {
             };
 
             fn safe_markdown_code(c: &str) -> &str {
-                c.split(['`','\\','\r','\n','&']).next().unwrap_or(c)
+                c.split(['`', '\\', '\r', '\n', '&']).next().unwrap_or(c)
             }
             let fix_markdown: Option<Cow<'static, str>> = match issue {
                 Issue::NoSha1InPackage => Some("Publish a new version, without using `--allow-dirty` flag. Make sure all changes are committed before publishing. Use `include`/`exclude` in `Cargo.toml` to omit unnecessary files.".into()),
@@ -1142,11 +1143,11 @@ impl<'a> Comparator<'a> {
         let mut score = 0;
         let start_bits = *bits_remaining;
         let mut tree = commit.tree()?;
-        if let Some(path) = self.path_in_repo.as_deref() {
-            if let Ok(subtree) = tree.get_path(Path::new(path)).and_then(|e| e.to_object(git_repo)).and_then(|o| o.peel_to_tree()) {
-                score += 2;
-                tree = subtree;
-            }
+        if let Some(path) = self.path_in_repo.as_deref() &&
+            let Ok(subtree) = tree.get_path(Path::new(path)).and_then(|e| e.to_object(git_repo)).and_then(|o| o.peel_to_tree())
+        {
+            score += 2;
+            tree = subtree;
         }
         score += Self::check_commit_tree_fitness(git_repo, stop, tree, dead_ends, hashes, bits_remaining)?;
         score += (start_bits ^ *bits_remaining).count_ones();
@@ -1187,15 +1188,14 @@ impl<'a> Comparator<'a> {
                 break;
             }
         }
-        if score == 0 {
-            if let Ok(sha) = tree.id().as_bytes().try_into() {
+        if score == 0
+            && let Ok(sha) = tree.id().as_bytes().try_into() {
                 if dead_ends.len() > 1000 {
                     let mut n = true;
                     dead_ends.retain(|_| { n = !n; n });
                 }
                 dead_ends.insert(sha);
             }
-        }
         Ok(score)
     }
 
@@ -1338,15 +1338,13 @@ impl<'a> Comparator<'a> {
                     continue;
                 }
 
-                if file_name == ".git" && size < 400 && tar_rel_path.parent().is_some_and(|s_path| self.repos.submodules.contains_key(s_path)) {
-                    if let Ok(s) = std::str::from_utf8(&file_data) {
-                        if s.starts_with("gitdir: ") {
+                if file_name == ".git" && size < 400 && tar_rel_path.parent().is_some_and(|s_path| self.repos.submodules.contains_key(s_path))
+                    && let Ok(s) = std::str::from_utf8(&file_data)
+                        && s.starts_with("gitdir: ") {
                             self.report.push(Issue::SkippedGitModulePath(s.into()));
                             self.report.skipped_files += 1;
                             continue;
                         }
-                    }
-                }
 
                 let mut cargo_lock_parsed_ok = false;
                 if tar_rel_path.as_os_str() == "Cargo.lock" {
@@ -1696,11 +1694,10 @@ impl<'a> Comparator<'a> {
             return Err(Issue::MismatchedProduct(format!("Existence of [{name}] inconsistent: published={pub_exists}; orig={orig_exists}")));
         }
 
-        if let Some((p, o)) = pub_prod.zip(orig_prod) {
-            if p.name != o.name {
+        if let Some((p, o)) = pub_prod.zip(orig_prod)
+            && p.name != o.name {
                 error!("Product name diff: {:?} {:?} orig {orig_prod:?}", p.name, o.name);
             }
-        }
         Ok(())
     }
 
@@ -2061,11 +2058,10 @@ impl CompareDb {
             let path = e.path();
             if path.extension().unwrap_or_default() == "json" {
                 let base = path.file_stem().unwrap_or_default().to_str().unwrap_or_default().get(1..).unwrap_or_default();
-                if let Some((crate_name, ver)) = base.split_once('@') {
-                    if let Ok(r) = this.report_for(crate_name, ver) {
+                if let Some((crate_name, ver)) = base.split_once('@')
+                    && let Ok(r) = this.report_for(crate_name, ver) {
                         this.save_report_for(&r, crate_name, ver).unwrap();
                     }
-                }
             }
         }
 
@@ -2088,11 +2084,10 @@ impl CompareDb {
     }
 
     pub fn report_for(&self, crate_name: &str, crate_version: &str) -> io::Result<Report> {
-        if let Ok(reports) = self.reports_for(crate_name) {
-            if let Some(r) = reports.into_iter().find(|r| r.crate_version.as_ref().is_some_and(|v| v == crate_version)) {
+        if let Ok(reports) = self.reports_for(crate_name)
+            && let Some(r) = reports.into_iter().find(|r| r.crate_version.as_ref().is_some_and(|v| v == crate_version)) {
                 return Ok(r);
             }
-        }
 
         let data = std::fs::read(self.old_path(crate_name, crate_version)?)?;
         let mut report: Report = serde_json::from_slice(&data).map_err(|e| io::ErrorKind::InvalidData.into_io_error_with(e))?;
@@ -2122,7 +2117,7 @@ impl CompareDb {
 fn is_binary(data: &[u8]) -> bool {
     let mut cnt = [0u16; 16];
     let data = &data[0..data.len().min(1<<16)];
-    data.iter().for_each(|&b| if (b as usize) < cnt.len() { cnt[b as usize] += 1; });
+    for &b in data { if (b as usize) < cnt.len() { cnt[b as usize] += 1; } }
     let min_expected_lines = data.len()/200;
 
     min_expected_lines > cnt[b'\n' as usize] as usize ||

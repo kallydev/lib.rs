@@ -39,12 +39,11 @@ pub fn from_path(path: impl AsRef<Path>) -> Option<Language> {
     }
 
     // Silence warning from tokei
-    if let Some(ext) = path.extension().and_then(|p| p.to_str()) {
-        if matches!(ext, "png" | "jpeg" | "bmp" |  "webp" | "gif" | "tiff" | "orig" | "lock" |
+    if let Some(ext) = path.extension().and_then(|p| p.to_str())
+        && matches!(ext, "png" | "jpeg" | "bmp" |  "webp" | "gif" | "tiff" | "orig" | "lock" |
             "pem" | "docx" | "xslx" | "pyc" | "sublime-project" | "sublime-snippet" | "ttf" | "gz" | "ico" | "pdb") {
             return None;
         }
-    }
 
     Language::from_path(path, &tokei::Config {
         no_ignore: Some(true),
@@ -240,7 +239,8 @@ impl Collect {
         Self { stats: Stats::default(), items: vec![] }
     }
 
-    #[must_use] pub fn finish(self) -> (Stats, Vec<synscrape::ModuleScrape>) {
+    #[must_use]
+    pub fn finish(self) -> (Stats, Vec<synscrape::ModuleScrape>) {
         (self.stats, self.items)
     }
 

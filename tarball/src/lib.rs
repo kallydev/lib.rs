@@ -646,22 +646,20 @@ fn is_lib_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
 }
 
 fn is_bin_filename(path: &Path, manifest: Option<&Manifest>) -> bool {
-    if let Some(bins) = manifest.map(|m| &m.bin) {
-        if bins.iter().filter_map(|p| p.path.as_ref()).any(|bin_path| Path::new(bin_path) == path) {
+    if let Some(bins) = manifest.map(|m| &m.bin)
+        && bins.iter().filter_map(|p| p.path.as_ref()).any(|bin_path| Path::new(bin_path) == path) {
             return true;
         }
-    }
     path == Path::new("src/main.rs")
 }
 
 /// Yes, this is flimsy. Malicious crate authors can run arbitrary executable code anyway
 fn may_be_executable_path(path: &Path) -> bool {
     let Some(mut file_name) = path.file_name().and_then(|f| f.to_str()) else { return true };
-    if let Some((rest, ext)) = file_name.rsplit_once('.') {
-        if matches!(ext, "gz" | "bz2" | "xz" | "1" | "0") {
+    if let Some((rest, ext)) = file_name.rsplit_once('.')
+        && matches!(ext, "gz" | "bz2" | "xz" | "1" | "0") {
             file_name = rest;
         }
-    }
     if let Some((_, ext)) = file_name.rsplit_once('.') {
         matches!(ext, "so" | "dll" | "exe" | "lib" | "rlib" | "a" | "com" | "dylib" | "zip" | "cab" | "msi" | "deb")
     } else {
@@ -673,14 +671,13 @@ fn may_be_executable_path(path: &Path) -> bool {
 /// Check if given filename is a README. If `package` is missing, guess.
 fn is_readme_filename(path: &Path, package: Option<&Package>) -> bool {
     path.to_str().is_some_and(|pathstr| {
-        if let Some(p) = package {
-            if p.readme.is_set() { // broken inheritance
+        if let Some(p) = package
+            && p.readme.is_set() { // broken inheritance
                 if let Some(r) = p.readme().as_path().and_then(|r| r.to_str()) {
                     // packages put ./README which doesn't match README
                     return r.trim_start_matches('.').trim_start_matches('/') == pathstr;
                 }
             }
-        }
         render_readme::is_readme_filename(path)
     })
 }
@@ -700,21 +697,18 @@ fn inflate_fragment(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn check_for_binaries(data: &[u8], path: &Path) -> Option<&'static str> {
-    if data.get(..2) == Some(b"\x1F\x8B") {
-        if let Some(d) = ungzip_fragment(data) {
-            if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
+    if data.get(..2) == Some(b"\x1F\x8B")
+        && let Some(d) = ungzip_fragment(data)
+            && let ok @ Some(_) = check_for_binaries_inner(&d, path) {
                 return ok;
             }
-        }
-    }
     if let ok @ Some(_) = check_for_binaries_inner(data, path) {
         return ok;
     }
-    if let Some(d) = inflate_fragment(data) {
-        if let ok @ Some(_) = check_for_binaries_inner(&d, path) {
+    if let Some(d) = inflate_fragment(data)
+        && let ok @ Some(_) = check_for_binaries_inner(&d, path) {
             return ok;
         }
-    }
     None
 }
 

@@ -87,7 +87,7 @@ impl<T: TokenStream> TokenStream for CustomTokenStream<T> {
         // make text formatted like synonyms expect (real keyword normalize supports camelcase,
         // but maybe it's not necessary here)
         let lowercased = &*token.text.as_ascii_normalized(|c| {
-            if c != b'_' { c.to_ascii_lowercase() } else { b'-' }
+            if c == b'_' { b'-' } else { c.to_ascii_lowercase() }
         });
 
         let new_token = if let Some(&replace) = CUSTOM_STEM.get(lowercased) {

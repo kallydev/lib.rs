@@ -160,9 +160,9 @@ fn run() -> anyhow::Result<()> {
         all.shuffle(&mut rng);
         let num_uncategorized = uncategorized.len();
         all.extend(uncategorized.into_iter().map(|(o, _)| o));
-        all.rotate_right(num_uncategorized/2);
+        all.rotate_right(num_uncategorized / 2);
         let all_len = all.len();
-        all[.. all_len.min(num_uncategorized*3)].shuffle(&mut rng);
+        all[..all_len.min(num_uncategorized * 3)].shuffle(&mut rng);
 
         let r = Arc::clone(&r);
         let all = all.into_iter().filter(move |origin| {
@@ -258,7 +258,7 @@ impl Reindexer {
             self.crates.gh.all_repos(login).await.map_err(|e| warn!("{login} repos fail: {e}")).unwrap_or_default().unwrap_or_default()
         })).await;
         repos.into_iter().flatten().filter(|repo| {
-            debug!("{crate_name} is it in {:?}", repo);
+            debug!("{crate_name} is it in {repo:?}");
             repo.name.contains(crate_name) || repo.name.eq_ignore_ascii_case(crate_name)
         })
         .filter_map(|repo| {
@@ -551,7 +551,7 @@ impl Reindexer {
             })
             .collect();
 
-        let is_in_debian = self.deblist.has(k.short_name()).map_err(|e| log::error!("debcargo check: {}", e)).unwrap_or(false);
+        let is_in_debian = self.deblist.has(k.short_name()).map_err(|e| log::error!("debcargo check: {e}")).unwrap_or(false);
 
         let owner_trust = crates.crate_owners_trust(&owners)?;
         let mut temp_inp = CrateTemporalInputs {
@@ -723,10 +723,10 @@ fn print_res<T>(res: Result<T, anyhow::Error>) {
             stop();
             panic!("{}", s);
         }
-        log::error!("••• Reindex Error: {}", s);
+        log::error!("••• Reindex Error: {s}");
         for c in e.chain().skip(1) {
             let s = c.to_string();
-            log::error!("•   error: -- {}", s);
+            log::error!("•   error: -- {s}");
             if s.starts_with("Too many open files") {
                 stop();
                 panic!("{}", s);

@@ -447,18 +447,17 @@ impl KeywordsExtractor<'_> {
             let keep = (kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED)) ||
                 (!KEYWORD_STOPWORDS.contains(&**word) || REVERSERS.contains(&&**word)|| JOINERS.contains(&&**word)); // we'll need "of" to flip compounds
 
-            if let Some(prev_word) = prev_word.replace(word.clone())
-                && (!keep || !prev_word_keep) {
-                    let pair = smol_fmt!("{prev_word}-{word}");
-                    let interesting = self.specifics.get_relations(&pair).is_some() || self.specifics.get_combined(&pair).is_some();
-                    if interesting && !KEYWORD_STOPWORDS.contains(&*pair) {
-                        log::debug!("fudge-keeping {pair}");
-                        if !prev_word_keep {
-                            *word = pair;
-                        }
-                        return true;
+            if let Some(prev_word) = prev_word.replace(word.clone()) && (!keep || !prev_word_keep) {
+                let pair = smol_fmt!("{prev_word}-{word}");
+                let interesting = self.specifics.get_relations(&pair).is_some() || self.specifics.get_combined(&pair).is_some();
+                if interesting && !KEYWORD_STOPWORDS.contains(&*pair) {
+                    log::debug!("fudge-keeping {pair}");
+                    if !prev_word_keep {
+                        *word = pair;
                     }
+                    return true;
                 }
+            }
             prev_word_keep = keep;
             keep
         });
@@ -466,20 +465,19 @@ impl KeywordsExtractor<'_> {
         if set.len() > 2 {
             for i in 1..set.len()-1 {
                 let mut next_word_substitute = None;
-                if let Ok([curr, next1, next2]) = set.get_disjoint_mut([i, i+1, i+2])
-                    && (REVERSERS.contains(&&*curr.0) || JOINERS.contains(&&*curr.0)) {
-                        let pair = smol_fmt!("{}-{}", next1.0, next2.0);
-                        let interesting = self.specifics.get_relations(&pair).is_some() || KEYWORD_STOPWORDS.contains(&*next1.0);
-                        let compound_word = interesting &&
-                            self.specifics.get_splits(&pair).is_none() &&
-                            !KEYWORD_STOPWORDS.contains(&*pair);
-                        if compound_word {
-                            let mut next_kw = next1.1.clone();
-                            next_kw.sources |= Sources::DERIVED;
-                            next_kw.combine_weight(&next2.1);
-                            next_word_substitute = Some((pair, next_kw));
-                        }
+                if let Ok([curr, next1, next2]) = set.get_disjoint_mut([i, i+1, i+2]) && (REVERSERS.contains(&&*curr.0) || JOINERS.contains(&&*curr.0)) {
+                    let pair = smol_fmt!("{}-{}", next1.0, next2.0);
+                    let interesting = self.specifics.get_relations(&pair).is_some() || KEYWORD_STOPWORDS.contains(&*next1.0);
+                    let compound_word = interesting &&
+                        self.specifics.get_splits(&pair).is_none() &&
+                        !KEYWORD_STOPWORDS.contains(&*pair);
+                    if compound_word {
+                        let mut next_kw = next1.1.clone();
+                        next_kw.sources |= Sources::DERIVED;
+                        next_kw.combine_weight(&next2.1);
+                        next_word_substitute = Some((pair, next_kw));
                     }
+                }
 
                 let Ok([prev, curr, next]) = set.get_disjoint_mut([i-1, i, i+1]) else {
                     continue;
@@ -1820,8 +1818,8 @@ impl KeywordsExtractor<'_> {
                         for (word, weight, vis) in [(first, 0.97, first_kw.visible), (with, 0.95, second_kw.visible)] {
                             if (!vis || (first_kw.visible == second_kw.visible))
                                 && let Some(kw) = keywords.keywords.get_mut(word).filter(|kw| !kw.is_original_keyword()) {
-                                    kw.mul_weight(weight);
-                                }
+                                kw.mul_weight(weight);
+                            }
                         }
                     }
                 }

@@ -132,11 +132,10 @@ impl CratesIoClient {
     }
 
     async fn get_json_from<B: Serialize + DeserializeOwned + Clone + Send>(&self, from_cache: &TempCacheJson<(String, B)>, key: (&str, &str), path: impl AsRef<str>) -> Result<Option<B>, Error> {
-        if let Some((ver, res)) = from_cache.get(key.0)? {
-            if ver == key.1 || from_cache.cache_only() {
+        if let Some((ver, res)) = from_cache.get(key.0)?
+            && (ver == key.1 || from_cache.cache_only()) {
                 return Ok(Some(res));
             }
-        }
 
         if from_cache.cache_only() {
             return Err(Error::NotInCache);
