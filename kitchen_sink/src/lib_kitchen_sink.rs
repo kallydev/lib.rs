@@ -1287,7 +1287,7 @@ impl KitchenSink {
     /// There's no support for getting anything else than the latest version.
     #[inline(never)]
     pub fn rich_crate_version_async<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
-        watch("rcv-1", self.rich_crate_version_async_opt(origin, false, false)).map(|res| res.map(|(k, _)| k))
+        watch(origin.package_name_icase(), self.rich_crate_version_async_opt(origin, false, false)).map(|res| res.map(|(k, _)| k))
     }
 
     pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<HashSet<Warning>>> + Send + 'a {
@@ -2287,7 +2287,7 @@ impl KitchenSink {
         if !origin.is_crates_io() {
             return false;
         }
-        watch("builds", self.docs_rs.builds(name, ver)).await.unwrap_or(true) // fail open
+        timeout("builds", 3, self.docs_rs.builds(name, ver).map_err(KitchenSinkErr::from)).await.unwrap_or(true) // fail open
     }
 
     fn is_similar_url(a: Option<&str>, b: Option<&str>) -> bool {
@@ -3918,7 +3918,7 @@ impl KitchenSink {
             self.crate_db.parent_crate(repo, child.short_name())
                 .map_err(|e| KitchenSinkErr::DataNotFound(e.to_string()))
         };
-        let res = timeout("parcrate", 10, db_query).await
+        let res = timeout("parcrate", 6, db_query).await
             .inspect_err(|e| debug!("parcrate: {e}")).ok()?;
         if res.as_ref().is_some_and(|p| p == child.origin()) {
             error!("Buggy parent_crate for: {:?}", child.origin());

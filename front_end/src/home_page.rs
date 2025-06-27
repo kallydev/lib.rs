@@ -76,7 +76,7 @@ impl<'a> HomePage<'a> {
         Ok(stream::iter(recents)
             .map(move |(o, _)| async move {
                 let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o)).ok()?;
-                let deadline = (Instant::now() + Duration::from_secs(3)).min(rend.deadline.into());
+                let deadline = (Instant::now() + Duration::from_secs(3)).min(rend.deadline.into()) - Duration::from_millis(33);
                 let authors = self.crates.crate_owners_and_contributors(&v, deadline).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
@@ -103,7 +103,7 @@ impl<'a> HomePage<'a> {
 
     /// Add most recently updated crates to the list of top crates in each category
     fn add_updated_to_all_categories<'z, 's: 'z>(&'s self, cats: &'z mut [HomeCategory], seen: &'z mut HashSet<Origin>, rend: &'z RendCtx) -> std::pin::Pin<Box<dyn 'z + Send + Future<Output=()>>> {
-        let deadline = (Instant::now() + Duration::from_secs(5)).min(rend.deadline.into());
+        let deadline = (Instant::now() + Duration::from_secs(5)).min(rend.deadline.into()) - Duration::from_millis(10);
         Box::pin(async move {
         // it's not the same order as before, but that's fine, it adds more variety
         for cat in cats {
@@ -151,7 +151,7 @@ impl<'a> HomePage<'a> {
                     return Vec::new();
                 }
                 // depth first - important!
-                let sub = self.make_all_categories(&cat.sub, seen, deadline, rend).await;
+                let sub = self.make_all_categories(&cat.sub, seen, deadline - Duration::from_millis(50), rend).await;
 
                 let own_pop = self.crates.category_crate_count(&cat.slug);
                 let own_pop = own_pop.unwrap_or((0, None)).0 as usize; // FIXME: use despammed value?
@@ -168,7 +168,7 @@ impl<'a> HomePage<'a> {
             c.sort_unstable_by(|a, b| b.pop.cmp(&a.pop));
 
             let mut c = future::join_all(c.into_iter().map(|cat| async move {
-                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), deadline, rend)).await;
+                let top = timeout_at(deadline, self.crates.top_crates_in_category(&cat.cat.slug, Default::default(), deadline - Duration::from_millis(40), rend)).await;
                 (cat, top.map_err(anyhow::Error::from).and_then(|x| x.map_err(anyhow::Error::from)))
             })).await;
 
@@ -193,7 +193,7 @@ impl<'a> HomePage<'a> {
                     top.into_iter()
                     .filter(|c| seen.insert(c.clone()))
                     .map(|c| async move {
-                        timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&c).map_err(anyhow::Error::new)).await?
+                        timeout_at(deadline - Duration::from_millis(30), self.crates.rich_crate_version_stale_is_ok(&c).map_err(anyhow::Error::new)).await?
                     })).await;
 
                 for c in top_resolved {

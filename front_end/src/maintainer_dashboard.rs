@@ -39,11 +39,24 @@ impl<'a> MaintainerDashboard<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, markup: &'a Renderer, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
-        let deadline = (Instant::now() + Duration::from_secs(12)).min(rend.deadline);
+        let deadline = (Instant::now() + Duration::from_secs(12)).min(rend.deadline) - Duration::from_millis(50);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
-            .map(move |(origin, crate_ranking, res)| {
-                blocking::awatch(format!("maintainer warnings {origin:?}"),
-                    elaborate_warnings(origin, crate_ranking, res, urler, kitchen_sink, deadline.min(Instant::now() + Duration::from_secs(8)), rend))
+            .map(async |(origin, crate_ranking, res)| {
+                async {
+                    let subdeadline = (deadline - Duration::from_millis(100)).min(Instant::now() + Duration::from_secs(8));
+                    timeout_at(subdeadline.into(), elaborate_warnings(origin.clone(), crate_ranking, res?, urler, kitchen_sink, subdeadline)).await
+                        .map_err(|_| anyhow::format_err!("details timed out"))
+                }.await.unwrap_or_else(|e: CError| {
+                    log::error!("maintainer for {origin:?} failed: {e:#}");
+                    rend.set_incomplete();
+                    (origin, 0., vec![StructuredWarning {
+                        title: Cow::Borrowed("Internal error"),
+                        desc: Cow::Owned(format!("We couldn't check this crate at this time, because: {e}. Please try again later.")),
+                        url: None,
+                        extended_desc: None,
+                        severity: 0,
+                    }])
+                })
             })
             .buffered(8)
             .collect().await;
@@ -121,7 +134,7 @@ impl<'a> MaintainerDashboard<'a> {
                 })).await.map_err(CError::from).and_then(|x| x);
                 (origin, crate_ranking, cw)
             }))
-            .buffered(8)
+            .buffered(6)
     }
 
     pub(crate) fn is_org(&self) -> bool {
@@ -219,20 +232,9 @@ impl<'a> MaintainerDashboard<'a> {
     }
 }
 
-async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>, urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant, rend: &RendCtx) -> (Origin, f32, Vec<StructuredWarning>) {
-    let (k, _all, w, repo_report) = match res {
-        Ok(res) => res,
-        Err(e) => {
-            rend.set_incomplete();
-            return (origin, 0., vec![StructuredWarning {
-                title: Cow::Borrowed("Internal error"),
-                desc: Cow::Owned(format!("We couldn't check this crate at this time, because: {e}. Please try again later.")),
-                url: None,
-                extended_desc: None,
-                severity: 0,
-            }]);
-        },
-    };
+async fn elaborate_warnings(origin: Origin, mut crate_ranking: f32, res: (ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>), urler: &Urler, kitchen_sink: &KitchenSink, deadline: Instant) -> (Origin, f32, Vec<StructuredWarning>) {
+    let (k, _all, w, repo_report) = res;
+
     if w.is_empty() || k.is_yanked() || k.maintenance() == MaintenanceStatus::Deprecated {
         (origin, crate_ranking, vec![])
     } else {

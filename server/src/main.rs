@@ -1071,7 +1071,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let mut cache_time = if atom_feed { 3 * 3600 } else { 600 };
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
-        let deadline = Instant::now() + Duration::from_secs(59);
+        let deadline = Instant::now() + Duration::from_secs(20);
         run_timeout(format!("maintainer_dashboard2 {} {atom_feed}", aut.github.login), 60, async move {
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
