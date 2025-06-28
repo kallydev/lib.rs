@@ -35,6 +35,8 @@ pub enum Error {
 }
 
 const HECK_NO: &[&str] = &[
+    "http://www.coturnix.fr/cryptsetup", // infinite redirect causes git2 to overflow the stack?
+    "https://gitlab.redox-os.org/redox-os/dmi", // infinite redirect causes git2 to overflow the stack?
     "http://www.test.com/",
     "https://git.tait.tech/tait/lunanode/",
     "http://www.coturnix.fr/darcs/ykcryptsetup", // crash
@@ -64,6 +66,7 @@ const HECK_NO: &[&str] = &[
     "https://github.com/janonard/lv2rs-reservation.git",
     "https://github.com/khonsulabs/kludgine.git",
     "https://github.com/marmistrz/tokio-ctrlc-error.git",
+    "https://github.com/risc0/risc0.git",
     "https://github.com/mwatelescope/mwa_hyperdrive.git",
     "https://github.com/nical/lyon.git",
     "https://github.com/noostech/dose.git",
@@ -76,6 +79,10 @@ const HECK_NO: &[&str] = &[
     "https://github.com/awslabs/aws-sdk-rust.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
+    "https://github.com/ramirezmike/not_snake_game.git",
+    "https://github.com/moka-reads/quickfetch.git",
+    "https://github.com/unicode-org/icu4x.git",
+    "https://github.com/polywrap/monorepo.git",
     "https://github.com/null/decancer.git",
     "https://github.com/acheul/louvre.git",
     "https://github.com/aevyrie/bevy_mod_bounding.git",
@@ -227,6 +234,7 @@ impl ConnectedRemote<'static> {
 impl<'r> ConnectedRemote<'r> {
     pub fn new(repository: &'r Repository, origin_name: &str) -> Result<Self, Error> {
         let mut connection = repository.find_remote(origin_name)?;
+        info!("git connecting to {}", connection.url().unwrap_or("wtf:badurl!?"));
         connection.connect(git2::Direction::Fetch)?;
         Ok(Self { connection })
     }
@@ -360,7 +368,7 @@ pub fn fetch_repository(remote: &mut ConnectedRemote<'_>, repo_path: &Path, opts
         return Err(Error::Aborted);
     }
 
-    debug!("Fetching {refspecs:?} from {url}");
+    debug!("Fetching {url} {refspecs:?}");
     let res = remote.connection.fetch(&refspecs, Some(&mut f), None).or_else(|e| {
         warn!("Fetch of {refspecs:?} is failing {e}");
         let mut retry = false;
