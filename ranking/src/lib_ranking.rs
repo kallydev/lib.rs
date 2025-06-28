@@ -611,7 +611,7 @@ pub struct OverallScoreInputs {
     let mut temp_score = temp_score.total(); debug_assert!(temp_score >= 0. && temp_score <= 1.);
 
     if f.is_autopublished {
-        temp_score *= 0.7;
+        temp_score *= 0.8;
     }
 
     let excels = base_score.max(temp_score);

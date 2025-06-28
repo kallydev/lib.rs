@@ -4844,6 +4844,7 @@ impl KitchenSink {
             "crates.io:simplelog", // the list is full of loggers already
             "crates.io:simple_logger", // the list is full of loggers already
             "crates.io:bs58", // for magic beans
+            "crates.io:borsh", // for magic beans
             "crates.io:wasm-bindgen-test", // internal
         ];
 

@@ -16,7 +16,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use util::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 /// Editorialize the category list a little
-const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
+const CATEGORY_RANK_ADJUST: [(&str, f64); 33] = [
     ("asynchronous", 1.1),
     ("command-line-utilities", 1.4), // app downloads are naturally smaller
     ("command-line-interface", 1.1),
@@ -30,15 +30,19 @@ const CATEGORY_RANK_ADJUST: [(&str, f64); 29] = [
     ("development-tools::procedural-macro-helpers", 0.1),
     ("development-tools::profiling", 0.9),
     ("embedded", 1.1),
+    ("finance", 1.2),
     ("game-development", 1.1),
     ("gui", 1.1),
     ("memory-management", 1.1),
     ("multimedia", 1.15),
-    ("no-std", 0.8),
+    ("no-std", 0.75),
     ("science", 0.9),
+    ("config", 0.9),
     ("science::math", 0.9),
+    ("science::bio", 1.2),
     ("science::robotics", 0.5),
     ("simulation", 1.1),
+    ("email", 1.1),
     ("template-engine", 0.8),
     ("text-editors", 0.8),
     ("text-processing", 0.85),
