@@ -92,7 +92,7 @@ Core algorithms such as hashing, sorting and searching.
 siblings = ["data-structures", "compression"]
 # tags typical for this category that don't differentiate crates in the category
 obvious-keywords = ["algorithms", "algorithm"]
-preference = 0.8
+preference = 0.85
 
 # [api-bindings]
 # name = "API bindings"
@@ -148,7 +148,7 @@ Tools for programming languages: compilers, interpreters, transpilers, and virtu
 short-description = "Compilers"
 title = "Rust-lang"
 preference = 0.7
-obvious-keywords = ["language", "programming-language"]
+obvious-keywords = ["language", "programming","programming-language"]
 
 [command-line-interface]
 name = "Command-line interface"
@@ -170,7 +170,7 @@ Applications to run at the command line.\
 """
 short-description = """
 Applications to run at the command line."""
-obvious-keywords = ["cli", "command-line", "command-line-tool", "tool", "command-line-utility", "cli-utility"]
+obvious-keywords = ["cli", "command-line", "command-line-tool", "terminal", "tool", "command-line-utility", "cli-utility"]
 preference = 0.5
 
 [compression]
@@ -198,7 +198,7 @@ Crates to facilitate configuration management for applications.\
 """
 short-description = """
 Configuration management for applications."""
-obvious-keywords = ["config", "configuration"]
+obvious-keywords = ["config", "configuration", "environment"]
 preference = 1.17
 
 [concurrency]
@@ -209,7 +209,7 @@ Crates for implementing concurrent and parallel computation.\
 """
 short-description = """
 Implementing concurrent and parallel computation."""
-obvious-keywords = ["concurrency", "parallel", "concurrent"]
+obvious-keywords = ["concurrency", "parallel", "concurrent", "async"]
 preference = 1.1
 
 [cryptography]
@@ -220,20 +220,20 @@ Algorithms intended for securing data.\
 """
 short-description = """
 Algorithms intended for securing data."""
-obvious-keywords = ["cryptography", "crypto"]
+obvious-keywords = ["cryptography", "crypto", "encryption-decryption"]
 preference = 1
 
 [cryptography.categories.cryptocurrencies]
 name = "Magic Beans"
 title = "unregulated finances, in Rust"
 description = """
-A thriving market for magic beans doesn't make the magic beanstalk real. Cryptocurrencies are often involved in modern versions of pump and dump scams, ponzi schemes, investment fraud, unregulated gambling, and large-scale money laundering.
-Many applications of cryptocurrencies are questionable. Their real effects are proliferation of ransomware and other criminal activity, and PoW-based schemes contribute to e-waste and climate-affecting energy waste.
+A thriving market for magic beans doesn't make the magic beanstalk real. Cryptocurrencies are often involved in pump and dump scams, ponzi schemes, investment fraud, unregulated gambling, and large-scale money laundering.
+Many applications of cryptocurrencies are questionable. Their real effects are proliferation of ransomware and other criminal activity. PoW-based schemes contribute to e-waste and climate-affecting energy waste.
 """
-short-description = "Beware of empty promises and fraud."
+short-description = "Beware of fraud and lies of cryptocurrencies."
 obvious-keywords = ["cryptography", "crypto", "cryptocurrency"]
 siblings = ["finance"]
-preference = 1.2
+preference = 1.15
 
 [database]
 name = "Database interfaces"
@@ -275,7 +275,7 @@ preference = 0.8
 [date-and-time]
 name = "Date and time"
 title = "Rust date/time library"
-obvious-keywords = ["date", "time"]
+obvious-keywords = ["date", "time", "date-time"]
 description = """
 Crates to manage the inherent complexity of dealing with the fourth \
 dimension.\
@@ -304,7 +304,7 @@ Utilities for build scripts and other build time steps.\
 """
 short-description = """
 Utilities for build scripts and other build time steps."""
-obvious-keywords = ["build-utils", "build", "build-dependencies", "build-script", "build-tool"]
+obvious-keywords = ["build-utils", "cargo", "build", "build-dependencies", "build-script", "build-tool"]
 preference = 1
 
 [development-tools.categories.cargo-plugins]
@@ -315,7 +315,7 @@ Subcommands that extend the capabilities of Cargo.\
 """
 short-description = """
 Subcommands that extend the capabilities of Cargo."""
-obvious-keywords = ["cargo", "cargo-subcommand", "cargo-plugin", "subcommand", "cli", "plugin", "crates"]
+obvious-keywords = ["cargo", "cargo-subcommand", "cargo-command", "cargo-plugin", "subcommand", "cli", "plugin", "crates"]
 preference = 1.15
 
 [development-tools.categories.debugging]
@@ -328,6 +328,7 @@ logging, tracing, or assertions.\
 short-description = """
 Figure out what is going on with your code via logging, tracing, or assertions."""
 preference = 1.01
+obvious-keywords = ["debug", "debugging", "logging"]
 
 [development-tools.categories.ffi]
 name = "FFI"
@@ -338,7 +339,7 @@ includes binding generators and helpful language constructs.\
 """
 short-description = """
 Interface with other languages. Includes binding generators and helpful language constructs."""
-obvious-keywords = ["ffi"]
+obvious-keywords = ["ffi", "bindings", "api-bindings"]
 preference = 1.05
 
 [development-tools.categories.procedural-macro-helpers]
@@ -350,7 +351,7 @@ Crates to help you write procedural macros in Rust.
 short-description = """
 Extend Rust language with procedural macros.
 """
-obvious-keywords = ["proc-macro", "macro", "macros"]
+obvious-keywords = ["proc-macro", "macro", "macros", "procedural", "derive"]
 preference = 0.98
 
 [development-tools.categories.profiling]
@@ -372,7 +373,7 @@ Crates to help you verify the correctness of your code.\
 """
 short-description = """
 Verify the correctness of your code."""
-obvious-keywords = ["testing", "test", "tests"]
+obvious-keywords = ["testing", "test", "tests", "assert"]
 preference = 0.93
 
 [email]
@@ -506,7 +507,7 @@ Crates to help you create a graphical user interface.\
 """
 short-description = """
 Create a graphical user interface."""
-obvious-keywords = ["gui", "ui", "user-interface", "interface"]
+obvious-keywords = ["gui","graphical-user-interface", "ui", "user-interface", "interface"]
 preference = 1.15
 siblings = ["accessibility"]
 
@@ -554,7 +555,7 @@ reference counting, or interfaces to foreign memory managers.\
 """
 short-description = """
 Allocation, memory mapping, garbage collection, reference counting, or interfaces to foreign memory managers."""
-obvious-keywords = ["memory", "memory-allocator", "memory-management"]
+obvious-keywords = ["memory", "memory-allocator", "memory-management", "allocation"]
 preference = 1.11
 
 [multimedia]
@@ -566,7 +567,7 @@ engines.\
 """
 short-description = """
 Audio, video, and image processing or rendering engines."""
-obvious-keywords = ["multimedia", "media"]
+obvious-keywords = ["multimedia", "media", "audio-video"]
 preference = 0.9
 
 [multimedia.categories.audio]
@@ -590,7 +591,7 @@ Crates that record, output, or process video.
 short-description = """
 Record, output, or process video.
 """
-obvious-keywords = ["video"]
+obvious-keywords = ["video", "audio-video"]
 preference = 1.18
 
 [multimedia.categories.images]
@@ -732,7 +733,7 @@ High-level solutions for rendering on the screen.\
 """
 short-description = """
 High-level solutions for rendering on the screen."""
-obvious-keywords = ["engine", "engines", "rendering", "renderer"]
+obvious-keywords = ["engine", "engines", "rendering", "renderer", "rendering-engine"]
 preference = 0.8
 
 [rendering.categories.graphics-api]
@@ -744,7 +745,7 @@ system's rendering capabilities.\
 """
 short-description = """
 Direct access to the hardware's or the operating system's rendering capabilities."""
-obvious-keywords = ["graphics", "api", "rendering"]
+obvious-keywords = ["graphics", "api", "rendering", "graphics-api"]
 preference = 1.1
 
 [rendering.categories.data-formats]
@@ -826,7 +827,7 @@ description = """
 Artificial intelligence, neural networks, deep learning, recommendation systems, and statistics.\
 """
 short-description = """AI, ML, NN, etc."""
-obvious-keywords = ["ml", "machine-learning", "ai", "neural-networks"]
+obvious-keywords = ["ml", "machine-learning", "ai", "neural-networks", "learning"]
 preference = 1.2
 
 [science.categories.bio]
@@ -877,7 +878,7 @@ Applications for editing text.\
 """
 short-description = """
 Applications for editing text."""
-obvious-keywords = ["text", "editor", "text-editor"]
+obvious-keywords = ["text", "editor", "text-editor", "text-editors"]
 preference = 1
 
 [text-processing]

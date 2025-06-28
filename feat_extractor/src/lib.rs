@@ -43,12 +43,12 @@ pub(crate) static IDENT_STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "check", "faster", "fast", "starting", "skip", "pre", "results", "config", "conf", "configure", "configuration", "getting", "access",
     "disabled", "enabled", "assert_eq", "eq", "ne", "lt", "drop", "panicking", "std", "a", "essential", "extracts", "takes", "single",
     "begin", "finish", "actual", "bufread", "destination", "source", "each", "downcast", "endpoint", "resolve", "params", "resource",
-    "ty", "inp", "cause", "reinterpret", "trait", "extra", "n", "ex", "sty",
+    "ty", "inp", "cause", "reinterpret", "trait", "extra", "n", "ex", "sty", "deprecated", "unimplemented",
     ].into_iter().collect());
 
 pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "a", "sys", "ffi", "placeholder", "app", "loops", "master", "library", "rs", "deref",
-    "accidentally", "additional", "adds", "against", "all", "allow", "allows",
+    "accidentally", "additional", "adds", "against", "all", "allow", "allows", "hopefully",
     "already", "also", "alternative", "always", "an", "and", "any", "appropriate",
     "arbitrary", "are", "as", "at", "available", "based", "be", "because", "been",
     "both", "but", "by", "can", "certain", "changes", "comes", "contains", "core", "cost",
@@ -132,23 +132,23 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
             continue;
         }
         let few_sections_added = out.len() <= 2;
-        let mut relevance = if matches!(section, "info" | "how does it work" | "known-issue" | "known-limitation" | "use case" | "tldr" |
+        let mut relevance = if matches!(section, "info" | "detail" | "documentation for api endpoint" | "synopsi" | "implementation detail" | "how does it work" | "known-issue" | "known-limitation" | "use case" | "tldr" |
             "motivation" | "summary" | "description" | "introduction" | "main feature" | "overview" | "how it work") ||
             section.starts_with("about") || section.starts_with("what is ") || section == own_name { 1.0 }
-        else if matches!(section, "feature flag" | "feature" | "" | "basic example") || section.starts_with("example") ||
+        else if matches!(section, "feature flag" | "feature" | "crate feature" | "background" | "capabilitie" | "key capabilitie" | "core capabilitie" | "" | "basic example" | "further detail") || section.starts_with("example") ||
             section.starts_with("how to ") || section.starts_with("usage example") { 0.6 }
         else if matches!(section, "usage" | "how to use" | "how to use it") {
             if text.contains("[dependencies") || text.contains("[dev-dependencies") { 0.1 } else { 0.45 }
         }
-        else if matches!(section, "getting started" | "quickstart" | "documentation" | "design goal" | "roadmap" | "project goal" | "issue" | "running test" |
+        else if matches!(section, "getting started" | "quick start" | "quickstart" | "documentation" | "design goal" | "roadmap" | "project goal" | "issue" | "running test" | "doc" |
             "warning" | "goal" | "reference" | "blog post" | "performance" | "content" | "table of content" | "developer setup" | "stress testing" | "using docker") ||
             section.starts_with("compiling") || section.starts_with("planned") || section.starts_with("future ") || section.starts_with("policy") { 0.3 }
         else if section.contains("install") || section.contains("contributing") || section.starts_with("contributing") ||
             section.contains("license") || section.contains("sponsor") || section_s.starts_with("rust version") ||
-            matches!(section, "change" | "开发示例" | "ci" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" | "community" | "acknowledgement" |
+            matches!(section, "change" | "开发示例" | "ci" | "about contribution" | "table of content" | "setup" | "dependencie" | "limitation" | "safety" | "community" | "acknowledgement" |
             "alternative" | "other project" | "related project" | "credit" | "participating" | "acknowledge" | "changelog" | "benchmark" | "platform" | "rust version" | "getting help" |
             "release history" | "troubleshooting" | "testing" | "current state" | "authors and acknowledgment" | "badge" | "building from source" | "see also" |
-            "author" | "warning" | "debugging" | "dev setup" | "deployment" | "versioning" | "regenerating source" | "disclaimer" | "requirement" | "required" | "recent change" | "contact") { 0.1 }
+            "author" | "warning" | "debugging" | "dev setup" | "deployment" | "versioning" | "regenerating source" | "disclaimer" | "requirement" | "required" | "recent change" | "contact") { 0.08 }
         else {
             out.push((section_orig.as_str(), Weight::new(if section_s.contains(own_name) || few_sections_added {1.} else {0.1}, true, Sources::README)));
             0.4

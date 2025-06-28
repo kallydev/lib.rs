@@ -36,7 +36,6 @@ github:caelunshun/feather/feather-server
 github:caelunshun/feather/feather_api
 github:casbin/casbin-rs/casbin
 github:cch123/asm-cli-rust/asm-cli-rust
-github:chainx-org/chainx/chainx
 github:changlan/kytan/kytan
 github:chyyuu/os_kernel_lab/os
 github:chyyuu/os_kernel_lab/user_lib
@@ -114,7 +113,6 @@ github:facebookexperimental/eden/mononoke_api
 github:facebookexperimental/eden/vlqencoding
 github:fathyb/carbonyl/carbonyl
 github:fengalin/media-toc/media-toc
-github:filecoin-project/rust-fil-sector-builder/sector-builder-ffi
 github:firecracker-microvm/firecracker/devices
 github:firecracker-microvm/firecracker/firecracker
 github:firecracker-microvm/firecracker/jailer
@@ -174,7 +172,6 @@ github:jabuwu/petty-party/petty-party
 github:jedisct1/flowgger/flowgger
 github:jeremychone-channel/rust-invaders/invaders
 github:jharrilim/pong-amethyst/pong-amethyst
-github:joaoh82/rust_sqlite/rust_sqlite
 github:johalun/echo/module
 github:johanhelsing/extreme_bevy/extreme_bevy
 github:joyent/rust-cueball/cueball
@@ -571,6 +568,22 @@ github:yaa110/rubigo/rubigo
 github:yoric/yaiouom/yaiouom-checker
 github:zacstewart/comm-gtk/comm-gtk
 github:zacstewart/comm/comm
+github:zed-industries/zed/auto_update
+github:zed-industries/zed/auto_update_helper
+github:zed-industries/zed/buffer_diff
+github:zed-industries/zed/context_server
+github:zed-industries/zed/credentials_provider
+github:zed-industries/zed/deepseek
+github:zed-industries/zed/editor
+github:zed-industries/zed/fs
+github:zed-industries/zed/gpui
+github:zed-industries/zed/gpui_macros
+github:zed-industries/zed/language
+github:zed-industries/zed/lsp
+github:zed-industries/zed/ollama
+github:zed-industries/zed/repl
+github:zed-industries/zed/zed
+github:zed-industries/zed/zed_glsl
 github:zesterer/atto/atto
 github:zonyitoo/coio-rs/coio
 gitlab:bartmassey/woodpieces/woodpieces

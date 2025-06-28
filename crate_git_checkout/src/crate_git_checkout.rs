@@ -50,6 +50,7 @@ const HECK_NO: &[&str] = &[
     "https://gihtub.com/HumanEntity/wave_function_collapse.git",
     "https://github.com/jkristell/feather-f405.git",
     "https://github.com/paritytech/polkadot-sdk.git",
+    "https://github.com/solana-labs/solana.git",
     "https://github.com/algesten/hreq.git",
     "https://github.com/arcnmx/ddc-rs.git",
     "https://github.com/azure/azure-sdk-for-rust.git",
@@ -72,6 +73,7 @@ const HECK_NO: &[&str] = &[
     "https://github.com/trussed-dev/interchange.git",
     "https://github.com/wasmerio/ate.git",
     "https://github.com/yangkx-1024/mmkv.git",
+    "https://github.com/awslabs/aws-sdk-rust.git",
 ];
 const ALWAYS_SHALLOW: &[&str] = &[
     "https://github.com/null/decancer.git",
