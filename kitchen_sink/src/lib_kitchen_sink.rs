@@ -3693,7 +3693,7 @@ impl KitchenSink {
 
     pub async fn rustc_compatibility(&self, all: &RichCrate) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::default()));
-        let mut c = self.rustc_compatibility_inner(all, in_progress, 0).await?.unwrap();
+        let mut c = watch("rustc-compat", self.rustc_compatibility_inner(all, in_progress, 0)).await?.unwrap();
         BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 8);
         Ok(c)
     }
@@ -3702,7 +3702,7 @@ impl KitchenSink {
     #[cold]
     pub async fn rustc_compatibility_for_builder(&self, all: &RichCrate, min_relevant_rustc: u16) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         let in_progress = Arc::new(Mutex::new(HashSet::default()));
-        let mut c = self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc).await?.unwrap();
+        let mut c = watch("rustc-compat-b", self.rustc_compatibility_inner(all, in_progress, min_relevant_rustc)).await?.unwrap();
         BuildDb::postprocess_compat_optimistic_lax_msrv(&mut c, 3);
         Ok(c)
     }
@@ -3713,7 +3713,7 @@ impl KitchenSink {
 
     pub async fn all_crate_compat(&self) -> KResult<HashMap<Origin, CompatByCrateVersion>> {
         let db = self.build_db()?;
-        spawn_blocking(move || {
+        watch("rustc-compat-all", spawn_blocking(move || {
             let mut all = db.get_all_compat_by_crate().map_err(|e| KitchenSinkErr::BadRustcCompatData(e.to_string()))?;
             // TODO: apply rustc_release_from_date
             all.par_iter_mut().for_each(|(_, v)| {
@@ -3721,7 +3721,7 @@ impl KitchenSink {
                 BuildDb::postprocess_compat_optimistic_lax_msrv(v, 12);
             });
             Ok(all)
-        }).await?
+        })).await?
     }
 
     fn build_db(&self) -> Result<Arc<BuildDb>, KitchenSinkErr> {

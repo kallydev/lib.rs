@@ -1,5 +1,6 @@
 use crate::urler::Urler;
 use crate::{Page, templates};
+use anyhow::Context;
 use futures::Stream;
 use futures::stream::StreamExt;
 use itertools::Itertools;
@@ -123,15 +124,17 @@ impl<'a> MaintainerDashboard<'a> {
 
     fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>)> + '_ {
         futures::stream::iter(rows)
-            .map(move |row| blocking::awatch(format!("lookup {:?}", row.origin), async move {
+            .map(move |row| blocking::awatch(format!("matainainer lookup {:?}", row.origin), async move {
                 let origin = row.origin;
                 let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
                 let cw = timeout_at(deadline.into(), Box::pin(async {
                     let c = kitchen_sink.rich_crate_version_async(&origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
-                    let all = kitchen_sink.rich_crate_async(&origin).await?;
-                    let (w, r) = validator::warnings_for_crate(kitchen_sink, &c, &all).await?;
+                    let all = kitchen_sink.rich_crate_async(&origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
+                    let deadline = (deadline - Duration::from_millis(10)).into();
+                    let (w, r) = timeout_at(deadline, validator::warnings_for_crate(kitchen_sink, &c, &all, deadline)).await
+                        .with_context(|| anyhow::format_err!("Validation of {origin:?} took too long"))??;
                     Ok::<_, CError>((c, all, w, r))
-                })).await.map_err(CError::from).and_then(|x| x);
+                })).await.map_err(|_| anyhow::format_err!("timed out validating {origin:?}")).and_then(|x| x);
                 (origin, crate_ranking, cw)
             }))
             .buffered(6)

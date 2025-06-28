@@ -636,7 +636,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
     Ok(serve_page(Some(&req),
         with_file_cache(state, &format!("_{}{sort_key}.{kind}", cat.slug), cache_time, stale, {
             let state = state.clone();
-            let deadline = Instant::now() + Duration::from_secs(29);
+            let deadline = Instant::now() + Duration::from_secs(if atom_feed { 60 } else { 28 });
             rt_run_timeout(&state.clone().rt, "catrender", 30, async move {
                 let mut page: Vec<u8> = Vec::with_capacity(150_000);
                 let rend = RendCtx::new(deadline);
@@ -645,7 +645,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
                     if atom_feed {
                         anyhow::bail!("The feed is not ready yet. Please try again in a few minutes.");
                     }
-                    cache_time /= 8;
+                    cache_time /= 20;
                 }
                 let page = if !atom_feed {
                     minify_html(&mut page);
@@ -672,8 +672,8 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(serve_page(Some(&req),
         with_file_cache(state, "_.html", cache_time, false, {
             let state = state.clone();
-            let deadline = Instant::now() + Duration::from_secs(290);
-            run_timeout("homepage", 300, async move {
+            let deadline = Instant::now() + Duration::from_secs(180);
+            run_timeout("homepage", 190, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 let rend = RendCtx::new(deadline);
@@ -681,7 +681,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 minify_html(&mut page);
                 mark_server_still_alive(&state);
                 if rend.is_incomplete() {
-                    cache_time /= 8;
+                    cache_time /= 20;
                 }
                 Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time, cache: Cache::Normal, enc: None, last_modified: Some(Utc::now())})
             })
@@ -1074,7 +1074,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
     let mut cache_time = if atom_feed { 3 * 3600 } else { 600 };
     let rendered = with_file_cache(state, &cache_file_name, cache_time, false, {
         let state = state.clone();
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(if atom_feed { 59 } else { 15 });
         run_timeout(format!("maintainer_dashboard2 {} {atom_feed}", aut.github.login), 60, async move {
             let crates = state.crates.load();
             let mut page: Vec<u8> = Vec::with_capacity(32000);
@@ -1082,11 +1082,14 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
             mark_server_still_alive(&state);
-            if rend.is_incomplete() {
-                cache_time = 1;
-            }
+            let cache = if rend.is_incomplete() {
+                cache_time = if atom_feed { 15 } else { 1 };
+                Cache::BypassCdn
+            } else {
+                Cache::Normal
+            };
             let page = if atom_feed { Page::Feed(StatusCode::OK, page) } else { Page::Html(StatusCode::OK, page) };
-            Ok::<_, anyhow::Error>(Rendered { page, cache_time, cache: Cache::Normal, enc: None, last_modified: None })
+            Ok::<_, anyhow::Error>(Rendered { page, cache_time, cache, enc: None, last_modified: None })
         })
     }, Purge::Nothing)
     .await?;
@@ -1337,7 +1340,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         }
     });
 
-    let rendered = match timeout(Duration::from_secs(if allow_stale { 13 } else { 8 }), generate_spawned).await {
+    let rendered = match timeout(Duration::from_secs(if allow_stale { 19 } else { 12 }), generate_spawned).await {
         Ok(res) => match res.map_err(KitchenSinkErr::from)? {
             Ok(rendered) => rendered,
             Err(err) => {

@@ -1,3 +1,4 @@
+use anyhow::Context;
 use cargo_toml::Manifest;
 use chrono::{DateTime, Utc};
 use feat_extractor::{is_deprecated_requirement, is_squatspam};
@@ -8,15 +9,18 @@ use log::error;
 use rich_crate::ManifestExt;
 use semver::{Op, Version as SemVer};
 use std::collections::BTreeSet;
+use tokio::time::Instant;
+use tokio::time::timeout_at;
+use tokio::try_join;
 use util::{FxHashSet as HashSet, SmolStr};
 
-pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate) -> CResult<(HashSet<Warning>, Option<Report>)> {
+pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate, deadline: Instant) -> CResult<(HashSet<Warning>, Option<Report>)> {
     if k.category_slugs().iter().any(|c| &**c == "cryptography::cryptocurrencies") {
         return Ok(([Warning::CryptocurrencyBS].into_iter().collect(), None));
     }
 
-    let mut warnings = c.rich_crate_warnings(k.origin()).await?;
-    let compat = c.rustc_compatibility(all).await?;
+    let (mut warnings, compat) = timeout_at(deadline.into(), async { try_join!(c.rich_crate_warnings(k.origin()), c.rustc_compatibility(all)) }).await
+        .map_err(|_| anyhow::format_err!("can't get data for the validator"))??;
 
     let (tarball_byte_size, _) = k.crate_size();
     if tarball_byte_size > 10_000_000 {
@@ -80,9 +84,12 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         // stabilized unstable releases are not relevant
         .filter(|(_, unstable_date)| latest_stable.as_ref().is_none_or(|(_, stable_date)| unstable_date > stable_date));
 
-    let manifest = match c.crate_manifest(k.origin()).await {
-        Ok(m) => m,
-        Err(e) => {
+    let manifest = match timeout_at(deadline.into(), c.crate_manifest(k.origin())).await {
+        Ok(Ok(m)) => m,
+        Err(_) => {
+            anyhow::bail!("timed out when getting manifest");
+        }
+        Ok(Err(e)) => {
             error!("Can't parse manifest: {e} of {:?}", k.origin());
             return Err(e.into());
         },
@@ -179,14 +186,16 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
 
     let stats = c.index()?.deps_stats()?;
     let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
-    warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv, false).await;
-    warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv, false).await;
-    warn_bad_requirements(k, &runtime, &mut warnings, c).await;
-    warn_bad_requirements(k, &build, &mut warnings, c).await;
-    // dev deps are very low priority, so don't warn about them unless there's nothing else to do
-    if warnings.is_empty() {
-        warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv, true).await;
-    }
+    timeout_at(deadline, async {
+        warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv, false).await;
+        warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv, false).await;
+        warn_bad_requirements(k, &runtime, &mut warnings, c).await;
+        warn_bad_requirements(k, &build, &mut warnings, c).await;
+        // dev deps are very low priority, so don't warn about them unless there's nothing else to do
+        if warnings.is_empty() {
+            warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv, true).await;
+        }
+    }).await.with_context(|| "Could not validate dependencies")?;
 
     // 1.60 is the first to support dep:
     if estimated_real_msrv >= 60 {
