@@ -837,7 +837,7 @@ apache-nimble < apache
 apache-opendal < apache
 apache-pulsar < apache pulsar
 apache-rocketmq < apache
-Apache-SkyWalking < Apache SkyWalking
+apache-skywalking < apache skywalking
 apache-spark < apache spark
 apache-web-server < apache apache-httpd apache-server
 apache-web-server < httpd nginx-apache
@@ -1570,12 +1570,12 @@ audio-playback < data file graphics
 audio-playback < player real-time terminal toml
 audio-player & -llm-running-locally
 audio-player < audio-sound byte client command command-line connect
-audio-player < Currently-Playing Playback Playback-Volume
+audio-player < currently-playing playback playback-volume
 audio-player < directory engine-audio
 audio-player < file genres get-playlist
 audio-player < length line load logging
 audio-player < playback playback-state player plays port position
-audio-player < Repeat-Mode abstraction async asynchronous audio audio-buffer
+audio-player < repeat-mode abstraction async asynchronous audio audio-buffer
 audio-player < set-repeat terminal tracks utilities
 audio-processing & -structure -tool -utilities
 audio-processing < file format input interface io
@@ -5357,7 +5357,7 @@ current-frame < next-frame previous-frame
 current-locale & -current
 currently-limited & -limited
 currently-planned & -currently
-Currently-Playing < Currently Playing
+currently-playing < currently playing
 currying < curry function
 curses < emulator
 cursor + position
@@ -10972,10 +10972,10 @@ internationalization-localization < l10n local locale localization localization-
 internationalization-system < internationalization-framework system
 internet-computer + cdk
 internet-computer < computer ic icp internet
-Internet-Computer-Protocol & -agents -ai -ai-agents -artificial-intelligence
-Internet-Computer-Protocol & -confidential-computing
-Internet-Computer-Protocol & -execution -tee -trusted -trusted-execution-environment
-Internet-Computer-Protocol < Computer Internet Protocol icp
+internet-computer-protocol & -agents -ai -ai-agents -artificial-intelligence
+internet-computer-protocol & -confidential-computing
+internet-computer-protocol & -execution -tee -trusted -trusted-execution-environment
+internet-computer-protocol < computer internet protocol icp
 internet-monitor < connectivity internet monitor
 internet-monitoring < connectivity internet internet-monitor
 internet-monitoring < monitor monitoring
@@ -13684,7 +13684,7 @@ music + audio classical notation
 music + player!game player?playback player?spotify player?audio-player theory!practice!game
 music < bindings control data data-structures
 music < key music-audio playback-state programming-language
-music < Playback-Volume api-client audio
+music < playback-volume api-client audio
 music < rock rocks scene set-repeat
 music-api < api-bindings
 music-audio < events
@@ -13704,10 +13704,10 @@ music-metadata < different json metadata music-information-retrieval
 music-metadata < package-metadata song-metadata tags
 music-notation & -json -json-parser -package-metadata -wasm
 music-notation < key music-metadata musical-notation name
-music-player < Currently-Playing Playback Playback-Volume
+music-player < currently-playing playback playback-volume
 music-player < devices genres get-playlist
 music-player < music-audio playback-state player
-music-player < Repeat-Mode application audio-playback audio-streaming
+music-player < repeat-mode application audio-playback audio-streaming
 music-player < set-repeat tracks tui-applications
 music-release < release
 music-releases < releases
@@ -15998,7 +15998,7 @@ play < instantly
 play-on-bsd < playonbsd
 play-store < store
 playback < next pause play play-pause prev start-stop
-Playback-Volume < Playback Volume
+playback-volume < playback volume
 playdate & -cargo-toml
 playdate + console sdk
 playdate < build-system cross-platform
@@ -17815,7 +17815,7 @@ rendering.vulkan
 reorder < reordered reordering
 repeat & -command-line-interface
 repeat < periodic repeats
-Repeat-Mode < Mode Repeat
+repeat-mode < mode repeat
 repeat-yourself & -yourself
 repeated-run < repeated run
 repeated-runs < repeated runs

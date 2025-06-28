@@ -616,17 +616,21 @@ pub fn normalize_keyword(k_input: &str) -> SmolStr {
     }
 
     let k = k_input.split(|c: char| c.is_ascii_whitespace() || c == '_' || c == '-').map(|k| {
-        let mut k = match k.trim_end_matches("'s").trim_end_matches("’s") {
+        match k.trim_end_matches("'s").trim_end_matches("’s") {
             "I/O" => "io",
             "i/o" => "io",
             "C++" => "cpp",
             "C/C++" => "c-or-cpp",
             "c++" => "cpp",
+            "OSes" => "os",
             "LaTeX" => "latex",
             "XeTeX" => "xetex",
+            "CHAdeMO" => "chademo",
             other => other,
-        };
-
+        }
+    })
+    .flat_map(|k| k.split('/'))
+    .map(|mut k| {
         // SSDs, APIs, etc.
         let mut chars = k.chars();
         if let Some((last, before_last)) = chars.next_back().zip(chars.next_back())

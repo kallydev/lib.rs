@@ -5327,7 +5327,7 @@ impl KitchenSink {
 
         let mut dupes = HashSet::with_capacity_and_hasher(krate.keywords().len(), Default::default());
 
-        let mut keywords: Vec<_> = join_all(krate.keywords().iter()
+        let keywords: Vec<_> = join_all(krate.keywords().iter()
             .map(|k| self.synonyms.normalize(k, 3).0) // lightly normalize for display
             .filter(|k| !category_slugs.contains(k))
             .filter(|k| dupes.insert(self.synonyms.normalize(k, 1).0)) // heavily normalize for dedupe
@@ -5335,11 +5335,24 @@ impl KitchenSink {
             // displaying keywords that are same as categories is redundant
             .map(|k| async move {
                 let k_owned = SmolStr::from(k);
-                let populated = self.crate_db(move |db| db.crates_with_keyword(&k_owned).map(|n| n >= 3)).await
-                    .map_err(|e| error!("kw {}", ErrDump(e))).unwrap_or(true);
-                (k, populated)
+                let num = self.crate_db(move |db| db.crates_with_keyword(&k_owned)).await
+                    .map_err(|e| error!("kw db count: {k} {}", ErrDump(e))).unwrap_or(0);
+                (k, num)
             })).await;
-        keywords.sort_by_key(|&(_, v)| !v); // populated first; relies on stable sort
+
+        let mut keywords = keywords.into_iter().filter_map(|(k, num)| {
+            if num < 1 {
+                return None;
+            }
+
+            let min_population = if k.contains('-') { 3 } else { 4 };
+            if num < min_population * 2 && crate_name_fuzzy_eq(k, krate.short_name()) {
+                // keywords that are the same as the crate name look like a bug, unless it's a non-trivial ecosystem
+                return None;
+            }
+            Some((k, num >= min_population))
+        }).collect_vec();
+        keywords.sort_by_key(|&(_, populated)| !populated); // populated first; relies on stable sort
         keywords
     }
 
