@@ -170,7 +170,8 @@ impl CrateSearchIndex {
         })
     }
 
-    #[must_use] pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
+    #[must_use]
+    pub fn normalize_keyword<'a>(&'a self, kw: &'a str) -> &'a str {
         self.synonyms.normalize(kw, 2).0
     }
 

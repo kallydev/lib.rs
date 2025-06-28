@@ -80,6 +80,7 @@ rayon = "1.10"
 rand = { version = "0.9", features = ["small_rng"] }
 env_logger = { version = "0.11.8", default-features = false }
 deunicode = "1.6.2"
+unicode-normalization = "0.1.24"
 
 [workspace.lints.rust]
 # unused_results = "warn" # needs @discardableResult to be useful!

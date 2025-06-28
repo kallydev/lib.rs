@@ -8,11 +8,12 @@ use regex::Regex;
 use rich_crate::{MaintenanceStatus, Manifest, Markup, RichCrateVersion};
 use semver::VersionReq;
 use std::borrow::{BorrowMut, Cow};
+use std::fmt;
 use std::num::Saturating;
 use std::sync::LazyLock as Lazy;
-use std::fmt;
 use stopwords::COND_STOPWORDS;
 use synscrape::{ItemKind, ModuleScrape, TextFromSourceCode};
+use unicode_normalization::UnicodeNormalization;
 use util::{
     CowAscii, FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, crate_name_fuzzy_eq, crate_name_trim_common_suffixes, pick_top_n_unstable_by, smol_fmt
 };
@@ -182,14 +183,20 @@ pub fn filter_sections_by_relevance<'a>(own_name: &str, readme_by_section: &'a [
                 relevance *= 0.4;
                 continue;
             }
+            if par.starts_with("getting started") || par.starts_with("start by ") {
+                continue;
+            }
+
             // example code makes messy keywords
             if par.starts_with("assert") || par.starts_with("println") || par.starts_with("let ") || par.contains(" --help") || par.starts_with("rust_log=") ||
+                par.starts_with("extern crate") ||
                 par.starts_with("sudo ") || par.starts_with("git clone ") || par.contains(" = ") || par.contains("()") || par.contains(", --") {
                 relevance *= 0.8;
                 continue;
             }
             if par.starts_with("licensed under either of") || par.starts_with("license:") || par.starts_with("this code is licensed under")
             || par.starts_with("unless you explicitly state otherwise, any contribution") || par.contains("apache license 2.0")
+            || par.contains("sh.rustup.rs") || par.contains("rustup update")
             || par.starts_with("add to cargo.toml") || par.contains(" your cargo.toml") || par.starts_with("at your option")
             || par.contains("the following line to your") || par.starts_with("in cargo.toml") || par.contains("your crate's cargo.toml") {
                 continue;
@@ -249,16 +256,14 @@ pub fn extract_text_from_source_code(modules: Vec<ModuleScrape>) -> TextFromSour
                 if word.len() > 1 && !keyword_stopwords.contains(word) {
                     names.entry(SmolStr::from(word)).and_modify(|w| *w += 2 * weight).or_insert(weight);
                 }
-                if let Some(prev) = &prev_word {
-                    if *prev != word {
+                if let Some(prev) = &prev_word
+                    && *prev != word {
                         names.entry(smol_fmt!("{prev}-{word}")).and_modify(|w| *w += 4 * weight).or_insert(3 * weight);
                     }
-                }
-                if let Some(prefix) = prefix {
-                    if !prefix.contains(word) {
+                if let Some(prefix) = prefix
+                    && !prefix.contains(word) {
                         names.entry(smol_fmt!("{prefix}-{word}")).and_modify(|w| *w += 3 * weight).or_insert(2 * weight);
                     }
-                }
                 prev_word = Some(word);
             }
 
@@ -313,12 +318,8 @@ fn is_bad_doc_text(doc: &str) -> bool {
 #[must_use]
 #[inline(never)]
 fn word_segmentation<'a>(ranked_phrases: &[(Cow<'_, str>, Weight)]) -> Vec<Vec<(SmolStr, Weight)>> {
-    let keyword_stopwords = &*KEYWORD_STOPWORDS;
-    const REVERSERS: [&str; 5] = ["of", "at", "about", "for", "with"];
-    const JOINERS: [&str; 5] = ["and", "on", "in", "n", "as"];
-
-    let all_words: Vec<_> = ranked_phrases.iter().flat_map(move |(phrase, kw)| {
-        let mut rest_of_phrase_weight = 1.;
+    ranked_phrases.iter().flat_map(move |(phrase, kw)| {
+        let mut rest_of_phrase_weight = if phrase.contains("❌") { 0.1 } else { 1. };
         // sentence granularity
         phrase.split(['\n', ';', '!', '?']).flat_map(|line| line.split(". "))
             .update(move |sentence| {
@@ -331,7 +332,7 @@ fn word_segmentation<'a>(ranked_phrases: &[(Cow<'_, str>, Weight)]) -> Vec<Vec<(
             .map(move |fragment| {
                 // now the words in the sentence or sentence fragment
                 // no . here to avoid making "com" keyword
-                fragment.split([' ', '\t', '(', ')', '"', '{', '}', '#', '`', '[', '~'])
+                fragment.split([' ', '\t', '(', ')', '"', '{', '}', '#', '`', '[', ']', '~'])
                 .map(move |word| (word.trim_matches(['.', ':', '*', '/']), kw.clone()))
                 .flat_map(move |(mut word, mut kw)| {
                     let trimmed = word
@@ -356,14 +357,18 @@ fn word_segmentation<'a>(ranked_phrases: &[(Cow<'_, str>, Weight)]) -> Vec<Vec<(
                     }
 
                     let word_lc = &*word.as_ascii_lowercase();
-                    if matches!(word_lc, "excluding" | "except" | "excludes" | "unlike") {
+                    if matches!(word_lc, "excluding" | "❌" | "👎" | "except" | "excludes" | "unlike" | "avoids") {
                         rest_of_phrase_weight *= 0.2;
                     } else if matches!(word_lc, "not" | "without" | "doesn't" | "opposite" | "rather" | "don't" | "cant" | "isn't" | "wasn't" | "instead" | "never" | "than" | "can't" | "cannot") {
                         rest_of_phrase_weight *= 0.8;
                     }
 
                     kw.mul_weight(rest_of_phrase_weight);
-                    if word.len() < 25 && !word.contains("::") && word.is_ascii() {
+
+                    word.split(['/', '\\', '\'', '<', '>', '、', '。', '，', '《','（','）']).map(move|word| (word, kw.clone()))
+                })
+                .flat_map(move |(word, mut kw)| {
+                    if word.len() < 25 && !word.contains("::") && !word.contains('.') && word.is_ascii() {
                         Either::Left([(word, kw)].into_iter())
                     } else {
                         kw.mul_weight(0.98);
@@ -374,20 +379,22 @@ fn word_segmentation<'a>(ranked_phrases: &[(Cow<'_, str>, Weight)]) -> Vec<Vec<(
                         // too long for a keyword
                         Either::Right(
                             // don't include '-', because it breaks e-mail etc.
-                            word.split(['_', '/', '\\', '\'', ':', '&', '#', '*', '@', '<', '>', '.', '、', '。', '，', '《','（','）'])
+                            word.split([':', '&', '#', '*', '@'])
                                 .flat_map(|word| {
-                                    let mut break_on_next_non_hiragana = false;
                                     let mut num_chars = 0;
                                     word.split(move |ch| {
                                         let is_hiragana = ch >= '\u{3040}' && ch <= '\u{309F}';
-                                        if break_on_next_non_hiragana && !is_hiragana {
+                                        if is_hiragana || (num_chars >= 3 && matches!(ch, '的' | '了')) {
                                             num_chars = 0;
                                             return true;
                                         }
-                                        break_on_next_non_hiragana = num_chars >= 5 && (is_hiragana || matches!(ch, '的' | '了'));
                                         num_chars += if ch > '\u{1F100}' { 11 } else if ch > '\u{ff}' { 4 } else { 1 };
                                         if ch == '\u{200C}' { num_chars /= 2; }
-                                        let brk = num_chars > 32 || matches!(ch, '呢' | '\u{FE0E}' | '\u{FE0F}') || deunicode::deunicode_char(ch).and_then(|c| c.as_bytes().get(0)).is_some_and(|ch| ch.is_ascii_punctuation());
+                                        let brk = num_chars > 32 ||
+                                            (num_chars > 16 && ch == '_') ||
+                                            (num_chars > 20 && ch == '.') ||
+                                            matches!(ch, '呢' | '\u{FE0E}' | '\u{FE0F}') ||
+                                            ((ch > '~' || num_chars > 8) && deunicode::deunicode_char(ch).and_then(|c| c.as_bytes().first()).is_some_and(u8::is_ascii_punctuation));
                                         if brk {
                                             num_chars = 0;
                                         } else {
@@ -410,57 +417,111 @@ fn word_segmentation<'a>(ranked_phrases: &[(Cow<'_, str>, Weight)]) -> Vec<Vec<(
                 .filter(|&(word, _)| {
                     (word.len() > 4 || word.chars().count() > 1) && !word.starts_with("std::")
                 })
-                .map(|(word, kw)| {
+                .map(|(mut word, kw)| {
+                    let tmp: String;
+                    if !word.is_ascii() {
+                        tmp = word.nfkc().collect();
+                        word = &tmp;
+                    }
+
+                    #[cfg(debug_assertions)]
+                    let word = &normalize_keyword(word);
+
                     (normalize_keyword(word), kw)
-                })
-                .filter(move |(word, kw)| {
-                    (kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED)) ||
-                    (!keyword_stopwords.contains(&**word) || REVERSERS.contains(&&**word)|| JOINERS.contains(&&**word)) // we'll need "of" to flip compounds
                 })
                 .collect::<Vec<_>>()
             })
-            .filter_map(move |mut set| {
-                if set.len() > 2 {
-                    for i in 1..set.len()-1 {
-                        let Ok([prev, curr, next]) = set.get_disjoint_mut([i-1, i, i+1]) else {
-                            continue;
-                        };
-                        if REVERSERS.contains(&&*curr.0) {
-                            // keep the words joined
-                            curr.0 = smol_fmt!("{}-{}-{}", prev.0, curr.0, next.0);
-                            curr.1.combine_weight(&prev.1);
-                            curr.1.combine_weight(&next.1);
-                            curr.1.mul_weight(0.5); // this isn't the preferred form of keywords, it's here only to fix some bad cases
-                            set.swap(i-1, i); // keep the two words adjacent after the combined one
-
-                            // swap the order to change "build of dep" to "dep-build", or "info about lib" to "lib-info"
-                            set.swap(i+1, i);
-                        }
-                        else if JOINERS.contains(&&*curr.0) {
-                            // web-and-native shouldn't be web-native
-                            curr.0 = smol_fmt!("{}-{}-{}", prev.0, curr.0, next.0);
-                            curr.1.combine_weight(&prev.1);
-                            curr.1.combine_weight(&next.1);
-                            curr.1.mul_weight(0.5);
-                            set.swap(i-1, i); // still keep the two words adjacent
-                        }
-                    }
-                }
-                set.retain(|(w, _)| !w.is_empty());
-                if set.is_empty() {
-                    return None;
-                }
-                Some(set)
-            })
         })
-        .collect();
-    all_words
+        .collect()
 }
 
 impl KeywordsExtractor<'_> {
+    fn filter_stopwords(&self, set: &mut Vec<(SmolStr, Weight)>) {
+        const REVERSERS: [&str; 5] = ["of", "at", "about", "for", "with"];
+        const JOINERS: [&str; 5] = ["and", "on", "in", "n", "as"];
+
+        // this is removing stopwords too early
+        let mut prev_word = None;
+        let mut prev_word_keep = false;
+        set.retain_mut(move |(word, kw)| {
+            let keep = (kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED)) ||
+                (!KEYWORD_STOPWORDS.contains(&**word) || REVERSERS.contains(&&**word)|| JOINERS.contains(&&**word)); // we'll need "of" to flip compounds
+
+            if let Some(prev_word) = prev_word.replace(word.clone())
+                && (!keep || !prev_word_keep) {
+                    let pair = smol_fmt!("{prev_word}-{word}");
+                    let interesting = self.specifics.get_relations(&pair).is_some() || self.specifics.get_combined(&pair).is_some();
+                    if interesting && !KEYWORD_STOPWORDS.contains(&*pair) {
+                        log::debug!("fudge-keeping {pair}");
+                        if !prev_word_keep {
+                            *word = pair;
+                        }
+                        return true;
+                    }
+                }
+            prev_word_keep = keep;
+            keep
+        });
+
+        if set.len() > 2 {
+            for i in 1..set.len()-1 {
+                let mut next_word_substitute = None;
+                if let Ok([curr, next1, next2]) = set.get_disjoint_mut([i, i+1, i+2])
+                    && (REVERSERS.contains(&&*curr.0) || JOINERS.contains(&&*curr.0)) {
+                        let pair = smol_fmt!("{}-{}", next1.0, next2.0);
+                        let interesting = self.specifics.get_relations(&pair).is_some() || KEYWORD_STOPWORDS.contains(&*next1.0);
+                        let compound_word = interesting &&
+                            self.specifics.get_splits(&pair).is_none() &&
+                            !KEYWORD_STOPWORDS.contains(&*pair);
+                        if compound_word {
+                            let mut next_kw = next1.1.clone();
+                            next_kw.sources |= Sources::DERIVED;
+                            next_kw.combine_weight(&next2.1);
+                            next_word_substitute = Some((pair, next_kw));
+                        }
+                    }
+
+                let Ok([prev, curr, next]) = set.get_disjoint_mut([i-1, i, i+1]) else {
+                    continue;
+                };
+                let next = if let Some(n) = &next_word_substitute { n } else { next };
+
+                if REVERSERS.contains(&&*curr.0) {
+                    // keep the words joined
+                    curr.0 = smol_fmt!("{}-{}-{}", prev.0, curr.0, next.0);
+                    log::debug!("combined {}", curr.0);
+
+                    curr.1.sources |= Sources::DERIVED;
+                    curr.1.combine_weight(&prev.1);
+                    curr.1.combine_weight(&next.1);
+                    curr.1.mul_weight(0.5); // this isn't the preferred form of keywords, it's here only to fix some bad cases
+                    set.swap(i-1, i); // keep the two words adjacent after the combined one
+
+                    // swap the order to change "build of dep" to "dep-build", or "info about lib" to "lib-info"
+                    set.swap(i+1, i);
+                }
+                else if JOINERS.contains(&&*curr.0) {
+                    // web-and-native shouldn't be web-native
+                    curr.0 = smol_fmt!("{}-{}-{}", prev.0, curr.0, next.0);
+                    log::debug!("combined {}", curr.0);
+
+                    curr.1.sources |= Sources::DERIVED;
+                    curr.1.combine_weight(&prev.1);
+                    curr.1.combine_weight(&next.1);
+                    curr.1.mul_weight(0.33);
+                    set.swap(i-1, i); // still keep the two words adjacent
+                }
+            }
+        }
+    }
+
     #[must_use]
     #[inline(never)]
     fn combined_keywords(&self, mut all_words: Vec<Vec<(SmolStr, Weight)>>, mut keywords_out: KeywordBag) -> KeywordBag {
+        for set in &mut all_words {
+            self.filter_stopwords(set);
+        }
+
         let keyword_stopwords = &*KEYWORD_STOPWORDS;
         for (word, kw) in all_words.iter_mut().flatten() {
             for _ in word.split('-').filter(move |&w| keyword_stopwords.contains(w)) {
@@ -654,7 +715,7 @@ impl KeywordsExtractor<'_> {
                                 }
                                 let w2 = if had_a_stopword { 0.97 } else { 1.04 } * synonym_weight *
                                     (prev_prev_w.weight() * prev_w.weight()).sqrt(); // geomean
-                                let kw2 = Weight::new(w2, vis, (prev_w.sources & prev_prev_w.sources) | Sources::DERIVED);
+                                let kw2 = Weight::new(w2 * 0.5, vis, (prev_w.sources & prev_prev_w.sources) | Sources::DERIVED);
                                 keywords_out.add_derived(s, kw2);
                             }
                         }
@@ -702,12 +763,11 @@ impl KeywordsExtractor<'_> {
                     None => last_suffix.take(), // for two-word keywords, demote both sides
                 }
             }).for_each(|redundant_stem| {
-                if let Some(kw) = keywords_out.keywords.get_mut(redundant_stem) {
-                    if seen.insert(redundant_stem) {
+                if let Some(kw) = keywords_out.keywords.get_mut(redundant_stem)
+                    && seen.insert(redundant_stem) {
                         found_weights += kw.weight() * 0.25;
                         kw.mul_weight(0.5);
                     }
-                }
             });
 
             if found_weights > 0. {
@@ -763,18 +823,33 @@ impl KeywordsExtractor<'_> {
 
         for (i, (_, mut kw, a, b, c)) in top_k.into_iter().enumerate() {
             let mut new_keyword = smol_fmt!("{a}-{b}-{c}");
-            if self.specifics.get_splits(&new_keyword).is_some() {
+            // picks dates and IPs
+            if !new_keyword.as_bytes().iter().any(|&b| b.is_ascii_alphabetic()) {
                 continue;
+            }
+
+            if self.specifics.get_splits(&new_keyword).is_some() {
+                kw.mul_weight(0.1);
             }
             if let Some((norm, w)) = self.tag_synonyms.get(&new_keyword) {
                 kw.mul_weight(w);
                 new_keyword = norm.into();
             }
-            debug!("found 3-keyword: {new_keyword} {:0.2}", kw.combined_score());
-            kw.sources |= Sources::DERIVED;
+
+            // discover abbreviations?
+            let abbrev: SmolStr = new_keyword.split('-').filter_map(|w| w.chars().next()).collect();
+            if let Some(abbr_w) = keywords_out.keywords.get(&abbrev) {
+                kw.add_weight(abbr_w.weight() * 0.5);
+            }
+
+            let pop = self.all_keywords.get(&new_keyword).copied().unwrap_or(0) as usize;
+            debug!("found 3-keyword: {new_keyword} {:0.2} pop={pop}", kw.combined_score());
             let nth = (10 + i) as f32 / 20.;
             kw.mul_weight(nth / 10.);
             kw.mul_weight(nth);
+            if pop < 5 {
+                kw.mul_weight(0.25);
+            }
             keywords_out.add_derived(new_keyword, kw);
         }
     }
@@ -806,12 +881,13 @@ fn popular_keyword_weight(word: &str, mut pop: u32) -> f32 {
     }
 }
 
-static DEPRECATED_DESC_REGEX: Lazy<Regex> = Lazy::new(||
-    Regex::new("(?i)^deprecated|^please use `gix-|(?:this |the |^)(?:crate|package|tool|project|this|it) (?:was|has been|is) (?:renamed|abandoned|deprecated)|^obsolete|^unsafe and deprecated|^crate is abandoned|^abandoned|^(?:temp crate )?do not use|^an empty crate|^discontinued|^very early wip|^(?:crate )?renamed to |this is a dummy (?:crate|package)|no longer developed\\.|please don'?t use$|deprecated$|deprecated in favou?r|project is deprecated").unwrap());
+static DEPRECATED_DESC_REGEX: Lazy<Regex> = Lazy::new(|| {
+    Regex::new("(?i)^deprecated|^please use `gix-|(?:this |the |^)(?:crate|package|tool|project|this|it) (?:was|has been|is) (?:renamed|abandoned|deprecated)|^obsolete|^unsafe and deprecated|^crate is abandoned|^abandoned|^(?:temp crate )?do not use|^an empty crate|^discontinued|^very early wip|^(?:crate )?renamed to |this is a dummy (?:crate|package)|no longer developed\\.|please don'?t use$|deprecated$|deprecated in favou?r|project is deprecated").unwrap()
+});
 
-static DEPRECATED_README_REGEX: Lazy<Regex> = Lazy::new(||
-    Regex::new("(?i)this (?:is )?(?:a )?(?:project|crate) (?:that )(?:is|has(?: been)?) (?:now)?deprecated in favou?r of|this crate has been deprecated|this crate is no longer used.*and is deprecated").unwrap());
-
+static DEPRECATED_README_REGEX: Lazy<Regex> = Lazy::new(|| {
+    Regex::new("(?i)this (?:is )?(?:a )?(?:project|crate) (?:that )(?:is|has(?: been)?) (?:now)?deprecated in favou?r of|this crate has been deprecated|this crate is no longer used.*and is deprecated").unwrap()
+});
 
 /// Returns reason
 #[must_use]
@@ -850,19 +926,17 @@ pub fn is_deprecated(k: &RichCrateVersion) -> Option<&'static str> {
     if let Some(readme) = k.readme() {
         let text = readme.raw_markup_source();
         let text = text.get(..1000).unwrap_or(text);
-        if text.contains("deprecated") || text.contains("DEPRECATED") {
-            if DEPRECATED_README_REGEX.is_match(text) ||
+        if (text.contains("deprecated") || text.contains("DEPRECATED"))
+            && (DEPRECATED_README_REGEX.is_match(text) ||
                 text.contains(&format!("{} is now deprecated in favour", k.short_name().as_ascii_lowercase())) ||
-                text.contains(&format!("{} is deprecated", k.short_name().as_ascii_lowercase())) {
+                text.contains(&format!("{} is deprecated", k.short_name().as_ascii_lowercase()))) {
                 return Some("readme-depr");
             }
-        }
     }
-    if let Ok(req) = k.version().parse() {
-        if is_deprecated_requirement(k.short_name(), &req) {
+    if let Ok(req) = k.version().parse()
+        && is_deprecated_requirement(k.short_name(), &req) {
             return Some("known-bad-crate");
         }
-    }
     None
 }
 
@@ -988,7 +1062,7 @@ pub fn is_squatspam_partial(version: &str, description: Option<&str>) -> Option<
         return Some("reserved-version");
     }
     if let Some(desc) = description {
-        if desc == "A short description of my package" {
+        if desc == "A short description of my package" || desc == "A fun game where you guess what number the computer has chosen" {
             return Some("hello-world");
         }
         if is_reserved_boilerplate_text(desc) {
@@ -1205,13 +1279,13 @@ mod weight {
         pub fn combine_sources(&mut self, other: &mut Self) {
             self.combine_weight(other);
 
-            if self.sources.contains(Sources::DERIVED) && !other.sources.contains(Sources::DERIVED) && other.sources.visible_source() {
+            if self.sources.contains(Sources::DERIVED) && !other.sources.contains(Sources::DERIVED) && !other.sources.contains(Sources::GUESS) && other.sources.visible_source() {
                 self.sources.remove(Sources::DERIVED);
-            } else if other.sources.contains(Sources::DERIVED) && !self.sources.contains(Sources::DERIVED) && self.sources.visible_source() {
+            } else if other.sources.contains(Sources::DERIVED) && !self.sources.contains(Sources::DERIVED) && !self.sources.contains(Sources::GUESS) && self.sources.visible_source() {
                 other.sources.remove(Sources::DERIVED);
             }
 
-            self.sources |= other.sources;
+            self.sources |= other.sources - (Sources::GUESS | Sources::DERIVED);
             if other.visible && !self.visible && self.sources.visible_source() {
                 self.visible = true;
             }
@@ -1260,18 +1334,23 @@ impl KeywordBag {
     }
 
     #[inline]
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn insert(&mut self, name: impl Into<SmolStr>, mut kw: Weight) {
         self.add_same(name, &mut kw);
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn add_same(&mut self, name: impl Into<SmolStr>, kw: &mut Weight) {
-        self.keywords.entry(name.into())
+        let name = name.into();
+        debug_assert_eq!(name, normalize_keyword(&name));
+        self.keywords.entry(name)
             .and_modify(|k| {
                 k.combine_sources(kw.borrow_mut());
             })
             .or_insert(kw.borrow_mut().clone());
     }
 
+    #[cfg_attr(debug_assertions, track_caller)]
     pub(crate) fn add_derived(&mut self, name: impl Into<SmolStr>, mut kw: Weight) {
         kw.sources |= Sources::DERIVED;
         self.add_same(name, &mut kw);
@@ -1281,7 +1360,7 @@ impl KeywordBag {
 impl fmt::Debug for KeywordBag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut list = self.keywords.iter().map(|(k, w)| {
-            let vis = if !w.visible { "_" } else { "" };
+            let vis = if w.visible { "" } else { "_" };
             let src = if w.sources.intersects(Sources::KEYWORDS) { "#" }
                 else if w.sources.intersects(Sources::DESCRIPTION) { "" }
                 else if w.sources.intersects(Sources::README) { ">" }
@@ -1324,19 +1403,24 @@ impl KeywordsExtractor<'_> {
 
         let name_trimmed = package.name().trim_start_matches("rust").trim_end_matches("rust")
             .trim_end_matches("-core").trim_end_matches("4rs");
-        for k in name_trimmed.split(|c: char| !c.is_alphanumeric()).filter(|k| k.len() > 2) {
+        for k in name_trimmed.split(|c: char| !c.is_ascii_alphanumeric()).filter(|k| k.len() > 2) {
             if k == "internal" || k == "rs" || k == "impl" || k == "shared" {
                 continue;
             }
             // there are some janky crate names, which shoudln't imply they're visible keywords
             all_phrases.push((k, Weight::new(0.8, false, Sources::DESCRIPTION)));
+            let no_digits = k.trim_matches(|c: char| c.is_ascii_digit());
+            if no_digits != k {
+                all_phrases.push((no_digits, Weight::new(0.6, false, Sources::DESCRIPTION)));
+            }
         }
 
-        let name_spaces = package.name.chars().map(|c| if !c.is_ascii_whitespace() { c } else { ' ' }).collect::<String>();
+        let name_spaces = package.name.chars().map(|c| if c != '_' && c != '_' { c } else { ' ' }).collect::<String>();
         all_phrases.push((name_spaces.as_str(), Weight::new(1.0f32, false, Sources::DESCRIPTION)));
 
-        if let Some(s) = package.description() {
-            all_phrases.push((s, Weight::new(1.0f32, true, Sources::DESCRIPTION)));
+        if let Some(desc) = package.description() {
+            all_phrases.push((trim_sentence_intro(desc), Weight::new(1.0f32, true, Sources::DESCRIPTION)));
+            all_phrases.push((desc, Weight::new(0.1f32, false, Sources::DESCRIPTION)));
         }
 
         if let Some(s) = inp.github_description {
@@ -1431,7 +1515,7 @@ impl KeywordsExtractor<'_> {
                     last_sources = kw.sources;
                     acc.clear();
                 }
-                acc.push_str(if kw.visible { " . " } else { " ! " });
+                acc.push_str(if kw.visible { " . " } else { " _ " });
                 acc.push_str(text);
             }
             debug!("{last_sources:?}  {last_w:0.2}: {acc}");
@@ -1510,20 +1594,25 @@ impl KeywordsExtractor<'_> {
 
         hide_broken_keywords(&mut keywords);
 
-        debug!("auto_keywords {} after tfidf {keywords:?}", own_name);
+        debug!("auto_keywords {own_name} after tfidf {keywords:?}");
 
         let mut all: Vec<_> = keywords.keywords.into_iter()
             .filter(|(_, kw)| kw.weight() > 0.0001) // that's before normalization?
             .collect();
 
-        // cache the score?
         pick_top_n_unstable_by(&mut all, 125, |a, b| b.1.combined_score().total_cmp(&a.1.combined_score()));
+
+        for (word, kw) in all.iter_mut().skip(5) {
+            if kw.visible && !kw.sources.contains(Sources::KEYWORDS) && !self.all_keywords.contains_key(word) {
+                kw.visible = false;
+            }
+        }
 
         let num_original_visible_keywords = self.mark_dupes_invisible(own_name, &mut all);
 
         // Original keywords were good enough to keep
         if num_original_visible_keywords > 3 {
-            debug!("kept {} keywords", num_original_visible_keywords);
+            debug!("kept {num_original_visible_keywords} keywords");
             for (_, kw) in all.iter_mut().skip(2) {
                 if !kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED) {
                     kw.visible = false;
@@ -1538,7 +1627,7 @@ impl KeywordsExtractor<'_> {
             all.iter_mut()
                 .filter(move |(k, kw)| {
                     let novel = dupes.insert(SmolStr::from(self.tag_synonyms.normalize(k, 1).0));
-                    kw.visible || (novel && kw.sources.visible_source())
+                    kw.visible || (novel && kw.sources.visible_source() && !kw.sources.contains(Sources::DERIVED))
                 })
                 .take(3)
                 .for_each(|(w, kw)| {
@@ -1548,7 +1637,7 @@ impl KeywordsExtractor<'_> {
         }
 
         // the highest score can be far above others, so prefer to saturate than drop others
-        let first = all.get(0).map_or(1., |(_, kw)| kw.combined_score());
+        let first = all.first().map_or(1., |(_, kw)| kw.combined_score());
         let others = all.get(1).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.1)
             .min(all.get(2).map_or(f32::INFINITY, |(_, kw)| kw.combined_score() * 1.25));
         let norm = others.max(first.sqrt() / 4.).min(first);
@@ -1703,11 +1792,9 @@ impl KeywordsExtractor<'_> {
                         combined_visible,
                         unified_sources,
                     );
-                    let new_k = smol_fmt!("{first}-{with}");
+                    let mut new_k = smol_fmt!("{first}-{with}");
                     debug!("combined{} {first}+{with} {:0.2} vis={both_visible:?}/{combined_visible:?}", if keywords.keywords.contains_key(&new_k) { "++" } else { " new" }, combined.combined_score());
-                    let mut found = false;
-                    keywords.keywords.entry(new_k).and_modify(|old| {
-                        found = true;
+                    let found = if let Some(old) = keywords.keywords.get_mut(&new_k) {
                         if old.sources.visible_source() {
                             combined.set_weight(combined.weight().sqrt()); // geomean
                         }
@@ -1717,20 +1804,24 @@ impl KeywordsExtractor<'_> {
                         } else if !same_source {
                             combined.mul_weight(0.95);
                         }
-                        old.combine_sources(&mut combined.clone());
-                    })
-                    .or_insert_with(|| {
+                        old.combine_sources(&mut combined);
+                        true
+                    } else {
                         combined.mul_weight(0.8);
-                        combined
-                    });
+                        if let Some((synonym, synonym_weight)) = self.tag_synonyms.get(&new_k)
+                            && synonym_weight > 0.5 {
+                                new_k = synonym.into();
+                            }
+                        keywords.keywords.insert(new_k, combined);
+                        false
+                    };
 
                     if found {
                         for (word, weight, vis) in [(first, 0.97, first_kw.visible), (with, 0.95, second_kw.visible)] {
-                            if !vis || (first_kw.visible == second_kw.visible) {
-                                if let Some(kw) = keywords.keywords.get_mut(word).filter(|kw| !kw.is_original_keyword()) {
+                            if (!vis || (first_kw.visible == second_kw.visible))
+                                && let Some(kw) = keywords.keywords.get_mut(word).filter(|kw| !kw.is_original_keyword()) {
                                     kw.mul_weight(weight);
                                 }
-                            }
                         }
                     }
                 }
@@ -1895,6 +1986,7 @@ impl KeywordsExtractor<'_> {
 
         let doc_phrases = clean_phrases(doc_phrases);
         let mut doc_keywords = self.combined_keywords(word_segmentation(&doc_phrases), KeywordBag::new());
+        debug_assert!(doc_keywords.keywords.keys().all(|k| *k == normalize_keyword(k)));
 
         // normalize weight, because doc can be very long and add up to very dominating keywords
         let max_weight = doc_keywords.keywords.values().map(|kw| kw.weight()).max_by(|a, b| b.total_cmp(a)).unwrap_or(1.).max(1.);
@@ -1903,7 +1995,7 @@ impl KeywordsExtractor<'_> {
         let ident_max = 0.8 * text_from_source_code.idents.iter().map(|&(w, _)| w).max().unwrap_or(1).max(1) as f32;
         text_from_source_code.idents.iter().for_each(|(w, k)| {
             let weight = (*w as f32 / ident_max).sqrt() * if k.contains('-') { 1. } else { 0.75 };
-            doc_keywords.insert(k.as_str(), Weight::new(weight, false, Sources::IDENTS));
+            doc_keywords.insert(normalize_keyword(k), Weight::new(weight, false, Sources::IDENTS));
         });
 
         // normalize again, because idents can be repetitive too,
@@ -1935,7 +2027,7 @@ fn hide_broken_keywords(keywords: &mut KeywordBag) {
 
 fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)> {
     all_phrases.into_iter().map(|(text, kw)| {
-        let mut text = Cow::Borrowed(if kw.sources.contains(Sources::KEYWORDS) { text } else { trim_sentence_intro(text) });
+        let mut text = Cow::Borrowed(if kw.sources.contains(Sources::KEYWORDS) || kw.sources.contains(Sources::DESCRIPTION) { text } else { trim_sentence_intro(text) });
         if text.contains("://") {
             text = text.replace("http://", " ").replace("https://", " ").replace("index.html", "").into();
         }
@@ -1954,31 +2046,46 @@ fn clean_phrases(all_phrases: Vec<(&str, Weight)>) -> Vec<(Cow<'_, str>, Weight)
 }
 
 // Remove "this is a …"
-pub fn trim_sentence_intro(mut text: &str) -> &str {
+pub fn trim_sentence_intro(text: &str) -> &str {
+    let mut text = text.trim_ascii();
+    let min_len = text.len() / 2;
     while let Some((word, rest)) = text.split_once([' ', '\t', ',', '.', ':']) {
         let word = word.trim_matches(|c: char| c.is_ascii_punctuation()).trim_end_matches("'s");
         if !word.is_empty() {
             let word = &*word.as_ascii_lowercase();
             if !STOPWORDS.contains(word) && !IDENT_STOPWORDS.contains(word) &&
-                !matches!(word,  "i" | "getting" | "if" | "install" | "set" | "get" | "return" | "tool" | "was" | "going" | "software" |
+                !matches!(word,  "i" | "allowing" | "getting" | "if" | "install" | "set" | "get" | "return" | "tool" | "was" | "going" | "software" |
                     "package" | "lets" | "integrates" | "facilitates" | "designed" | "let" | "provide" | "support" | "for" | "growing" |
                      "help" | "helps" | "methods" | "functions" | "convenient" | "a" | "an" | "the" | "it" | "this" | "is" | "pure" |
-                     "blazingly" | "blazing" | "very" | "easy" | "my" | "working" | "work" | "goal" |
+                     "blazingly" | "blazing" | "very" | "easy" | "my" | "working" | "work" | "goal" | "minimalistic" | "minimalist" |
                      "simple" | "use" | "library" | "crate" | "rusty" | "which" | "provides" | "providing" | "implementation" | "rust" | "to" | "tiny" | "little" |
                      "-" | "–" | "of" | "helpful" | "and" | "easy-to-use" | "yet" | "another" | "make" | "you" | "with" | "utility" | "utilities") {
                 break;
             }
         }
         text = rest;
-    }
-    while let Some((word, rest)) = text.rsplit_once([' ', '\t', ',', '.', ':']) {
-        let word = &*word.as_ascii_lowercase();
-        if STOPWORDS.contains(word) && !matches!(word, "using" | "tool" | "toolset" | "rust" | "library" | "util" | "utility" | "language" | "programming") {
+        if text.len() < min_len {
             break;
         }
+    }
+    while let Some((rest, word)) = text.rsplit_once([' ', '\t', ',', '.', ':']) {
+        if !word.is_empty() {
+            let word = &*word.as_ascii_lowercase();
+            if !STOPWORDS.contains(word) && !matches!(word, "for" | "in" | "the" | "using" | "tool" | "toolset" | "rust" | "library" | "util" | "utility" | "language" | "programming") {
+                break;
+            }
+        }
         text = rest;
+        if text.len() < min_len {
+            break;
+        }
     }
     text
+}
+
+#[test]
+fn trim_test() {
+    assert_eq!("Template    … aligner", trim_sentence_intro("this IS a Template    … aligner in Rust language"));
 }
 
 #[test]
