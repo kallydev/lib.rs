@@ -195,7 +195,7 @@ impl SynonymsFinder<'_> {
             if let Some((undashed, pop)) = most_popular.get(k.as_str()).copied() {
                 let undashed_s = self.synon.normalize(undashed, 1).0;
                 if k != undashed && k != undashed_s {
-                    self.emit(k,undashed_s, (1 + pop/20).min(5) as u8);
+                    self.emit(k, undashed_s, (1 + pop / 20).min(5) as u8);
                 }
             }
         }
