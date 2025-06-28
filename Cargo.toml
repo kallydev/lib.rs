@@ -71,8 +71,8 @@ chrono = { version = "0.4.40", default-features = false, features = ["std", "ser
 crates-index = { version = "3.9.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.22", features = ["features"] }
 dashmap = "6.1.0"
-reqwest = { version = "0.12.15", features = ["blocking", "brotli", "gzip", "json"] }
-rusqlite = "0.35.0"
+reqwest = { version = "0.12.20", features = ["blocking", "brotli", "gzip", "json"] }
+rusqlite = "0.36.0"
 itertools = "0.14"
 brotli = "8"
 heck = "0.5"

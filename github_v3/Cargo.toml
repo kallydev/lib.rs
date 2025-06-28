@@ -21,7 +21,7 @@ thiserror.workspace = true
 urlencoding.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1.42.0", features = ["rt-multi-thread", "macros", "time"] }
+tokio = { version = "1.45.1", features = ["rt-multi-thread", "macros", "time"] }
 
 [features]
 default = ["gzip"]
