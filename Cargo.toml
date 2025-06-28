@@ -66,9 +66,9 @@ url = "2.5.4"
 urlencoding = "2.1.3"
 serde = { version = "1.0.219", features = ["derive"] }
 regex = { version = "1.11.1", default-features = false, features = ["std", "unicode-gencat", "unicode-perl"] }
-tokio = { version = "1.44.2", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
-chrono = { version = "0.4.40", default-features = false, features = ["std", "serde", "clock"] }
-crates-index = { version = "3.9.0", default-features = false, features = ["git", "parallel"] }
+tokio = { version = "1.45.1", features = ["rt-multi-thread", "macros", "time", "sync", "tracing"] }
+chrono = { version = "0.4.41", default-features = false, features = ["std", "serde", "clock"] }
+crates-index = { version = "3.10.0", default-features = false, features = ["git", "parallel"] }
 cargo_toml = { version = "0.22", features = ["features"] }
 dashmap = "6.1.0"
 reqwest = { version = "0.12.20", features = ["blocking", "brotli", "gzip", "json"] }
