@@ -1,3 +1,4 @@
+use crate::CrawlRateExceededError;
 use crate::renderlock::WorkInProgressError;
 use actix_web::HttpResponse;
 use actix_web::body::BoxBody;
@@ -62,11 +63,22 @@ impl std::error::Error for ServerError {}
 
 impl actix_web::ResponseError for ServerError {
     fn status_code(&self) -> StatusCode {
-        StatusCode::INTERNAL_SERVER_ERROR
+        if self.err.is::<CrawlRateExceededError>() {
+            StatusCode::TOO_MANY_REQUESTS
+        } else if self.err.is::<WorkInProgressError>() {
+            StatusCode::ACCEPTED
+        } else {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     }
 
     #[cold]
     fn error_response(&self) -> HttpResponse<BoxBody> {
+        if self.err.is::<CrawlRateExceededError>() {
+            return HttpResponse::TooManyRequests()
+                .insert_header((header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"))
+                .body(self.err.to_string());
+        }
         let (mut res, title, headline) = if let Some(wip) = self.err.downcast_ref::<WorkInProgressError>() {
             let mut r = HttpResponse::Accepted(); // CDN shows error page for gateway timeout
             let jobs = wip.0;

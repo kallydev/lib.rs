@@ -46,6 +46,17 @@ impl<'k> RenderLock<'k> {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct CrawlRateExceededError;
+impl std::error::Error for CrawlRateExceededError {}
+
+impl fmt::Display for CrawlRateExceededError {
+    #[cold]
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("This page is getting hit too hard by bots. Don't crawl aggressively. Avoid crawling the long tail of garbage.")
+    }
+}
+
 /// jobs in queue
 #[derive(Debug)]
 pub(crate) struct WorkInProgressError(pub usize);
