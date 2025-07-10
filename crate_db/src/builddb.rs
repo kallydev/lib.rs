@@ -6,6 +6,7 @@ use rich_crate::Origin;
 use rusqlite::*;
 use semver::Version as SemVer;
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::Path;
 use std::sync::LazyLock as Lazy;
@@ -530,6 +531,49 @@ impl BuildDb {
                 old_crates_broken_up_to: old_crates_broken_up_to.cloned(),
             }
         }).collect())
+    }
+
+    pub fn optimize(&self, origin: &Origin, compat: &CompatByCrateVersion) -> Result<()> {
+        let origin_str = origin.to_str();
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut deleted = 0;
+        {
+            let mut delete_older_rustc = tx.prepare_cached(r"DELETE FROM build_results WHERE origin = ?1 AND version = ?2 AND rustc_version < ?3")?;
+            let mut delete_newer_rustc = tx.prepare_cached(r"DELETE FROM build_results WHERE origin = ?1 AND version = ?2 AND rustc_version > ?3")?;
+            let mut last_ok = None;
+            let mut last_bad = None;
+            for (crate_ver, ranges) in compat {
+                let lo = mem::replace(&mut last_ok, ranges.oldest_ok_likely());
+                let lb = mem::replace(&mut last_bad, ranges.newest_bad_likely());
+                let spread = if lo != last_ok || lb != last_bad {
+                    15
+                } else {
+                    1
+                };
+
+                let crate_ver = crate_ver.to_string();
+                if let Some(rustc_version) = ranges.oldest_ok_certain() {
+                    let rv = rustc_version + spread;
+                    let rustc_version = format!("1.{rv}.0");
+                    if rv < 100 {
+                        deleted += delete_newer_rustc.execute((&origin_str, &crate_ver, &rustc_version))?;
+                    }
+                }
+                if let Some(rustc_version) = ranges.newest_bad_certain() {
+                    let rv = rustc_version.saturating_sub(spread);
+                    let rustc_version = format!("1.{rv}.0");
+                    if rv < 100 {
+                        deleted += delete_older_rustc.execute((&origin_str, &crate_ver, &rustc_version))?;
+                    }
+                }
+            }
+        }
+        tx.commit()?;
+        if deleted > 0 {
+            log::info!("deleted {deleted} rows of {origin:?}");
+        }
+        Ok(())
     }
 
     pub fn set_compat_multi(&self, rows: &[SetCompatMulti<'_>]) -> Result<()> {
