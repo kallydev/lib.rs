@@ -3561,14 +3561,14 @@ impl KitchenSink {
     #[inline(never)]
     fn rustc_compatibility_inner_non_recursive(&self, all: &RichCrate, db: &BuildDb) -> Result<CompatByCrateVersion, KitchenSinkErr> {
         block_in_place("r-compat", || {
-        let mut c = db.get_compat(all.origin())
-            .map_err(|e| error!("bad compat: {}", ErrDump(e)))
-            .unwrap_or_default();
+            let mut c = db.get_compat(all.origin())
+                .map_err(|e| error!("bad compat: {}", ErrDump(e)))
+                .unwrap_or_default();
 
-        Self::add_compat_from_rustc(all, &mut c, 0);
-        // this is needed to copy build failures from non-matching versions to matching versions
-        BuildDb::postprocess_compat(&mut c);
-        Ok(c)
+            Self::add_compat_from_rustc(all, &mut c, 0);
+            // this is needed to copy build failures from non-matching versions to matching versions
+            BuildDb::postprocess_compat(&mut c);
+            Ok(c)
         })
     }
 

@@ -1228,7 +1228,9 @@ async fn handle_crate_reverse_dependencies(req: HttpRequest) -> Result<HttpRespo
 
 async fn handle_crate_reviews_redirect(req: HttpRequest) -> HttpResponse {
     let c = req.match_info().query("crate");
-    HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/crates/{}/audit", Encoded(c)))).body(())
+    HttpResponse::PermanentRedirect()
+        .insert_header((header::LOCATION, format!("https://lib.rs/crates/{}/audit", Encoded(c))))
+        .body(())
 }
 
 async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1268,7 +1270,10 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
 async fn handle_new_trending(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
 
-    Ok(serve_page(Some(&req), with_file_cache(state, "_new_.html", 600, false, render_new_trending(state.clone(), 600), Purge::Trending).await?))
+    Ok(serve_page(
+        Some(&req),
+        with_file_cache(state, "_new_.html", 600, false, render_new_trending(state.clone(), 600), Purge::Trending).await?,
+    ))
 }
 
 fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
@@ -1395,7 +1400,8 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
                 cache_time: Some(rendered.cache_time),
                 last_modified: rendered.last_modified.or_else(|| Some(Utc::now())),
                 content_encoding: rendered.enc,
-            }.write_serialized_cache(&cache_file);
+            }
+            .write_serialized_cache(&cache_file);
         });
     }
 
@@ -1580,7 +1586,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
 async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-    
+
     rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
@@ -1595,7 +1601,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         state.watchdog.mark_server_still_alive();
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
-            cache_time: 24*3600,
+            cache_time: 24 * 3600,
             cache: Cache::Normal,
             enc: None,
             last_modified,
@@ -1621,7 +1627,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         state.watchdog.mark_server_still_alive();
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
-            cache_time: 3*24*3600,
+            cache_time: 3 * 24 * 3600,
             enc: None,
             cache: Cache::Normal,
             last_modified,
@@ -1640,7 +1646,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         state.watchdog.mark_server_still_alive();
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
-            cache_time: 24*3600,
+            cache_time: 24 * 3600,
             enc: None,
             cache: Cache::Normal,
             last_modified: None,
@@ -1831,7 +1837,6 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             .finish());
     }
 
-
     // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
     // bots being lost in the see-also links)
     if (is_fallback_query || is_dym_query || q.contains(' ')) && is_bot(&req) {
@@ -1876,10 +1881,9 @@ async fn handle_sitemap(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             let mut w = io::BufWriter::with_capacity(16000, w);
             let crates = state.crates.load();
             let res = front_end::render_sitemap(&mut w, &crates).await;
-            if let Err(e) = res
-                && let Ok(mut w) = w.into_inner() {
-                    w.fail(e.into()).await;
-                }
+            if let Err(e) = res && let Ok(mut w) = w.into_inner() {
+                w.fail(e.into()).await;
+            }
         }
     });
     Ok(HttpResponse::Ok()
@@ -1902,7 +1906,10 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(serve_page(Some(&req), Rendered {
         page: Page::Feed(StatusCode::OK, page),
-        enc: None, cache_time: 10800, cache: Cache::Normal, last_modified: None
+        enc: None,
+        cache_time: 10800,
+        cache: Cache::Normal,
+        last_modified: None,
     }))
 }
 
