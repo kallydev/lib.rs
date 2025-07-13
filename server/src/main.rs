@@ -25,7 +25,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, LazyLock as Lazy};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, io};
@@ -66,9 +66,14 @@ struct ServerState {
     rt: Handle,
     background_job: tokio::sync::Semaphore,
     foreground_job: tokio::sync::Semaphore,
-    start_time: Instant,
-    last_ok_response: AtomicU32,
     cdn: Option<Cdn>,
+    watchdog: Watchdog,
+}
+
+impl ServerState {
+    pub(crate) fn foreground_jobs_running(&self) -> usize {
+        FOREGROUND_JOB_MAX_PERMITS - self.foreground_job.available_permits()
+    }
 }
 
 type AServerState = web::Data<ServerState>;
@@ -160,16 +165,18 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         rt,
         background_job: tokio::sync::Semaphore::new(15),
         foreground_job: tokio::sync::Semaphore::new(FOREGROUND_JOB_MAX_PERMITS),
-        start_time: Instant::now(),
-        last_ok_response: AtomicU32::new(0),
+        watchdog: Watchdog {
+            timestamp: 0u32.into(),
+            enabled: true.into(),
+            start_time: Instant::now(),
+            last_ok_response: 0u32.into(),
+        },
         cdn,
     });
 
     #[cfg(feature = "cap-alloc")] {
         debug!("Startup mem is {}MB; churned through {}MB", ALLOCATOR.max_allocated()/1_000_000, ALLOCATOR.total_allocated()/1_000_000);
     }
-
-    let enabled = Arc::new(AtomicBool::new(true));
 
     // event observer
     state.rt.spawn({
@@ -230,7 +237,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         }
     });
 
-    let watchdog = start_watchdog_threads(&state, &enabled, data_dir, github_token);
+    let watchdog_handle = start_watchdog_threads(&state, data_dir.clone(), github_token);
 
     let server = HttpServer::new({
         let state = state.clone(); // not arc!
@@ -306,8 +313,8 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
     info!("bye!");
 
-    enabled.store(false, Ordering::SeqCst);
-    watchdog.abort();
+    state.watchdog.enabled.store(false, Ordering::SeqCst);
+    watchdog_handle.abort();
 
     Ok(())
 }
@@ -316,11 +323,6 @@ fn periodic_new_page_refresh(state: AServerState) {
     let new_page = render_new_trending(state.clone(), 600);
     let cache_file = state.page_cache_dir.join("_new_.html");
     let _ = background_refresh(state, cache_file, new_page, Purge::Trending);
-}
-
-fn mark_server_still_alive(state: &ServerState) {
-    let elapsed = state.start_time.elapsed().as_secs() as u32;
-    state.last_ok_response.store(elapsed, Ordering::SeqCst);
 }
 
 fn find_category<'a>(slugs: impl Iterator<Item = &'a str>) -> Option<&'static Category> {
@@ -362,7 +364,7 @@ fn handle_static_page(state: &ServerState, path: &str) -> Result<Option<HttpResp
     front_end::render_static_page(&mut page, path_capitalized, &Markup::Markdown(md), &state.markup)?;
     minify_html(&mut page);
 
-    mark_server_still_alive(state);
+    state.watchdog.mark_server_still_alive();
     Ok(Some(
         HttpResponse::Ok()
             .content_type("text/html;charset=UTF-8")
@@ -653,8 +655,14 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
                 } else {
                     Page::Feed(StatusCode::OK, page)
                 };
-                mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>(Rendered { page, enc: None, cache_time, cache: Cache::Normal, last_modified: None })
+                state.watchdog.mark_server_still_alive();
+                Ok::<_, anyhow::Error>(Rendered {
+                    page,
+                    enc: None,
+                    cache_time,
+                    cache: Cache::Normal,
+                    last_modified: None,
+                })
             })
         }, purge)
         .await?,
@@ -679,7 +687,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 let rend = RendCtx::new(deadline);
                 front_end::render_homepage(&mut page, &crates, &rend).await?;
                 minify_html(&mut page);
-                mark_server_still_alive(&state);
+                state.watchdog.mark_server_still_alive();
                 if rend.is_incomplete() {
                     cache_time /= 20;
                 }
@@ -916,7 +924,7 @@ up: {} min
 bg: {}
 fg: {}
 mem: {}MB",
-    state.start_time.elapsed().as_secs()/60,
+    state.watchdog.start_time.elapsed().as_secs()/60,
     state.background_job.available_permits(),
     state.foreground_job.available_permits(),
     allocated);
@@ -942,8 +950,14 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         blocking::awatch(format!("inst for {origin:?}"), front_end::render_install_page(&mut page, &ver, &crates, &state.markup)).await?;
         minify_html(&mut page);
-        mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 24 * 3600, cache: Cache::Normal, enc: None, last_modified: None })
+        state.watchdog.mark_server_still_alive();
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache_time: 24 * 3600,
+            cache: Cache::Normal,
+            enc: None,
+            last_modified: None,
+        })
     }).await?;
     Ok(serve_page(Some(&req), rendered))
 }
@@ -993,8 +1007,14 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
                 front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
                 minify_html(&mut page);
-                mark_server_still_alive(&state);
-                Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache: Cache::Normal, enc: None, cache_time, last_modified: None })
+                state.watchdog.mark_server_still_alive();
+                Ok::<_, anyhow::Error>(Rendered {
+                    page: Page::Html(StatusCode::OK, page),
+                    cache: Cache::Normal,
+                    enc: None,
+                    cache_time,
+                    last_modified: None,
+                })
             })
         }, Purge::Nothing)
         .await?,
@@ -1081,7 +1101,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             let rend = RendCtx::new(deadline);
             front_end::render_maintainer_dashboard(&mut page, atom_feed, rows, &aut, &crates, &state.markup, &rend).await?;
             if !atom_feed { minify_html(&mut page); }
-            mark_server_still_alive(&state);
+            state.watchdog.mark_server_still_alive();
             let cache = if rend.is_incomplete() {
                 cache_time = if atom_feed { 15 } else { 1 };
                 Cache::BypassCdn
@@ -1232,8 +1252,14 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
             }).unwrap_or_default();
             front_end::render_crate_audit_reviews(&mut page, &reviews, &vreviews, &ver, &crates, &state.markup).await?;
             minify_html(&mut page);
-            mark_server_still_alive(&state);
-            Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), enc: None, cache_time: 24 * 3600, cache: Cache::PurgeableCdn, last_modified: None })
+            state.watchdog.mark_server_still_alive();
+            Ok::<_, anyhow::Error>(Rendered {
+                page: Page::Html(StatusCode::OK, page),
+                enc: None,
+                cache_time: 24 * 3600,
+                cache: Cache::PurgeableCdn,
+                last_modified: None,
+            })
         })
         .await?,
     ))
@@ -1352,7 +1378,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         },
         Err(elapsed) => {
             warn!("{cache_file_name} is slow to generate {elapsed:?}");
-            return Err(WorkInProgressError(FOREGROUND_JOB_MAX_PERMITS - state.foreground_job.available_permits()).into());
+            return Err(WorkInProgressError(state.foreground_jobs_running()).into());
         },
     };
 
@@ -1536,7 +1562,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         let last_modified = Box::pin(blocking::awatch(format!("fcp {}", all.origin().package_name_icase()),
             front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend))).await?;
         minify_html(&mut page);
-        mark_server_still_alive(&state);
+        state.watchdog.mark_server_still_alive();
         if rend.is_incomplete() {
             cache_time /= 8;
         }
@@ -1566,8 +1592,14 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         let mut page: Vec<u8> = Vec::with_capacity(60000);
         front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
         minify_html(&mut page);
-        mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, cache: Cache::Normal, enc: None, last_modified})
+        state.watchdog.mark_server_still_alive();
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache_time: 24*3600,
+            cache: Cache::Normal,
+            enc: None,
+            last_modified,
+        })
     }).await
 }
 
@@ -1586,8 +1618,14 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         let mut page: Vec<u8> = Vec::with_capacity(60000);
         front_end::render_features_page(&mut page, &state.markup, &ver, &crates).await?;
         minify_html(&mut page);
-        mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 3*24*3600, enc: None, cache: Cache::Normal, last_modified})
+        state.watchdog.mark_server_still_alive();
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache_time: 3*24*3600,
+            enc: None,
+            cache: Cache::Normal,
+            last_modified,
+        })
     }).await
 }
 
@@ -1599,8 +1637,14 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates, &state.markup).await?;
         minify_html(&mut page);
-        mark_server_still_alive(&state);
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time: 24*3600, enc: None, cache: Cache::Normal, last_modified: None })
+        state.watchdog.mark_server_still_alive();
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache_time: 24*3600,
+            enc: None,
+            cache: Cache::Normal,
+            last_modified: None,
+        })
     }).await
 }
 
