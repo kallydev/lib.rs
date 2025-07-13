@@ -637,23 +637,25 @@ impl Batch<'_> {
         };
 
         // proc macros need a user
-        if (self.batch.len() < 25 || is_a_proc_macro(crate_version))
+        if (self.batch.len() < 30 || is_a_proc_macro(crate_version))
             && let Some(rev) = self.kitchen_sink.index()?.deps_stats()?.crates_io_full_dependents_stats_of(&origin) {
                 let self_mut = RefCell::new(self);
                 // adding influences selecting, so add some first
-                for try_size in [2, 25] {
+                for try_size in [2, 30] {
                     let mut candidates: Vec<_> = rev.rev_dep_names_default.iter()
                         .take(150)
                         .filter_map(|rev_name| {
                             self_mut.borrow().lookup.get(&rev_name.as_ascii_lowercase())
                         })
                         .filter_map(|rev| {
-                            // take 5few latest to avoid linearly searching and parsing too much
-                            rev.versions().iter().rev().take(3).find_map(|v| {
+                            // take few latest to avoid linearly searching and parsing too much
+                            rev.versions().iter().rev().take(20).filter(|&v| {
                                 // don't add sys crates, they're too hard to build
                                 if v.is_yanked() || v.links().is_some() || v.dependencies().iter().any(|d| d.name().ends_with("-sys")) {
-                                    return None;
+                                    return false;
                                 }
+                                true
+                            }).take(5).find_map(|v| {
                                 let new_deps = self_mut.borrow_mut().can_add_to_batch(v)?;
                                 Some((new_deps, v))
                             })
