@@ -582,7 +582,13 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
         let results = state.index.search_fallback(&fallback_query, 7).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &fallback_query, &item_label, &rawtext, &results.crates, &state.markup)?;
-        Ok(Rendered { page: Page::Html(StatusCode::NOT_FOUND, page), cache_time: 0, enc: None, cache: Cache::Normal, last_modified: None })
+        Ok(Rendered {
+            page: Page::Html(StatusCode::NOT_FOUND, page),
+            cache_time: 0,
+            enc: None,
+            cache: Cache::Normal,
+            last_modified: None,
+        })
     })).map(|res_res| res_res.map_err(KitchenSinkErr::from)?))
 }
 
@@ -691,7 +697,13 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 if rend.is_incomplete() {
                     cache_time /= 20;
                 }
-                Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache_time, cache: Cache::Normal, enc: None, last_modified: Some(Utc::now())})
+                Ok::<_, anyhow::Error>(Rendered {
+                    page: Page::Html(StatusCode::OK, page),
+                    cache_time,
+                    cache: Cache::Normal,
+                    enc: None,
+                    last_modified: Some(Utc::now()),
+                })
             })
         }, Purge::Nothing)
         .await?,
@@ -1109,7 +1121,12 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
                 Cache::Normal
             };
             let page = if atom_feed { Page::Feed(StatusCode::OK, page) } else { Page::Html(StatusCode::OK, page) };
-            Ok::<_, anyhow::Error>(Rendered { page, cache_time, cache, enc: None, last_modified: None })
+            Ok::<_, anyhow::Error>(Rendered {
+                page,
+                cache_time, cache,
+                enc: None,
+                last_modified: None,
+            })
         })
     }, Purge::Nothing)
     .await?;
@@ -1287,7 +1304,13 @@ fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn 
         if rend.is_incomplete() {
             cache_time /= 8;
         }
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache: Cache::PurgeableCdn, enc: None, cache_time, last_modified: None })
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache: Cache::PurgeableCdn,
+            enc: None,
+            cache_time,
+            last_modified: None,
+        })
     })
 }
 
@@ -1308,7 +1331,8 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                     cache_time /= 15;
                 }
                 Ok::<_, anyhow::Error>(Rendered {
-                    page: Page::Html(StatusCode::OK, page), enc: None,
+                    page: Page::Html(StatusCode::OK, page),
+                    enc: None,
                     cache: Cache::Normal,
                     cache_time,
                     last_modified: Some(Utc::now()),
@@ -1554,7 +1578,13 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         if redir {
             // if there's no message to print, do not collect $200, go to crates.io
-            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))), enc: None, cache_time: 0, cache: Cache::Normal, last_modified: None });
+            return Ok(Rendered {
+                page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))),
+                enc: None,
+                cache_time: 1,
+                cache: Cache::Normal,
+                last_modified: None,
+            });
         }
 
         if ver.is_hidden() || ver.is_spam() {
@@ -1580,7 +1610,13 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
                 cache_time *= 2;
             }
         }
-        Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), cache: Cache::PurgeableCdn, enc: None, last_modified, cache_time })
+        Ok::<_, anyhow::Error>(Rendered {
+            page: Page::Html(StatusCode::OK, page),
+            cache: Cache::PurgeableCdn,
+            enc: None,
+            last_modified,
+            cache_time,
+        })
     })
 }
 
@@ -1591,7 +1627,13 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
-            return Ok(Rendered { page: Page::Redirect(format!("https://crates.io/crates/{}/versions", all.name())), cache: Cache::Normal, enc: None, cache_time: 0, last_modified: None });
+            return Ok(Rendered {
+                page: Page::Redirect(format!("https://crates.io/crates/{}/versions", all.name())),
+                cache: Cache::Normal,
+                enc: None,
+                cache_time: 1,
+                last_modified: None,
+            });
         }
 
         let last_modified = Some(all.most_recent_release());
@@ -1616,7 +1658,13 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
         if redir {
-            return Ok(Rendered { page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())), enc: None, cache_time: 0, cache: Cache::Normal, last_modified: None });
+            return Ok(Rendered {
+                page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())),
+                enc: None,
+                cache_time: 1,
+                cache: Cache::Normal,
+                last_modified: None,
+            });
         }
 
         let last_modified = Some(all.most_recent_release());
@@ -1859,14 +1907,23 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.5 {
                 return Ok(Rendered {
                     page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
-                    cache_time: 60, cache: Cache::Normal, last_modified: None, enc: None,
+                    cache_time: 60,
+                    cache: Cache::Normal,
+                    last_modified: None,
+                    enc: None,
                 });
             }
 
             let mut page = Vec::with_capacity(32000);
             front_end::render_serp_page(&mut page, &query, &results, &state.markup)?;
             minify_html(&mut page);
-            Ok::<_, anyhow::Error>(Rendered { page: Page::Html(StatusCode::OK, page), enc: None, cache_time, cache, last_modified: None })
+            Ok::<_, anyhow::Error>(Rendered {
+                page: Page::Html(StatusCode::OK, page),
+                enc: None,
+                cache_time,
+                cache,
+                last_modified: None,
+            })
         })
     }).await??))
 }
