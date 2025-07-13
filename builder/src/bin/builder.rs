@@ -47,19 +47,20 @@ pub(crate) const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
     31,
-    40,
-    50,
+    41,
+    51,
     56,
-    60,
-    65,
+    63,
+    66,
     70,
-    74,
-    78,
+    73,
+    75,
+    77,
     79,
-    79,
-    81,
+    82,
     84,
     85,
+    87,
 ];
 
 struct ToCheck {
