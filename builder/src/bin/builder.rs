@@ -3,6 +3,8 @@
 pub(crate) mod dockerize;
 #[path = "../clippy_builder.rs"]
 pub(crate) mod clippy_builder;
+#[path = "../batch.rs"]
+pub(crate) mod batch;
 #[path = "../parse.rs"]
 mod parse;
 
