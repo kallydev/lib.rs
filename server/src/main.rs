@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, LazyLock as Lazy};
+use std::sync::{Arc, LazyLock as Lazy, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, io};
 use svg_render::SvgRenderer;
@@ -60,7 +60,7 @@ static HUP_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
 struct ServerState {
     markup: Renderer,
-    index: CrateSearchIndex,
+    index: OnceLock<Result<CrateSearchIndex, String>>,
     crates: ArcSwap<KitchenSink>,
     page_cache_dir: PathBuf,
     data_dir: PathBuf,
@@ -72,6 +72,14 @@ struct ServerState {
 }
 
 impl ServerState {
+    pub(crate) fn search_index(&self) -> Result<&CrateSearchIndex, ServerError> {
+        self.index.get_or_init(|| {
+            let k = self.crates.load();
+            CrateSearchIndex::new(k.main_data_dir(), k.synonyms_arc(), k.specifics.clone())
+                .map_err(|e| e.to_string())
+        }).as_ref().map_err(|e| ServerError::from(anyhow::anyhow!("Search index failure: {e}")))
+    }
+
     pub(crate) fn foreground_jobs_running(&self) -> usize {
         FOREGROUND_JOB_MAX_PERMITS - self.foreground_job.available_permits()
     }
@@ -151,15 +159,13 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let image_filter = Arc::new(ImageOptimAPIFilter::new("czjpqfbdkz", crates.main_data_dir().join("images.db"), img_rt).await?);
     let markup = Renderer::new_filter(Some(Highlighter::new()), image_filter);
 
-    let index = CrateSearchIndex::new(&data_dir)?;
-
     if cdn.is_none() {
         warn!("CRATE_CDN_CREDENTIALS is not set");
     }
 
     let state = web::Data::new(ServerState {
         markup,
-        index,
+        index: Default::default(),
         crates: ArcSwap::from_pointee(crates),
         page_cache_dir,
         data_dir: data_dir.clone(),
@@ -539,8 +545,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             let state = state.clone();
             tokio::task::spawn_blocking(blocking::closure("defsearch", move || {
                 // if search just finds this crate (+ its -derive or -core or such), there's no point showing the search
-                state.index.search(&name, 4, QueryType::Quick).unwrap_or_default().crates.len() <= 2
-            })).await.unwrap()
+                Some(state.search_index().ok()?.search(&name, 4, QueryType::Quick).unwrap_or_default().crates.len() <= 2)
+            })).await.unwrap().unwrap_or(true)
         };
         return Ok(if show_crate {
             let url = format!("/crates/{}{}{}", Encoded(k.name()), if subpage_suffix.is_some() { "/" } else { "" }, subpage_suffix.unwrap_or_default());
@@ -590,7 +596,7 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
     let fallback_query = query_from_rawtext(&rawtext);
 
     Box::pin(tokio::task::spawn_blocking(blocking::closure("404", move || {
-        let results = state.index.search_fallback(&fallback_query, 7).unwrap_or_default();
+        let results = state.search_index().ok().and_then(|i| i.search_fallback(&fallback_query, 7).ok()).unwrap_or_default();
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_404_page(&mut page, &fallback_query, &item_label, &rawtext, &results.crates, &state.markup)?;
         Ok(Rendered {
@@ -1635,8 +1641,9 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
 
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         let rend = RendCtx::new(deadline);
-        let similar = block_in_place("similarc", || state.index.similar_crates(&origin))
-            .map_err(|e| error!("similar: {e}")).unwrap_or_default();
+        let similar = block_in_place("similarc", || state.search_index().ok()?
+                .similar_crates(&origin).inspect_err(|e| error!("similar: {e}")).ok())
+                .unwrap_or_default();
         let last_modified = Box::pin(blocking::awatch(format!("fcp {}", all.origin().package_name_icase()),
             front_end::render_crate_page(&mut page, &all, &ver, similar, &crates, &state.markup, &rend))).await?;
         minify_html(&mut page);
@@ -1752,7 +1759,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let state: &AServerState = req.app_data().expect("appdata");
     let query = query.as_ascii_lowercase();
-    let norm = state.index.normalize_keyword(&query);
+    let norm = state.search_index()?.normalize_keyword(&query);
 
     // keywords equal categories should be categories
     if find_category(norm.split('/')).is_some() {
@@ -1773,7 +1780,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             return Ok::<_, anyhow::Error>((query, None));
         }
         let keyword_query = format!("keywords:\"{query}\"");
-        let mut results = state2.index.search(&keyword_query, 250, QueryType::Keyword).context("Search index failure")?;
+        let mut results = state2.search_index()?.search(&keyword_query, 250, QueryType::Keyword).context("Search index failure")?;
 
         let crates = state2.crates.load();
         results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
@@ -1958,9 +1965,9 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
             let mut results = if !is_fallback_query {
-                state.index.search(&query, 150, QueryType::Relevance)
+                state.search_index()?.search(&query, 150, QueryType::Relevance)
             } else {
-                state.index.search_fallback(&query, 50)
+                state.search_index()?.search_fallback(&query, 50)
             }.context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items

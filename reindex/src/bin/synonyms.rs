@@ -26,7 +26,7 @@ async fn main() -> Result<(), anyhow::Error> {
     let all_kw = crates.all_explicit_keywords().await?;
     eprintln!("# got {} kw", all_kw.len());
 
-    let index = CrateSearchIndex::new(KitchenSink::data_path()?)?;
+    let index = CrateSearchIndex::new_standalone(KitchenSink::data_path()?)?;
 
     let f = SynonymsFinder {
         synon: crates.synonyms(),

@@ -495,8 +495,8 @@ pub struct KitchenSink {
     ablocklist: ABlockList,
     event_log: EventLog<SharedEvent>,
     is_deprecated_crate: TempCache<String>,
-    synonyms: Arc<Synonyms>,
-    pub specifics: Specifics,
+    synonyms: std::sync::Arc<Synonyms>,
+    pub specifics: std::sync::Arc<Specifics>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -577,8 +577,8 @@ impl KitchenSink {
 
         ablock_in_place("kinit", move || Ok(Self {
             crev,
-            synonyms: Arc::new(synonyms?),
-            specifics: specifics?,
+            synonyms: std::sync::Arc::new(synonyms?),
+            specifics: std::sync::Arc::new(specifics?),
             vet: DoubleCheckedCell::new(),
             rustsec: Default::default(),
             crates_io: crates_io.kontext("crates_io")?,
@@ -5627,6 +5627,10 @@ impl KitchenSink {
 
     pub fn synonyms(&self) -> &Synonyms {
         &self.synonyms
+    }
+
+    pub fn synonyms_arc(&self) -> std::sync::Arc<Synonyms> {
+        self.synonyms.clone()
     }
 
     pub fn repo_comparison_report_for_crate(&self, crate_name: &str, crate_version: &str) -> Option<comparator::Report> {

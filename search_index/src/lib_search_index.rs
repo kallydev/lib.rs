@@ -1,5 +1,5 @@
 use crate::stemmer::CustomNormalizer;
-use categories::Synonyms;
+use categories::{Specifics, Synonyms};
 use itertools::Itertools;
 use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use log::{debug, error, info, warn};
@@ -54,6 +54,7 @@ pub struct CrateSearchIndex {
 
     tantivy_index: Index,
     synonyms: Arc<Synonyms>,
+    specifics: Arc<Specifics>,
 }
 
 #[derive(Debug, Clone)]
@@ -100,15 +101,19 @@ pub enum QueryType {
 }
 
 impl CrateSearchIndex {
-    pub fn new(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
+    pub fn new_standalone(data_dir: impl AsRef<Path>) -> tantivy::Result<Self> {
         let data_dir = data_dir.as_ref();
         let synonyms = Arc::new(Synonyms::new(data_dir)?);
+        let specifics = Arc::new(Specifics::new(data_dir)?);
+        Self::new(data_dir, synonyms, specifics)
+    }
 
+    pub fn new(data_dir: &Path, synonyms: Arc<Synonyms>, specifics: Arc<Specifics>) -> tantivy::Result<Self> {
         let dir_name = std::env::var_os("TANTIVY_INDEX_DIR");
         let index_dir = data_dir.join(dir_name.as_deref().unwrap_or("tantivy24".as_ref()));
 
         if !index_dir.exists() {
-            return Self::reset_db_to_empty(&index_dir, synonyms);
+            return Self::reset_db_to_empty(&index_dir, synonyms, specifics);
         }
         let tantivy_index = Index::open_in_dir(index_dir)?;
         tantivy_index.tokenizers().register("keywords", KewordTokenizer(synonyms.clone()));
@@ -129,11 +134,11 @@ impl CrateSearchIndex {
             monthly_downloads: schema.get_field("monthly_downloads").expect("schema"),
             crate_version: schema.get_field("crate_version").expect("schema"),
             crate_score: schema.get_field("crate_score").expect("schema"),
-            synonyms,
+            synonyms, specifics,
         })
     }
 
-    fn reset_db_to_empty(index_dir: &Path, synonyms: Arc<Synonyms>) -> tantivy::Result<Self> {
+    fn reset_db_to_empty(index_dir: &Path, synonyms: Arc<Synonyms>, specifics: Arc<Specifics>) -> tantivy::Result<Self> {
         let _ = fs::create_dir_all(index_dir);
 
         let mut schema_builder = SchemaBuilder::default();
@@ -167,7 +172,7 @@ impl CrateSearchIndex {
             origin_pkey, crate_name_field, keywords_field, description_field,
             readme_field,
             extra_field,
-            monthly_downloads, crate_version, crate_score, tantivy_index, synonyms,
+            monthly_downloads, crate_version, crate_score, tantivy_index, synonyms, specifics,
         })
     }
 
@@ -678,10 +683,11 @@ impl CrateSearchIndex {
                 }
             }
         }
-        for stopword in ["api", "cli", "rust"] {
-            counts.entry(stopword).and_modify(|e| {
-                e.1 = e.1 * 3 / 4;
-            });
+
+        for (word, e) in counts.iter_mut() {
+            if self.specifics.is_bland(word).is_some() {
+                e.1 *= 3 / 4;
+            }
         }
 
         let good_pop = (keyword_sets.len() / 3) as u32;
