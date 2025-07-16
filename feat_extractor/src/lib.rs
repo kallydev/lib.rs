@@ -1,5 +1,5 @@
 use crate::stopwords::KEYWORD_STOPWORDS;
-use categories::{Specifics, SpecificsAction, Synonyms, normalize_keyword};
+use categories::{normalize_keyword, Specifics, SpecificsAction, Synonyms};
 use either::Either;
 use heck::ToSnakeCase;
 use itertools::{Itertools, Position};
@@ -1584,11 +1584,17 @@ impl KeywordsExtractor<'_> {
         // synonyms again after combining
         self.move_weight_to_synonyms(&mut keywords);
 
+        // prefer compound words for "bland" keywords like "operation"
+        self.demote_bland_keywords(&mut keywords, 0.15, false);
+
         // moves only towards higher weight, ensuring that it weight doesn't get spread
         // to keywords that will be discarded anyway
         self.weight_to_more_specific_keywords(&mut keywords, 1., true);
 
         self.split_keywords(&mut keywords);
+
+        self.demote_bland_keywords(&mut keywords, 0.1, false);
+        self.demote_bland_keywords(&mut keywords, 0.5, true);
 
         hide_broken_keywords(&mut keywords);
 
@@ -1649,6 +1655,7 @@ impl KeywordsExtractor<'_> {
             let mut vis = kw.visible;
             if vis && out_visible.len() >= 10 { vis = false; }
             if vis && out_visible.len() >= 3 && redundant.contains(word.as_str()) { vis = false; }
+            if vis && out_visible.len() >= 5 && self.specifics.is_bland(word.as_str()).is_some() { vis = false; }
             if !vis && out_invisible.len() >= 32 { return; }
 
             let keep = score > 0.01 && (score > 0.05 || (vis && out_visible.len() < 3) || (!vis && out_invisible.len() < 5));
@@ -1714,24 +1721,53 @@ impl KeywordsExtractor<'_> {
 
             // don't have "data, structures, data-structures"
             if let Some(prev) = prev_word.replace(name) {
-                dupes.insert(format!("{prev}-{name}").into());
-            }
-
-            while let Some((replaced, _)) = self.tag_synonyms.get(name) {
-                if !dupes.insert(Cow::Borrowed(replaced)) {
-                    break;
-                }
-                if !kw.is_original_keyword() {
-                    kw.visible = false;
+                if self.specifics.is_bland(name).is_none() && self.specifics.is_bland(prev).is_none() {
+                    dupes.insert(format!("{prev}-{name}").into());
                 }
             }
 
             // derived will be the same keywords but joined
-            if kw.visible && kw.is_original_keyword() {
+            if kw.is_original_keyword() {
                 num_original_visible_keywords += 1;
             }
         });
         num_original_visible_keywords
+    }
+
+    fn demote_bland_keywords(&self, keywords: &mut KeywordBag, strength: f32, to_larger_only: bool) {
+        let mut bland_targets = HashMap::default();
+        for (dest_word, dest_kw) in keywords.keywords.iter() {
+            let dest_word = dest_word.as_str();
+            if !dest_word.contains('-') || self.specifics.is_bland(dest_word).is_some() {
+                continue;
+            }
+            for part in dest_word.split('-') {
+                let Some(bland) = self.specifics.is_bland(part) else {
+                    continue;
+                };
+                bland_targets.entry(bland.keyword()).or_insert_with(|| (bland, Vec::new())).1.push((SmolStr::from(dest_word), dest_kw.clone()));
+            }
+        }
+
+        let mut to_apply = MergeQueue {
+            to_apply: HashMap::default(),
+            strength,
+            to_larger_only,
+            #[cfg(debug_assertions)]
+            debug_log: Vec::new(),
+        };
+
+        for (action, targets) in bland_targets.values() {
+            if let Some(src_kw) = keywords.keywords.get_mut(action.keyword()) {
+                for (dest_word, dest_kw) in targets {
+                    to_apply.add_to_merge_queue(&dest_word, dest_kw.visible, dest_kw.combined_score(), *action, src_kw);
+                }
+            }
+        }
+        to_apply.apply_merge_queue(keywords);
+
+        #[cfg(debug_assertions)]
+        to_apply.debug_dump();
     }
 
     fn move_weight_to_synonyms(&self, keywords: &mut KeywordBag) {

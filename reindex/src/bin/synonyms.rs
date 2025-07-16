@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use search_index::{CrateSearchIndex, QueryType};
 use std::cmp::Reverse;
 use std::path::Path;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, smol_fmt};
+use util::{smol_fmt, FxHashMap as HashMap, FxHashSet as HashSet, SmolStr};
 
 struct SynonymsFinder<'k> {
     synon: &'k Synonyms,
@@ -109,16 +109,19 @@ impl SynonymsFinder<'_> {
                 }
             };
 
-            let Ok(mut serp) = self.index.search(k, 150, QueryType::Keyword) else {
-                // eprintln!("search fail at {k}");
-                return;
+            let mut serp = match self.index.search(k, 150, QueryType::Keyword) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("search fail at {k}: {e}");
+                    return;
+                },
             };
 
             if serp.dividing_keywords.is_empty() {
                 serp = self.index.search(&k.replace('-', " "), 150, QueryType::Quick).unwrap();
-                // if serp.crates.is_empty() {
-                //     eprintln!("zero results for {k} even after fallback");
-                // }
+                if serp.crates.is_empty() && (k.len() < 10 || !k.contains('-')) {
+                    eprintln!("zero results for {k} even after fallback");
+                }
             }
             for other in &serp.dividing_keywords {
                 if self.not_synon.contains(k, other) {

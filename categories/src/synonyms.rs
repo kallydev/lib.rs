@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::path::Path;
 use std::{fmt, fs, io};
-use util::{CowAscii, FxHashMapSeed as HashMap, SmolStr, smol_fmt};
+use util::{smol_fmt, CowAscii, FxHashMapSeed as HashMap, FxHashSet, SmolStr};
 
 pub struct Synonyms {
     mapping: HashMap<SmolStr, (SmolStr, u8)>,
@@ -216,6 +216,10 @@ impl fmt::Debug for SpecificsCond<'_> {
 }
 
 impl<'a> SpecificsCond<'a> {
+    fn new_plain(keyword: &'a str) -> Self {
+        Self { with: keyword, include_exclude: "" }
+    }
+
     fn new(action: &'a str) -> Self {
         debug_assert!(!action.starts_with(['+', '-']));
         let (with, include_exclude) = action.split_once(['!', '?']).and_then(|(w, _)| action.split_at_checked(w.len())).unwrap_or((action, ""));
@@ -245,46 +249,60 @@ impl<'a> SpecificsCond<'a> {
     }
 }
 
+#[derive(Default)]
 pub struct Specifics {
     combine: HashMap<SmolStr, String>,
     relate: HashMap<SmolStr, String>,
     split: HashMap<SmolStr, ArrayVec<u8, 4>>,
+    bland: FxHashSet<SmolStr>,
 }
 
 impl Specifics {
     #[inline(never)]
     pub fn new(path: &Path) -> io::Result<Self> {
-        let (parsed, errors) = Self::parse_keywords(&fs::read_to_string(path.join("specific-keywords.txt"))?);
+
+        let mut parsed = Self::default();
+
+        let errors = parsed.parse_keywords(
+            &fs::read_to_string(path.join("specific-keywords.txt"))?,
+            &fs::read_to_string(path.join("bland-keywords.txt"))?,
+        );
+
+        let mut borked = Vec::new();
+
+        #[cfg(debug_assertions)]
+        let mut parsed = parsed;
+
+        #[cfg(debug_assertions)] {
+            parsed.check_across_lists();
+
+            use rayon::prelude::*;
+            borked.par_extend(parsed.relate.par_iter().flat_map(|(k, _)| {
+                let mut borked = Vec::new();
+                let _ = parsed.check_relations_recurse(k, &mut borked, &mut vec![], &mut 100000);
+                borked
+            }));
+        }
 
         if errors || cfg!(debug_assertions) {
             if errors { log::error!("Found sytax errors"); }
-            parsed.dump_lists(path)?;
-        }
-
-        #[cfg(debug_assertions)] {
-            use rayon::prelude::*;
-            parsed.relate.par_iter().for_each(|(k, _)| {
-                let _ = parsed.check_relations_recurse(k, &mut vec![], &mut 100000);
-            });
+            parsed.dump_lists(path, &mut borked)?;
         }
 
         Ok(parsed)
     }
 
-    fn parse_keywords(lines: &str) -> (Self, bool) {
+    fn parse_keywords(&mut self, lines: &str, bland: &str) -> bool {
         let mut errors = false;
-        let mut combine = HashMap::<SmolStr, String>::default();
-        let mut relate = HashMap::<SmolStr, String>::default();
-        let mut split = HashMap::<SmolStr, _>::default();
         for line in lines.lines() {
             let line = line.trim_ascii();
 
             let ((keyword, rest), must_have_prefix, list) = if let Some(parts) = line.split_once(" < ") {
-                (parts, false, &mut relate)
+                (parts, false, &mut self.relate)
             } else if let Some(parts) = line.split_once(" & ") {
-                (parts, true, &mut relate)
+                (parts, true, &mut self.relate)
             } else if let Some(parts) = line.split_once(" + ") {
-                (parts, false, &mut combine)
+                (parts, false, &mut self.combine)
             } else if line.contains('.') {
                 let mut prev = 0;
                 let splits: ArrayVec<_, 4> = line.as_bytes().iter().enumerate()
@@ -299,8 +317,8 @@ impl Specifics {
                     errors = true;
                     continue;
                 }
-                debug_assert_eq!(None, split.get(keyword.as_str()), "dupe {line}");
-                errors |= split.insert(keyword.into(), splits).is_some();
+                debug_assert_eq!(None, self.split.get(keyword.as_str()), "dupe {line}");
+                errors |= self.split.insert(keyword.into(), splits).is_some();
                 continue;
             } else {
                 if !line.is_empty() {
@@ -329,25 +347,37 @@ impl Specifics {
                 if !list.is_empty() {
                     list.push(',');
                 }
+                debug_assert!(!word.is_empty());
                 list.push_str(word);
                 if !keyword.include_exclude.is_empty() {
                     list.push_str(keyword.include_exclude);
                 }
             }
+            debug_assert!(!list.is_empty(), "s lne: {line}");
+
+            #[cfg(debug_assertions)] {
+                let mut borked = vec![];
+                self.check_relations_recurse(keyword.with, &mut borked, &mut vec![], &mut 20);
+                if !borked.is_empty() {
+                    error!("Dropped line '{line}'\n because of {}", keyword.with);
+                    self.relate.remove(keyword.with);
+                    self.check_across_lists();
+                }
+            }
         }
 
         #[cfg(debug_assertions)]
-        let errors = errors || ![&combine, &relate].into_iter().any(Self::check_list);
+        let errors = errors || ![&self.combine, &self.relate].into_iter().any(Self::check_list);
 
-        (Self { combine, relate, split }, errors)
+        self.bland.extend(bland.lines().filter(|&l| !l.is_empty()).map(SmolStr::from));
+        errors
     }
 
     #[cfg(debug_assertions)]
-    fn check_relations_recurse<'a>(&'a self, k: &'a str, stack: &mut Vec<(&'a str, SpecificsAction<'a>)>, fuel: &mut isize) -> bool {
+    fn check_relations_recurse<'a>(&'a self, k: &'a str, borked: &mut Vec<(&'a str, &'a str)>, stack: &mut Vec<(&'a str, SpecificsAction<'a>)>, fuel: &mut isize) -> bool {
         if *fuel <= 0 {
             let l = stack.len().saturating_sub(5);
             drop(stack.drain(..l));
-            log::debug!("exhausted search {stack:?}");
             return false;
         }
 
@@ -363,7 +393,11 @@ impl Specifics {
             if stack.iter().skip(5).any(|(sk, _)| *sk == k) {
                 let pos = stack.iter().rposition(|(sk, _)| *sk == k).unwrap_or(0);
                 for (i, s) in stack.iter().enumerate().skip(pos.saturating_sub(3)) {
+                    if borked.iter().any(|&(b1, b2)| (b1 == s.0 && b2 == s.1.keyword()) || (b2 == s.0 && b1 == s.1.keyword())) {
+                        return false;
+                    }
                     log::warn!("{k} looped: {i}. {:?} # {}", s.1, s.0);
+                    borked.push((s.0, s.1.keyword()));
                 }
                 stack.push(("__bork", SpecificsAction::Fold(SpecificsCond::new("bork"))));
                 return false;
@@ -380,7 +414,7 @@ impl Specifics {
                 continue;
             }
             stack.push((k, item));
-            let res = self.check_relations_recurse(cond.with, stack, fuel);
+            let res = self.check_relations_recurse(cond.with, borked, stack, fuel);
             stack.pop();
             if !res {
                 return false;
@@ -388,6 +422,66 @@ impl Specifics {
             *fuel -= 1;
         }
         true
+    }
+
+    #[cfg(debug_assertions)]
+    fn check_across_lists(&mut self) {
+        let mut pairs = HashMap::default();
+        let mut to_remove = Vec::new();
+        for k in self.relate.keys() {
+            let k = k.as_str();
+            let Some((_, other)) = self.get_relations(k) else { continue; };
+            for other in other {
+                let cond = other.cond();
+                let action = match other {
+                    SpecificsAction::Increase(_) => "& +",
+                    SpecificsAction::Decrease(_) => "& -",
+                    SpecificsAction::Fold(_) => "< ",
+                };
+                let other = other.keyword();
+                if let Some(old_action) = pairs.insert((k, other, cond.include_exclude), action) && old_action != action {
+                    log::warn!("duplicate relation {k} {action}{other} and {k} {old_action}{other}");
+                    to_remove.push((k.to_string(), other.to_string(), false));
+                    break;
+                }
+            }
+
+            let Some((_, other)) = self.get_relations(k) else { continue; };
+            for other in other {
+                let cond = other.cond();
+                if cond.include_exclude.is_empty() {
+                    continue;
+                }
+                let other = other.keyword();
+                if let Some(action) = pairs.get(&(k, other, "")) {
+                    log::warn!("lost condition on relation {k} {action}{other}");
+                    to_remove.push((k.to_string(), other.to_string(), true));
+                    break;
+                }
+            }
+        }
+
+        for (k, word_to_remove, uncond_only) in to_remove {
+            let actions = self.relate.get_mut(k.as_str()).unwrap();
+            for prefix in ["-","","+"] {
+                let mut found = false;
+                let updated = actions.split(',').filter_map(|action| {
+                    let word = if !uncond_only { action.split_once(['!','?']).map(|(p,_)|p).unwrap_or(action) } else { action };
+                    if let Some(word) = word.strip_prefix(prefix) {
+                        if word == word_to_remove {
+                            found = true;
+                            return None;
+                        }
+                    }
+                    Some(action)
+                }).join(",");
+                if found {
+                    error!("removed relation {k} {prefix}{word_to_remove}");
+                    *actions = updated;
+                    break;
+                }
+            }
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -405,12 +499,14 @@ impl Specifics {
                 if first == "-" || first == "+" {
                     item = rest;
                 }
+                debug_assert!(!item.is_empty());
 
                 if !dupes.insert(item) {
-                    error!("Duplicate list item: {head} in {item}: {list}");
+                    error!("Duplicate list item '{item}' in {head} {list}");
                     return false;
                 }
                 if let Some((s, _)) = item.split_once(['!', '?']) {
+                    debug_assert!(!s.is_empty());
                     if dupes.contains(s) {
                         error!("both ?! and non-?! versions of {item} in {list}");
                         return false;
@@ -476,33 +572,43 @@ impl Specifics {
             .chain(self.combine.iter().flat_map(|(k1, rest)| {
                 rest.split(',').map(move |k2| {
                     let k2 = k2.trim_start_matches(['+','-']).split(['!','?']).next().unwrap();
+                    debug_assert!(!k2.is_empty());
                     smol_fmt!("{k1}-{k2}")
                 })
             })
         )
     }
 
+    pub fn is_bland<'s>(&'s self, keyword: &str) -> Option<SpecificsAction<'s>> {
+        self.bland.get(keyword).map(|keyword| {
+            SpecificsAction::Fold(SpecificsCond::new_plain(keyword))
+        })
+    }
+
     #[cold]
-    fn dump_lists(&self, path: &Path) -> Result<(), io::Error> {
+    fn dump_lists(&self, path: &Path, borked: &mut Vec<(&str, &str)>) -> Result<(), io::Error> {
         let mut out = Vec::new();
         for (k, v) in &self.relate {
-            dump_list(k, &mut v.split(',').map(|w| (w, if w.starts_with(['-', '+']) { b'&' } else { b'<' })), &mut out);
+            dump_list(k, &mut v.split(',').map(|w| (w, if w.starts_with(['-', '+']) { b'&' } else { b'<' })), &mut out, borked);
         }
         for (k, v) in &self.combine {
-            dump_list(k, &mut v.split(',').map(|w| (w, b'+')), &mut out);
+            dump_list(k, &mut v.split(',').map(|w| (w, b'+')), &mut out, borked);
         }
         for k in self.split.keys() {
             out.push(self.get_splits(k).unwrap().2.join("."));
         }
         out.sort_unstable();
-        fs::write(path.join("specific-keywords.txt"), out.join("\n"))?;
+        let mut out = out.join("\n");
+        out.push('\n');
+        fs::write(path.join("specific-keywords.txt"), out)?;
         Ok(())
     }
 }
 
 #[test]
 fn split() {
-    let (s, err) = Specifics::parse_keywords("f12345.ba-bazz\na.b\na1.b.c33333.d.e4");
+    let mut s = Specifics::default();
+    let err = s.parse_keywords("f12345.ba-bazz\na.b\na1.b.c33333.d.e4", "");
     assert!(!err);
 
     let (_, n, mut i) = s.get_splits("f12345-ba-bazz").unwrap();
@@ -550,7 +656,8 @@ fn dump_list_common<'a>(items: &'a [(SpecificsCond<'a>, (u8, u8))]) -> HashMap<(
 }
 
 #[cold]
-fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec<String>) {
+#[track_caller]
+fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec<String>, borked: &mut Vec<(&str, &str)>) {
     use std::fmt::Write;
 
     let mut items = items.map(|(word, op)| {
@@ -596,8 +703,15 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
                 write!(&mut s, "{}{cond_kw}", cond as char).unwrap();
             }
             write!(&mut s, " {}", op as char).unwrap();
-            for (v, (_, plus)) in chunk.iter().sorted_unstable_by_key(|a| (a.0.include_exclude.len().div_ceil(5), a.0.with)) {
-                write!(&mut s, " {}{}", if *plus == b'+' { "+" } else if *plus == b'-' { "-" } else {""}, v.with).unwrap();
+            for &(v, (_, plus)) in chunk.iter().sorted_unstable_by_key(|a| (a.0.include_exclude.len().div_ceil(5), a.0.with)) {
+                if plus != b'-' && let Some(found) = borked.iter().position(|&(a, b)| (a == k && b == v.with) || (b == k && a == v.with)) {
+                    log::error!("Dropped {k} {} at {s}", v.with);
+                    out.push(format!("{k} & -{}", v.with));
+                    borked.swap_remove(found);
+                    continue;
+                }
+
+                write!(&mut s, " {}{}", if plus == b'+' { "+" } else if plus == b'-' { "-" } else {""}, v.with).unwrap();
                 for (cond, cond_kw) in v.conditions().filter(|c| !common.contains_key(c)) {
                     write!(&mut s, "{}{cond_kw}", cond as char).unwrap();
                 }
