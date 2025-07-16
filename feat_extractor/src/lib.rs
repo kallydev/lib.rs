@@ -3,9 +3,7 @@ use regex::Regex;
 use rich_crate::{MaintenanceStatus, Markup, RichCrateVersion};
 use semver::VersionReq;
 use std::sync::LazyLock as Lazy;
-use util::{
-    CowAscii, FxHashMap as HashMap, FxHashSet as HashSet, SmolStr
-};
+use util::{CowAscii, FxHashSet as HashSet};
 
 pub mod clippy_codes;
 pub mod stopwords;

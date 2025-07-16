@@ -450,6 +450,11 @@ impl CrateSearchIndex {
 
         let too_obvious = (docs.len() as u32 * 3 / 4) + 3;
         let mut counts: Vec<_> = counts.into_iter()
+            .update(|(word, e)| {
+                if self.specifics.is_bland(word).is_some() {
+                    e.1 *= 0.7;
+                }
+            })
             // keep if more than 1 crate has it
             // but don't repeat terms from the query
             .filter(|&(_, (n, _))| n >= 1 && n < too_obvious)
@@ -684,7 +689,7 @@ impl CrateSearchIndex {
             }
         }
 
-        for (word, e) in counts.iter_mut() {
+        for (&word, e) in counts.iter_mut() {
             if self.specifics.is_bland(word).is_some() {
                 e.1 *= 3 / 4;
             }
