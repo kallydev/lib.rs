@@ -559,7 +559,7 @@ impl KeywordsExtractor<'_> {
         }).copied().collect::<Vec<_>>();
         for word in to_kill {
             if let Some(kw) = keywords_out.keywords.get_mut(word) {
-                kw.mul_weight(0.2);
+                kw.mul_weight(0.75);
             }
         }
 
@@ -1600,27 +1600,16 @@ impl KeywordsExtractor<'_> {
 
         pick_top_n_unstable_by(&mut all, 125, |a, b| b.1.combined_score().total_cmp(&a.1.combined_score()));
 
-        for (word, kw) in all.iter_mut().skip(5) {
+        // hide long tail of chaff
+        for (word, kw) in all.iter_mut().skip(4) {
             if kw.visible && !kw.sources.contains(Sources::KEYWORDS) && !self.all_keywords.contains_key(word) {
                 kw.visible = false;
             }
         }
 
-        let num_original_visible_keywords = self.mark_dupes_invisible(own_name, &mut all);
-
-        // Original keywords were good enough to keep
-        if num_original_visible_keywords > 3 {
-            debug!("kept {num_original_visible_keywords} keywords");
-            for (_, kw) in all.iter_mut().skip(2) {
-                if !kw.sources.contains(Sources::KEYWORDS) && !kw.sources.contains(Sources::DERIVED) {
-                    kw.visible = false;
-                }
-            }
-        }
-
-        // Make at least 3 visible keywords
-        let visible_cnt = all.iter().filter(|(_, kw)| kw.visible).take(3).count();
-        if visible_cnt < 4 {
+        // Make at least 4 visible keywords
+        let too_few_visible = all.iter().filter(|(_, kw)| kw.visible).take(4).count() < 4;
+        if too_few_visible {
             let mut dupes = HashSet::default();
             all.iter_mut()
                 .filter(move |(k, kw)| {
@@ -1632,6 +1621,18 @@ impl KeywordsExtractor<'_> {
                     debug!("Added '{w}' {kw:?} fallback to visible keywords");
                     kw.visible = true;
                 });
+        }
+
+        let num_original_visible_keywords = self.mark_dupes_invisible(own_name, &mut all);
+
+        // Original keywords were good enough to keep
+        if num_original_visible_keywords > 0 {
+            debug!("kept {num_original_visible_keywords} keywords");
+            for (_, kw) in all.iter_mut().skip(4usize.saturating_sub(num_original_visible_keywords)) {
+                if !kw.is_original_keyword() {
+                    kw.visible = false;
+                }
+            }
         }
 
         // the highest score can be far above others, so prefer to saturate than drop others
@@ -1666,7 +1667,7 @@ impl KeywordsExtractor<'_> {
         (out_visible, out_invisible)
     }
 
-    fn mark_dupes_invisible(&self, own_name: &str, all: &mut [(SmolStr, Weight)]) -> u32 {
+    fn mark_dupes_invisible(&self, own_name: &str, all: &mut [(SmolStr, Weight)]) -> usize {
         let trimmed_own_name = crate_name_trim_common_suffixes(own_name);
         let mut dupes = HashSet::default();
 
@@ -1683,9 +1684,30 @@ impl KeywordsExtractor<'_> {
 
             if !kw.visible { return; }
 
+            // use orig keywords to remove other dupes,
+            // but don't let auto-keywords dupes remove orig keywords
+            if !kw.is_original_keyword() {
+                if dupes.contains(name) {
+                    kw.visible = false;
+                }
+
+                if let Some((replaced, _)) = self.tag_synonyms.get(name) && dupes.contains(replaced) {
+                    kw.visible = false;
+                }
+            }
+
+            if !kw.visible { return; }
+
+            dupes.insert(Cow::Borrowed(name));
+
             // don't have "data-structures, data, structures"
             let mut rest = name;
             while let Some((part1, part2)) = rest.rsplit_once('-') {
+                dupes.extend([Cow::Borrowed(part1), Cow::Borrowed(part2)]);
+                rest = part1;
+            }
+            let mut rest = name;
+            while let Some((part1, part2)) = rest.split_once('-') {
                 dupes.extend([Cow::Borrowed(part1), Cow::Borrowed(part2)]);
                 rest = part1;
             }
@@ -1693,12 +1715,6 @@ impl KeywordsExtractor<'_> {
             // don't have "data, structures, data-structures"
             if let Some(prev) = prev_word.replace(name) {
                 dupes.insert(format!("{prev}-{name}").into());
-            }
-
-            // use orig keywords to remove other dupes,
-            // but don't let auto-keywords dupes remove orig keywords
-            if !dupes.insert(Cow::Borrowed(name)) && !kw.is_original_keyword() {
-                kw.visible = false;
             }
 
             while let Some((replaced, _)) = self.tag_synonyms.get(name) {
@@ -1858,9 +1874,6 @@ impl KeywordsExtractor<'_> {
     }
 
     fn weight_to_more_specific_keywords(&self, keywords: &mut KeywordBag, strength: f32, to_larger_only: bool) {
-        #[cfg(debug_assertions)]
-        let mut debug_log = Vec::new();
-
         // Shift weight towards more specific keywords
         let set_conditions = [
             // first try to combine better keyword sources
@@ -1873,10 +1886,14 @@ impl KeywordsExtractor<'_> {
             |kw: &Weight| kw.sources.intersects(Sources::GUESS | Sources::DERIVED),
         ];
 
-        let mut to_apply = HashMap::default();
+        let mut to_apply = MergeQueue {
+            to_apply: HashMap::default(),
+            strength,
+            to_larger_only,
+            #[cfg(debug_assertions)]
+            debug_log: Vec::new(),
+        };
         for cond in set_conditions {
-            debug_assert!(to_apply.is_empty());
-
             let unspecific = keywords.keywords.iter()
                 .filter(|(_, kw)| cond(kw))
                 .filter_map(|(k, kw)| self.specifics.get_relations(k).zip(Some(kw.clone())))
@@ -1888,79 +1905,16 @@ impl KeywordsExtractor<'_> {
                     if !action.cond().matches(|u| keywords.keywords.contains_key(u)) {
                         continue;
                     }
-                    let src_word = action.keyword();
-                    if let Some(kw) = keywords.keywords.get_mut(src_word) {
-                        let src_weight = kw.combined_score();
-                        let mut ratio = if src_weight < 0.0001 || (to_larger_only && src_weight > dest_weight) {
-                            continue;
-                        } else if to_larger_only {
-                            1.0
-                        } else {
-                            (dest_weight / src_weight).clamp(0.05, 0.9) // don't let a barely-used keyword kill another keyword
-                        };
-
-                        if kw.sources.contains(Sources::KEYWORDS) {
-                            ratio *= 0.4; // prefer to keep explicit keywords even if bad
-                        } else if kw.sources.contains(Sources::DESCRIPTION) && !kw.sources.contains(Sources::DERIVED) {
-                            ratio *= 0.9; // prefer to keep explicit keywords even if bad
-                        }
-                        if !dest_visible && kw.visible {
-                            ratio *= 0.05; // don't take weight away that hides visible keywords
-                        } else if dest_visible && !kw.visible {
-                            ratio *= 0.2; // maybe a bad guess
-                        }
-                        let (fold, ratio) = match action {
-                            SpecificsAction::Fold(_) => (true, ratio),
-                            SpecificsAction::Increase(_) => (false, ratio),
-                            SpecificsAction::Decrease(_) => {
-                                let new_ratio = (0.9 - ratio.sqrt() * strength).max(0.01);
-                                debug_assert!(new_ratio.is_finite());
-                                #[cfg(debug_assertions)]
-                                debug_log.push(((kw.weight() * new_ratio) - kw.weight(), new_ratio, src_word, dest_word, false));
-                                kw.mul_weight(new_ratio);
-                                (true, ratio * 0.1)
-                            },
-                        };
-                        to_apply.entry(src_word).or_insert_with(|| (kw.weight(), Vec::new())).1.push((dest_word, ratio, fold));
+                    if let Some(src_kw) = keywords.keywords.get_mut(action.keyword()) {
+                        to_apply.add_to_merge_queue(dest_word, dest_visible, dest_weight, action, src_kw);
                     }
                 }
             }
-            for (src_word, (mut src_weight, mut dests)) in to_apply.drain() {
-                // start with the highest instead of weighed avg
-                dests.sort_by(|a, b| b.1.total_cmp(&a.1));
-                for (dest_word, ratio, fold) in dests {
-                    let to_give = src_weight * ratio * strength;
-                    debug_assert!(to_give.is_finite(), "{src_weight} * {ratio} * {strength}");
-                    keywords.keywords.get_mut(dest_word).unwrap().add_weight(to_give);
-                    if fold {
-                        src_weight -= to_give;
-                    }
-                    #[cfg(debug_assertions)]
-                    debug_log.push((to_give, ratio * strength, dest_word, src_word, fold));
-                }
-                keywords.keywords.get_mut(src_word).unwrap().set_weight(src_weight);
-            }
+            to_apply.apply_merge_queue(keywords);
         }
 
-        #[cfg(debug_assertions)] {
-            let sources = debug_log.iter().map(|&(_, _, _, s, ..)| s).collect::<HashSet<_>>();
-            let (mut debug_log, mut sinks): (Vec<_>, Vec<_>) = debug_log.into_iter().sorted_unstable_by(|a, b|  a.0.total_cmp(&b.0)).partition(|&(_, _, d, ..)| sources.contains(d));
-            debug_log.append(&mut sinks);
-            let mut tmp = Vec::with_capacity(debug_log.len());
-            while let Some(next) = debug_log.pop() {
-                if let Some(pos) = debug_log.iter().rposition(|x| x.2 == next.3) {
-                    tmp.push(debug_log.remove(pos));
-                }
-                tmp.push(next);
-            }
-            for (to_give, ratio, dest_word, src_word, fold) in tmp.into_iter().take(50) {
-                if to_give > 0.001 {
-                    debug!("specifics: {}{dest_word} {to_give:+0.2} {} {src_word} * {ratio:0.2}",
-                        if sources.contains(dest_word) { "⇅ " } else { "⛳︎" },
-                        if fold { "<=" } else { "+=" });
-                }
-            }
-        }
+        #[cfg(debug_assertions)]
+        to_apply.debug_dump();
     }
 
     fn keywords_from_doc_idents(&self, text_from_source_code: &TextFromSourceCode) -> KeywordBag {
@@ -2003,6 +1957,90 @@ impl KeywordsExtractor<'_> {
 
         debug!("auto_keywords from docs/idents {doc_keywords:?}");
         doc_keywords
+    }
+}
+
+struct MergeQueue<'a> {
+    to_apply: HashMap<&'a str, (f32, Vec<(&'a str, f32, bool)>)>,
+    strength: f32,
+    to_larger_only: bool,
+    #[cfg(debug_assertions)]
+    debug_log: Vec<(f32, f32, &'a str, &'a str, bool)>,
+}
+
+impl<'a> MergeQueue<'a> {
+    fn apply_merge_queue(&mut self, keywords: &mut KeywordBag) {
+        for (src_word, (mut src_weight, mut dests)) in self.to_apply.drain() {
+            // start with the highest instead of weighed avg
+            dests.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (dest_word, ratio, fold) in dests {
+                let to_give = src_weight * ratio * self.strength;
+                debug_assert!(to_give.is_finite(), "{src_weight} * {ratio} * {}", self.strength);
+                keywords.keywords.get_mut(dest_word).unwrap().add_weight(to_give);
+                if fold {
+                    src_weight -= to_give;
+                }
+                #[cfg(debug_assertions)]
+                self.debug_log.push((to_give, ratio * self.strength, dest_word, src_word, fold));
+            }
+            keywords.keywords.get_mut(src_word).unwrap().set_weight(src_weight);
+        }
+    }
+
+    fn add_to_merge_queue(&mut self, dest_word: &'a str, dest_visible: bool, dest_weight: f32, action: SpecificsAction<'a>, kw: &mut Weight) {
+        let src_word = action.keyword();
+        let src_weight = kw.combined_score();
+        let mut ratio = if src_weight < 0.0001 || (self.to_larger_only && src_weight > dest_weight) {
+            return;
+        } else if self.to_larger_only {
+            1.0
+        } else {
+            (dest_weight / src_weight).clamp(0.05, 0.9) // don't let a barely-used keyword kill another keyword
+        };
+        if kw.sources.contains(Sources::KEYWORDS) {
+            ratio *= 0.4; // prefer to keep explicit keywords even if bad
+        } else if kw.sources.contains(Sources::DESCRIPTION) && !kw.sources.contains(Sources::DERIVED) {
+            ratio *= 0.9; // prefer to keep explicit keywords even if bad
+        }
+        if !dest_visible && kw.visible {
+            ratio *= 0.05; // don't take weight away that hides visible keywords
+        } else if dest_visible && !kw.visible {
+            ratio *= 0.2; // maybe a bad guess
+        }
+        let (fold, ratio) = match action {
+            SpecificsAction::Fold(_) => (true, ratio),
+            SpecificsAction::Increase(_) => (false, ratio),
+            SpecificsAction::Decrease(_) => {
+                let new_ratio = (0.9 - ratio.sqrt() * self.strength).max(0.01);
+                debug_assert!(new_ratio.is_finite());
+                #[cfg(debug_assertions)]
+                self.debug_log.push(((kw.weight() * new_ratio) - kw.weight(), new_ratio, src_word, dest_word, false));
+                kw.mul_weight(new_ratio);
+                (true, ratio * 0.1)
+            },
+        };
+        self.to_apply.entry(src_word).or_insert_with(|| (kw.weight(), Vec::new())).1.push((dest_word, ratio, fold));
+    }
+
+    #[cfg(debug_assertions)]
+    fn debug_dump(self) {
+        let sources = self.debug_log.iter().map(|&(_, _, _, s, ..)| s).collect::<HashSet<_>>();
+        let (mut debug_log, mut sinks): (Vec<_>, Vec<_>) = self.debug_log.into_iter().sorted_unstable_by(|a, b|  a.0.total_cmp(&b.0)).partition(|&(_, _, d, ..)| sources.contains(d));
+        debug_log.append(&mut sinks);
+        let mut tmp = Vec::with_capacity(debug_log.len());
+        while let Some(next) = debug_log.pop() {
+            if let Some(pos) = debug_log.iter().rposition(|x| x.2 == next.3) {
+                tmp.push(debug_log.remove(pos));
+            }
+            tmp.push(next);
+        }
+        for (to_give, ratio, dest_word, src_word, fold) in tmp.into_iter().take(50) {
+            if to_give > 0.001 {
+                debug!("specifics: {}{dest_word} {to_give:+0.2} {} {src_word} * {ratio:0.2}",
+                    if sources.contains(dest_word) { "⇅ " } else { "⛳︎" },
+                    if fold { "<=" } else { "+=" });
+            }
+        }
     }
 }
 
