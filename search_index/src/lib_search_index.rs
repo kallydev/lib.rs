@@ -397,13 +397,14 @@ impl CrateSearchIndex {
 
             let mut normalize_changed = false;
             let normalized_query = query_text.split(' ')
-                .filter(|&w| w != "OR" && w != "AND")
-                .map(|w| w.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-                .filter(|w| !w.is_empty())
-                .map(|w| {
-                    let n = self.synonyms.normalize(w, 1).0;
-                    if n != w { normalize_changed = true; }
-                    n
+                .map(|query| {
+                    if query != "OR" && query != "AND" && !query.starts_with('-') {
+                        let word = query.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+                        let norm = self.synonyms.normalize(word, 1).0;
+                        if norm != word { normalize_changed = true; }
+                        return norm;
+                    }
+                    query
                 }).join(" ");
             if normalize_changed && !dym.iter().any(|d| d == &*normalized_query) { dym.push(normalized_query.into()) }
         }
@@ -489,8 +490,11 @@ impl CrateSearchIndex {
             return Ok((false, Vec::new()));
         }
 
+        let crate_like_query = query_text.trim().split_inclusive(' ')
+            .filter(|w| !w.starts_with('-')) // TODO: use ast
+            .flat_map(|w| w.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }))
+            .collect::<SmolStr>();
         let max_dist = if query_text.len() > 8 && query_text.len() < 30 { 2 } else { 1 };
-        let crate_like_query = query_text.chars().map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' }).collect::<SmolStr>();
         let fuzzy_crate_name = FuzzyTermQuery::new(Term::from_field_text(self.crate_name_field, &crate_like_query), max_dist, true);
         let fuzzy_keyword = FuzzyTermQuery::new(Term::from_field_text(self.keywords_field, query_text), max_dist, true);
         let mut added = 0;
