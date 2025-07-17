@@ -36,6 +36,9 @@ async fn main() -> Result<(), anyhow::Error> {
         index,
     };
 
+    f.bland();
+    f.abbrevs();
+
     if true {
         f.related_compounds()?;
     }
@@ -52,6 +55,51 @@ async fn main() -> Result<(), anyhow::Error> {
 }
 
 impl SynonymsFinder<'_> {
+    fn bland(&self) {
+        let mut w = HashMap::default();
+        for (k, &n) in self.all_kw {
+            for k in k.split('-') {
+                *w.entry(k).or_insert(0) += n;
+            }
+        }
+
+        let bland = w.into_iter().filter(|&(w, n)| n > 5 && self.specifics.is_bland(w).is_none())
+            .update(|(w, n)| {
+                for suffix in ["ing", "ly", "ed", "ies", "able"] {
+                    if w.ends_with(suffix) {
+                        *n += 10;
+                        *n *= 2;
+                        break;
+                    }
+                }
+                *n = n.saturating_sub(w.len() as u32);
+            })
+            .sorted_unstable_by_key(|&(_, n)| Reverse(n))
+            .map(|(w, _)| w)
+            .take(1000);
+
+        println!("# bland");
+        for b in bland {
+            println!("{b}");
+        }
+        println!("# /bland");
+    }
+
+    fn abbrevs(&self) {
+        let mut map = HashMap::default();
+        for (kw, pop) in self.all_kw {
+            let abbr: SmolStr = kw.split('-').flat_map(|c| c.chars().next()).collect();
+            if abbr.len() > 2 && self.all_kw.contains_key(&abbr) {
+                *map.entry(abbr).or_insert_with(HashMap::default).entry(kw).or_insert(0) += 20 + pop;
+            }
+        }
+        for (abbr, expansions) in map {
+            for (e, v) in expansions.into_iter().filter(|&(_, v)| v > 70).k_largest_relaxed_by_key(3, |&(_, v)| v) {
+                self.emit(e, &abbr, (v/70).clamp(1, 5) as u8);
+            }
+        }
+    }
+
     fn related_compounds(&self) -> Result<(), anyhow::Error> {
         println!("# related_compounds");
         self.all_kw.par_iter().try_for_each(|(outer_keyword, _)| {

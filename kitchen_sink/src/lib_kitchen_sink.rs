@@ -3047,6 +3047,8 @@ impl KitchenSink {
             .chain(self.synonyms.dump_values().map(|(k, w)| (k.clone(), *w * *w)))
             .collect();
 
+        let all_bland = self.specifics.all_bland_keywords().map(SmolStr::from).collect_vec();
+
         move || {
             let (kw, extra) = rayon::join(
                 || crate_db.db_explicit_keywords(),
@@ -3062,6 +3064,15 @@ impl KitchenSink {
                 });
             for (word, weight) in specific_keywords {
                 *kw.entry(word).or_insert(0) += u32::from(weight);
+            }
+            for word in all_bland {
+                if let Some(kw) = kw.get_mut(&word) {
+                    if *kw > 100 {
+                        *kw /= 2;
+                    } else {
+                        *kw = 0;
+                    }
+                }
             }
             Ok(kw)
         }

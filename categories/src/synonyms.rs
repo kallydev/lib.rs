@@ -586,6 +586,9 @@ impl Specifics {
             SpecificsAction::Fold(SpecificsCond::new_plain(keyword))
         })
     }
+    pub fn all_bland_keywords(&self) -> impl Iterator<Item = &str> + '_ {
+        self.bland.iter().map(|s| s.as_str())
+    }
 
     #[cold]
     fn dump_lists(&self, path: &Path, borked: &mut Vec<(&str, &str)>) -> Result<(), io::Error> {

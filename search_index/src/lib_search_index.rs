@@ -665,6 +665,7 @@ impl CrateSearchIndex {
         }
         let prefix = &*smol_fmt!("{query_keyword}-");
         let suffix = &*smol_fmt!("-{query_keyword}");
+        let suffix_prefix_multiplier = if self.specifics.is_bland(query_keyword).is_some() { 4 } else { 2 };
         let mut counts: HashMap<&str, (u32, i32)> = HashMap::with_capacity_and_hasher(keyword_sets.len(), Default::default());
         for &(ref k_set, w) in keyword_sets {
             for &k in k_set {
@@ -677,13 +678,13 @@ impl CrateSearchIndex {
                         if !k_set.contains(rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
-                            n.1 += w * 2; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
+                            n.1 += w * suffix_prefix_multiplier; // having prefix/suffix keyword is a good indicator that it's a meaningful distinction rather than a synonym
                         }
                     } else if let Some(rest) = k.strip_suffix(&suffix).map(|k| self.synonyms.normalize(k, 1).0)
                         && !k_set.contains(&rest) {
                             let n = counts.entry(rest).or_default();
                             n.0 += 1;
-                            n.1 += w * 2;
+                            n.1 += w * suffix_prefix_multiplier;
                         }
                 }
             }
