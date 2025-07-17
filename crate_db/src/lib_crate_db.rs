@@ -1068,21 +1068,24 @@ impl CrateDb {
         self.with_write("precupd", |conn| {
             conn.execute("
                 UPDATE keywords
-                SET precision = f.precision
+                SET precision = CASE
+                    WHEN instr(keywords.keyword, '-') > 1 THEN f.precision * 1.2
+                    ELSE f.precision
+                END
                 FROM (
-                    SELECT (1.0+max(w))/(avg(w)*count(*)/50) as precision, id from (
-                        select sum(1.0 + ck.weight * c.relevance_weight) as w, k.id, c.slug
-                            from crate_keywords ck
-                            join categories c on c.crate_id = ck.crate_id
-                            join keywords k on k.id = ck.keyword_id
-                            and c.relevance_weight > 0.1
-                            group by ck.keyword_id, c.slug
-                             having count(*) > 2
+                    SELECT (1.0+max(w))/(avg(w)*count(*)/50) as precision, id FROM (
+                        SELECT sum(1.0 + ck.weight * c.relevance_weight) as w, k.id, c.slug
+                            FROM crate_keywords ck
+                            JOIN categories c on c.crate_id = ck.crate_id
+                            JOIN keywords k on k.id = ck.keyword_id
+                            AND c.relevance_weight > 0.1
+                            GROUP by ck.keyword_id, c.slug
+                            HAVING count(*) > 2
                         ) as inner
-                        group by inner.id
-                        having count(*) > 1
+                        GROUP BY inner.id
+                        HAVING count(*) > 1
                     ) as f
-                where keywords.id = f.id", [])?;
+                WHERE keywords.id = f.id", [])?;
             Ok(())
         })
     }
