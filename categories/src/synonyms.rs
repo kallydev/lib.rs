@@ -555,7 +555,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
 
     let mut items = items.map(|(word, op)| {
         debug_assert!(!word.is_empty(), "{k}, {op:?}");
-        let plus = match word.as_bytes()[0] {
+        let plus = match word.as_bytes().get(0).copied().unwrap_or(0) {
             x @ (b'+' | b'-') => x,
             _ => b' ',
         };
