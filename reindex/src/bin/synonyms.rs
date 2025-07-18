@@ -259,6 +259,14 @@ impl SynonymsFinder<'_> {
                 (4, k.strip_suffix("ies")),
                 (4, k.strip_suffix("ing")),
                 (4, k.strip_suffix("ed")),
+                (3, k.strip_suffix("ded")),
+                (3, k.strip_suffix("eds")),
+                (3, k.strip_suffix("able")),
+                (3, k.strip_suffix("ings")),
+                (2, k.strip_suffix("ll").and_then(|_| k.strip_suffix("l"))), // not plural just typo
+                (1, k.strip_suffix("ful")),
+                (1, k.strip_suffix("lly")),
+                (1, k.strip_suffix("ly")),
             ].into_iter().filter_map(|(s, w)| Some(s).zip(w));
             for (score, singular) in words {
                 if singular.len() > 2 {
