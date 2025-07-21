@@ -22,7 +22,7 @@ use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use triomphe::Arc;
-use util::{FxHashMap as HashMap, FxHashSet as HashSet, PushInCapacity, SmolStr};
+use util::{FxHashMap as HashMap, FxHashSet as HashSet, PushInCapacity, SmolStr, FxHashMapSeed};
 
 #[derive(Debug, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Default, PartialOrd)]
 pub struct MiniVer {
@@ -177,7 +177,7 @@ impl UnwindSafe for Index {}
 
 #[derive(Default)]
 pub struct CratesIoIndexLookup {
-    pub(crate) crates_by_lc: HashMap<SmolStr, Crate>,
+    pub(crate) crates_by_lc: FxHashMapSeed<SmolStr, Crate>,
 }
 
 impl CratesIoIndexLookup {
@@ -306,7 +306,7 @@ impl Index {
         if update {
             crates_io_index.update().map_err(|e| DepsErr::CratesIndex(Arc::new(e)))?;
         }
-        let indexed_crates: HashMap<_,_> = crates_io_index.crates_parallel()
+        let indexed_crates: FxHashMapSeed<_,_> = crates_io_index.crates_parallel()
             .filter_map(|c| {
                 debug_assert!(c.is_ok());
                 let c = c.ok()?;
