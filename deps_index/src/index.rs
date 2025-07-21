@@ -377,7 +377,7 @@ impl Index {
     /// All crates available in the crates.io index and our index
     ///
     pub fn all_crates(&self) -> Result<Vec<Origin>, DepsErr> {
-        Ok(self.git_index.crates().cloned().chain(self.crates_io_crates()?.keys().map(Origin::from_crates_io_name)).collect::<Vec<_>>())
+        Ok(self.crates_io_crates()?.keys().map(Origin::from_crates_io_name).chain(self.git_index.crates().cloned()).collect::<Vec<_>>())
     }
 
     pub fn number_of_all_crates(&self) -> Result<usize, DepsErr> {
