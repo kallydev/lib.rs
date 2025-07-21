@@ -614,7 +614,7 @@ impl KitchenSink {
             crate_clippy_db: OnceCell::new(),
             all_explicit_keywords_cache: Arc::new(OnceCell::new()),
             event_log: EventLog::new(data_path.join("event_log.db")).kontext("events")?,
-            data_path: data_path.into(),
+            data_path: { running()?; data_path.into() },
         })).await
     }
 
