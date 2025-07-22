@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::fmt::Write;
 use std::path::Path;
 use std::time::Duration;
-use util::{CowAscii, FxHashMap as HashMap, SmolStr};
+use util::{smol_fmt, CowAscii, FxHashMap as HashMap, SmolStr};
 
 type FResult<T, E = Error> = std::result::Result<T, E>;
 
@@ -291,43 +291,43 @@ impl CrateDb {
 
         if let Some(url) = package.homepage()
             && url.len() > 5 {
-                insert_keyword.add_raw(format!("url:{url}").into(), 1., false); // crates sharing homepage are likely same project
+                insert_keyword.add_raw(smol_fmt!("url:{url}"), 1., false); // crates sharing homepage are likely same project
             }
         for feat in manifest.features.keys() {
             if feat != "default" && feat != "std" && feat != "nightly" && feat != "all" {
-                insert_keyword.add_raw(format!("feature:{feat}").into(), 0.55, false);
+                insert_keyword.add_raw(smol_fmt!("feature:{feat}"), 0.45, false);
             }
         }
         if manifest.is_sys(c.source_data.has_buildrs || package.build.is_some()) {
             insert_keyword.add_raw("has:is_sys".into(), 0.01, false);
         }
         if manifest.is_proc_macro() {
-            insert_keyword.add_raw("has:proc_macro".into(), 0.3, false);
+            insert_keyword.add_raw("has:proc_macro".into(), 0.4, false);
         }
         if manifest.has_bin() {
-            insert_keyword.add_raw("has:bin".into(), 0.01, false);
+            insert_keyword.add_raw("has:bin".into(), 0.05, false);
             if manifest.has_cargo_bin() {
-                insert_keyword.add_raw("has:cargo-bin".into(), 0.2, false);
+                insert_keyword.add_raw("has:cargo-bin".into(), 0.25, false);
             }
         }
         if c.is_build {
-            insert_keyword.add_raw("has:is_build".into(), 0.01, false);
+            insert_keyword.add_raw("has:is_build".into(), 0.02, false);
         }
         if c.is_dev {
-            insert_keyword.add_raw("has:is_dev".into(), 0.01, false);
+            insert_keyword.add_raw("has:is_dev".into(), 0.02, false);
         }
         for &(dep, weight) in c.deps_stats {
-            insert_keyword.add_raw(format!("dep:{dep}").into(), weight.into(), false);
+            insert_keyword.add_raw(smol_fmt!("dep:{dep}"), weight.into(), false);
         }
         for (i, k) in c.authors.iter().filter_map(|a| a.email.as_ref().or(a.name.as_ref())).enumerate() {
-            let w: f64 = 50. / (100 + i) as f64;
-            insert_keyword.add_raw(k.into(), w, false);
+            let w: f64 = 25. / (100 + i) as f64;
+            insert_keyword.add_raw(smol_fmt!("by:{k}"), w, false);
         }
         if let Some(repo) = c.repository {
             let url = repo.canonical_git_url();
-            insert_keyword.add_raw(format!("repo:{url}").into(), 1., false); // crates in monorepo probably belong together
+            insert_keyword.add_raw(smol_fmt!("repo:{url}"), 1., false); // crates in monorepo probably belong together
             if let Some(owner) = repo.host().url_owner_name() {
-                insert_keyword.add_raw(format!("by:{owner}").into(), 1., false);
+                insert_keyword.add_raw(smol_fmt!("by:{owner}"), 0.66, false);
             }
         }
         Ok(insert_keyword)
