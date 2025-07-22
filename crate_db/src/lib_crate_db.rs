@@ -321,7 +321,7 @@ impl CrateDb {
         }
         for (i, k) in c.authors.iter().filter_map(|a| a.email.as_ref().or(a.name.as_ref())).enumerate() {
             let w: f64 = 25. / (100 + i) as f64;
-            insert_keyword.add_raw(smol_fmt!("by:{k}"), w, false);
+            insert_keyword.add_raw(if k.contains('@') && !k.contains([' ',':']) { k.into() } else { smol_fmt!("by:{k}") }, w, false);
         }
         if let Some(repo) = c.repository {
             let url = repo.canonical_git_url();
