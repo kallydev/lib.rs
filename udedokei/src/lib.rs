@@ -260,6 +260,10 @@ impl Collect {
     }
 
     fn rust_code_stats(&mut self, file_stem: &str, file_content: &str) {
+        // https://github.com/dtolnay/syn/issues/1876
+        if file_content.as_bytes().iter().copied().filter(|&b| b == b'\n').count() > 17000 {
+            return;
+        }
         match synscrape::ModuleScrape::from_file(file_stem, file_content) {
             Ok(m) => self.items.push(m),
             Err(e) => log::warn!("syn parse error: {file_stem} {e}"),
