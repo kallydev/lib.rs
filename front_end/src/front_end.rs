@@ -355,7 +355,8 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
 
 pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &[CrateAuthor]) -> Result<(), anyhow::Error> {
     let name = krate.short_name();
-    let mut line_width = 30;
+    let mut line_width = 35;
+    let line_height = 10;
 
     let mut byline = String::new();
     for owner in owners {
@@ -384,7 +385,7 @@ pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &
     let mut actual_desc;
     loop {
         actual_desc = if desc.len() > line_width * 2 {
-            limit_description_len(desc, (line_width * 3).min(90), (line_width * 4 + 10).min(100), name)
+            limit_description_len(desc, (line_width* 3).min(90), (line_width * 4 + 10).min(100), name)
         } else {
             desc.into()
         };
@@ -395,12 +396,13 @@ pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &
         }
         line_width = line_width + line_width / 2;
     }
-    let mut main_font_size = 148;
-    if name.len() > 11 {
-        main_font_size = (main_font_size as usize * 11 / name.len()) as u32;
+    let mut main_font_size = 140;
+    let main_name_width = visual_width(name);
+    if main_name_width > 11*240 {
+        main_font_size = main_font_size * 11*240 / main_name_width;
     }
 
-    let desc_font_size = (40 * 12 * 4 / (desc_lines.len() as u32 * 12 + 16)).min(48);
+    let desc_font_size = (40 * line_height * 4 / (desc_lines.len() as u32 * line_height + 16)).min(48);
 
     templates::preview_xml(out, name, &desc_lines, byline, main_font_size, desc_font_size)?;
     Ok(())
@@ -408,17 +410,10 @@ pub fn render_svg_preview(out: &mut Vec<u8>, krate: &RichCrateVersion, owners: &
 
 fn visual_wrap_lines(text: &str, line_width: usize) -> Vec<&str> {
     let word_sizes: Vec<_> = text.split_inclusive(|c: char| c.is_whitespace() || c == '-' || c == '/' || c == '_').map(|s| {
-        let visual_len = if s.trim_start().is_empty() { 0 } else { s.chars().map(|c| match c {
-            'i'|'l'|'.'|',' => 122,
-            't'|'f'|'j' => 175,
-            'm'|'w'|'…' => 444,
-            ' '|'\n' => 200,
-            _ => 240,
-        }).sum::<usize>() };
-        (visual_len, s.len())
+        (visual_width(s), s.len())
     }).collect();
-    let total_len = word_sizes.iter().map(|&(l, ..)| l).sum::<usize>();
-    let line_width = 240 * line_width;
+    let total_len = word_sizes.iter().map(|&(l, ..)| l).sum::<u32>();
+    let line_width = 240 * line_width as u32;
     if total_len < line_width {
         return vec![text];
     }
@@ -442,6 +437,16 @@ fn visual_wrap_lines(text: &str, line_width: usize) -> Vec<&str> {
         lines.push(text[bytes_start..].trim_end());
     }
     lines
+}
+
+fn visual_width(s: &str) -> u32 {
+    if s.trim_start().is_empty() { 0 } else { s.chars().map(|c| match c {
+        'i'|'l'|'.'|',' => 122,
+        't'|'f'|'j' => 175,
+        'm'|'w'|'…' => 444,
+        ' '|'\n' => 200,
+        _ => 240,
+    }).sum::<u32>() }
 }
 
 pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
