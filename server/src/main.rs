@@ -1734,7 +1734,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         let crates = state2.crates.load();
         results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
-        if !results.crates.is_empty() && !results.nothing_found_without_dym {
+        if results.crates.len() > 7 && !results.nothing_found_without_dym {
             let mut page: Vec<u8> = Vec::with_capacity(60_000);
             front_end::render_keyword_page(&mut page, &query, &results, &state2.markup)?;
             minify_html(&mut page);
