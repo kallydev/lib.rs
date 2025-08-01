@@ -285,8 +285,8 @@ impl<T: Serialize + DeserializeOwned + Clone + Send, K: Serialize + DeserializeO
             if data.writes > 0 {
                 self.expire_old(&mut data);
                 self.save_unlocked(&data)?;
-                data.data = None; // Flush mem
             }
+            data.data = None; // Flush mem
             Ok(())
         })
     }
