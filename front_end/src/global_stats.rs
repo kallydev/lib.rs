@@ -877,7 +877,7 @@ fn owner_stats(kitchen_sink: &KitchenSink, all_owners: &[CrateOwnerStat], start:
         *n = sum;
     }
     let mut hs_owner_crates = Histogram::new(owner_crates, true, &[1, 2, 3, 6, 25, 50, 75, 100, 150, 200, 1000, 2000], |n| {
-        if n > 3 { format!("≥{n}") } else { n.to_string() }
+        if n >= 3 { format!("≥{n}") } else { n.to_string() }
     });
     hs_owner_crates.buckets.iter_mut().take(4).for_each(|c| c.examples.truncate(5)); // normal amount of crates is boring
     Ok((total_owners_at_month, hs_owner_crates))
