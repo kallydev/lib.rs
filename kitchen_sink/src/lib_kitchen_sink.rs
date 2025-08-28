@@ -1214,6 +1214,7 @@ impl KitchenSink {
         })
     }
 
+    /// Gets downloads from the DB (from daily db dumps) if available, and falls back to querying the crates.io API.
     #[inline]
     pub async fn downloads_per_month(&self, origin: &Origin, denoised: bool) -> KResult<Option<usize>> {
         Ok(match origin {
@@ -1231,6 +1232,7 @@ impl KitchenSink {
         })
     }
 
+    /// Non-crates.io crates don't have downloads stats, so uses GitHub stars and watchers as a proxy
     pub async fn downloads_per_month_or_equivalent(&self, origin: &Origin) -> KResult<Option<usize>> {
         if let Some(dl) = self.downloads_per_month(origin, true).await? {
             return Ok(Some(dl));
@@ -1252,6 +1254,8 @@ impl KitchenSink {
         Ok(None)
     }
 
+    /// Data from crates.io website API, notably contains release dates unavailable elsewhere
+    /// It's version-independent, but uses the index to refresh the cache
     #[inline(never)]
     pub async fn crates_io_meta(&self, name: &str) -> KResult<CrateMetaFile> {
         debug_assert_eq!(name, name.as_ascii_lowercase());
@@ -1290,6 +1294,7 @@ impl KitchenSink {
         watch(origin.package_name_icase(), self.rich_crate_version_async_opt(origin, false, false)).map(|res| res.map(|(k, _)| k))
     }
 
+    /// Used by the validator
     pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<HashSet<Warning>>> + Send + 'a {
         watch("rcv-1a", self.rich_crate_version_async_opt(origin, false, true)).map(|res| res.map(|(_, w)| w))
     }
@@ -1300,6 +1305,8 @@ impl KitchenSink {
         watch("r-stale", self.rich_crate_version_async_opt(origin, true, false)).map(|res| res.map(|(k, _)| k))
     }
 
+    /// Pre-processed manifest and derived data
+    /// Cached when a crate is indexed
     fn rich_crate_version_data_derived(&self, origin: &Origin, allow_stale: bool) -> KResult<Option<CachedCrate>> {
         block_in_place(format_args!("derived {origin:?}"), move || {
         let origin_str = origin.to_str();
@@ -1322,15 +1329,21 @@ impl KitchenSink {
         })
     }
 
+    /// The original Cargo.toml Manifest is stored when a crate is indexed
+    /// Used by validator (to show raw unfixed data) and the /features page
     pub async fn crate_manifest(&self, origin: &Origin) -> KResult<Manifest> {
         let data = self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?;
         Ok(data.manifest)
     }
 
+    /// Impl of rich_crate_version_async
     #[inline(never)]
-    async fn rich_crate_version_async_opt(&self, origin: &Origin, allow_stale: bool, include_warnings: bool) -> KResult<(ArcRichCrateVersion, HashSet<Warning>)> {
+    async fn rich_crate_version_async_opt(
+        &self, origin: &Origin, allow_stale: bool, include_warnings: bool,
+    ) -> KResult<(ArcRichCrateVersion, HashSet<Warning>)> {
         running()?;
 
+        // warnings are needed by the validator, but they're not cached in mem
         if !include_warnings {
             if let Some(krate) = self.loaded_rich_crate_version_cache.read().get(origin) {
                 trace!("rich_crate_version_async HIT {origin:?}");
@@ -1351,6 +1364,8 @@ impl KitchenSink {
                 return Err(KitchenSinkErr::CacheExpired);
             }
 
+            // this is trouble. Newly-released/udated crate hasn't been indexed yet
+            // This process is slow, and shouldn't be getting triggered from random places
             debug!("Getting/indexing {origin:?}");
             let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
                 KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
@@ -1363,6 +1378,7 @@ impl KitchenSink {
             self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?
         };
 
+        // hacky hack
         self.refresh_crate_data(&mut data);
 
         let krate = Arc::new(RichCrateVersion::new(origin.clone(), data.manifest, data.derived));
@@ -1377,7 +1393,7 @@ impl KitchenSink {
         Ok((krate, data.warnings))
     }
 
-    // update cached data with external information that can change without reindexing
+    /// update cached data with external information that can change without reindexing
     fn refresh_crate_data(&self, data: &mut CachedCrate) {
         let package = data.manifest.package();
 
@@ -1399,11 +1415,13 @@ impl KitchenSink {
         }
     }
 
+    /// A manual list of exceptions
     fn category_and_spam_overrides(&self, crate_name: &str) -> Option<impl Iterator<Item = &str>> {
         self.category_and_spam_overrides.get(&*crate_name.as_ascii_lowercase())
             .map(|v| v.iter().map(|s| s.as_str()))
     }
 
+    /// Guess the URL for the crate
     #[inline(never)]
     pub async fn changelog_url(&self, k: &RichCrateVersion) -> Option<String> {
         let repo = k.repository()?;
@@ -1433,6 +1451,7 @@ impl KitchenSink {
         None
     }
 
+    /// It tries to get the same data out of a git repo as it'd get from a .crate package
     #[inline(never)]
     async fn crate_files_summary_from_repo(&self, origin: Origin) -> KResult<CrateFilesSummary> {
         let (repo, package) = origin.repo().ok_or_else(|| KitchenSinkErr::MangledCrateMetadata("not a git crate".into()))?;
@@ -1465,6 +1484,7 @@ impl KitchenSink {
         })).await?
     }
 
+    /// Get metadata of pre-indexed non-crates.io crate
     #[inline(never)]
     async fn rich_crate_version_from_repo(&self, origin: &Origin) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         yield_now().await;
@@ -1485,6 +1505,7 @@ impl KitchenSink {
     }
 
     /// Skips rust-toolchain and .cargo dir
+    /// Kinda dodgy and dangerous. Used by the Clippy builder.
     pub async fn decompress_crate_tarball(&self, name: &str, ver: &str, dest_dir: &Path) -> Result<(), KitchenSinkErr> {
         let tarball = self.download_crate_tarball(name, ver).await?;
         let (_g, stop) = Stop::new();
@@ -1501,10 +1522,12 @@ impl KitchenSink {
         .map_err(KitchenSinkErr::from)).await?
     }
 
+    /// for crates.io only
     pub async fn download_crate_tarball(&self, name: &str, ver: &str) -> Result<Vec<u8>, KitchenSinkErr> {
         timeout("tarball fetch", 16, self.crates_io.crate_data(name, ver).map_err(KitchenSinkErr::from)).await
     }
 
+    /// Scan the tarball, count lines of code, find readme, manifest, etc.
     pub async fn crate_files_summary_from_crates_io_tarball(&self, name: &str, ver: &str) -> Result<CrateFilesSummary, KitchenSinkErr> {
         let tarball = self.download_crate_tarball(name, ver).await?;
         let (_g, stop) = Stop::new();
@@ -1523,8 +1546,11 @@ impl KitchenSink {
         .map_err(KitchenSinkErr::from)).await?
     }
 
+    /// Used by reindexing
     #[inline(never)]
-    async fn rich_crate_version_data_from_crates_io(&self, name: &str, ver: &str, is_yanked: bool) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
+    async fn rich_crate_version_data_from_crates_io(
+        &self, name: &str, ver: &str, is_yanked: bool,
+    ) -> KResult<(CrateVersionSourceData, Manifest, Warnings)> {
         debug!("Building whole crate {name}/{ver}");
         if ver.is_empty() {
             return Err(KitchenSinkErr::NoVersions(name.into()).kontext("Unexpectedly empty verison"));
@@ -1583,6 +1609,8 @@ impl KitchenSink {
 
         // See if we've indexed the repo and know where the crate is
         if package.repository().is_none() {
+            // this is quite speculative, and depends on repo indexing already being already done (async),
+            // but that's catch22 except monorepos
             let owners = self.crate_owners(&origin, CrateOwners::Strict).await?;
             for login in owners.iter().filter_map(|o| o.github_login()) {
                 let login = SmolStr::from(login);
@@ -1608,6 +1636,7 @@ impl KitchenSink {
             }
             // readmes in form of readme="../foo.md" are lost in packaging,
             // and the only copy exists in crates.io own api
+            // TODO: relative paths in readmes are fragile. Ensure this works with path-in-repo
             watch("readme", self.add_readme_from_crates_io(&mut files, name, ver)).await;
             let has_readme = files.readme.is_some();
             if !has_readme {
@@ -1636,7 +1665,7 @@ impl KitchenSink {
         watch("data-common", self.rich_crate_version_data_common(origin, files, is_yanked, warnings)).await
     }
 
-    ///// Fixing and faking the data
+    /// Fixing and faking the data; both crates-io and git crates
     #[inline(never)]
     async fn rich_crate_version_data_common(
         &self, origin: Origin, mut files: CrateFilesSummary, is_yanked: bool, mut warnings: Warnings,
@@ -1719,7 +1748,7 @@ impl KitchenSink {
 
         let mut github_keywords = None;
         // Guess keywords if none were specified
-        // TODO: also ignore useless keywords that are unique db-wide
+        // These are sometimes very off-topic in monorepos (when a helper crate is different from the main one)
         if github_topics.is_none() {
             if let Some(repo) = maybe_repo.as_ref() {
                 if let Repo::GitHub(gh) = repo.host() {
@@ -1750,6 +1779,7 @@ impl KitchenSink {
         let canonical_http_url_sha1_broken = match &maybe_repo {
             Some(repo) => {
                 let path_in_repo = files.path_in_repo.as_deref().unwrap_or_default();
+                // TODO: not all repo hosts support HTTP check
                 let url = repo.canonical_http_url_sha1(path_in_repo, files.vcs_info_git_sha1);
                 let result = self.check_url_is_valid(&url, false).await;
                 if !result {
