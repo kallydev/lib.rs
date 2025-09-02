@@ -382,24 +382,22 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
 
 #[inline(never)]
 fn index_downloads(crates: &CratesMap, versions: &VersionsMap, downloads: &VersionDownloads, ksink: &KitchenSink) {
-    for (crate_id, name) in crates {
+    crates.par_iter().for_each(|(crate_id, name)| {
         if let Some(vers) = versions.get(crate_id) {
-            let data = vers
-                .iter()
+            let data = vers.iter()
                 .filter_map(|version| {
                     if let Some(d) = downloads.get(&version.id) {
                         return Some((version.num.as_str(), d.as_slice()));
                     }
                     None
-                })
-                .collect();
-            if let Err(e) = ksink.index_crate_downloads(name, &data) {
+                });
+            if let Err(e) = ksink.index_crate_downloads(name, data) {
                 eprintln!("Can't index downloads for {name}: {e}");
             }
         } else {
             eprintln!("Bad crate? {crate_id} {name}");
         }
-    }
+    });
     ksink.post_index_crate_downloads();
 }
 

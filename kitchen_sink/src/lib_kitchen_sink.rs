@@ -2927,11 +2927,11 @@ impl KitchenSink {
         let _ = self.yearly.recalc_current_year().inspect_err(|e| error!("index: {}", ErrDump(e)));
     }
 
-    #[inline(never)]
-    pub fn index_crate_downloads(&self, crates_io_name: &str, by_ver: &HashMap<&str, &[(NaiveDate, u32, bool)]>) -> KResult<()> {
+    #[inline]
+    pub fn index_crate_downloads<'a>(&self, crates_io_name: &str, by_ver: impl Iterator<Item = (&'a str, &'a [(NaiveDate, u32, bool)])>) -> KResult<()> {
         running()?;
         let mut year_data = HashMap::default();
-        for (&version, &date_dls) in by_ver {
+        for (version, date_dls) in by_ver {
             let version = match MiniVer::try_from(version) {
                 Ok(v) => v,
                 Err(e) => {
