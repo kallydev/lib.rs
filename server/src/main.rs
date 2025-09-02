@@ -1360,7 +1360,7 @@ fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn 
 
 async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state: &AServerState = req.app_data().expect("appdata");
-    let mut cache_time = 6 * 3600;
+    let mut cache_time = 8 * 3600;
     Ok(serve_page(Some(&req),
         with_file_cache(state, "_stats_.html", cache_time, true, {
             let state = state.clone();
@@ -1372,7 +1372,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 front_end::render_global_stats(&mut page, &crates, &state.markup, &rend).await?;
                 minify_html(&mut page);
                 if rend.is_incomplete() {
-                    cache_time /= 15;
+                    cache_time /= 25;
                 }
                 Ok::<_, anyhow::Error>(Rendered {
                     page: Page::Html(StatusCode::OK, page),
@@ -1399,24 +1399,25 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
         let now = SystemTime::now();
         let cache_time = u64::from(cache_time); // TODO: read it from the cache file
         // rebuild in debug always
-        let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 20 + 5));
-        let is_acceptable = allow_stale || (modified > (now - Duration::from_secs(3600 * 24 * 7 + cache_time * 8)));
+        let is_fresh = !cfg!(debug_assertions) && modified > (now - Duration::from_secs(cache_time / 15 + 5));
+        let is_stale = modified > (now - Duration::from_secs(600 + cache_time * 2));
+        let is_acceptable = allow_stale || modified > (now - Duration::from_secs(3600 * 24 * 7 + cache_time * 6));
+        let should_bg_refresh = is_stale || !is_acceptable || (!is_fresh && !allow_stale);
 
         let age_secs = now.duration_since(modified).ok().map_or(0, |age| age.as_secs());
-
         if let Ok(page) = CachedPage::get_cached_page(&cache_file, is_acceptable) {
             let cache_time_remaining = cache_time.saturating_sub(age_secs);
 
             debug!("Using cached page {} {}s fresh={:?} acc={:?} bot={allow_stale}", cache_file.display(), cache_time_remaining, is_fresh, is_acceptable);
 
-            if !is_fresh && !allow_stale && !stopped() {
+            if should_bg_refresh && !stopped() {
                 let _ = background_refresh(state.clone(), cache_file, generate, purge);
             }
             let body = page.html.into_owned();
             return Ok(Rendered {
                 enc: page.content_encoding,
                 page: Page::Html(StatusCode::OK, body),
-                cache_time: if is_fresh { cache_time_remaining } else { cache_time_remaining / 4 }.max(2) as u32,
+                cache_time: if is_fresh && !should_bg_refresh { cache_time_remaining } else { cache_time_remaining / 4 }.max(2) as u32,
                 cache: if is_acceptable { Cache::Normal } else { Cache::Refresh }, // TODO: preserve cdn state?
                 last_modified: page.last_modified,
             });
