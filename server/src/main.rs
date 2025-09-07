@@ -715,7 +715,7 @@ async fn handle_redirect(req: HttpRequest) -> HttpResponse {
     let mut rest = urlencoding::encode(inf.query("rest"));
     if let Cow::Owned(_) = rest {
         // match_info() performs partial decoding, which is annoying
-        rest = rest.replace("%25", "%").into();
+        rest = rest.replace("%252F", "/").replace("%25", "%").into();
     }
     HttpResponse::PermanentRedirect().insert_header((header::LOCATION, format!("https://lib.rs/{rest}"))).finish()
 }
