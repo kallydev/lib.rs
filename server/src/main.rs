@@ -256,16 +256,17 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                 .guard(actix_web::guard::Header("host", "crates.rs"))
                 .guard(fn_guard(|ctx| !ctx.head().uri.path().contains('.')))
                 .to(handle_crates_rs_redir))
-            .route("/", web::get().to(handle_home))
+            .route("/", web::route().to(handle_home))
             .route("/search", web::get().to(handle_search))
             .route("/game-engines", web::get().to(handle_game_redirect))
-            .route("//", web::get().to(handle_search)) // odd dir listing?
+            .route("//", web::route().to(handle_search)) // odd dir listing?
             .route("/index", web::get().to(handle_search)) // old crates.rs/index url
-            .route("/categories/{rest:.*}", web::get().to(handle_redirect))
+            .route("/categories/{rest:.*}", web::get().to(handle_redirect_to_root))
+            .route("/r/{rest:.*}", web::route().to(handle_redirect_to_root))
             .route("/new", web::get().to(handle_new_trending))
             .route("/stats", web::get().to(handle_global_stats))
             .route("/keywords/{keyword}", web::get().to(handle_keyword))
-            .route("/crates/{crate}", web::get().to(handle_crate))
+            .route("/crates/{crate}", web::route().to(handle_crate))
             .route("/crates/{crate}/features", web::get().to(handle_crate_features))
             .route("/crates/{crate}/versions", web::get().to(handle_crate_all_versions))
             .route("/crates/{crate}/source", web::get().to(handle_crate_source_redirect))
