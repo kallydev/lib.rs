@@ -7,6 +7,7 @@ use rusqlite::*;
 use semver::Version as SemVer;
 use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
+use std::num::Saturating;
 use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::Path;
 use std::sync::LazyLock as Lazy;
@@ -707,7 +708,7 @@ impl ClippyDb {
         rows.collect()
     }
 
-    pub fn set(&self, origin: &Origin, ver: &SemVer, warnings: &HashMap<String, (String, u16)>, errors: &HashMap<String, (String, u16)>) -> Result<()> {
+    pub fn set(&self, origin: &Origin, ver: &SemVer, warnings: &HashMap<String, (String, Saturating<u16>)>, errors: &HashMap<String, (String, Saturating<u16>)>) -> Result<()> {
         let origin_str = origin.to_str();
         let ver_str = ver.to_string();
         let conn = &mut *self.conn.lock();
@@ -726,7 +727,7 @@ impl ClippyDb {
             let id: i64 = get_id.query_row([&origin_str], |row| row.get(0))?;
             clean.execute([id])?;
             for (code, (msg, count)) in warnings.iter().chain(errors) {
-                ins.execute((id, *count, code, msg))?;
+                ins.execute((id, count.0, code, msg))?;
             }
         }
         tx.commit()?;

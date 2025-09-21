@@ -893,6 +893,7 @@ const CLIPPY_SCORE_GROUPS: [&[&str]; 4] = [
         "missing_debug_implementations",
         "use_debug",
         "error_impl_error",
+        "negative_feature_names no_std",
         "missing_assert_message",
         "pattern_type_mismatch",
         "incompatible_msrv",

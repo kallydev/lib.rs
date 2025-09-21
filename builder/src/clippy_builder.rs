@@ -1,3 +1,4 @@
+use crate::RustcMinorVersion;
 use anyhow::Context;
 use cargo_toml::Inheritable;
 use crate::batch::{Batch, CrateToRun};
@@ -17,6 +18,7 @@ use rand::SeedableRng;
 use rand::seq::SliceRandom;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Entry;
+use std::num::Saturating;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -145,11 +147,11 @@ const JOB_REL_DIR: &str = "lib.rs/crates";
 
 #[derive(Debug, Default)]
 struct ClippyResults {
-    built_rustc: Option<u16>,
+    built_rustc: Option<RustcMinorVersion>,
     ran_build_script: bool,
     edition: Option<u16>,
-    warnings: HashMap<String, (String, u16)>,
-    errors: HashMap<String, (String, u16)>,
+    warnings: HashMap<String, (String, Saturating<u16>)>,
+    errors: HashMap<String, (String, Saturating<u16>)>,
 }
 
 struct BatchOptions<'a> {
@@ -176,7 +178,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
         let (send, recv) = crossbeam_channel::bounded(10);
 
         let collect_thread = s.spawn(move || -> anyhow::Result<()> {
-            let mut rustc_version = None::<u16>;
+            let mut rustc_version = None::<RustcMinorVersion>;
             for line in recv {
                 match line {
                     Line::StdOut(line) => {
@@ -273,7 +275,7 @@ async fn build_batch(batch: &[CrateToRun], alread_built_versions: &HashMap<SmolS
     Ok(by_crate)
 }
 
-fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin, SemVer), ClippyResults>, rustc_version: Option<u16>) -> Result<(), anyhow::Error> {
+fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin, SemVer), ClippyResults>, rustc_version: Option<RustcMinorVersion>) -> Result<(), anyhow::Error> {
     let message_is_error = msg.message.as_ref().is_some_and(|m| m.level == "error" || m.level == "failure-note");
     let log_level = if message_is_error { log::Level::Info } else { log::Level::Debug };
     if msg.reason.as_deref() == Some("build-finished") && msg.package_id.is_none() {
@@ -315,11 +317,11 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
                     match dst.entry(code) {
                         Entry::Occupied(mut e) => {
                             let v = e.get_mut();
-                            v.1 = v.1.saturating_add(1);
+                            v.1 += 1;
                         },
                         Entry::Vacant(e) => {
                             log::log!(log_level, "new msg: '{message_text}' {:?}", msg.package_id);
-                            e.insert((message_text, 1));
+                            e.insert((message_text, Saturating(1u16)));
                         },
                     }
                 } else if message_is_error {
@@ -341,7 +343,7 @@ fn collect_messages(mut msg: CompilerMessage, by_crate_ref: &mut HashMap<(Origin
     Ok(())
 }
 
-fn edition_incompatible_rustc(ed: u16) -> Option<u16> {
+fn edition_incompatible_rustc(ed: u16) -> Option<RustcMinorVersion> {
     match ed {
         2018 => Some(30),
         2021 => Some(55),
@@ -360,6 +362,11 @@ fn deaggregate_compiler_message(origin: &Origin, mut code: String, mut message: 
                 code.push(' ');
                 code.push_str(ty);
                 message.clear();
+            }
+        },
+        "negative_feature_names" => {
+            if message.contains("no_std") || message.contains("no-std") {
+                code.push_str("no_std");
             }
         },
         "trivial_casts" => {
@@ -686,7 +693,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
                         if !redone.contains_key(key) {
                             self.borked.insert(c.krate.name().into());
                             error!("https://lib.rs/crates/{} is not visible in results", c.krate.name());
-                            let fatal = [("lib.rs builder".into(), ("ignored?".into(), 1))].into_iter().collect();
+                            let fatal = [("lib.rs builder".into(), ("ignored?".into(), Saturating(1)))].into_iter().collect();
                             clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                         }
                         results_by_crate.extend(redone); // maybe this build also fixed other missing builds
@@ -695,7 +702,7 @@ async fn start_build(&mut self, docker: &Docker, jobs_dir: &PathBuf, crates: &Ki
                         running()?;
                         self.borked.insert(c.krate.name().into());
                         error!("https://lib.rs/crates/{} can't be built, marking as done anyway: {e}", c.krate.name());
-                        let fatal = [("lib.rs builder".into(), (e.to_string(), 1))].into_iter().collect();
+                        let fatal = [("lib.rs builder".into(), (e.to_string(), Saturating(1)))].into_iter().collect();
                         clippy_db.set(c.krate.origin(), &c.version, &Default::default(), &fatal).context("DB write failed")?;
                     }
                 }
@@ -748,7 +755,7 @@ fn save_batch_results(by_crate: &HashMap<(Origin, SemVer), ClippyResults>, clipp
         }
         for (rustc_version, msg) in res.warnings.iter().chain(res.errors.iter())
             .filter_map(|(code, (msg, _))| Some((code.strip_prefix("clippy::incompatible_msrv ")?, msg)))
-            .filter_map(|(ver, msg)| Some((ver.parse::<u16>().inspect_err(|e| error!("msrv {e}")).ok()?, msg))) {
+            .filter_map(|(ver, msg)| Some((ver.parse::<RustcMinorVersion>().inspect_err(|e| error!("msrv {e}")).ok()?, msg))) {
             compat.push(SetCompatMulti {
                 origin,
                 ver,
