@@ -358,9 +358,9 @@ fn filter_download_spam(crates: &CratesMap, versions_by_crate: &VersionsMap, dow
 
             for version_id in crate_vers.iter().map(|row| row.id) {
                 if let Some(dl) = downloads.get_mut(&version_id) {
-                    let before = dl.iter().filter(|(day, _, _)| (*day >= min_date && *day < start) )
+                    let before = dl.iter().filter(|(day, _, _)| *day >= min_date && *day < start)
                         .map(|&(_, dl, _)| dl).max().unwrap_or(0);
-                    let after = dl.iter().filter(|(day, _, _)| (*day <= max_date && *day > end) )
+                    let after = dl.iter().filter(|(day, _, _)| *day <= max_date && *day > end)
                         .map(|&(_, dl, _)| dl).max().unwrap_or(before * 5 / 4);
                     let max_dl = headroom + before.max(after);
                     let expected = u32::midpoint(before, after);
