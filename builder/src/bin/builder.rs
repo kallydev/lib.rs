@@ -33,10 +33,10 @@ use std::time::Duration;
 use std::time::Instant;
 use util::pick_top_n_unstable_by;
 
-const CONCURRENCY: u8 = 8; // builds in parallel
+const CONCURRENCY: u8 = 2; // builds in parallel
 
-const MAX_OLD_VERSIONS: usize = 3;
-const MAX_TARBALL_CHECKS: usize = 1;
+const MAX_OLD_VERSIONS: usize = 7;
+const MAX_TARBALL_CHECKS: usize = 2;
 
 const DOCKERFILE_DEFAULT_RUSTC: RustcMinorVersion = 80;
 const DOCKERFILE_PRELUDE: &str = r#"
@@ -48,21 +48,21 @@ RUN rustup set profile minimal
 pub(crate) const TEMP_JUNK_DIR: &str = "/var/tmp/crates_env";
 
 const RUST_VERSIONS: &[RustcMinorVersion] = &[
-    31,
-    41,
-    51,
-    56,
-    63,
-    66,
-    70,
-    73,
-    75,
-    77,
-    79,
-    82,
-    84,
-    85,
-    87,
+    31+2,
+    41+2,
+    51+2,
+    56+2,
+    63+2,
+    66+2,
+    70+2,
+    73+2,
+    75+2,
+    77+2,
+    79+2,
+    82+2,
+    84+2,
+    85+2,
+    87+2,
 ];
 
 struct ToCheck {
@@ -645,7 +645,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"
             export CARGO_TARGET_DIR=/home/rustyuser/target/$rustver;
             {{
                 echo >"$stdoutfile" "CHECKING $rustver $crate_name $libver"
-                RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +"$rustver" -Zno-index-update -Zmsrv-policy generate-lockfile || true
+                RUSTC_BOOTSTRAP=1 CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS=fallback cargo +"$rustver" -Zno-index-update generate-lockfile || true
                 RUSTC_BOOTSTRAP=1 timeout 20 cargo +nightly -Z no-index-update fetch || CARGO_NET_GIT_FETCH_WITH_CLI=true timeout 60 cargo +"$rustver" fetch --color=always -vv;
                 RUSTC_BOOTSTRAP=1 timeout 90 nice cargo +$rustver {check_command} -j3 {keep_going_flag} --locked --message-format=json >>"$stdoutfile" 2>"$stderrfile";
             }} || {{
