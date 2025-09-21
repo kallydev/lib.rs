@@ -9,6 +9,7 @@ use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use std::cmp::{Ordering, Reverse};
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, pick_top_n_unstable_by, sort_top_n_unstable_by};
+use util::FloatCmp;
 
 pub(crate) struct OwnedCrate {
     pub(crate) krate: ArcRichCrateVersion,
@@ -136,7 +137,7 @@ impl<'a> AuthorPage<'a> {
         let mut keywords: Vec<_> = keywords.into_iter().collect();
         if !keywords.is_empty() {
             let num_keywords = (1 + founder_total / 2 + member_total / 3).clamp(2, 7);
-            let cmp = |a: &(&str, f32), b: &(&str, f32)| b.1.total_cmp(&a.1).then_with(move || a.0.cmp(b.0));
+            let cmp = |a: &(&str, f32), b: &(&str, f32)| b.1.fcmp(a.1).then_with(move || a.0.cmp(b.0));
             sort_top_n_unstable_by(&mut keywords, num_keywords * 2, cmp);
 
             if keywords.len() > num_keywords {
@@ -159,7 +160,7 @@ impl<'a> AuthorPage<'a> {
         let keywords: Vec<_> = keywords.into_iter().map(|(k, _)| k.into()).collect();
 
         let mut collab: Vec<_> = collab.into_values().take(200).collect();
-        collab.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        collab.sort_unstable_by(|a, b| b.0.fcmp(a.0));
         let collab: Vec<_> = collab.into_iter().take(100).map(|(_, login, _, krate)| (login.into(), krate.into())).collect();
 
         let blocklist_reason = kitchen_sink.crates_io_login_on_blocklist(&aut.github.login, Some(aut.github.id));

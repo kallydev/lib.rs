@@ -135,6 +135,7 @@ use triomphe::Arc;
 use util::SmolStr;
 use util::crate_name_fuzzy_eq;
 use util::error::ErrDump;
+use util::FloatCmp;
 
 pub type ArcRichCrateVersion = Arc<RichCrateVersion>;
 
@@ -759,7 +760,7 @@ impl KitchenSink {
                 *score *= growth_smoothed * t.growth.min(1.05).powi(3) * t.external_usage * t.former_glory;
             }
         }
-        top.sort_unstable_by(|a, b| b.1.total_cmp(&a.1));
+        top.sort_unstable_by(|a, b| b.1.fcmp(a.1));
 
         watch("tr-dupe", self.knock_duplicates(&mut top, rend.deadline.into(), rend)).await;
         top.truncate(top_n);
@@ -2610,7 +2611,7 @@ impl KitchenSink {
         }
 
         let mut scored: Vec<(&Origin, f32)> = scored.into_iter().collect();
-        pick_top_n_unstable_by(&mut scored, 25, |a, b| b.1.total_cmp(&a.1));
+        pick_top_n_unstable_by(&mut scored, 25, |a, b| b.1.fcmp(a.1));
 
         // -1 drops crates from single source
         let best_ranking = scored.get(0).map(|&(_, score)| score - 1.).unwrap_or(0.);
@@ -2694,11 +2695,11 @@ impl KitchenSink {
                 .take(30));
         }
         // Kill crates like serde_macros that is dead
-        let best_ranking = candidates.iter().map(|&(_, _, ranking)| ranking).max_by(|a, b| a.total_cmp(b)).unwrap_or(0.);
+        let best_ranking = candidates.iter().map(|&(_, _, ranking)| ranking).max_by(|&a, &b| a.fcmp(b)).unwrap_or(0.);
         let cut_off = (0.2f32).min(best_ranking / 3.);
         candidates.retain(|&(_, _, ranking)| ranking >= cut_off);
 
-        pick_top_n_unstable_by(&mut candidates, 20, |a, b| b.1.total_cmp(&a.1)); // needs stable sort to preserve original ranking
+        pick_top_n_unstable_by(&mut candidates, 20, |a, b| b.1.fcmp(a.1)); // needs stable sort to preserve original ranking
 
         let origins: Vec<_> = repo_crates.into_iter().map(|o| (o,1.))
             .chain(candidates.into_iter().map(|(a,_,c)| (a,c))).collect();
@@ -2722,7 +2723,7 @@ impl KitchenSink {
             .take(15)
             .collect::<Vec<_>>()
             .await;
-        tmp.sort_unstable_by(|a,b| b.1.total_cmp(&a.1));
+        tmp.sort_unstable_by(|a,b| b.1.fcmp(a.1));
         tmp.into_iter().map(|(k,_)| k).collect()
     }
 
@@ -4538,11 +4539,11 @@ impl KitchenSink {
             });
         }
 
-        authors.sort_unstable_by(|a, b| b.contribution.total_cmp(&a.contribution));
+        authors.sort_unstable_by(|a, b| b.contribution.fcmp(a.contribution));
 
         let max_author_contribution = authors.iter()
             .map(|a| if a.owner || a.nth_author.is_some() { a.contribution } else { 0. })
-            .max_by(|a, b| a.total_cmp(b))
+            .max_by(|&a, &b| a.fcmp(b))
             .unwrap_or(0.);
         let big_contribution = if max_author_contribution < 50. { 200. } else { max_author_contribution * 0.66 };
 
@@ -4567,7 +4568,7 @@ impl KitchenSink {
                 let o = if a.owner { if a.not_a_person { 10. } else { 200. } } else { 1. };
                 o * (a.contribution + 10.) / (1 + a.nth_author.unwrap_or(99)) as f64
             }
-            score(b).total_cmp(&score(a))
+            score(b).fcmp(score(a))
         });
         authors_or_owners.extend(team_authors);
 
@@ -4900,7 +4901,7 @@ impl KitchenSink {
 
                         out.push((Origin::from_str(k), users, adjusted));
                         if out.len() == out.capacity() {
-                            pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.total_cmp(&a.2));
+                            pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.fcmp(a.2));
                             let last = out.last().unwrap();
                             min_users = last.1;
                             min_users_adjusted = last.2;
@@ -4916,7 +4917,7 @@ impl KitchenSink {
             for (origin, _, popularity) in &mut out {
                 *popularity *= self.downloads_per_month_from_history(origin, now, true).unwrap_or_default().unwrap_or(0) as f64;
             }
-            pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.total_cmp(&a.2));
+            pick_top_n_unstable_by(&mut out, limit, |a, b| b.2.fcmp(a.2));
             Ok(out.into_iter().map(|(o, _, p)| (o, p)).collect())
         })
     }
@@ -5522,7 +5523,7 @@ impl KitchenSink {
                 };
                 Some((score, i))
             }).collect();
-            pick_top_n_unstable_by(&mut issues, 1000, |a, b| b.0.total_cmp(&a.0));
+            pick_top_n_unstable_by(&mut issues, 1000, |a, b| b.0.fcmp(a.0));
 
             // "clippy::multiple_crate_versions $name" causes too much dupes
             let mut groupmax = HashMap::<SmolStr, u32>::with_capacity_and_hasher(issues.len(), Default::default());

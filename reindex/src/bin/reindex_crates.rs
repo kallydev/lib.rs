@@ -29,6 +29,7 @@ use tokio::sync::mpsc;
 use triomphe::Arc;
 use udedokei::LanguageExt;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, pick_top_n_unstable_by};
+use util::FloatCmp;
 
 struct Reindexer {
     crates: KitchenSink,
@@ -660,7 +661,7 @@ fn clippy_fail_score(kitchen_sink: &KitchenSink, origin: &Origin) -> f32 {
     // if there are serious issues, let them all add up
     let max_items = 1 + (max_score * 3.).ceil() as usize;
 
-    pick_top_n_unstable_by(&mut issues, max_items, |a, b| b.total_cmp(a));
+    pick_top_n_unstable_by(&mut issues, max_items, |&a, &b| b.fcmp(a));
     let sum = issues.into_iter().sum::<f32>();
 
     if sum > 10. {

@@ -16,6 +16,7 @@ use std::cmp::Reverse;
 use std::time::{Duration, Instant};
 use tokio::time::timeout_at;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, pick_top_n_unstable_by};
+use util::FloatCmp;
 
 /// For `maintainer_dashboard.rs.html`
 pub(crate) struct MaintainerDashboard<'a> {
@@ -79,7 +80,7 @@ impl<'a> MaintainerDashboard<'a> {
         }
 
         if make_common_groups {
-            warnings.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            warnings.sort_unstable_by(|a, b| b.0.fcmp(a.0));
             if warnings.len() >= 20 {
                 // don't merge junk with top crates
                 let half = warnings.len() / 2;
@@ -106,7 +107,7 @@ impl<'a> MaintainerDashboard<'a> {
             });
         }
 
-        warnings.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+        warnings.sort_unstable_by(|a, b| b.0.fcmp(a.0));
         let split_point = warnings.len() / 8;
         let (top, rest) = warnings.split_at_mut(split_point);
         sort_by_severity(top);

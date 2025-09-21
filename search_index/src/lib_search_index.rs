@@ -17,6 +17,7 @@ use tantivy::schema::{TantivyDocument as Document, Term, TextFieldIndexing, Text
 use tantivy::tokenizer::{SimpleTokenizer, TextAnalyzer, Token, TokenStream, Tokenizer};
 use tantivy::{Index, IndexWriter, SegmentReader, TantivyError};
 use util::{CowAscii, SmolStr, crate_name_fuzzy_eq, pick_top_n_unstable_by, smol_fmt, sort_top_n_unstable_by};
+use util::FloatCmp;
 
 mod stemmer;
 
@@ -448,7 +449,7 @@ impl CrateSearchIndex {
             // but don't repeat terms from the query
             .filter(|&(_, (n, _))| n >= 1 && n < too_obvious)
             .map(|(k, (_, v))| (k, v)).collect();
-        pick_top_n_unstable_by(&mut counts, 30, |a, b| b.1.total_cmp(&a.1));
+        pick_top_n_unstable_by(&mut counts, 30, |a, b| b.1.fcmp(a.1));
 
         // it's boring to have "foo", "bar", "foo-bar"
         let top_single_words = counts.iter().take(8.min(counts.len()/2))
@@ -524,7 +525,7 @@ impl CrateSearchIndex {
                 dym_scores.push((score / f32::from(dist), word));
             }
         }
-        pick_top_n_unstable_by(&mut dym_scores, 3, |a, b| b.0.total_cmp(&a.0));
+        pick_top_n_unstable_by(&mut dym_scores, 3, |a, b| b.0.fcmp(a.0));
 
         Ok((added > 0, dym_scores.into_iter().map(|(_, w)| w.into_inner().into()).collect()))
     }
@@ -776,12 +777,12 @@ fn move_representative_crates_to_top(dividing_keywords: &[SmolStr], mut docs: Ve
     sort_top_n_unstable_by(&mut top_crates, 3, |a, b| {
         let a_score = (1. + a.score) * (if a.exact_match && a.crate_base_score > 0.4 { 0.6 } else { 0.4 } + a.crate_base_score.min(0.7)) * ((a.monthly_downloads + 15_000) as f32).sqrt();
         let b_score = (1. + b.score) * (if b.exact_match && b.crate_base_score > 0.4 { 0.6 } else { 0.4 } + b.crate_base_score.min(0.7)) * ((b.monthly_downloads + 15_000) as f32).sqrt();
-        b_score.total_cmp(&a_score)
+        b_score.fcmp(a_score)
     });
     let mixed_score = |a: &CrateFound, b: &CrateFound| {
         let a_score = (0.3 + a.score) * a.crate_base_score * ((a.monthly_downloads + 25_000) as f32).log2();
         let b_score = (0.3 + b.score) * b.crate_base_score * ((b.monthly_downloads + 25_000) as f32).log2();
-        b_score.total_cmp(&a_score)
+        b_score.fcmp(a_score)
     };
     // sometimes 1st most popular result is pretty bad, and is just an irrelevant popularity outlier
     top_crates[..3].sort_unstable_by(mixed_score);
@@ -817,7 +818,7 @@ fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: 
 
     // relevance required for #1 spot
     let (max_relevance, top_4_relevance_score) = if query_type == QueryType::Relevance {
-        sort_top_n_unstable_by(&mut *docs, 4, |a,b| b.relevance_score.total_cmp(&a.relevance_score));
+        sort_top_n_unstable_by(&mut *docs, 4, |a,b| b.relevance_score.fcmp(a.relevance_score));
         (docs[0].relevance_score, docs[3.min(docs.len()-1)].relevance_score)
     } else { (0., 0.) };
 
@@ -864,7 +865,7 @@ fn assign_doc_score(docs: &mut [CrateFound], query_type: QueryType, query_text: 
 
 fn sort_results_and_discard_irrelevant(docs: &mut Vec<CrateFound>) {
     // re-sort using our base score
-    docs.sort_unstable_by(|a, b| b.score.total_cmp(&a.score));
+    docs.sort_unstable_by(|a, b| b.score.fcmp(a.score));
 
     // throw away yanked and spammy crates, unless there nothing else to show
     if docs.len() > 3 {

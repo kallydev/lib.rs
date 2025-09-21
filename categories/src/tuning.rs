@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::collections::hash_map::Entry;
 use std::sync::LazyLock;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, sort_top_n_unstable_by};
+use util::FloatCmp;
 
 /// If one is present, adjust score of a category
 ///
@@ -2688,7 +2689,7 @@ pub(crate) static KEYWORD_CATEGORIES: &[(Cond, &[(&str, f64, f64)])] = &[
         })
         .map(|(k, v)| ((v / normalize).min(1.), k))
         .collect();
-    sort_top_n_unstable_by(&mut res, 5, |a, b| b.0.total_cmp(&a.0));
+    sort_top_n_unstable_by(&mut res, 5, |a, b| b.0.fcmp(a.0));
 
     // don't want cryptocurrencies to spill to other places
     let max_num_categories = if res.first().is_some_and(|(_, slug)| &**slug == "cryptography::cryptocurrencies") {1}

@@ -2,6 +2,7 @@ use rand::RngCore;
 pub use smartstring::alias::String as SmolStr;
 
 use std::hash::{BuildHasher, BuildHasherDefault};
+use std::cmp::Ordering;
 pub type FxBuildHasher = BuildHasherDefault<FxHasher>;
 pub use rustc_hash::{FxHasher, FxSeededState};
 pub type FxHashMap<K, V> = std::collections::HashMap<K, V, FxBuildHasher>;
@@ -100,24 +101,59 @@ pub fn pick_top_n_unstable_hash<T>(hash: impl IntoIterator<Item = (T, f32)>, top
             out.push((v, k));
         }
     }
-    pick_top_n_unstable_by(&mut out, top_n_count, |a, b| b.0.total_cmp(&a.0));
+    pick_top_n_unstable_by(&mut out, top_n_count, |a, b| b.0.fcmp(a.0));
     out
 }
 
 /// Truncates
 #[inline(always)]
-pub fn pick_top_n_unstable_by<T>(vec: &mut Vec<T>, top_n_count: usize, cmp: impl Fn(&T, &T) -> std::cmp::Ordering) {
+pub fn pick_top_n_unstable_by<T>(vec: &mut Vec<T>, top_n_count: usize, cmp: impl Fn(&T, &T) -> Ordering) {
     sort_top_n_unstable_by(vec, top_n_count, &cmp);
     vec.truncate(top_n_count);
 }
 
-pub fn sort_top_n_unstable_by<T>(mut slice: &mut [T], top_n_count: usize, cmp: impl Copy + Fn(&T, &T) -> std::cmp::Ordering) {
+pub fn sort_top_n_unstable_by<T>(mut slice: &mut [T], top_n_count: usize, cmp: impl Copy + Fn(&T, &T) -> Ordering) {
     if top_n_count > 0 {
         if slice.len() / 2 >= top_n_count {
             let (unfinished_sort_before, ..) = slice.select_nth_unstable_by(top_n_count, cmp);
             slice = unfinished_sort_before;
         }
         slice.sort_unstable_by(cmp);
+    }
+}
+
+pub trait FloatCmp: Sized {
+     fn fcmp(self, other: Self) -> Ordering;
+     fn fcmp_rev(self, other: Self) -> Ordering {
+        other.fcmp(self)
+     }
+}
+
+impl FloatCmp for f32 {
+     fn fcmp(self, other: Self) -> Ordering {
+        if self < other {
+            Ordering::Less
+        }
+        else if self > other {
+            Ordering::Greater
+        } else {
+            debug_assert_eq!(self, other);
+            Ordering::Equal
+        }
+    }
+}
+
+impl FloatCmp for f64 {
+     fn fcmp(self, other: Self) -> Ordering {
+        if self < other {
+            Ordering::Less
+        }
+        else if self > other {
+            Ordering::Greater
+        } else {
+            debug_assert_eq!(self, other);
+            Ordering::Equal
+        }
     }
 }
 
