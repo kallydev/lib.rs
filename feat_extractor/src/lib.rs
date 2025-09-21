@@ -89,8 +89,8 @@ pub(crate) static STOPWORDS: Lazy<HashSet<&str>> = Lazy::new(|| [
     "doesn", "separate", "youll", "wont", "faster", "absence", "means", "potential", "building",
     "wasnt", "whose", "essentially", "desired", "until", "originally", "around", "easier",
     "being", "creating", "underlying", "seeking", "reduced", "popular", "public", "internal",
-    "external", "extern", "detailed", "resources", "about", "multiple", "crates", "special",
-    "successfully", "note", "implement", "convenience", "between", "internally",
+    "external", "extern", "detailed", "resources", "about", "crates", "special",
+    "successfully", "note", "implement", "convenience", "between", "internally", "particular",
     ].into_iter().collect());
 
 // drops boilerplate sections
