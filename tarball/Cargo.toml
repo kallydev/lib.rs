@@ -25,8 +25,8 @@ manifest = { path = "../manifest" }
 blocking = { path = "../blocking" }
 sha1 = "0.10.6"
 crossbeam-channel = "0.5.15"
-gix-submodule = "0.19"
-gix-config = "0.45"
+gix-submodule = "0.20"
+gix-config = "0.46"
 itertools.workspace = true
 rustc-hash.workspace = true
 repo_url = { version = "0.3.3", path = "../repo_url" }
