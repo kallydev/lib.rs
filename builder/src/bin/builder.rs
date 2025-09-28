@@ -532,7 +532,7 @@ fn prepare_docker(&mut self) -> Result<(), anyhow::Error> {
     for &p in &["registry/src", "target/debug", "registry/git", "registry/index/github.com-1ecc6299db9ec823/.cache", "registry/index/index.crates.io-6f17d22bba15001f/.cache"] {
         let _ = std::fs::remove_dir_all(Path::new(TEMP_JUNK_DIR).join(p));
     }
-    for &p in &["git", "target", "job_inputs", "registry", "registry/cache/github.com-1ecc6299db9ec823", "registry/cache/index.crates.io-6f17d22bba15001f"] {
+    for &p in &["git", "target", "job_inputs", "registry", "registry/cache"] {
         let p = Path::new(TEMP_JUNK_DIR).join(p);
         let _ = std::fs::create_dir_all(&p);
         let _ = chownperm(&p, true).inspect_err(|e| warn!("can't chown workdir {p:?}: {e}"));
