@@ -729,18 +729,15 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     ))
 }
 
-async fn handle_redirect(req: HttpRequest) -> HttpResponse {
-    let inf = req.match_info();
-    let mut rest = urlencoding::encode(inf.query("rest"));
-    if let Cow::Owned(_) = rest {
-        // match_info() performs partial decoding, which is annoying
-        rest = rest.replace("%252F", "/").replace("%25", "%").into();
-    }
-
+async fn handle_redirect_to_root(req: HttpRequest) -> HttpResponse {
     let (bot, _) = is_bot(&req);
     if bot {
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
+
+    let inf = req.match_info();
+    let rest = inf.query("rest")
+        .replace("%2F", "/");
 
     HttpResponse::TemporaryRedirect()
         .insert_header((header::CACHE_CONTROL, "no-cache"))
