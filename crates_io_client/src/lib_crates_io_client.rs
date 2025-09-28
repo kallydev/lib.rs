@@ -10,7 +10,7 @@ use fetcher::Fetcher;
 use simple_cache::{SimpleFetchCache, TempCacheJson};
 
 use std::path::Path;
-use urlencoding::{Encoded, encode};
+use urlencoding::Encoded;
 mod crate_deps;
 mod crate_meta;
 mod crate_owners;
@@ -21,19 +21,9 @@ pub use crate::crate_owners::*;
 pub struct CratesIoClient {
     fetcher: Arc<Fetcher>,
     metacache: SimpleFetchCache,
-    ownerscache1: TempCacheJson<(String, CrateOwnersFile)>,
-    ownerscache2: TempCacheJson<(String, CrateTeamsFile)>,
+    ownerscache: TempCacheJson<(String, CrateOwnersFile)>,
     tarballs_path: PathBuf,
     readmes: SimpleFetchCache,
-}
-
-macro_rules! cioopt {
-    ($e:expr) => {
-        match $e {
-            Some(ok) => ok,
-            None => return Ok(None),
-        }
-    };
 }
 
 impl CratesIoClient {
@@ -42,8 +32,7 @@ impl CratesIoClient {
         let fetcher = Arc::new(Fetcher::new(4));
         Ok(Self {
             metacache: SimpleFetchCache::new(cache_base_path.join("cratesiometadb.bin"), fetcher.clone(), true)?,
-            ownerscache1: TempCacheJson::new(cache_base_path.join("cratesioowners1.bin"), fetcher.clone(), Duration::from_secs(3600 * 24 * 14))?,
-            ownerscache2: TempCacheJson::new(cache_base_path.join("cratesioowners2.bin"), fetcher.clone(), Duration::from_secs(3600 * 24 * 15))?,
+            ownerscache: TempCacheJson::new(cache_base_path.join("cratesioowners.bin"), fetcher.clone(), Duration::from_secs(3600 * 24 * 14))?,
             readmes: SimpleFetchCache::new(cache_base_path.join("readmes.db"), fetcher.clone(), false)?,
             tarballs_path: cache_base_path.join("tarballs"),
             fetcher,
@@ -51,13 +40,11 @@ impl CratesIoClient {
     }
 
     pub fn cleanup(&self) {
-        let _ = self.ownerscache1.save();
-        let _ = self.ownerscache2.save();
+        let _ = self.ownerscache.save();
     }
 
     pub fn cache_only(&mut self, no_net: bool) -> &mut Self {
-        self.ownerscache1.set_cache_only(no_net);
-        self.ownerscache2.set_cache_only(no_net);
+        self.ownerscache.set_cache_only(no_net);
         self.metacache.set_cache_only(no_net);
         self.readmes.set_cache_only(no_net);
         self
@@ -79,7 +66,7 @@ impl CratesIoClient {
             return Ok(data);
         }
 
-        if self.ownerscache1.cache_only() {
+        if self.ownerscache.cache_only() {
             return Err(Error::NotInCache);
         }
 
@@ -104,34 +91,24 @@ impl CratesIoClient {
     }
 
     pub async fn crate_meta(&self, crate_name: &str, as_of_version: &str) -> Result<Option<CrateMetaFile>, Error> {
-        let encoded_name = encode(crate_name);
-        let cache_key = (&*encoded_name, as_of_version);
-
-        let url = format!("https://crates.io/api/v1/crates/{encoded_name}");
-        self.metacache.fetch_cached_deserialized(cache_key, url).await
+        let url = format!("https://crates.io/api/v1/crates/{}", Encoded(crate_name));
+        self.metacache.fetch_cached_deserialized((crate_name, as_of_version), url).await
     }
 
     #[inline(never)]
     pub async fn crate_owners(&self, crate_name: &str, as_of_version: &str) -> Result<Option<Vec<CrateOwner>>, Error> {
-        let url1 = format!("{}/owner_user", Encoded(crate_name));
-        let url2 = format!("{}/owner_team", Encoded(crate_name));
-        let (res1, res2) = futures::join!(
-            self.get_json_from(&self.ownerscache1, (&url1, as_of_version), &url1),
-            self.get_json_from(&self.ownerscache2, (&url2, as_of_version), &url2)
-        );
+        let url = format!("https://crates.io/api/v1/crates/{}/owners", Encoded(crate_name));
+        let Some(mut res) = self.get_json_from::<CrateOwnersFile>(&self.ownerscache, (crate_name, as_of_version), url).await? else {
+            return Ok(None);
+        };
 
-        let u: CrateOwnersFile = cioopt!(res1?);
-        let mut t: CrateTeamsFile = cioopt!(res2?);
-        let mut out = u.users;
-        out.append(&mut t.teams);
-
-        out.iter_mut().filter(|o| o.github_id.is_none()).for_each(|o| {
+        for o in res.users.iter_mut().filter(|o| o.github_id.is_none()) {
             o.github_id = o.avatar.as_ref().and_then(|url| github_id_from_avatar_url(url));
-        });
-        Ok(Some(out))
+        }
+        Ok(Some(res.users))
     }
 
-    async fn get_json_from<B: Serialize + DeserializeOwned + Clone + Send>(&self, from_cache: &TempCacheJson<(String, B)>, key: (&str, &str), path: impl AsRef<str>) -> Result<Option<B>, Error> {
+    async fn get_json_from<B: Serialize + DeserializeOwned + Clone + Send>(&self, from_cache: &TempCacheJson<(String, B)>, key: (&str, &str), url: String) -> Result<Option<B>, Error> {
         if let Some((ver, res)) = from_cache.get(key.0)?
             && (ver == key.1 || from_cache.cache_only()) {
                 return Ok(Some(res));
@@ -143,7 +120,6 @@ impl CratesIoClient {
 
         from_cache.delete(key.0)?; // out of date
 
-        let url = format!("https://crates.io/api/v1/crates/{}", path.as_ref());
         let res = from_cache.get_json(key.0, url, |raw: B| Some((key.1.to_string(), raw))).await?;
         Ok(res.map(|(_, res)| res))
     }
