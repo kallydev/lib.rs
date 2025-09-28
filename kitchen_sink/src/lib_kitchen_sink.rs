@@ -1080,7 +1080,7 @@ impl KitchenSink {
             Origin::CratesIo(name) => {
                 let meta = self.crates_io_meta(name).await?;
                 let versions = meta.versions().map(|c| Ok(CrateVersion {
-                    num: c.num,
+                    num: c.num.clone(),
                     updated_at: DateTime::parse_from_rfc3339(&c.updated_at)?.with_timezone(&Utc),
                     created_at: DateTime::parse_from_rfc3339(&c.created_at)?.with_timezone(&Utc),
                     yanked: c.yanked,

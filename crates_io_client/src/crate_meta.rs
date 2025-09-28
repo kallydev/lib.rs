@@ -7,14 +7,12 @@ pub struct CrateMetaFile {
     #[serde(rename = "crate")]
     pub krate: CrateMeta,
     pub versions: Vec<CrateMetaVersion>,
-    pub keywords: Vec<CrateMetaKeyword>,
-    pub categories: Vec<CrateMetaCategory>,
 }
 
 impl CrateMetaFile {
-    pub fn versions(&self) -> impl Iterator<Item=CrateMetaVersion> + '_ {
+    pub fn versions(&self) -> impl Iterator<Item=&CrateMetaVersion> {
         self.krate.versions.iter().filter_map(move |&id| {
-            self.versions.iter().find(|v| v.id == id).cloned()
+            self.versions.iter().find(|v| v.id == id)
         })
     }
 }
@@ -66,7 +64,6 @@ pub struct CrateMetaVersion {
     // pub readme_path: String, // "/api/v1/crates/cargo-deb/1.4.0/readme",
     pub updated_at: Box<str>, // "2018-01-29T23:10:11.539889+00:00",
     pub created_at: Box<str>, // "2018-01-29T23:10:11.539889+00:00",
-    pub downloads: usize,   // 154,
     pub features: HashMap<SmolStr, Vec<SmolStr>>,
     pub yanked: bool,            // false,
     pub license: Option<SmolStr>, // "MIT",

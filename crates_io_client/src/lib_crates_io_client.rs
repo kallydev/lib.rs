@@ -91,7 +91,7 @@ impl CratesIoClient {
     }
 
     pub async fn crate_meta(&self, crate_name: &str, as_of_version: &str) -> Result<Option<CrateMetaFile>, Error> {
-        let url = format!("https://crates.io/api/v1/crates/{}", Encoded(crate_name));
+        let url = format!("https://crates.io/api/v1/crates/{}?include=versions", Encoded(crate_name));
         self.metacache.fetch_cached_deserialized((crate_name, as_of_version), url).await
     }
 
