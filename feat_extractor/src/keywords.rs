@@ -949,9 +949,9 @@ impl KeywordBag {
         debug_assert_eq!(name, normalize_keyword(&name));
         self.keywords.entry(name)
             .and_modify(|k| {
-                k.combine_sources(kw.borrow_mut());
+                k.combine_sources(kw);
             })
-            .or_insert(kw.borrow_mut().clone());
+            .or_insert(kw.clone());
     }
 
     #[cfg_attr(debug_assertions, track_caller)]
