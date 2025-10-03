@@ -40,6 +40,18 @@ pub(crate) struct Rendered {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PageServeOptions {
     pub enc: Option<ContentEncoding>,
+    pub bad_bot: bool,
+    pub cache_hit: bool,
+}
+
+impl PageServeOptions {
+    pub(crate) fn is_bad_bot(bad_bot: bool) -> Self {
+        Self {
+            enc: None,
+            bad_bot,
+            cache_hit: false,
+        }
+    }
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]

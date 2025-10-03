@@ -2,6 +2,7 @@ User-Agent: *
 Disallow: /keywords/
 Disallow: /install/
 Disallow: /search
+Disallow: /r/
 Disallow: /crates/faker
 
 User-Agent: *

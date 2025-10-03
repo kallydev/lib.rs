@@ -4,6 +4,7 @@ use actix_web::dev::Url;
 use actix_web::guard::fn_guard;
 use actix_web::http::header::HeaderValue;
 use actix_web::http::{StatusCode, header};
+use actix_web::web::Bytes;
 use actix_web::{App, HttpRequest, HttpResponse, HttpServer, middleware, web};
 use anyhow::{Context, anyhow};
 use arc_swap::ArcSwap;
@@ -14,6 +15,7 @@ use categories::{CATEGORIES, Category};
 use chrono::prelude::*;
 use front_end::Urler;
 use futures::future::{Future, FutureExt, try_join_all};
+use futures::StreamExt;
 use itertools::Itertools;
 use kitchen_sink::filter::ImageOptimAPIFilter;
 use kitchen_sink::{ArcRichCrateVersion, KitchenSink, KitchenSinkErr, Origin, RendCtx, RichCrate, SortOrder, SpawnAbortOnDrop, running, stop, stopped};
@@ -67,6 +69,7 @@ struct ServerState {
     rt: Handle,
     background_job: tokio::sync::Semaphore,
     foreground_job: tokio::sync::Semaphore,
+    crawl_throttle: tokio::sync::Semaphore,
     cdn: Option<Cdn>,
     watchdog: Watchdog,
 }
@@ -172,6 +175,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
         rt,
         background_job: tokio::sync::Semaphore::new(15),
         foreground_job: tokio::sync::Semaphore::new(FOREGROUND_JOB_MAX_PERMITS),
+        crawl_throttle: tokio::sync::Semaphore::new(14),
         watchdog: Watchdog {
             timestamp: 0u32.into(),
             enabled: true.into(),
@@ -211,7 +215,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
                                 state.crates.load().clear_local_cache_for_crate(&o);
                                 let cache_path = state.page_cache_dir.join(cache_file_name_for_origin(&o));
                                 let _ = fs::remove_file(&cache_path);
-                                background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o.clone(), 600)), Purge::Crate(o)).await?;
+                                background_refresh(state.clone(), cache_path, Box::pin(render_crate_page(state.clone(), o.clone(), 600, false)), Purge::Crate(o)).await?;
                             },
                             CrateNeedsReindexing(origin_str) => {
                                 info!("Heard about outdated crate {origin_str}");
@@ -458,12 +462,13 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
             .body("ERROR: lib.rs server is restarting, please try again in a second"));
     }
 
-    let (_, bad_bot) = is_bot(&req);
+    let state: &AServerState = req.app_data().expect("appdata");
+
+    let (bot, bad_bot) = is_bot(&req);
     if bad_bot {
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        state.crawl_throttle(Duration::from_secs(3)).await?;
     }
 
-    let state: &AServerState = req.app_data().expect("appdata");
     let path = req.uri().path();
     if let Some(path_trimmed) = path.strip_suffix('/').or_else(|| if path.starts_with("//") { path.strip_prefix('/') } else { None }) {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, path_trimmed.trim_end_matches('/'))).finish());
@@ -471,7 +476,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     let mut path = path.strip_prefix('/').unwrap_or(path);
     if path.starts_with('.') || path.starts_with("wp-content/") || path.starts_with("wp-admin/") || path.ends_with(".php") {
-        tokio::time::sleep(Duration::from_secs(25)).await;
+        state.crawl_throttle(Duration::from_secs(25)).await?;
         return Ok(HttpResponse::Forbidden().finish());
     }
     let path_no_feed_suffix = path.strip_suffix(".atom").unwrap_or(path);
@@ -483,6 +488,10 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
     if let Some(page) = handle_static_page(state, path)? {
         return Ok(page);
+    }
+
+    if bad_bot {
+        return render_404_page(state, path, "url").await
     }
 
     let subpage_suffix = path.rsplit_once('/').and_then(|(rest, suffix)| {
@@ -565,8 +574,8 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     if bad_bot {
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
-    if timed_out {
-        return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish());
+    if timed_out && !bot {
+        return Ok(HttpResponse::SeeOther().insert_header((header::LOCATION, format!("/search?q={}", Encoded(fallback_query)))).finish());
     }
     render_404_page(state, path, "crate or category").await
 }
@@ -625,16 +634,20 @@ fn is_legit_bot_ua(ua: &str) -> bool {
     ua.contains("+http") ||
     ua.contains("https://") ||
     ua.contains("Bot/") ||
+    ua.contains("GoogleOther") ||
     ua.bytes().any(|c| c == b'@') ||
     ua.contains("feed/")
 }
 
 fn is_suspicious_ua(ua: &str) -> bool {
-    ua.split_once("Chrome/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 128) ||
-    ua.split_once("Firefox/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 100) ||
-    ua.split_once("Safari/").and_then(|(_, a)| a.split('.').next()?.parse::<u16>().ok()).is_some_and(|v| v < 521) ||
+    fn major_v(ua: &str, browser: &str) -> Option<u16> {
+        ua.split_once(browser)?.1.split_once('.')?.0.parse::<u16>().ok()
+    }
     ua.starts_with("python") ||
     ua.starts_with("Python") ||
+    major_v(ua, "Chrome/").is_some_and(|v| v < 128 || (v < 140 && ua.contains(".0.0.0"))) ||
+    major_v(ua, "Firefox/").is_some_and(|v| v < 100) ||
+    major_v(ua, "Safari/").is_some_and(|v| v < 521) ||
     ua.contains("Headless") ||
     ua.contains("Google")
 }
@@ -642,11 +655,12 @@ fn is_suspicious_ua(ua: &str) -> bool {
 #[test]
 fn screw_those_bots() {
     assert!(is_suspicious_ua("AppleWebKit/537.36 (KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"));
+    assert!(is_suspicious_ua("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36"));
     assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Safari/605.1.15"));
     assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/138.0"));
     assert!(is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:138.0) Gecko/20100101 Firefox/4.100"));
-    assert!(is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14.0.0.0 Safari/537.36"));
-    assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/167.0.0.0 Safari/537.36"));
+    assert!(is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/14.1.0.0 Safari/537.36"));
+    assert!(!is_suspicious_ua("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/167.0.1.2 Safari/537.36"));
 }
 
 async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bool) -> Result<HttpResponse, ServerError> {
@@ -742,13 +756,18 @@ async fn handle_redirect_to_root(req: HttpRequest) -> HttpResponse {
         tokio::time::sleep(Duration::from_secs(5)).await;
     }
 
-    let inf = req.match_info();
-    let rest = inf.query("rest")
-        .replace("%2F", "/");
+    let mut rest = req.uri().path_and_query().unwrap().as_str();
+    while let Some(r) = rest.strip_prefix("/r") && r.starts_with('/') {
+        rest = r;
+    }
+    if let Some(r) = rest.strip_prefix("/categories") && r.starts_with('/') {
+        rest = r;
+    }
 
     HttpResponse::TemporaryRedirect()
         .insert_header((header::CACHE_CONTROL, "no-cache"))
-        .insert_header((header::LOCATION, format!("https://lib.rs/{rest}")))
+        .insert_header((header::SET_COOKIE, "__Host-Http-r=1; Secure; HttpOnly"))
+        .insert_header((header::LOCATION, format!("https://lib.rs/{}", rest.trim_start_matches('/'))))
         .finish()
 }
 
@@ -814,11 +833,11 @@ async fn handle_repo_crate(req: HttpRequest) -> Result<HttpResponse, ServerError
         return Ok(HttpResponse::TemporaryRedirect().insert_header((header::LOCATION, url)).finish());
     }
 
-    let (stale, _) = is_bot(&req);
+    let (is_bot, bad_bot) = is_bot(&req);
     let cache_time = 86400;
     let purge = Purge::Crate(origin.clone());
-    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, {
-        Box::pin(render_crate_page(state.clone(), origin, cache_time))
+    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, is_bot, {
+        Box::pin(render_crate_page(state.clone(), origin, cache_time, bad_bot))
     }, purge).await?))
 }
 
@@ -1043,7 +1062,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let (stale, bad_bot) = is_bot(&req);
     if bad_bot {
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        state.crawl_throttle(Duration::from_secs(5)).await?;
     }
     let cache_time = 3600;
     Ok(serve_page(Some(&req),
@@ -1058,7 +1077,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 Ok::<_, anyhow::Error>(Rendered {
                     page: Page::Html(StatusCode::OK, page),
                     cache: Cache::Normal,
-                    opts: Default::default(),
+                    opts: PageServeOptions::is_bad_bot(bad_bot),
                     cache_time,
                     last_modified: None,
                 })
@@ -1175,27 +1194,29 @@ async fn handle_crate(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 
     let (bot, bad_bot) = is_bot(&req);
     if bad_bot {
-        tokio::time::sleep(Duration::from_secs(2)).await;
+        state.crawl_throttle(Duration::from_secs(2)).await?;
     }
 
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    let delay = Instant::now() + Duration::from_millis(if bad_bot { 3200 } else { 400 });
+    let delay = Instant::now() + Duration::from_millis(if bad_bot { 4200 } else { 400 });
     let stale = bot || req.headers().contains_key(header::IF_NONE_MATCH);
     let cache_time = 600;
     let purge = Purge::Crate(origin.clone());
     let state2 = state.clone();
-    Ok(serve_page(Some(&req), with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, Box::pin(async move {
-        if bot {
-            tokio::time::sleep(Duration::from_millis(if bad_bot { 2400 } else { 100 })).await;  // throttle
-        }
-        let res = render_crate_page(state2, origin, cache_time).await;
-        if bot {
-            tokio::time::sleep_until(delay.into()).await; // throttle
-        }
+    let rendered = with_file_cache(state, &cache_file_name_for_origin(&origin), cache_time, stale, Box::pin(async move {
+        let res = render_crate_page(state2, origin, cache_time, bad_bot).await;
         res
-    }), purge).await?))
+    }), purge).await?;
+
+    if bot {
+        tokio::time::sleep_until(delay.into()).await; // throttle
+        if bad_bot && !rendered.opts.cache_hit {
+            state.crawl_throttle(Duration::from_millis(5400)).await?;  // throttle
+        }
+    }
+    Ok(serve_page(Some(&req), rendered))
 }
 
 async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1205,7 +1226,8 @@ async fn handle_repo_crate_all_versions(req: HttpRequest) -> Result<HttpResponse
         Err(crate_name) => return render_404_page(state, crate_name, "git crate").await,
     };
 
-    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
+    let (_, bad_bot) = is_bot(&req);
+    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), bad_bot, origin)).await?))
 }
 
 async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1215,7 +1237,8 @@ async fn handle_crate_all_versions(req: HttpRequest) -> Result<HttpResponse, Ser
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "crate").await
     };
-    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), origin)).await?))
+    let (_, bad_bot) = is_bot(&req);
+    Ok(serve_page(Some(&req), Box::pin(render_crate_all_versions(state.clone(), bad_bot, origin)).await?))
 }
 
 async fn handle_crate_features(req: HttpRequest) -> Result<HttpResponse, ServerError> {
@@ -1231,17 +1254,19 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     let crate_name = req.match_info().query("crate");
     let qs = qstring::QString::from(req.query_string());
     let at_ver = qs.get("at").unwrap_or_default();
-    let new_check = qs.get("auth").unwrap_or_default();
+    let new_check = qs.get("hw").unwrap_or_default();
 
+    let state: &AServerState = req.app_data().expect("appdata");
     let (bot, bad_bot) = is_bot(&req);
     // Bots force me to fetch too many crate tarballs
     if new_check.is_empty() || bot {
         if bot {
-            tokio::time::sleep(Duration::from_millis(if bad_bot { 4500 } else { 450 })).await;
+            state.crawl_throttle(Duration::from_millis(if bad_bot { 6500 } else { 450 })).await?;
         }
         let url = format!("https://docs.rs/crate/{crate_name}/{at_ver}/source/");
         return Ok(HttpResponse::TemporaryRedirect()
             .insert_header(("X-Robots-Tag", "noindex, nofollow"))
+            .insert_header((header::CACHE_CONTROL, "no-cache"))
             .insert_header((header::LOCATION, url))
             .finish());
     }
@@ -1251,7 +1276,6 @@ async fn handle_crate_source_redirect(req: HttpRequest) -> Result<HttpResponse, 
     }
     debug!("git redirect for {crate_name:?} {at_ver:?}");
 
-    let state: &AServerState = req.app_data().expect("appdata");
     let Some(origin) = Origin::try_from_crates_io_name(crate_name) else {
         return render_404_page(state, crate_name, "git crate").await
     };
@@ -1421,6 +1445,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             return Ok(Rendered {
                 opts: PageServeOptions {
                     enc: page.content_encoding,
+                    cache_hit: !is_stale,
                     ..Default::default()
                 },
                 page: Page::Html(StatusCode::OK, body),
@@ -1525,6 +1550,19 @@ impl ServerState {
         };
         let _ = cdn.purge(&files).await.map_err(|e| log::error!("{e}"));
     }
+
+    async fn crawl_throttle(&self, duration: Duration) -> Result<(), CrawlRateExceededError> {
+        self.watchdog.mark_server_still_alive();
+
+        // if we're busy, you don't even get throttled
+        drop(self.foreground_job.try_acquire().map_err(|_| CrawlRateExceededError)?);
+        drop(self.background_job.try_acquire().map_err(|_| CrawlRateExceededError)?);
+
+        let deadline = tokio::time::Instant::now() + duration;
+        let _one = tokio::time::timeout_at(deadline, self.crawl_throttle.acquire()).await.map_err(|_| CrawlRateExceededError)?;
+        tokio::time::sleep_until(deadline).await;
+        Ok(())
+    }
 }
 
 #[inline(never)]
@@ -1622,7 +1660,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
 }
 
 #[inline(never)]
-fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
+fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32, bad_bot: bool) -> Pin<Box<dyn Future<Output = Result<Rendered, anyhow::Error>> + Send + 'static>> {
     let deadline = Instant::now() + Duration::from_secs(59);
     run_timeout(format!("cratepage {origin:?}"), 60, async move {
         let crates = state.crates.load();
@@ -1666,16 +1704,15 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache: Cache::PurgeableCdn,
-            opts: Default::default(),
+            opts: PageServeOptions::is_bad_bot(bad_bot),
             last_modified,
             cache_time,
         })
     })
 }
 
-async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Result<Rendered, anyhow::Error> {
+async fn render_crate_all_versions(state: AServerState, bad_bot: bool, origin: Origin) -> Result<Rendered, anyhow::Error> {
     let s = state.clone();
-
     rt_run_timeout(&s.rt, "allver", 60, async move {
         let crates = state.crates.load();
         let (redir, _, all, ver) = load_crate(&crates, &origin).await?;
@@ -1691,14 +1728,19 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
 
         let last_modified = Some(all.most_recent_release());
         let mut page: Vec<u8> = Vec::with_capacity(60000);
-        front_end::render_all_versions_page(&mut page, &all, &ver, &crates).await?;
+        let mut urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
+        if bad_bot {
+            state.crawl_throttle(Duration::from_secs(8)).await?;
+            urler.add_anti_bot_prefix();
+        }
+        front_end::render_all_versions_page(&mut page, &all, &ver, &urler, &crates).await?;
         minify_html(&mut page);
         state.watchdog.mark_server_still_alive();
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache_time: 24 * 3600,
             cache: Cache::Normal,
-            opts: Default::default(),
+            opts: PageServeOptions::is_bad_bot(bad_bot),
             last_modified,
         })
     }).await
@@ -1807,7 +1849,7 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     Ok(if let Some(page) = page {
         HttpResponse::Ok()
             .content_type("text/html;charset=UTF-8")
-            .insert_header((header::CACHE_CONTROL, if bad_bot { "must-revalidate" } else { "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400" }))
+            .insert_header((header::CACHE_CONTROL, if bad_bot { "no-store, must-revalidate" } else { "public, max-age=172800, stale-while-revalidate=604800, stale-if-error=86400" }))
             .no_chunking(page.len() as u64)
             .body(page)
     } else {
@@ -1819,12 +1861,13 @@ async fn handle_keyword(req: HttpRequest) -> Result<HttpResponse, ServerError> {
 fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse {
     let if_none_match = req.and_then(|r| r.headers().get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()));
     let expects_br = if_none_match.is_some_and(|i| i.starts_with("\"br"));
-    if expects_br {
+    let bad_bot = rendered.opts.bad_bot;
+    if expects_br && !bad_bot {
         info!("compressing to match 304 {if_none_match:?}");
         let _ = rendered.compress().map_err(|e| error!("Failed to compress: {e} {if_none_match:?}"));
     }
 
-    let Rendered { page, mut cache_time, cache, enc, last_modified } = rendered;
+    let Rendered { page, mut cache_time, cache, opts, last_modified } = rendered;
 
     let (mut status, body, content_type) = match page {
         Page::Html(status, html) => (status, html, "text/html;charset=utf-8"),
@@ -1884,7 +1927,7 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
 
     h.content_type(content_type);
 
-    let public = if matches!(cache, Cache::BypassCdn) { "private" } else { "public" };
+    let public = if bad_bot || matches!(cache, Cache::BypassCdn) { "private" } else { "public" };
     if !status.is_success() {
         h.insert_header((header::CACHE_CONTROL, "max-age=1")); // this is a DoS danger, so be sure it's used only for errors that happen for everyone
     } else if !refresh {
@@ -1898,17 +1941,28 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
     }
     if let Some(l) = last_modified {
         // can't give validator, because then 304 leaves refresh
-        if !refresh {
+        if !refresh && !bad_bot {
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
     }
 
-    if opts.set_bot_cookie {
+    if bad_bot {
         h.insert_header((header::SET_COOKIE, format!("__Host-Http-b={}; Secure; HttpOnly", body.len())));
+        h.insert_header((header::SET_COOKIE, "cf_clearance=0"));
+        h.insert_header((header::HeaderName::from_static("accept-ch"), "Sec-CH-UA"));
     }
 
     if status == StatusCode::NOT_MODIFIED {
         h.body(Vec::new())
+    } else if bad_bot && body.len() > 100 {
+        let mut b1 = Bytes::from_owner(body);
+        let b2 = b1.split_off(b1.len() - 3);
+        h.streaming(futures::stream::iter([b1, b2]).then(async |c| {
+            if c.len() <= 3 {
+                tokio::time::sleep(Duration::from_secs(7)).await;
+            }
+            Result::<_, io::Error>::Ok(Bytes::from(c))
+        }))
     } else {
         h.no_chunking(body.len() as u64).body(body)
     }
@@ -1935,23 +1989,32 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
         return Ok(HttpResponse::PermanentRedirect().insert_header((header::LOCATION, "/")).finish());
     }
 
-    let (bot, bad_bot) = is_bot(&req);
+    let state: &AServerState = req.app_data().expect("appdata");
+
+    let (bot, mut bad_bot) = is_bot(&req);
 
     let is_fallback_query = !qs.get("f").unwrap_or_default().is_empty();
     let old_dym_url = qs.has("dym") || qs.has("tarpit");
     let is_dym_query = old_dym_url || qs.has("more");
-    let cache = if is_fallback_query || is_dym_query || bad_bot { Cache::BypassCdn } else { Cache::Normal };
-    let cache_time = if is_fallback_query || is_dym_query || bad_bot { 30 } else { 600 };
 
     // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
     // bots being lost in the see-also links)
     if bot || old_dym_url {
-        let reject = is_fallback_query || is_dym_query || q.splitn(3, ' ').count() > 2;
-        tokio::time::sleep(Duration::from_millis(if reject || bad_bot { 7500 } else { 800 })).await; // throttle
-        if reject {
-            return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
+        let query_words = q.split(['/',' ','%']).count() as u64;
+        bad_bot = bad_bot || is_fallback_query || is_dym_query || query_words > 2;
+        let pause = if bad_bot { 1100 + 3000 * (query_words-1) } else { 800 + 500 * (query_words-1) };
+        info!("bad bot req delaying for {pause}ms: {:?} {req:?} ", req.headers().get(header::COOKIE));
+        state.crawl_throttle(Duration::from_millis(pause)).await?;
+
+        if !is_fallback_query && is_dym_query && query_words > 4 {
+            return Ok(HttpResponse::SeeOther()
+                .insert_header((header::SET_COOKIE, "cookies_required=1; HttpOnly"))
+                .insert_header((header::LOCATION, format!("/r/search?{qs}&f=7"))).finish())
         }
     }
+
+    let cache = if is_fallback_query || is_dym_query || bot || bad_bot { Cache::BypassCdn } else { Cache::Normal };
+    let cache_time = if is_fallback_query || is_dym_query || bad_bot { 30 } else { 600 };
 
     // This was unambiguous, and blocking his personal propaganda outlet is the least I can do
     // to oppose the trumpism.
@@ -1964,33 +2027,25 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     // spread harmful lies, and fuel hate, I will know you're a sympathizer.
     // This debate was already concluded at the Nuremberg Trials.
     // https://www.youtube.com/watch?v=IKICKcMU3MU
-    if q.starts_with("twitter") {
+    if q.starts_with("twitter") || q.starts_with("x.com") || q.starts_with("xitter") {
         return Ok(HttpResponse::PermanentRedirect()
             .insert_header((header::LOCATION, "https://www.wired.com/story/neo-nazis-love-elon-musk-nazi-like-salutes-trumps-inauguration"))
             .finish());
     }
 
-    // robots.txt blocks crawling search results (single-word ones may be ok, but long ones are just
-    // bots being lost in the see-also links)
-    if (is_fallback_query || is_dym_query || q.contains(' ')) && is_bot(&req).0 {
-        tokio::time::sleep(Duration::from_secs(7)).await;
-        return Ok(HttpResponse::Forbidden().append_header((header::VARY, "user-agent")).finish());
-    }
-
-    let state: &AServerState = req.app_data().expect("appdata");
     let query = q.to_owned();
     Ok(serve_page(Some(&req), tokio::task::spawn_blocking({
         let state = state.clone();
         blocking::closure(format!("search {q}"), move || {
             let mut results = if !is_fallback_query {
-                state.search_index()?.search(&query, 150, QueryType::Relevance)
+                state.search_index()?.search(&query, if bad_bot { 50 } else { 150 }, if bot || bad_bot { QueryType::Quick } else { QueryType::Relevance })
             } else {
-                state.search_index()?.search_fallback(&query, 50)
+                state.search_index()?.search_fallback(&query, if bot || bad_bot { 10 } else { 50 })
             }.context("Search index failure")?;
             let crates = state.crates.load();
             results.crates.retain(|res| crates.crate_exists(&res.origin)); // search index can contain stale items
 
-            if results.crates.len() == 1 && results.crates[0].crate_base_score > 0.5 {
+            if !bad_bot && results.crates.len() == 1 && results.crates[0].crate_base_score > 0.5 {
                 return Ok(Rendered {
                     page: Page::Redirect(format!("/crates/{}", Encoded(results.crates.remove(0).crate_name))),
                     cache_time: 60,
@@ -2009,7 +2064,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {
                 page: Page::Html(StatusCode::OK, page),
-                opts: Default::default(),
+                opts: PageServeOptions::is_bad_bot(bad_bot),
                 cache_time,
                 cache,
                 last_modified: None,

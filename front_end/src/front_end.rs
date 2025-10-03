@@ -225,9 +225,8 @@ pub async fn render_install_page(out: &mut Vec<u8>, ver: &RichCrateVersion, kitc
 }
 
 /// See `all_versions.rs.html`
-pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_all_versions_page(out: &mut Vec<u8>, all: &RichCrate, ver: &RichCrateVersion, urler: &Urler, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
     running()?;
-    let urler = Urler::new(None); // Don't set self-crate, because we want to link back to crate page
     let versions = match kitchen_sink.all_crates_io_versions(all.origin()) {
         Ok(v) => v,
         Err(KitchenSinkErr::NoVersions(_)) => Vec::new(),

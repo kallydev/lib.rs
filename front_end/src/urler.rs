@@ -27,12 +27,16 @@ impl Urler {
         self.slash_r_prefix_all = true;
     }
 
-    fn abspath_prefix(&self) -> &'static str {
-        if self.slash_r_prefix_all {
+    fn abspath_prefix_opt(&self, always: bool) -> &'static str {
+        if always || self.slash_r_prefix_all {
             "/r/"
         } else {
             "/"
         }
+    }
+
+    fn abspath_prefix(&self) -> &'static str {
+        self.abspath_prefix_opt(false)
     }
 
     /// Add scheme and domain if it hasn't have one yet. Not a safety mechanism.
@@ -172,19 +176,21 @@ impl Urler {
     }
 
     #[must_use]
-    pub fn git_source(&self, origin: &Origin, version: &str) -> String {
+    pub fn git_source(&self, origin: &Origin, version: &str, is_recent: bool) -> String {
         let mut url = self.crate_abs_path_by_origin(origin);
 
         // Bots crawl these links and I don't like it.
         // I'll make these temporary eventually.
         use std::hash::Hasher;
         let mut h = util::FxHasher::default();
+        (2u16).hash(&mut h);
         version.hash(&mut h);
         origin.hash(&mut h);
         let decoy = h.finish();
 
         use std::fmt::Write;
-        let _ = write!(&mut url, "/source?at={}&auth={decoy:X}", Encoded(version));
+        let prefix = if is_recent { "" } else { "/r" };
+        let _ = write!(&mut url, "{prefix}/source?at={}&hw={decoy:X}", Encoded(version));
         url
     }
 
@@ -291,7 +297,9 @@ impl Urler {
 
     #[must_use]
     pub fn search_lib_rs(&self, query: &str) -> String {
-        format!("{}search?q={}", self.abspath_prefix(), Encoded(query))
+        let prefix = self.abspath_prefix_opt(query.as_bytes().iter().filter(|&&b| b == b' ').take(2).count() == 2);
+
+        format!("{prefix}search?q={}", Encoded(query))
     }
 
     #[must_use]

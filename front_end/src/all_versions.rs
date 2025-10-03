@@ -159,7 +159,7 @@ impl<'a> AllVersions<'a> {
         let mut prev_features = None::<(HashSet<_>, _)>;
         let mut prev_semver = None::<SemVer>;
         let mut prev_links = combined_meta.first().and_then(|(_, meta, ..)| meta.links());
-        let mut version_history: Vec<_> = combined_meta.into_iter().map(|(version, version_meta, release_date, required_deps, mut audit)| {
+        let mut version_history: Vec<_> = combined_meta.into_iter().enumerate().map(|(nth, (version, version_meta, release_date, required_deps, mut audit))| {
             let advisory = advisories.iter()
                 .filter(|a| !a.withdrawn() && a.versions.is_vulnerable(&version))
                 .max_by_key(|a| a.severity().unwrap_or(Severity::None));
@@ -286,7 +286,7 @@ impl<'a> AllVersions<'a> {
                 let label = if url.starts_with("https://docs.rs") {"src"} else {"git"};
                 (url, label)
             } else if krate.repository().is_some() {
-                (urler.git_source(&origin, version_meta.version()), "git")
+                (urler.git_source(&origin, version_meta.version(), nth < 3), "git")
             } else {
                 (urler.docs_rs_source(version_meta.name(), version_meta.version()), "src")
             };

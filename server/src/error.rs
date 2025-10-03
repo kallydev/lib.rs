@@ -1,5 +1,6 @@
 use crate::CrawlRateExceededError;
 use crate::renderlock::WorkInProgressError;
+use actix_web::web::Bytes;
 use actix_web::HttpResponse;
 use actix_web::body::BoxBody;
 use actix_web::http::{StatusCode, header};
@@ -33,14 +34,21 @@ impl ServerError {
 }
 
 impl From<anyhow::Error> for ServerError {
-    #[cold]
+    #[inline]
     fn from(err: anyhow::Error) -> Self {
         Self::new(err)
     }
 }
 
+impl From<CrawlRateExceededError> for ServerError {
+    #[inline]
+    fn from(err: CrawlRateExceededError) -> Self {
+        Self::new(err.into())
+    }
+}
+
 impl From<tokio::task::JoinError> for ServerError {
-    #[cold]
+    #[inline]
     fn from(err: tokio::task::JoinError) -> Self {
         Self::new(err.into())
     }
@@ -77,7 +85,10 @@ impl actix_web::ResponseError for ServerError {
         if self.err.is::<CrawlRateExceededError>() {
             return HttpResponse::TooManyRequests()
                 .insert_header((header::CACHE_CONTROL, "no-cache, no-store, must-revalidate"))
-                .body(self.err.to_string());
+                .streaming(futures::stream::once(async {
+                    tokio::time::sleep(Duration::from_secs(4)).await;
+                    Result::<_, std::io::Error>::Ok(Bytes::from_static(b"too many requests"))
+                }));
         }
         let (mut res, title, headline) = if let Some(wip) = self.err.downcast_ref::<WorkInProgressError>() {
             let mut r = HttpResponse::Accepted(); // CDN shows error page for gateway timeout
