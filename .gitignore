@@ -28,3 +28,4 @@ rust_usage_crates*.csv
 data/compr2/
 data/rust-repo-checks/
 *.noindex
+.cargo/config.toml
