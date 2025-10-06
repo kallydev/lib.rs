@@ -1,8 +1,9 @@
 [package]
 name = "crates-server"
-version = "2.3.8"
+version = "2.6.3"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition.workspace = true
+rust-version.workspace = true
 description = "Crates.rs web server"
 readme = "README.md"
 publish = false

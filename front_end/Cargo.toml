@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "front_end"
-version = "0.4.6"
+version = "0.4.8"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
@@ -44,7 +45,7 @@ peeking_take_while = "1.0.0"
 rand.workspace = true
 treemap = { git = "https://github.com/kornelski/treemap-rs", rev = "4a0beac18a61780b5f9e5910851c7b94c45be8b3" }
 textwrap = "0.16.1"
-validator = { version = "0.1.0", path = "../validator" }
+validator = { version = "0.1.2", path = "../validator" }
 blake3.workspace = true
 itertools.workspace = true
 hex.workspace = true

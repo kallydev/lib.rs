@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "rich_crate"
-version = "0.6.0"
+version = "0.6.2"
 authors = ["Kornel <kornel@geekhood.net>"]
 description = "Crate struct enriched with additional crates.rs metadata"
 license = "Apache-2.0 OR MIT"
@@ -11,7 +12,7 @@ publish = false
 doctest = false
 
 [dependencies]
-crates_io_client = { path = "../crates_io_client", version = "0.8.2" }
+crates_io_client = { path = "../crates_io_client", version = "0.8.10" }
 render_readme = { path = "../render_readme" }
 udedokei = { path = "../udedokei" }
 util = { path = "../util" }

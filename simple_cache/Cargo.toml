@@ -1,6 +1,7 @@
 [package]
-version = "0.7.20"
+version = "0.7.22"
 edition.workspace = true
+rust-version.workspace = true
 name = "simple_cache"
 authors = ["Kornel <kornel@geekhood.net>"]
 description = "Minimal wrapper for a HTTP client to cache results on disk, forever"

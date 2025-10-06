@@ -1,7 +1,8 @@
 [package]
 name = "tarball"
-version = "0.1.1"
+version = "0.1.3"
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 
 [lib]
@@ -25,11 +26,11 @@ manifest = { path = "../manifest" }
 blocking = { path = "../blocking" }
 sha1 = "0.10.6"
 crossbeam-channel = "0.5.15"
-gix-submodule = "0.20"
-gix-config = "0.46"
+gix-submodule = "0.21"
+gix-config = "0.47"
 itertools.workspace = true
 rustc-hash.workspace = true
-repo_url = { version = "0.3.3", path = "../repo_url" }
+repo_url = { version = "0.3.5", path = "../repo_url" }
 similar = "2.7.0"
 chrono.workspace = true
 unicode-normalization = "0.1.24"
@@ -38,7 +39,7 @@ toml.workspace = true
 deunicode.workspace = true
 
 [dev-dependencies]
-repo_url = { path = "../repo_url", version = "0.3.3" }
+repo_url = { path = "../repo_url", version = "0.3.5" }
 
 [lints]
 workspace = true

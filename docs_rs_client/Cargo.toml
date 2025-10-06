@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "docs_rs_client"
-version = "0.4.2"
+version = "0.4.4"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
@@ -12,7 +13,7 @@ doctest = false
 
 [dependencies]
 serde.workspace = true
-simple_cache = { path = "../simple_cache", version = "0.7.0" }
+simple_cache = { path = "../simple_cache", version = "0.7.22" }
 tokio.workspace = true
 fetcher = { path = "../fetcher/" }
 

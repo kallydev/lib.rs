@@ -1,8 +1,9 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 description = "Analyze git repository containing Cargo crates"
 name = "crate_git_checkout"
-version = "0.5.1"
+version = "0.5.3"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 

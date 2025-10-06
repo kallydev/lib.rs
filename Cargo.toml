@@ -42,12 +42,13 @@ members = [
 
 [workspace.package]
 edition = "2024"
+rust-version = "1.91"
 
 [workspace.dependencies]
 anyhow = "1.0.98"
 arrayvec = "0.7.6"
 blake3 = "1.8.2"
-cargo-lock = "10.1"
+cargo-lock = "11.0"
 fs4 = "0.13.1"
 futures = "0.3.31"
 hex = "0.4.3"

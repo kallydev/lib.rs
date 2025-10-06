@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "synscrape"
-version = "1.0.0"
+version = "1.0.2"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 

@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "categories"
-version = "0.1.11"
+version = "0.1.13"
 authors = ["Kornel <kornel@geekhood.net>"]
 license = "MIT OR Apache-2.0"
 description = "List of categories for lib.rs (close but not the same as crates.io)"

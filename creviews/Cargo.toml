@@ -1,8 +1,9 @@
 [package]
 name = "creviews"
-version = "0.1.7"
+version = "0.1.9"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 
 [lib]
@@ -11,7 +12,7 @@ doctest = false
 [dependencies]
 util = { path = "../util" }
 mini-vet = "1"
-rustsec = "0.30"
+rustsec = "0.31"
 crev-data = "0.26"
 crev-lib = "0.26"
 crev-wot = "0.26"

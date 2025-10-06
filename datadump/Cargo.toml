@@ -1,8 +1,9 @@
 [package]
 name = "datadump"
-version = "0.1.3"
+version = "0.1.5"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 
 [[bin]]

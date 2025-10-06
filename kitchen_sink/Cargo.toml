@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "kitchen_sink"
-version = "0.9.12"
+version = "0.9.14"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
@@ -18,17 +19,17 @@ deps_index = { path = "../deps_index" }
 event_log = { path = "../event_log" }
 manifest = { path = "../manifest" }
 feat_extractor = { path = "../feat_extractor" }
-docs_rs_client = { path = "../docs_rs_client", version = "0.4.2" }
-github_info = { path = "../github_info", version = "0.9.3" }
+docs_rs_client = { path = "../docs_rs_client", version = "0.4.4" }
+github_info = { path = "../github_info", version = "0.9.5" }
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.5" }
 user_db = { path = "../user_db", version = "0.3" }
 tarball = { path = "../tarball" }
-crate_db = { path = "../crate_db", version = "0.4.0" }
+crate_db = { path = "../crate_db", version = "0.4.17" }
 categories = { path = "../categories" }
 render_readme = { path = "../render_readme" }
 rich_crate = { path = "../rich_crate", version = "0.6" }
-simple_cache = { path = "../simple_cache", version = "0.7.8" }
-repo_url = { path = "../repo_url", version = "0.3.3" }
+simple_cache = { path = "../simple_cache", version = "0.7.22" }
+repo_url = { path = "../repo_url", version = "0.3.5" }
 udedokei = { path = "../udedokei" }
 util = { path = "../util" }
 double-checked-cell-async = "2.0.2"

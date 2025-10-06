@@ -1,8 +1,9 @@
 [package]
 name = "deps_index"
-version = "0.1.4"
+version = "0.1.6"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition.workspace = true
+rust-version.workspace = true
 publish = false
 
 [lib]

@@ -1,8 +1,9 @@
 [package]
 name = "builder"
-version = "0.4.7"
+version = "0.4.9"
 authors = ["Kornel <kornel@geekhood.net>"]
 edition.workspace = true
+rust-version.workspace = true
 default-run = "builder"
 publish = false
 
@@ -18,7 +19,7 @@ regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rand.workspace = true
-crate_db = { path = "../crate_db", version = "0.4.5" }
+crate_db = { path = "../crate_db", version = "0.4.17" }
 util = { path = "../util" }
 crates-index.workspace = true
 tokio.workspace = true

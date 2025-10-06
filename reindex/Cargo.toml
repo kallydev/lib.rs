@@ -1,13 +1,14 @@
 [package]
-version = "0.3.11"
+version = "0.3.13"
 edition.workspace = true
+rust-version.workspace = true
 name = "reindex"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 default-run = "reindex_crates"
 
 [dependencies]
-crate_db = { path = "../crate_db", version = "0.4.0" }
+crate_db = { path = "../crate_db", version = "0.4.17" }
 kitchen_sink = { path = "../kitchen_sink", version = "0.9" }
 blocking = { path = "../blocking" }
 tarball = { path = "../tarball" }
@@ -21,7 +22,7 @@ feat_extractor = { path = "../feat_extractor" }
 crate_git_checkout = { path = "../crate_git_checkout", version = "0.5" }
 ranking = { path = "../ranking" }
 udedokei = { path = "../udedokei" }
-simple_cache = { path = "../simple_cache", version = "0.7.0" }
+simple_cache = { path = "../simple_cache", version = "0.7.22" }
 debcargo_list = { path = "../debcargo_list" }
 rich_crate = { path = "../rich_crate" }
 anyhow.workspace = true

@@ -1,7 +1,8 @@
 [package]
 edition.workspace = true
+rust-version.workspace = true
 name = "github_info"
-version = "0.9.3"
+version = "0.9.5"
 authors = ["Kornel <kornel@geekhood.net>"]
 publish = false
 
@@ -14,7 +15,7 @@ doctest = false
 repo_url = { path = "../repo_url" }
 github_v3 = { path = "../github_v3" }
 util = { path = "../util" }
-simple_cache = { path = "../simple_cache", version = "0.7.0" }
+simple_cache = { path = "../simple_cache", version = "0.7.22" }
 serde.workspace = true
 serde_json.workspace = true
 quick-error = "2"
