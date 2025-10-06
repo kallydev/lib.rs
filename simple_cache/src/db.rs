@@ -74,7 +74,10 @@ impl SimpleFetchCache {
             Ok(None)
         } else {
             let data = Box::pin(self.fetcher.fetch(url.as_ref())).await?;
-            let res = serde_json::from_slice(&data).map_err(|e| Error::Parse(e, data))?;
+            let res = serde_json::from_slice(&data).map_err(|e| {
+                log::warn!("{e} at {key:?}\ndata = {}", String::from_utf8_lossy(&data));
+                Error::Parse(e, data)
+            })?;
             self.cache.set_serialize(key, &res)?;
             Ok(Some(res))
         }

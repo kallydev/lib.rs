@@ -317,8 +317,10 @@ impl Specifics {
                     errors = true;
                     continue;
                 }
-                debug_assert_eq!(None, self.split.get(keyword.as_str()), "dupe {line}");
-                errors |= self.split.insert(keyword.into(), splits).is_some();
+                if self.split.insert(keyword.into(), splits).is_some() {
+                    error!("dupe line {line}");
+                    errors = true;
+                }
                 continue;
             } else {
                 if !line.is_empty() {
@@ -661,7 +663,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
     use std::fmt::Write;
 
     let mut items = items.map(|(word, op)| {
-        debug_assert!(!word.is_empty(), "{k}, {op:?}");
+        debug_assert!(!word.is_empty(), "{k}, {:?}", op as char);
         let plus = match word.as_bytes().get(0).copied().unwrap_or(0) {
             x @ (b'+' | b'-') => x,
             _ => b' ',
@@ -705,7 +707,7 @@ fn dump_list(k: &str, items: &mut dyn Iterator<Item = (&str, u8)>, out: &mut Vec
             write!(&mut s, " {}", op as char).unwrap();
             for &(v, (_, plus)) in chunk.iter().sorted_unstable_by_key(|a| (a.0.include_exclude.len().div_ceil(5), a.0.with)) {
                 if plus != b'-' && let Some(found) = borked.iter().position(|&(a, b)| (a == k && b == v.with) || (b == k && a == v.with)) {
-                    log::error!("Dropped {k} {} at {s}", v.with);
+                    log::error!("Dropped {k} {} at {s}; found at {found}", v.with);
                     out.push(format!("{k} & -{}", v.with));
                     borked.swap_remove(found);
                     continue;
