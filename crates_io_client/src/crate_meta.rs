@@ -36,12 +36,6 @@ pub struct CrateMeta {
     pub updated_at: Box<str>, // "2018-04-26T00:57:41.867975+00:00",
     #[serde(default)]
     pub versions: Vec<usize>, // [90309, 89288, 87534, 86387, 82743, 82697, 81712, 81233, 79188, 76393, 69921, 65169, 64103, 62665, 62074, 61494, 61440, 61393, 61273, 61237, 61236],
-    #[serde(default)]
-    pub keywords: Vec<SmolStr>, // ["cargo", "subcommand", "debian", "package", "deb"],
-    #[serde(default)]
-    pub categories: Vec<SmolStr>, // ["development-tools::build-utils", "command-line-utilities", "development-tools::cargo-plugins"],
-    #[serde(default)]
-    pub badges: Vec<CrateMetaBadge>,
     pub created_at: Box<str>, // "2017-07-31T23:46:03.490855+00:00",
     // #[serde(default)]
     // pub downloads: usize, // 3393, // this meta is updated once per release, not frequently enough to keep downloads relevant
