@@ -7,8 +7,6 @@ use std::borrow::Cow;
 use std::path::Path;
 use std::{fs, io};
 
-const CACHE_MAGIC_TAG: &[u8; 4] = b"  <c";
-
 #[derive(Debug, Clone)]
 pub(crate) enum Page {
     Html(StatusCode, Vec<u8>),
@@ -24,13 +22,24 @@ pub(crate) enum Cache {
     BypassCdn,
 }
 
+#[derive(Debug, Copy, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) enum ContentEncoding {
+    #[serde(rename = "br")]
+    Br,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Rendered {
     pub page: Page,
     pub cache_time: u32,
     pub cache: Cache,
-    pub enc: Option<String>,
     pub last_modified: Option<DateTime<Utc>>,
+    pub opts: PageServeOptions,
+}
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PageServeOptions {
+    pub enc: Option<ContentEncoding>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -38,12 +47,12 @@ pub(crate) struct CachedPage<'a> {
     pub html: Cow<'a, [u8]>,
     pub last_modified: Option<DateTime<Utc>>,
     pub cache_time: Option<u32>,
-    pub content_encoding: Option<String>,
+    pub content_encoding: Option<ContentEncoding>,
 }
 
 impl Rendered {
     pub(crate) fn compress(&mut self) -> Result<(), anyhow::Error> {
-        if self.enc.is_some() {
+        if self.opts.enc.is_some() {
             return Ok(());
         }
         let body = match &mut self.page {
@@ -62,14 +71,14 @@ impl Rendered {
         brotli::enc::BrotliCompress(&mut body.as_slice(), &mut out, &params)?;
         log::debug!("br-compressed {} to {}", body.len(), out.len());
         *body = out;
-        self.enc = Some("br".into());
+        self.opts.enc = Some(ContentEncoding::Br);
         Ok(())
     }
 }
 
 impl CachedPage<'_> {
     pub(crate) fn get_cached_page(cache_file: &Path, is_acceptable: bool) -> Result<CachedPage<'static>, anyhow::Error> {
-        let mut page_cached = fs::read(cache_file)?;
+        let page_cached = fs::read(cache_file)?;
 
         if !is_acceptable || page_cached.len() <= 8 {
             let _ = fs::remove_file(cache_file); // next req will block instead of an endless refresh loop
@@ -78,27 +87,11 @@ impl CachedPage<'_> {
             anyhow::bail!("bad cache");
         }
 
-        let trailer_pos = page_cached.len() - 8; // The worst data format :)
-        let is_awful_format = page_cached[trailer_pos..trailer_pos + 4] == CACHE_MAGIC_TAG[..];
-
-        if !is_awful_format {
-            Ok(rmp_serde::from_slice::<CachedPage<'_>>(&page_cached).map_err(|e| {
-                error!("bad cache: {e:?} {}", cache_file.display());
-                let _ = fs::remove_file(cache_file);
-                e
-            })?)
-        } else {
-            let trailer_pos = page_cached.len() - 8; // The worst data format :)
-            let timestamp = u32::from_le_bytes(page_cached.get(trailer_pos + 4..).unwrap().try_into().unwrap());
-            let last_modified = if timestamp > 0 { Utc.timestamp_opt(i64::from(timestamp), 0).single() } else { None };
-            page_cached.truncate(trailer_pos);
-            Ok(CachedPage {
-                html: page_cached.into(),
-                last_modified,
-                cache_time: None,
-                content_encoding: None,
-            })
-        }
+        Ok(rmp_serde::from_slice::<CachedPage<'_>>(&page_cached).map_err(|e| {
+            error!("bad cache: {e:?} {}", cache_file.display());
+            let _ = fs::remove_file(cache_file);
+            e
+        })?)
     }
 
     pub(crate) fn write_serialized_cache(&self, cache_file: &Path) -> Result<(), anyhow::Error> {

@@ -603,7 +603,7 @@ fn render_404_page_int(state: &AServerState, path: &str, item_label: &str) -> Pi
         Ok(Rendered {
             page: Page::Html(StatusCode::NOT_FOUND, page),
             cache_time: 0,
-            enc: None,
+            opts: Default::default(),
             cache: Cache::Normal,
             last_modified: None,
         })
@@ -690,7 +690,7 @@ async fn handle_category(req: HttpRequest, cat: &'static Category, atom_feed: bo
                 state.watchdog.mark_server_still_alive();
                 Ok::<_, anyhow::Error>(Rendered {
                     page,
-                    enc: None,
+                    opts: Default::default(),
                     cache_time,
                     cache: Cache::Normal,
                     last_modified: None,
@@ -727,7 +727,7 @@ async fn handle_home(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                     page: Page::Html(StatusCode::OK, page),
                     cache_time,
                     cache: Cache::Normal,
-                    enc: None,
+                    opts: Default::default(),
                     last_modified: Some(Utc::now()),
                 })
             })
@@ -999,7 +999,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             page: Page::Html(StatusCode::OK, page),
             cache_time: 24 * 3600,
             cache: Cache::Normal,
-            enc: None,
+            opts: Default::default(),
             last_modified: None,
         })
     }).await?;
@@ -1058,7 +1058,7 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                 Ok::<_, anyhow::Error>(Rendered {
                     page: Page::Html(StatusCode::OK, page),
                     cache: Cache::Normal,
-                    enc: None,
+                    opts: Default::default(),
                     cache_time,
                     last_modified: None,
                 })
@@ -1159,7 +1159,7 @@ async fn handle_maintainer_dashboard(req: HttpRequest, atom_feed: bool) -> Resul
             Ok::<_, anyhow::Error>(Rendered {
                 page,
                 cache_time, cache,
-                enc: None,
+                opts: Default::default(),
                 last_modified: None,
             })
         })
@@ -1322,7 +1322,7 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
             state.watchdog.mark_server_still_alive();
             Ok::<_, anyhow::Error>(Rendered {
                 page: Page::Html(StatusCode::OK, page),
-                enc: None,
+                opts: Default::default(),
                 cache_time: 24 * 3600,
                 cache: Cache::PurgeableCdn,
                 last_modified: None,
@@ -1355,7 +1355,7 @@ fn render_new_trending(state: AServerState, mut cache_time: u32) -> Pin<Box<dyn 
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache: Cache::PurgeableCdn,
-            enc: None,
+            opts: Default::default(),
             cache_time,
             last_modified: None,
         })
@@ -1380,7 +1380,7 @@ async fn handle_global_stats(req: HttpRequest) -> Result<HttpResponse, ServerErr
                 }
                 Ok::<_, anyhow::Error>(Rendered {
                     page: Page::Html(StatusCode::OK, page),
-                    enc: None,
+                    opts: Default::default(),
                     cache: Cache::Normal,
                     cache_time,
                     last_modified: Some(Utc::now()),
@@ -1419,7 +1419,10 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
             }
             let body = page.html.into_owned();
             return Ok(Rendered {
-                enc: page.content_encoding,
+                opts: PageServeOptions {
+                    enc: page.content_encoding,
+                    ..Default::default()
+                },
                 page: Page::Html(StatusCode::OK, body),
                 cache_time: if is_fresh && !should_bg_refresh { cache_time_remaining } else { cache_time_remaining / 4 }.max(2) as u32,
                 cache: if is_acceptable { Cache::Normal } else { Cache::Refresh }, // TODO: preserve cdn state?
@@ -1472,7 +1475,7 @@ async fn with_file_cache(state: &AServerState, cache_file_name: &str, cache_time
                 html: body.into(),
                 cache_time: Some(rendered.cache_time),
                 last_modified: rendered.last_modified.or_else(|| Some(Utc::now())),
-                content_encoding: rendered.enc,
+                content_encoding: rendered.opts.enc,
             }
             .write_serialized_cache(&cache_file);
         });
@@ -1563,7 +1566,7 @@ fn background_refresh(state: AServerState, cache_file: PathBuf, generate: Pin<Bo
                             html: body.into(),
                             last_modified: p.last_modified,
                             cache_time: Some(p.cache_time),
-                            content_encoding: p.enc,
+                            content_encoding: p.opts.enc,
                         }
                         .write_serialized_cache(&cache_file)?;
                     },
@@ -1629,7 +1632,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
             // if there's no message to print, do not collect $200, go to crates.io
             return Ok(Rendered {
                 page: Page::Redirect(format!("https://crates.io/crates/{}", Encoded(all.name()))),
-                enc: None,
+                opts: Default::default(),
                 cache_time: 1,
                 cache: Cache::Normal,
                 last_modified: None,
@@ -1663,7 +1666,7 @@ fn render_crate_page(state: AServerState, origin: Origin, mut cache_time: u32) -
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache: Cache::PurgeableCdn,
-            enc: None,
+            opts: Default::default(),
             last_modified,
             cache_time,
         })
@@ -1680,7 +1683,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
             return Ok(Rendered {
                 page: Page::Redirect(format!("https://crates.io/crates/{}/versions", all.name())),
                 cache: Cache::Normal,
-                enc: None,
+                opts: Default::default(),
                 cache_time: 1,
                 last_modified: None,
             });
@@ -1695,7 +1698,7 @@ async fn render_crate_all_versions(state: AServerState, origin: Origin) -> Resul
             page: Page::Html(StatusCode::OK, page),
             cache_time: 24 * 3600,
             cache: Cache::Normal,
-            enc: None,
+            opts: Default::default(),
             last_modified,
         })
     }).await
@@ -1710,7 +1713,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         if redir {
             return Ok(Rendered {
                 page: Page::Redirect(format!("https://docs.rs/crate/{}/{}/features", all.name(), all.most_recent_version())),
-                enc: None,
+                opts: Default::default(),
                 cache_time: 1,
                 cache: Cache::Normal,
                 last_modified: None,
@@ -1726,7 +1729,7 @@ async fn render_crate_features(state: AServerState, origin: Origin) -> Result<Re
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache_time: 3 * 24 * 3600,
-            enc: None,
+            opts: Default::default(),
             cache: Cache::Normal,
             last_modified,
         })
@@ -1745,7 +1748,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
         Ok::<_, anyhow::Error>(Rendered {
             page: Page::Html(StatusCode::OK, page),
             cache_time: 24 * 3600,
-            enc: None,
+            opts: Default::default(),
             cache: Cache::Normal,
             last_modified: None,
         })
@@ -1817,7 +1820,7 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
     let if_none_match = req.and_then(|r| r.headers().get(header::IF_NONE_MATCH).and_then(|h| h.to_str().ok()));
     let expects_br = if_none_match.is_some_and(|i| i.starts_with("\"br"));
     if expects_br {
-        debug!("compressing to match 304 {if_none_match:?}");
+        info!("compressing to match 304 {if_none_match:?}");
         let _ = rendered.compress().map_err(|e| error!("Failed to compress: {e} {if_none_match:?}"));
     }
 
@@ -1834,24 +1837,31 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
     let last_modified_secs = last_modified.map_or(0, |l| Utc::now().signed_duration_since(l).num_seconds().max(0) as u32);
     // if no updates for a year, don't expect more, and keep old page cached for longer
     let extra_time = if last_modified_secs < 3600 * 24 * 365 { last_modified_secs / 300 } else { last_modified_secs / 40 };
-    cache_time = cache_time.max(extra_time);
+    cache_time = cache_time.max(extra_time.min(err_max));
     cache_time += (body.len() % 17) as u32; // little randomness to avoid herds
 
     let refresh = matches!(cache, Cache::Refresh);
+    let use_etag = !refresh && status.is_success();
 
-    let etag = status.is_success().then(|| {
+    let etag = use_etag.then(|| {
         // last-modified is ambiguous, because it's modification of the content, not the whole state
+        let is_compressed = opts.enc.is_some();
         let mut hasher = blake3::Hasher::new();
-        hasher.update(env!("CARGO_PKG_VERSION").as_bytes());
-        hasher.update(&body);
-        let etag = format!("\"{}{}{}{:.12}\"",
-            body.len(),
-            if refresh { "tmp" } else { "" },
-            enc.as_deref().unwrap_or_default(),
+        hasher.update(&body.len().to_le_bytes());
+        if is_compressed && body.len() > 1024 {
+            hasher.update(&body[..512]);
+            hasher.update(&body[..body.len()-512]);
+        } else {
+            hasher.update(&body);
+        }
+
+        #[allow(deprecated)]
+        let etag = format!("\"{}{:.12}\"",
+            if is_compressed { "br" } else { "" },
             base64::encode(hasher.finalize().as_bytes()),
         );
 
-        if !refresh && if_none_match.is_some_and(|i| i.contains(&etag)) {
+        if if_none_match.is_some_and(|i| i.contains(&etag)) {
             status = StatusCode::NOT_MODIFIED;
         }
 
@@ -1864,10 +1874,13 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
         h.insert_header((header::ETAG, etag));
     }
 
-    if let Some(enc) = enc {
-        log::debug!("Serving precompressed with {enc}");
-        h.insert_header((header::CONTENT_ENCODING, enc));
-    }
+    match opts.enc {
+        None => {},
+        Some(ContentEncoding::Br) => {
+            log::debug!("Serving precompressed with 'br'");
+            h.insert_header((header::CONTENT_ENCODING, "br"));
+        },
+    };
 
     h.content_type(content_type);
 
@@ -1888,6 +1901,10 @@ fn serve_page(req: Option<&HttpRequest>, mut rendered: Rendered) -> HttpResponse
         if !refresh {
             h.insert_header((header::LAST_MODIFIED, l.to_rfc2822()));
         }
+    }
+
+    if opts.set_bot_cookie {
+        h.insert_header((header::SET_COOKIE, format!("__Host-Http-b={}; Secure; HttpOnly", body.len())));
     }
 
     if status == StatusCode::NOT_MODIFIED {
@@ -1979,7 +1996,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
                     cache_time: 60,
                     cache: Cache::Normal,
                     last_modified: None,
-                    enc: None,
+                    opts: Default::default(),
                 });
             }
 
@@ -1992,7 +2009,7 @@ async fn handle_search(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             minify_html(&mut page);
             Ok::<_, anyhow::Error>(Rendered {
                 page: Page::Html(StatusCode::OK, page),
-                enc: None,
+                opts: Default::default(),
                 cache_time,
                 cache,
                 last_modified: None,
@@ -2036,7 +2053,7 @@ async fn handle_feed(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     }).await?;
     Ok(serve_page(Some(&req), Rendered {
         page: Page::Feed(StatusCode::OK, page),
-        enc: None,
+        opts: Default::default(),
         cache_time: 10800,
         cache: Cache::Normal,
         last_modified: None,
