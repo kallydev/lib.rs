@@ -322,7 +322,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     info!("bye!");
 
     state.watchdog.enabled.store(false, Ordering::SeqCst);
-    watchdog_handle.abort();
+    watchdog_handle.0.abort();
 
     Ok(())
 }

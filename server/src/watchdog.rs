@@ -2,7 +2,7 @@
 use crate::MAX_MEM;
 use crate::{AServerState, HUP_SIGNAL, periodic_new_page_refresh};
 use blocking::block_in_place;
-use kitchen_sink::{KitchenSink, KitchenSinkErr, stop};
+use kitchen_sink::{stop, KitchenSink, KitchenSinkErr, SpawnAbortOnDrop};
 use log::{error, info, warn};
 use std::panic::catch_unwind;
 use std::path::PathBuf;
@@ -27,7 +27,7 @@ impl Watchdog {
     }
 }
 
-pub(crate) fn start_watchdog_threads(state: &AServerState, data_dir: PathBuf, github_token: String) -> tokio::task::JoinHandle<()> {
+pub(crate) fn start_watchdog_threads(state: &AServerState, data_dir: PathBuf, github_token: String) -> SpawnAbortOnDrop<()> {
     // refresher thread
     let watchdog_handle = state.rt.spawn({
         let state: AServerState = state.clone();
@@ -208,5 +208,5 @@ pub(crate) fn start_watchdog_threads(state: &AServerState, data_dir: PathBuf, gi
             }
         }
     }});
-    watchdog_handle
+    SpawnAbortOnDrop(watchdog_handle)
 }
