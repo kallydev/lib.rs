@@ -509,8 +509,9 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
     let (found_crate, found_keyword, found_author, timed_out) = rt_run_timeout(&state.rt, "url 404 fallback", 3, async move {
         let fragments = potential_name.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-')
             .map(|n| n.trim_matches(|c: char| !c.is_ascii_alphanumeric()))
-            .filter(|n| !n.is_empty() && (n.len() > 1 || potential_name.len() < 5));
-        for candidate_name in fragments.take(5) {
+            .filter(|n| !n.is_empty() && (n.len() > 1 || potential_name.len() < 5))
+            .enumerate();
+        for (nth, candidate_name) in fragments.take(5) {
             let Some(o) = Origin::try_from_crates_io_name(candidate_name) else { continue };
 
             let mut crate_maybe = Box::pin(crates.rich_crate_async(&o)).await.ok();
@@ -523,7 +524,7 @@ async fn default_handler(req: HttpRequest) -> Result<HttpResponse, ServerError> 
 
             if let Some(k) = crate_maybe {
                 // lib.rs/git isn't a real crate, so it's better to search for git instead of showing the crate
-                let is_good = crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
+                let is_good = nth < 3 && crates.is_crate_good_enough_for_short_url(k.origin()).await.unwrap_or(true); // new not-indexed-yet won't be found
                 return Ok((Some((k, is_good)), None, None, false));
             }
 

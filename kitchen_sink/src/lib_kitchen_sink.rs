@@ -5348,7 +5348,7 @@ impl KitchenSink {
     #[inline]
     pub async fn is_it_a_keyword(&self, k: &str) -> bool {
         let k = SmolStr::from(k);
-        self.crate_db(move |db| db.crates_with_keyword(&k).map(|n| n >= 6)).await.unwrap_or(false)
+        self.crate_db(move |db| db.crates_with_keyword(&k).map(|n| n >= 8)).await.unwrap_or(false)
     }
 
     /// True if there are multiple crates with that keyword. Populated first.
