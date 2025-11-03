@@ -5,8 +5,10 @@ use kitchen_sink::{CrateOwner, KitchenSink, OwnerKind, running, stopped};
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
+use tokio::time::Instant;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::task::JoinSet;
 use util::{FxHashSet as HashSet, SmolStr};
 
@@ -55,7 +57,7 @@ async fn run(crates: Arc<KitchenSink>) -> Result<(), anyhow::Error> {
             if stopped() { bail!("stop"); }
 
             print!("{}… ", o.package_name_icase());
-            let c = match crates.rich_crate_version_stale_is_ok(&o).await {
+            let c = match crates.rich_crate_version_stale_is_ok(&o, Instant::now() + Duration::from_secs(6)).await {
                 Ok(c) => c,
                 Err(e) => {
                     dump_error(&anyhow::Error::new(e));

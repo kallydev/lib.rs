@@ -9,7 +9,9 @@ use kitchen_sink::{SemVer, VersionReq};
 use log::{debug, info, warn};
 use rand::Rng;
 use rand::rngs::SmallRng;
+use tokio::time::Instant;
 use std::cell::RefCell;
+use std::time::Duration;
 use util::FxHashMap as HashMap;
 use util::FxHashSet as HashSet;
 use util::{CowAscii, SmolStr};
@@ -84,7 +86,7 @@ impl Batch<'_> {
         }
 
         if self.rng.random_bool(0.9) {
-            let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin).await?;
+            let krate_ver = self.kitchen_sink.rich_crate_version_stale_is_ok(&origin, Instant::now() + Duration::from_secs(4)).await?;
             if krate_ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies") {
                 return Ok(AddResult::Sucks);
             }

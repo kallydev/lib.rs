@@ -752,7 +752,7 @@ impl KitchenSink {
         // apply some rank weight to downgrade spam, and pull main crates before their -sys or -derive
         for (origin, score) in &mut top {
             let rank = self.crate_db.crate_rank(origin);
-            let traction = self.traction_stats(origin, stats).await;
+            let traction = self.traction_stats(origin, stats, deadline_time).await;
             *score *= 0.2 + rank.unwrap_or(0.);
             if let Ok(Some(t)) = traction {
                 // it's easy to double if you had only 1 user
@@ -1292,18 +1292,23 @@ impl KitchenSink {
     /// There's no support for getting anything else than the latest version.
     #[inline(never)]
     pub fn rich_crate_version_async<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
-        watch(origin.package_name_icase(), self.rich_crate_version_async_opt(origin, false, false)).map(|res| res.map(|(k, _)| k))
+        watch(origin.package_name_icase(), self.rich_crate_version_async_opt(origin, false, false, Instant::now() + Duration::from_secs(29))).map(|res| res.map(|(k, _)| k))
+    }
+
+    #[inline(never)]
+    pub fn rich_crate_version_deadline<'a>(&'a self, origin: &'a Origin, deadline: Instant) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
+        watch(origin.package_name_icase(), self.rich_crate_version_async_opt(origin, false, false, deadline)).map(|res| res.map(|(k, _)| k))
     }
 
     /// Used by the validator
     pub fn rich_crate_warnings<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<HashSet<Warning>>> + Send + 'a {
-        watch("rcv-1a", self.rich_crate_version_async_opt(origin, false, true)).map(|res| res.map(|(_, w)| w))
+        watch("rcv-1a", self.rich_crate_version_async_opt(origin, false, true, Instant::now() + Duration::from_secs(9))).map(|res| res.map(|(_, w)| w))
     }
 
     /// Same as `rich_crate_version_async`, but it won't try to refresh the data. Just fails if there's no cached data.
     #[inline(never)]
-    pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
-        watch("r-stale", self.rich_crate_version_async_opt(origin, true, false)).map(|res| res.map(|(k, _)| k))
+    pub fn rich_crate_version_stale_is_ok<'a>(&'a self, origin: &'a Origin, deadline: Instant) -> impl Future<Output = KResult<ArcRichCrateVersion>> + Send + 'a {
+        watch("r-stale", self.rich_crate_version_async_opt(origin, true, false, deadline)).map(|res| res.map(|(k, _)| k))
     }
 
     /// Pre-processed manifest and derived data
@@ -1341,6 +1346,7 @@ impl KitchenSink {
     #[inline(never)]
     async fn rich_crate_version_async_opt(
         &self, origin: &Origin, allow_stale: bool, include_warnings: bool,
+        with_deadline: Instant,
     ) -> KResult<(ArcRichCrateVersion, HashSet<Warning>)> {
         running()?;
 
@@ -1368,12 +1374,13 @@ impl KitchenSink {
             // this is trouble. Newly-released/udated crate hasn't been indexed yet
             // This process is slow, and shouldn't be getting triggered from random places
             debug!("Getting/indexing {origin:?}");
-            let _th = timeout("autoindex-wait", 10, self.auto_indexing_throttle.acquire().map_err(|e| {
-                KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 10)
+            let _th = deadline("autoindex-wait", with_deadline - Duration::from_secs(4), self.auto_indexing_throttle.acquire().map_err(|e| {
+                KitchenSinkErr::TimedOut(format!("Can't get a lock for reindexing {e}").into(), 5)
             })).await.map_err(|e| {
+                let _ = self.event_log.post(&SharedEvent::CrateNeedsReindexing(origin.to_str()));
                 KitchenSinkErr::Context(format!("The server needs to reload data of {}, but is currently too busy reloading other crates", origin.package_name_icase()).into(), e.into())
             })?;
-            timeout(&format!("reindex-{origin:?}"), 59, self.index_crate_highest_version(origin, false))
+            deadline(&format!("reindex-{origin:?}"), with_deadline, self.index_crate_highest_version(origin, false))
                 .await.inspect_err(|e| error!("{origin:?} crate reindex: {}", e.dump()))
                 .kontext("Error during reindexing of the crate")?;
             self.rich_crate_version_data_derived(origin, false)?.ok_or(KitchenSinkErr::CacheExpired)?
@@ -2503,7 +2510,7 @@ impl KitchenSink {
     /// 0 = not used
     /// 1 = everyone uses it
     #[inline(never)]
-    pub async fn version_popularity(&self, origin: &Origin, requirement: &VersionReq, stats: &DepsStats) -> KResult<Option<VersionPopularity>> {
+    pub async fn version_popularity(&self, origin: &Origin, requirement: &VersionReq, stats: &DepsStats, deadline: Instant) -> KResult<Option<VersionPopularity>> {
         let Origin::CratesIo(crate_lowercase) = origin else { return Ok(None) };
 
         let mut lost_popularity = false;
@@ -2525,7 +2532,7 @@ impl KitchenSink {
             }
         };
 
-        if let Some(s) = self.traction_stats(origin, stats).await.with_kontext(|| format!("Error getting usage stats for popularity of {origin:?}"))? {
+        if let Some(s) = self.traction_stats(origin, stats, deadline).await.with_kontext(|| format!("Error getting usage stats for popularity of {origin:?}"))? {
             if s.former_glory < 0.5 {
                 lost_popularity = true;
             }
@@ -2711,7 +2718,7 @@ impl KitchenSink {
         let iter = origins.into_iter()
         .filter(|(o, _)| o != krate.origin())
         .map(|(origin, ranking)| async move {
-            let other = deadline("rel-ns", deadline_at, self.rich_crate_version_stale_is_ok(&origin)).await.kontext("See-also filter").ok()?;
+            let other = self.rich_crate_version_stale_is_ok(&origin, deadline_at).await.kontext("See-also filter").ok()?;
             if other.is_yanked() || other.is_spam() || other.is_hidden() {
                 return None;
             }
@@ -2826,7 +2833,7 @@ impl KitchenSink {
         let now = Utc::now();
         for &CrateOwnerRow { ref origin, latest_release, crate_ranking, .. } in crates {
             // swallow errors, because active owners may still own some old broken crates
-            let Ok(k) = self.rich_crate_version_stale_is_ok(origin).await else { continue; };
+            let Ok(k) = self.rich_crate_version_stale_is_ok(origin, Instant::now() + Duration::from_secs(10)).await else { continue; };
             let Ok(manifest) = self.crate_manifest(origin).await else { continue; };
 
             if k.is_yanked() || k.is_hidden() || k.is_spam() || k.maintenance() == MaintenanceStatus::Deprecated {
@@ -3358,7 +3365,7 @@ impl KitchenSink {
             let Some(crates_io_origin) = Origin::try_from_crates_io_name(&package) else {
                 return false;
             };
-            if let Ok(k) = self.rich_crate_version_stale_is_ok(&crates_io_origin).await {
+            if let Ok(k) = self.rich_crate_version_stale_is_ok(&crates_io_origin, Instant::now() + Duration::from_secs(3)).await {
                 if let Some(cio_repo) = k.repository() {
                     if git_repo == *cio_repo {
                         warn!("git crate {git_repo:?}/{package} is redundant");
@@ -3836,22 +3843,20 @@ impl KitchenSink {
                 }
             }
 
-            // fetch crate meta in parallel
-            let deps = join_all(by_dep.into_iter().map(|(dep_origin, reqs)| {
-                let in_progress = Arc::clone(&in_progress);
-                async move {
-                    let dep_compat = if let Some(cached) = self.crate_rustc_compat_get_cached(&dep_origin) {
-                        cached
-                    } else {
-                        trace!("recursing to get compat of {}", dep_origin.package_name_icase());
-                        let dep_rich_crate = self.rich_crate_async(&dep_origin).await.ok()?;
-                        self.rustc_compatibility_inner(&dep_rich_crate, in_progress, min_relevant_rustc).await.ok()??
+            for (dep_origin, reqs) in by_dep {
+                let dep_compat = if let Some(cached) = self.crate_rustc_compat_get_cached(&dep_origin) {
+                    cached
+                } else {
+                    trace!("recursing to get compat of {}", dep_origin.package_name_icase());
+                    let Ok(dep_rich_crate) = self.rich_crate_async(&dep_origin).await else {
+                        continue;
                     };
-                    Some((dep_compat, dep_origin, reqs))
-                }
-            })).await;
+                    match self.rustc_compatibility_inner(&dep_rich_crate, in_progress.clone(), min_relevant_rustc).await? {
+                        Some(c) => c,
+                        None => continue,
+                    }
+                };
 
-            for (dep_compat, dep_origin, reqs) in deps.into_iter().flatten() {
                 for (crate_ver, req) in reqs {
                     let parent_compat = if let Some(c) = c.get_mut(&crate_ver) { c } else {
                         c.insert((*crate_ver).clone(), Default::default());
@@ -4001,14 +4006,14 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn parent_crate(&self, child: &RichCrateVersion) -> Option<ArcRichCrateVersion> {
+    pub async fn parent_crate(&self, child: &RichCrateVersion, deadline: Instant) -> Option<ArcRichCrateVersion> {
         let parent_origins = self.parent_crate_possible_origins_unverified(child).await;
         // dependencies are not enough to establish relationship, because they're uni-directional,
         // and neither parent nor child may want false association
 
         futures::stream::iter(parent_origins)
             .map(async |parent_origin| {
-                let parent = self.rich_crate_version_stale_is_ok(&parent_origin).await.ok()?;
+                let parent = self.rich_crate_version_stale_is_ok(&parent_origin, deadline).await.ok()?;
                 if parent.is_yanked() {
                     return None;
                 }
@@ -4992,14 +4997,14 @@ impl KitchenSink {
     }
 
     #[inline(never)]
-    pub async fn traction_stats(&self, origin: &Origin, stats: &DepsStats) -> KResult<Option<TractionStats>> {
+    pub async fn traction_stats(&self, origin: &Origin, stats: &DepsStats, deadline: Instant) -> KResult<Option<TractionStats>> {
         let (direct_rev_deps, mut res) = self.traction_stats_inner(origin, stats).kontext("Can't fetch usage stats for a crate")?;
 
         if let Some(res) = &mut res {
             // intrenal crates used only/mainly by their parent never seem abandoned,
             // because they never had many users to lose in the first place.
             if direct_rev_deps > 0 && res.active_users < 5 {
-                if let Some(parent) = Box::pin(self.parent_crate(&*self.rich_crate_version_stale_is_ok(origin).await?)).await {
+                if let Some(parent) = Box::pin(self.parent_crate(&*self.rich_crate_version_stale_is_ok(origin, deadline - Duration::from_millis(20)).await?, deadline)).await {
                     if let (_, Some(parent_res)) = self.traction_stats_inner(parent.origin(), stats).kontext("Can't fetch usage stats for a parent crate")? {
                         // if the sole user is dying, this crate is too
                         let w = f64::from(res.active_users);
@@ -5225,7 +5230,7 @@ impl KitchenSink {
                 }
                 return Some((o, relevance_score, vec![], vec![]));
             }
-            let get_crate = tokio::time::timeout_at(deadline, self.rich_crate_version_stale_is_ok(&o));
+            let get_crate = tokio::time::timeout_at(deadline, self.rich_crate_version_stale_is_ok(&o, deadline));
             let (k, owners) = futures::join!(get_crate, self.crate_owners(&o, CrateOwners::All));
             let keywords = match k {
                 Ok(Ok(c)) => {

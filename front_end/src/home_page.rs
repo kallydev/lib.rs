@@ -77,10 +77,11 @@ impl<'a> HomePage<'a> {
 
     pub(crate) async fn recently_updated_crates(&self, rend: &RendCtx) -> Result<Vec<(RichCrate, ArcRichCrateVersion, Vec<CrateAuthor>)>, anyhow::Error> {
         let recents = Box::pin(self.crates.notable_recently_updated_crates(60, rend)).await?;
+        let deadline = (rend.deadline - Duration::from_millis(33)).into();
         Ok(stream::iter(recents)
             .map(move |(o, _)| async move {
-                let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o)).ok()?;
-                let deadline = (Instant::now() + Duration::from_secs(3)).min(rend.deadline.into()) - Duration::from_millis(33);
+                let deadline = (Instant::now() + Duration::from_secs(3)).min(deadline);
+                let (c, v) = futures::try_join!(self.crates.rich_crate_async(&o), self.crates.rich_crate_version_stale_is_ok(&o, deadline - Duration::from_millis(40))).ok()?;
                 let authors = self.crates.crate_owners_and_contributors(&v, deadline).await.ok().map(|(mut a, mut o, ..)| {
                         a.append(&mut o);
                         a
@@ -121,7 +122,7 @@ impl<'a> HomePage<'a> {
             let mut text_length = cat.top.iter().map(|c| c.short_name().len() as u32 + 1).sum::<u32>();
             for (o, _) in recently_updated.expect("recently_updated_crates_in_category") {
                 if seen.insert(o.clone()) {
-                    if let Ok(Ok(c)) = timeout_at(deadline, self.crates.rich_crate_version_stale_is_ok(&o)).await {
+                    if let Ok(c) = self.crates.rich_crate_version_stale_is_ok(&o, deadline).await {
                         let m = c.maintenance();
                         if c.is_yanked() || c.is_hidden() || c.is_spam() || c.repository().is_none() || (m != MaintenanceStatus::None && m != MaintenanceStatus::ActivelyDeveloped) {
                             continue;
@@ -197,9 +198,7 @@ impl<'a> HomePage<'a> {
                 let top_resolved = future::join_all(
                     top.into_iter()
                     .filter(|c| seen.insert(c.clone()))
-                    .map(|c| async move {
-                        timeout_at(deadline - Duration::from_millis(30), self.crates.rich_crate_version_stale_is_ok(&c).map_err(anyhow::Error::new)).await?
-                    })).await;
+                    .map(|c| async move { self.crates.rich_crate_version_stale_is_ok(&c, deadline - Duration::from_millis(30)).await })).await;
 
                 for c in top_resolved {
                     match c {

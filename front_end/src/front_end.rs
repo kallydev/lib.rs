@@ -171,11 +171,11 @@ pub async fn render_sitemap<W: Write>(sitemap: &mut BufWriter<W>, crates: &Kitch
 }
 
 /// See `author.rs.html`
-pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink) -> Result<(), anyhow::Error> {
+pub async fn render_author_page(out: &mut Vec<u8>, rows: Vec<CrateOwnerRow>, aut: &RichAuthor, kitchen_sink: &KitchenSink, rend: &RendCtx) -> Result<(), anyhow::Error> {
     running()?;
 
     let urler = Urler::new(None);
-    let c = AuthorPage::new(aut, rows, kitchen_sink).await.context("Can't load data for author page")?;
+    let c = AuthorPage::new(aut, rows, kitchen_sink, rend).await.context("Can't load data for author page")?;
     templates::author_html(out, &urler, &c).context("author page io")?;
     Ok(())
 }
@@ -244,10 +244,9 @@ pub async fn render_features_page(out: &mut Vec<u8>, renderer: &Renderer, ver: &
     let manifest = kitchen_sink.crate_manifest(ver.origin()).await?;
     let mut stuff = features_page::FeaturesPageCollector::new(&manifest, ver, kitchen_sink.index()?)?;
     let more_crates = stuff.needs_additional_crates();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let more_crates = join_all(more_crates.into_iter().map(|origin| async {
-        timeout_at(deadline.into(), kitchen_sink.rich_crate_version_stale_is_ok(origin)).await.ok()
-            .and_then(|res| res.map_err(|e| log::warn!("features exta crate: {e}")).ok())
+        kitchen_sink.rich_crate_version_stale_is_ok(origin, deadline).await.map_err(|e| log::warn!("features exta crate: {e}")).ok()
     })).await;
     let more_crates = more_crates.iter().filter_map(|res| res.as_deref())
         .map(|k| (k.origin(), k)).collect();
@@ -267,12 +266,12 @@ pub async fn render_crate_audit_reviews(out: &mut Vec<u8>, crev_reviews: &[Revie
     Ok(())
 }
 
-async fn get_new_trending_crate(kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(ArcRichCrateVersion, RichCrate), KitchenSinkErr> {
+async fn get_new_trending_crate(kitchen_sink: &KitchenSink, origin: &Origin, deadline: tokio::time::Instant) -> Result<(ArcRichCrateVersion, RichCrate), KitchenSinkErr> {
     if kitchen_sink.crate_blocklist_actions(origin).await.0 {
         // it's either spam or the author doesn't want to be on the site, so skip it entirely
         return Err(KitchenSinkErr::Blocklisted);
     }
-    let (a, b) = futures::try_join!(kitchen_sink.rich_crate_async(origin), kitchen_sink.rich_crate_version_stale_is_ok(origin))?;
+    let (a, b) = futures::try_join!(kitchen_sink.rich_crate_async(origin), kitchen_sink.rich_crate_version_stale_is_ok(origin, deadline))?;
     Ok((b, a))
 }
 
@@ -296,7 +295,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp1 = Vec::with_capacity(upd.len().min(45));
     for (k, _) in &upd {
         if seen.insert(k) {
-            tmp1.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k)).map(timeout_err));
+            tmp1.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k, deadline)).map(timeout_err));
             if tmp1.len() >= 45 {
                 break;
             }
@@ -310,7 +309,7 @@ pub async fn render_trending_crates(out: &mut Vec<u8>, kitchen_sink: Arc<Kitchen
     let mut tmp2 = Vec::with_capacity(top.len().min(45));
     for (k, _) in &top {
         if seen.insert(k) {
-            tmp2.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k)).map(timeout_err));
+            tmp2.push(timeout_at(deadline, get_new_trending_crate(kitchen_sink, k, deadline)).map(timeout_err));
             if tmp2.len() >= 45 {
                 break;
             }
@@ -450,13 +449,14 @@ fn visual_width(s: &str) -> u32 {
 }
 
 pub async fn render_debug_page(out: &mut Vec<u8>, kitchen_sink: &KitchenSink, origin: &Origin) -> Result<(), anyhow::Error> {
+    let deadline = (Instant::now() + Duration::from_secs(7)).into();
     let stats = kitchen_sink.index()?.deps_stats()?;
-    let t = kitchen_sink.traction_stats(origin, stats).await?;
+    let t = kitchen_sink.traction_stats(origin, stats, deadline).await?;
     let r = kitchen_sink.crate_ranking_for_builder(origin)?;
     let dl = kitchen_sink.downloads_per_month_or_equivalent(origin).await?.unwrap_or(0);
     let dl2 = kitchen_sink.downloads_per_month(origin, false).await?.unwrap_or(0);
     let dep = stats.crates_io_dependents_stats_of(origin);
-    let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap(), stats).await?;
+    let pop = kitchen_sink.version_popularity(origin, &"*".parse().unwrap(), stats, deadline).await?;
     let owners = kitchen_sink.crate_owners(origin, CrateOwners::All).await?;
     let trusts = kitchen_sink.crate_owners_trust(&owners)?;
     let deprecated = kitchen_sink.is_marked_deprecated_reason(origin).map(|d| format!("is pre-marked as DEPRECATED because {d}")).unwrap_or_default();

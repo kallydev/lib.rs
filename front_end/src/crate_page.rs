@@ -128,11 +128,13 @@ pub(crate) struct Contributors<'a> {
 
 impl<'a> CratePage<'a> {
     pub(crate) async fn new(all: &'a RichCrate, ver: &'a RichCrateVersion, kitchen_sink: &'a KitchenSink, similar: Vec<(Origin, f32)>, markup: &'a Renderer, rend: &RendCtx) -> CResult<CratePage<'a>> {
+        let deadline = rend.deadline.min(Instant::now() + std::time::Duration::from_secs(20)).into();
+
         let origin = all.origin();
         let (is_obsolete, top_category, parent_crate, keywords_populated, (related_crates, ns_crates, downloads_per_month_or_equivalent), has_docs_rs, changelog_url) = futures::join!(
             blocking::awatch("%1", kitchen_sink.is_crate_obsolete(all)),
             blocking::awatch("%2", kitchen_sink.top_category(ver, rend)),
-            blocking::awatch("%3", Box::pin(kitchen_sink.parent_crate(ver))),
+            blocking::awatch("%3", Box::pin(kitchen_sink.parent_crate(ver, deadline - std::time::Duration::from_secs(1)))),
             blocking::awatch("%4", Box::pin(kitchen_sink.keywords_populated(ver))),
             blocking::awatch("%5", async move {
                 let downloads_per_month_or_equivalent = kitchen_sink.downloads_per_month_or_equivalent(origin).await.ok().and_then(|x| x);
@@ -143,13 +145,12 @@ impl<'a> CratePage<'a> {
             blocking::awatch("%7", kitchen_sink.changelog_url(ver)),
         );
 
-        let deadline = rend.deadline.min(Instant::now() + std::time::Duration::from_secs(20));
         let mut is_build_or_dev = kitchen_sink.is_build_or_dev(origin)?;
         let stats = kitchen_sink.index()?.deps_stats().context("Dependency stats")?;
         let (traction_stats, top_keyword, crate_owners_and_contributors, downloads_per_month_cached, github_stargazers_and_watchers, vet_reviews, has_verified_repository_link, manifest) = futures::try_join!(
-            blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats)),
+            blocking::awatch("%B", kitchen_sink.traction_stats(origin, stats, deadline)),
             blocking::awatch("%C", async { if top_category.is_some() { Ok(None) } else { kitchen_sink.top_keyword(all).await } }),
-            blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline.into())),
+            blocking::awatch("%D", kitchen_sink.crate_owners_and_contributors(ver, deadline)),
             blocking::awatch("%7", kitchen_sink.downloads_per_month(origin, false)),
             blocking::awatch("%8", kitchen_sink.github_stargazers_and_watchers(origin)),
             blocking::awatch("%9", kitchen_sink.vets_for_crate(origin)),
@@ -262,7 +263,7 @@ impl<'a> CratePage<'a> {
         };
         blocking::awatch("%U", page.up_to_date_class_prefetch(stats)).await;
         let all_deps_flat = kitchen_sink.all_dependencies_flattened(&page.manifest).kontext("Error getting full resolved list of dependencies")?;
-        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(all_deps_flat, stats).await.context("Dependency checks")?;
+        let (sizes, lang_stats, viral_license) = page.crate_size_and_viral_license(all_deps_flat, stats, page.deadline - std::time::Duration::from_millis(20)).await.context("Dependency checks")?;
         page.sizes = Some(sizes);
         page.viral_license = viral_license;
 
@@ -595,7 +596,7 @@ impl<'a> CratePage<'a> {
             let key = format!("{}={}", richdep.user_alias, richdep.dep.req());
             if let Ok(req) = richdep.dep.req().parse() {
                 let origin = Origin::from_crates_io_name(&richdep.package);
-                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, stats).await {
+                if let Ok(Some(pop)) = self.kitchen_sink.version_popularity(&origin, &req, stats, self.deadline.into()).await {
                     let res = match pop.pop {
                         x if x >= 0.75 && !pop.lost_popularity && !pop.deprecated => "common", // hide the version completely
                         _ if pop.matches_latest && !pop.lost_popularity && !pop.deprecated => "verynew", // display version in black
@@ -1043,7 +1044,7 @@ impl<'a> CratePage<'a> {
     }
 
     /// analyze dependencies checking their weight and their license
-    async fn crate_size_and_viral_license(&self, deps: DepInfMap, stats: &DepsStats) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
+    async fn crate_size_and_viral_license(&self, deps: DepInfMap, stats: &DepsStats, deadline: Instant) -> CResult<(CrateSizes, Stats, Option<CrateLicense>)> {
         let mut viral_license: Option<CrateLicense> = None;
 
         let mut main_lang_stats = self.ver.language_stats().clone();
@@ -1054,7 +1055,7 @@ impl<'a> CratePage<'a> {
 
         blocking::awatch("crate_size_and_viral_license", futures::stream::iter(deps.into_iter().filter(|(_, (depinf, _))| depinf.ty != DepTy::Dev)
             .map(move |(name, (depinf, semver))| async move {
-                let krate = self.get_crate_of_dependency(&name, ()).await
+                let krate = self.get_crate_of_dependency(&name, (), deadline).await
                     .map_err(|e| warn!("bad dep not counted: {name} {e}")).ok()?;
                 Some((krate, name, depinf, semver))
             }))
@@ -1143,9 +1144,9 @@ impl<'a> CratePage<'a> {
         ))
     }
 
-    async fn get_crate_of_dependency(&self, name: &str, _semver: ()) -> Result<ArcRichCrateVersion, KitchenSinkErr> {
+    async fn get_crate_of_dependency(&self, name: &str, _semver: (), deadline: Instant) -> Result<ArcRichCrateVersion, KitchenSinkErr> {
         // FIXME: caching doesn't hold multiple versions, so fetchnig of precise old versions is super expensive
-        self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name)).await.kontext("Dependency info")
+        self.kitchen_sink.rich_crate_version_stale_is_ok(&Origin::from_crates_io_name(name), deadline.into()).await.kontext("Dependency info")
 
         // let krate = self.kitchen_sink.index()?.crate_by_name(&Origin::from_crates_io_name(name))?;
         // let ver = krate.versions()

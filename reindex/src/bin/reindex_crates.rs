@@ -404,10 +404,11 @@ impl Reindexer {
         let crates = &self.crates;
         let origin = all.origin();
         let image_deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
         let stats = crates.index()?.deps_stats()?;
 
         let (traction_stats, downloads_per_month_or_equivalent, has_docs_rs, has_verified_repository_link, (do_block, blocklist_actions), is_sub_component, is_internal_crate, vet_reviews, manifest, changelog) = futures::join!(
-            run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats))),
+            run_timeout("ts", 10, Box::pin(crates.traction_stats(origin, stats, deadline))),
             run_timeout("dl", 10, Box::pin(crates.downloads_per_month_or_equivalent(origin))),
             crates.has_docs_rs(origin, k.short_name(), k.version()),
             crates.has_verified_repository_link(k),
@@ -540,7 +541,7 @@ impl Reindexer {
                 let req = dep.req().parse().ok()?;
                 let origin = Origin::try_from_crates_io_name(dep.package().unwrap_or(dep_key))?;
                 Some(async move {
-                    let pop = run_timeout("depf", 15, Box::pin(is_send(crates.version_popularity(&origin, &req, stats)))).await
+                    let pop = run_timeout("depf", 15, Box::pin(is_send(crates.version_popularity(&origin, &req, stats, deadline)))).await
                         .map_err(|e| log::error!("ver1pop {e:?}")).unwrap_or(None);
                     (dep.optional() || target_specific, pop.unwrap_or(VersionPopularity { matches_latest: true, pop: 0., lost_popularity: false, deprecated: false}))
                 })

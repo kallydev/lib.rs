@@ -778,10 +778,11 @@ async fn handle_git_clone(req: HttpRequest) -> HttpResponse {
         let state2: &AServerState = req.app_data().expect("appdata");
         let state = state2.clone();
         if let Ok(url) = rt_run_timeout(&state2.rt, "gc", 60, async move {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(40);
             let crates = state.crates.load();
-            let k = if let Ok(k) = crates.rich_crate_version_stale_is_ok(&o).await { k } else {
+            let k = if let Ok(k) = crates.rich_crate_version_stale_is_ok(&o, deadline).await { k } else {
                 let o = Origin::from_crates_io_name(&invert_hyphens(o.package_name_icase()));
-                crates.rich_crate_version_stale_is_ok(&o).await?
+                crates.rich_crate_version_stale_is_ok(&o, deadline).await?
             };
             let r = k.repository().context("no repo")?;
 
@@ -920,9 +921,9 @@ async fn make_og_svg(req: HttpRequest) -> Result<((String, String), Vec<u8>), Se
     let origin = Origin::try_from_crates_io_name(crate_name).context("bad crate name")?;
     let crates = state.crates.load();
     let svg = rt_run_timeout(&state.rt, "preview", 15, async move {
-        let k = crates.rich_crate_version_stale_is_ok(&origin).await?;
-        let deadline = Instant::now() + Duration::from_secs(6);
-        let (mut owners, passive_owners, _) = crates.crate_owners_and_contributors(&k, deadline.into()).await.unwrap_or_default();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+        let k = crates.rich_crate_version_stale_is_ok(&origin, deadline).await?;
+        let (mut owners, passive_owners, _) = crates.crate_owners_and_contributors(&k, deadline).await.unwrap_or_default();
         owners.retain(|a| a.owner);
         if owners.is_empty() {
             owners = passive_owners;
@@ -1009,7 +1010,7 @@ async fn handle_install(req: HttpRequest) -> Result<HttpResponse, ServerError> {
     let state = state2.clone();
     let rendered = rt_run_timeout(&state2.rt, "instpage", 30, async move {
         let crates = state.crates.load();
-        let ver = blocking::awatch(format!("get {origin:?}"), crates.rich_crate_version_async(&origin)).await?;
+        let ver = blocking::awatch(format!("get {origin:?}"), crates.rich_crate_version_deadline(&origin, tokio::time::Instant::now() + Duration::from_secs(15))).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         blocking::awatch(format!("inst for {origin:?}"), front_end::render_install_page(&mut page, &ver, &crates, &state.markup)).await?;
         minify_html(&mut page);
@@ -1071,7 +1072,8 @@ async fn handle_author(req: HttpRequest) -> Result<HttpResponse, ServerError> {
             run_timeout(format!("authorpage {}", aut.github.login), 60, async move {
                 let crates = state.crates.load();
                 let mut page: Vec<u8> = Vec::with_capacity(32000);
-                front_end::render_author_page(&mut page, rows, &aut, &crates).await?;
+                let rend = RendCtx::new(Instant::now() + Duration::from_secs(59));
+                front_end::render_author_page(&mut page, rows, &aut, &crates, &rend).await?;
                 minify_html(&mut page);
                 state.watchdog.mark_server_still_alive();
                 Ok::<_, anyhow::Error>(Rendered {
@@ -1334,7 +1336,7 @@ async fn handle_crate_audit_reviews(req: HttpRequest) -> Result<HttpResponse, Se
         Some(&req),
         rt_run_timeout(&state.clone().rt, "revpage", 30, async move {
             let crates = state.crates.load();
-            let ver = crates.rich_crate_version_async(&origin).await?;
+            let ver = crates.rich_crate_version_deadline(&origin, tokio::time::Instant::now() + Duration::from_secs(25)).await?;
             let mut page: Vec<u8> = Vec::with_capacity(32000);
             let reviews = crates.reviews_for_crate(ver.origin());
             let vreviews = crates.vets_for_crate(ver.origin()).await.map_err(|e| {
@@ -1646,7 +1648,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
             let all = crates.rich_crate_async(origin).await?;
             Ok((crates.crate_blocklist_actions(all.origin()).await, all))
         },
-        crates.rich_crate_version_async(origin)
+        crates.rich_crate_version_deadline(origin, tokio::time::Instant::now() + Duration::from_secs(11))
     )?;
 
     let (matches, actions) = bans;
@@ -1782,7 +1784,7 @@ async fn render_crate_reverse_dependencies(state: AServerState, origin: Origin) 
     let s = state.clone();
     rt_run_timeout(&s.rt, "revpage2", 30, async move {
         let crates = state.crates.load();
-        let ver = crates.rich_crate_version_async(&origin).await?;
+        let ver = crates.rich_crate_version_deadline(&origin, tokio::time::Instant::now() + Duration::from_secs(20)).await?;
         let mut page: Vec<u8> = Vec::with_capacity(32000);
         front_end::render_crate_reverse_dependencies(&mut page, &ver, &crates, &state.markup).await?;
         minify_html(&mut page);

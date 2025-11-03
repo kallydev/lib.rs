@@ -9,9 +9,9 @@ use log::error;
 use rich_crate::ManifestExt;
 use semver::{Op, Version as SemVer};
 use std::collections::BTreeSet;
+use std::time::Duration;
 use tokio::time::Instant;
 use tokio::time::timeout_at;
-use tokio::try_join;
 use util::{FxHashSet as HashSet, SmolStr};
 
 pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &RichCrate, deadline: Instant) -> CResult<(HashSet<Warning>, Option<Report>)> {
@@ -19,8 +19,11 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
         return Ok(([Warning::CryptocurrencyBS].into_iter().collect(), None));
     }
 
-    let (mut warnings, compat) = timeout_at(deadline.into(), async { try_join!(c.rich_crate_warnings(k.origin()), c.rustc_compatibility(all)) }).await
-        .map_err(|_| anyhow::format_err!("can't get data for the validator"))??;
+    let mut warnings = timeout_at(deadline.into(), c.rich_crate_warnings(k.origin())).await
+        .map_err(|_| anyhow::format_err!("can't get crate warnings for the validator"))??;
+
+    let compat = timeout_at(deadline.into(), c.rustc_compatibility(all)).await
+        .map_err(|_| anyhow::format_err!("MSRV database query timed out"))??;
 
     let (tarball_byte_size, _) = k.crate_size();
     if tarball_byte_size > 10_000_000 {
@@ -87,7 +90,7 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     let manifest = match timeout_at(deadline.into(), c.crate_manifest(k.origin())).await {
         Ok(Ok(m)) => m,
         Err(_) => {
-            anyhow::bail!("timed out when getting manifest");
+            anyhow::bail!("timed out when getting manifest of {:?}", k.origin());
         }
         Ok(Err(e)) => {
             error!("Can't parse manifest: {e} of {:?}", k.origin());
@@ -187,13 +190,14 @@ pub async fn warnings_for_crate(c: &KitchenSink, k: &RichCrateVersion, all: &Ric
     let stats = c.index()?.deps_stats()?;
     let (runtime, dev, build): (Vec<_>, Vec<_>, Vec<_>) = manifest.direct_dependencies();
     timeout_at(deadline, async {
-        warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv, false).await;
-        warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv, false).await;
-        warn_bad_requirements(k, &runtime, &mut warnings, c).await;
-        warn_bad_requirements(k, &build, &mut warnings, c).await;
+        let deadline = deadline - Duration::from_millis(20);
+        warn_outdated_deps(&runtime, &mut warnings, c, stats, estimated_real_msrv, false, deadline).await;
+        warn_outdated_deps(&build, &mut warnings, c, stats, estimated_real_msrv, false, deadline).await;
+        warn_bad_requirements(k, &runtime, &mut warnings, c, deadline).await;
+        warn_bad_requirements(k, &build, &mut warnings, c, deadline).await;
         // dev deps are very low priority, so don't warn about them unless there's nothing else to do
         if warnings.is_empty() {
-            warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv, true).await;
+            warn_outdated_deps(&dev, &mut warnings, c, stats, estimated_real_msrv, true, deadline).await;
         }
     }).await.with_context(|| "Could not validate dependencies")?;
 
@@ -219,7 +223,7 @@ fn find_most_recent_release<'a>(versions: &'a [(SemVer, &CrateVersion)], pre: bo
     versions.iter().filter(move |(v, _)| pre != v.pre.is_empty()).max_by(|a,b| a.1.created_at.cmp(&b.1.created_at)).map(|(v, c)| (v, c.created_at))
 }
 
-async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink) {
+async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, deadline: Instant) {
     let mut lax_dep_warned = false;
     for richdep in dependencies {
         let req_str = richdep.dep.req().trim_ascii();
@@ -233,7 +237,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
             let mut uses_zero_semver_minor_versioning = uses_zero_semver_minor_versioning(&richdep.package);
             let mut its_fine = false;
 
-            if let Ok(k) = c.rich_crate_version_stale_is_ok(&origin).await
+            if let Ok(k) = c.rich_crate_version_stale_is_ok(&origin, deadline).await
                 && let Ok(v) = k.version_semver() {
                     if v.minor > 0 {
                         uses_zero_semver_minor_versioning = false; // they've fixed it?
@@ -257,7 +261,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
                     && !richdep.package.contains("x86_64-")
                     && !richdep.package.contains("aarch64-") {
                     let origin = richdep.origin();
-                    if let Ok(other_crate) = c.rich_crate_version_stale_is_ok(&origin).await {
+                    if let Ok(other_crate) = c.rich_crate_version_stale_is_ok(&origin, deadline).await {
                         // if they belong to the same repo, they're probably versioned together
                         if other_crate.repository() == k.repository() {
                             continue;
@@ -276,7 +280,7 @@ async fn warn_bad_requirements(k: &RichCrateVersion, dependencies: &[RichDep], w
     }
 }
 
-async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16, dev_deps: bool) {
+async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<Warning>, c: &KitchenSink, stats: &DepsStats, msrv: u16, dev_deps: bool, deadline: Instant) {
     for richdep in dependencies {
         if let Ok(req) = richdep.dep.req().parse::<VersionReq>() {
             let package = richdep.package.as_str();
@@ -304,7 +308,7 @@ async fn warn_outdated_deps(dependencies: &[RichDep], warnings: &mut HashSet<War
                 },
                 _ => {},
             }
-            if let Ok(Some(pop)) = c.version_popularity(&origin, &req, stats).await {
+            if let Ok(Some(pop)) = c.version_popularity(&origin, &req, stats, deadline).await {
                 if pop.deprecated {
                     warnings.insert(Warning::DeprecatedDependency(origin, richdep.dep.req().into()));
                     continue;

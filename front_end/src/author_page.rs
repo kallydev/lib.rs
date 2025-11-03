@@ -1,13 +1,13 @@
 use crate::{Page, url_domain};
 use chrono::prelude::*;
 use futures::stream::StreamExt;
-use kitchen_sink::{
-    ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners, KitchenSink, Org, OwnerKind, RichAuthor, Rustacean, UserType
-};
+use kitchen_sink::{ABlockReason, ArcRichCrateVersion, CResult, CrateOwner, CrateOwnerRow, CrateOwners};
+use kitchen_sink::{KitchenSink, Org, OwnerKind, RendCtx, RichAuthor, Rustacean, UserType};
 use log::error;
 use rich_crate::MaintenanceStatus;
 use std::borrow::Cow;
 use std::cmp::{Ordering, Reverse};
+use std::time::Instant;
 use util::{FxHashMap as HashMap, FxHashSet as HashSet, SmolStr, pick_top_n_unstable_by, sort_top_n_unstable_by};
 use util::FloatCmp;
 
@@ -40,7 +40,9 @@ pub(crate) struct AuthorPage<'a> {
 }
 
 impl<'a> AuthorPage<'a> {
-    pub(crate) async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink) -> CResult<AuthorPage<'a>> {
+    pub(crate) async fn new(aut: &'a RichAuthor, rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, rend: &RendCtx) -> CResult<AuthorPage<'a>> {
+        let deadline = rend.deadline - std::time::Duration::from_millis(10);
+
         let synonyms = kitchen_sink.synonyms();
         let rustacean = kitchen_sink.rustacean_for_github_login(&aut.github.login).await;
         let orgs = kitchen_sink.user_github_orgs(&aut.github.login).await?;
@@ -62,9 +64,10 @@ impl<'a> AuthorPage<'a> {
         pick_top_n_unstable_by(&mut founder, 300, |a, b| b.latest_release.cmp(&a.latest_release));
         pick_top_n_unstable_by(&mut member, 300, |a, b| b.crate_ranking.partial_cmp(&a.crate_ranking).unwrap_or(Ordering::Equal));
 
+        let crates_deadline = deadline - std::time::Duration::from_millis(50);
         let (mut founder_crates, member_crates) = futures::join!(
-            Self::look_up(kitchen_sink, founder),
-            Self::look_up(kitchen_sink, member),
+            Self::look_up(kitchen_sink, founder, crates_deadline, rend),
+            Self::look_up(kitchen_sink, member, crates_deadline, rend),
         );
 
         founder_crates.sort_unstable_by_key(move |a| {
@@ -180,11 +183,15 @@ impl<'a> AuthorPage<'a> {
         })
     }
 
-    async fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>) -> Vec<OwnedCrate> {
+    async fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant, rend: &RendCtx) -> Vec<OwnedCrate> {
         let now = Utc::now();
         futures::stream::iter(rows.into_iter())
             .map(|ownership| async move {
-                let krate = kitchen_sink.rich_crate_version_stale_is_ok(&ownership.origin).await.map_err(|e| error!("author page {e}")).ok()?;
+                let krate = kitchen_sink.rich_crate_version_stale_is_ok(&ownership.origin, deadline.into()).await
+                    .map_err(|e| {
+                        rend.set_incomplete();
+                        error!("author page crate fail: {e}");
+                    }).ok()?;
                 let dl = kitchen_sink.downloads_per_month(&ownership.origin, false).await.map_err(|e| error!("{e}")).ok()?.unwrap_or(0) as u32;
                 let mut all_owners = kitchen_sink.crate_owners(&ownership.origin, CrateOwners::All).await
                     .map_err(|e| error!("author collab: {:?} {e}", ownership.origin)).unwrap_or_default();

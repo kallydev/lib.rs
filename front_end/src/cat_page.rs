@@ -3,11 +3,11 @@ use anyhow::Error;
 use categories::{CATEGORIES, Category};
 use futures::stream::StreamExt;
 use kitchen_sink::{ArcRichCrateVersion, KitchenSink, MaintenanceStatus, RendCtx, SortOrder};
-use log::error;
+use log::{error, warn};
 use render_readme::Renderer;
 use rich_crate::RichCrateVersion;
 use std::time::Duration;
-use tokio::time::{Instant, timeout_at};
+use tokio::time::Instant;
 use util::{FxHashSet as HashSet, SmolStr};
 
 /// Data for category page template
@@ -36,19 +36,15 @@ impl<'a> CatPage<'a> {
                 .top_crates_in_category(&cat.slug, sort_order, deadline, rend).await?.iter().cloned())
                 .map(|o| async move {
                     let crate_timeout = Instant::now() + Duration::from_secs(5);
-                    let c = match timeout_at(deadline.min(crate_timeout), crates.rich_crate_version_stale_is_ok(&o)).await {
-                        Ok(Ok(c)) => {
+                    let c = match crates.rich_crate_version_stale_is_ok(&o, deadline.min(crate_timeout)).await {
+                        Ok(c) => {
                             if c.is_hidden() || c.is_spam() {
                                 return None;
                             }
                             c
                         },
                         Err(e) => {
-                            error!("Skipping in cat {o:?} because timed out {e}");
-                            return None;
-                        },
-                        Ok(Err(e)) => {
-                            error!("Skipping in cat {o:?} because {e}");
+                            warn!("Skipping in cat {o:?} because timed out {e}");
                             return None;
                         },
                     };

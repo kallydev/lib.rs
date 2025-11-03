@@ -41,7 +41,7 @@ impl<'a> MaintainerDashboard<'a> {
     pub(crate) async fn new(aut: &'a RichAuthor, mut rows: Vec<CrateOwnerRow>, kitchen_sink: &'a KitchenSink, urler: &Urler, make_common_groups: bool, markup: &'a Renderer, rend: &RendCtx) -> CResult<MaintainerDashboard<'a>> {
         pick_top_n_unstable_by(&mut rows, 400, |a, b| b.latest_release.cmp(&a.latest_release));
 
-        let deadline = (Instant::now() + Duration::from_secs(12)).min(rend.deadline) - Duration::from_millis(50);
+        let deadline = (Instant::now() + Duration::from_secs(11)).min(rend.deadline) - Duration::from_millis(50);
         let tmp: Vec<_> = Self::look_up(kitchen_sink, rows, deadline)
             .map(async |(origin, crate_ranking, res)| {
                 async {
@@ -123,22 +123,34 @@ impl<'a> MaintainerDashboard<'a> {
         })
     }
 
-    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>)> + '_ {
+    fn look_up(kitchen_sink: &KitchenSink, rows: Vec<CrateOwnerRow>, deadline_arg: Instant) -> impl Stream<Item=(Origin, f32, CResult<(ArcRichCrateVersion, RichCrate, HashSet<Warning>, Option<comparator::Report>)>)> + '_ {
+        let deadline: tokio::time::Instant = (deadline_arg - Duration::from_millis(10)).into();
         futures::stream::iter(rows)
-            .map(move |row| blocking::awatch(format!("matainainer lookup {:?}", row.origin), async move {
+            .map(move |row| async move {
+                let origin = &row.origin;
+                let deadline = (tokio::time::Instant::now() + Duration::from_secs(4)).min(deadline);
+                let res = timeout_at(deadline, async {
+                    let c = kitchen_sink.rich_crate_version_deadline(origin, deadline - Duration::from_millis(20)).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
+                    let all = kitchen_sink.rich_crate_async(origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
+                    Ok((c, all))
+                }).await.map_err(|_| anyhow::format_err!("timed out getting crate for validation {origin:?}")).and_then(|x| x);
+                (row, res)
+            })
+            .buffered(16)
+            .map(move |(row, res)| blocking::awatch(format!("matainainer lookup {:?}", row.origin), async move {
+                let res = res;
                 let origin = row.origin;
                 let crate_ranking = row.crate_ranking * if row.invited_by_github_id.is_some() { 0.8 } else { 1. }; // move it lower if this isn't the primary maintainer
-                let cw = timeout_at(deadline.into(), Box::pin(async {
-                    let c = kitchen_sink.rich_crate_version_async(&origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
-                    let all = kitchen_sink.rich_crate_async(&origin).await.with_kontext(|| format!("Crate needed for the dashboard {origin:?}"))?;
-                    let deadline = (deadline - Duration::from_millis(10)).into();
-                    let (w, r) = timeout_at(deadline, validator::warnings_for_crate(kitchen_sink, &c, &all, deadline)).await
-                        .with_context(|| anyhow::format_err!("Validation of {origin:?} took too long"))??;
+                let deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(4));
+                let cw = timeout_at(deadline, Box::pin(async {
+                    let (c, all) = res?;
+                    let (w, r) = validator::warnings_for_crate(kitchen_sink, &c, &all, deadline - Duration::from_millis(10)).await
+                        .with_context(|| anyhow::format_err!("Validation of {origin:?} failed"))?;
                     Ok::<_, CError>((c, all, w, r))
                 })).await.map_err(|_| anyhow::format_err!("timed out validating {origin:?}")).and_then(|x| x);
                 (origin, crate_ranking, cw)
             }))
-            .buffered(6)
+            .buffered(24)
     }
 
     pub(crate) fn is_org(&self) -> bool {
