@@ -776,7 +776,7 @@ pub fn find_versions(repo: &Repository, package: &str, stop: &AtomicU32) -> Resu
 }
 
 fn is_alnum(q: &str) -> bool {
-    q.as_bytes().iter().copied().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+    !q.is_empty() && q.as_bytes().iter().copied().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 fn add_package(package_versions: &mut PackageVersionTimestamps, pkg: Package, inner_path: String, commit: &Commit<'_>) {

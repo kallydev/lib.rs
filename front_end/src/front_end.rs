@@ -922,7 +922,7 @@ pub(crate) fn make_link_fixer<'a>(own_crate_name: Option<&'a str>, base_url: Opt
         if let Some((mut base, image_base)) = base_url {
             // #123 issue github url
             if let Some(rest) = link_trimmed.strip_prefix('#') {
-                if rest.bytes().all(|c| c.is_ascii_digit()) {
+                if !rest.is_empty() && rest.bytes().all(|c| c.is_ascii_digit()) {
                     if let Some(path) = base.strip_prefix("https://github.com/") {
                         let take: usize = path.split_inclusive('/').take(2).map(|s| s.len()).sum();
                         let base = &base[.."https://github.com/".len() + take];

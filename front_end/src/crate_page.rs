@@ -178,7 +178,7 @@ impl<'a> CratePage<'a> {
         }
 
         let blocklist_must_remove_data = all_owners_match && blocklist_actions.iter().any(|a| a.is_block() || a.is_redirect());
-        let banned = all_owners_match && blocklist_actions.iter().all(|a| a.is_ban());
+        let banned = all_owners_match && !blocklist_actions.is_empty() && blocklist_actions.iter().all(|a| a.is_ban());
 
         let api_reference_url = if has_docs_rs {
             Some(format!("https://docs.rs/{}", ver.short_name()))

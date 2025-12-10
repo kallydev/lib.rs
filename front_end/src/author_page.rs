@@ -217,6 +217,7 @@ impl<'a> AuthorPage<'a> {
 
     pub(crate) fn co_owns_label(&self) -> &'static str {
         if self.member_crates.iter().all(|c| c.total_owners_count == 1) {
+            assert!(!self.member_crates.is_empty());
             "Took over"
         } else {
             "Co-owns"

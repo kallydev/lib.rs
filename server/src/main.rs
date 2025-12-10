@@ -1614,7 +1614,7 @@ async fn load_crate(crates: &KitchenSink, origin: &Origin) -> Result<(bool, bool
         ver.is_spam() ||
         // the hidden flag is set for bordeline cases, so let people judge - elsewhere
         (ver.is_hidden() && ver.category_slugs().iter().any(|s| s == "cryptography::cryptocurrencies")) ||
-        (matches && actions.iter().all(|a| a.is_redirect()));
+        (matches && !actions.is_empty() && actions.iter().all(|a| a.is_redirect()));
     Ok((matches, redir, all, ver))
 }
 

@@ -555,7 +555,7 @@ impl CrateSearchIndex {
     }
 
     fn fix_missing_exact_match(&self, docs: &mut Vec<CrateFound>, query_text: &str, searcher: &tantivy::Searcher) -> Result<(), TantivyError> {
-        let query_is_crate_name = query_text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
+        let query_is_crate_name = !query_text.is_empty() && query_text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_');
         if !query_is_crate_name {
             return Ok(());
         }

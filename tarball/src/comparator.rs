@@ -2070,14 +2070,14 @@ impl CompareDb {
     }
 
     fn old_path(&self, crate_name: &str, crate_version: &str) -> io::Result<PathBuf> {
-        if !mundne_path(crate_name) || !mundne_path(crate_version) {
+        if !mundane_path(crate_name) || !mundane_path(crate_version) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(self.root_path.join(format!("_{crate_name}@{crate_version}.json")))
     }
 
     fn path(&self, crate_name: &str) -> io::Result<PathBuf> {
-        if !mundne_path(crate_name) {
+        if !mundane_path(crate_name) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         Ok(self.root_path.join(format!("_{crate_name}.json")))
@@ -2124,8 +2124,8 @@ fn is_binary(data: &[u8]) -> bool {
     [0, 1, 2, 3, 4, 5, 6, 14, 15].into_iter().any(|n| cnt[n] > 0)
 }
 
-fn mundne_path(p: &str) -> bool {
-    p.as_bytes().iter().all(|&b| {
+fn mundane_path(p: &str) -> bool {
+    !p.is_empty() && p.as_bytes().iter().all(|&b| {
         b >= b' ' && b != b'/' && b != b'\\' && b != b':' && b != b'"' && b < 127
     })
 }
