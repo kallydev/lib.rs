@@ -138,7 +138,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
 
     let dev_root_path = Path::new(if Path::new("data").exists() { "" } else { ".." });
 
-    let data_dir = env::var_os("CRATE_DATA_DIR").map(PathBuf::from).unwrap_or_else(move || dev_root_path.join("data"));
+    let data_dir = env::var_os("CRATES_DATA_DIR").map(PathBuf::from).unwrap_or_else(move || dev_root_path.join("data"));
     let public_document_root = env::var_os("DOCUMENT_ROOT").map(PathBuf::from).unwrap_or_else(move || dev_root_path.join("style/public"));
     let page_cache_dir: PathBuf = "/var/tmp/crates-server".into();
     let github_token = env::var("GITHUB_TOKEN").context("GITHUB_TOKEN missing")?;
@@ -148,7 +148,7 @@ async fn run_server(rt: Handle, img_rt: Handle) -> Result<(), anyhow::Error> {
     let _ = fs::create_dir_all(&page_cache_dir);
     assert!(page_cache_dir.exists(), "{} does not exist", page_cache_dir.display());
     assert!(public_document_root.exists(), "DOCUMENT_ROOT {} does not exist", public_document_root.display());
-    assert!(data_dir.exists(), "CRATE_DATA_DIR {} does not exist", data_dir.display());
+    assert!(data_dir.exists(), "CRATES_DATA_DIR {} does not exist", data_dir.display());
 
     let crates = SpawnAbortOnDrop(rt.spawn({
         let data_dir = data_dir.clone();
