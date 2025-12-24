@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use util::{FxHashMap as HashMap, SmolStr};
+use util::SmolStr;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CrateMetaFile {
@@ -58,9 +58,7 @@ pub struct CrateMetaVersion {
     // pub readme_path: String, // "/api/v1/crates/cargo-deb/1.4.0/readme",
     pub updated_at: Box<str>, // "2018-01-29T23:10:11.539889+00:00",
     pub created_at: Box<str>, // "2018-01-29T23:10:11.539889+00:00",
-    pub features: HashMap<SmolStr, Vec<SmolStr>>,
     pub yanked: bool,            // false,
-    pub license: Option<SmolStr>, // "MIT",
     #[serde(default)]
     pub audit_actions: Vec<AuditAction>,
 }
