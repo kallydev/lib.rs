@@ -7,6 +7,7 @@
 #![allow(elided_lifetimes_in_paths)]
 #![allow(clippy::match_overlapping_arm)]
 #![allow(clippy::used_underscore_binding)]
+#![allow(unexpected_cfgs)]
 
 mod all_versions;
 mod author_page;
